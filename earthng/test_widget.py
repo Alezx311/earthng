@@ -443,16 +443,18 @@ class WidgetTests(unittest.TestCase):
           table.clear=function(t) for k in pairs(t) do t[k]=nil end end
           S.stream={}; S.tiles={a={}}; S.nav={}; S.navPending={}
           S.navPending[1]={key='a',data={segments={{1,10,11,'1-1',50,4,1,0,0,0,100,0,0}}}}
-          S.now=10; step()
+          -- (a rebuild goes to the game and the minimap in the frames after it: navStep's follow-up)
+          function settle() for _=1,4 do if not S.navFollow then return end; step() end end
+          S.now=10; step(); settle()
           assert(resets==1 and invalidations==1 and graph.nodes.e2r_n10)
           local keep=graph.nodes
           S.navPending[1]={key='a',data={segments={{2,11,12,'1-1',50,4,1,100,0,0,200,0,0}}}}
-          S.now=10.1; step(); assert(resets==1)
-          S.now=12.1; step()
+          S.now=10.1; step(); settle(); assert(resets==1)
+          S.now=12.1; step(); settle()
           assert(resets==2 and graph.nodes==keep and graph.nodes.e2r_n12)
           assert(invalidations==2)
-          S.now=14.2; step(); assert(resets==2)
-          S.tiles={}; S.navDirty=true; S.now=16.3; step()
+          S.now=14.2; step(); settle(); assert(resets==2)
+          S.tiles={}; S.navDirty=true; S.now=16.3; step(); settle()
           assert(resets==3 and next(graph.nodes)==nil)
         ''')
 

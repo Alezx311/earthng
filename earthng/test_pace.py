@@ -41,7 +41,8 @@ class GateTests(unittest.TestCase):
                 last = k
                 ran.append(k)
         self.assertGreater(len(ran), 50)
-        self.assertGreaterEqual(min(gaps), 3, 'two scene changes closer than two calm frames')
+        # (one calm frame between two since 1.12: pace.lua QUIET)
+        self.assertGreaterEqual(min(gaps), 2, 'two scene changes with no calm frame between')
 
     def test_one_step_a_frame(self):
         for _ in range(70):

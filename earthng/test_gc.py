@@ -104,6 +104,23 @@ class CollectorStep(unittest.TestCase):
         self.drive(310, frame_ms=90)      # the metric decides, not the frame
         self.assertEqual(self.lua.eval('gc.engineCollections'), 1)
 
+    def test_a_long_step_that_sweeps_big_objects_is_not_the_engines_collection(self):
+        # out/perf p50-long-a, 110 s: 557 -> 487 MB in an engine step of 124 ms. A full collection
+        # marks the whole heap (0.73-0.9 ms a MB): read as one, the room fell to a third of 487 MB
+        self.lua.execute('Engine = {Debug = {getLastPerformanceMetrics = function(t) t.LuaGC = luaGC end}}; luaGC = 0.3')
+        self.drive(450)
+        self.drive(557)
+        self.lua.execute('luaGC = 124')
+        self.drive(487, frame_ms=140)
+        self.assertIsNone(self.lua.eval('gc.engineCollections'))
+        self.assertTrue(self.lua.eval('gc.report().sweepLog[1]').endswith('LuaGC 124'))
+        # a full collection at that heap still counts
+        self.lua.execute('luaGC = 0.3')
+        self.drive(600)
+        self.lua.execute('luaGC = 430')
+        self.drive(487, frame_ms=450)
+        self.assertEqual(self.lua.eval('gc.engineCollections'), 1)
+
     def test_the_landing_steps_little_until_the_heap_is_over_its_cap(self):
         self.lua.execute('gc.step(true, .016); heap = 700 * 1024; gc.step(true, .016, true)')
         self.assertEqual(self.stepmul(), 10)
@@ -121,9 +138,11 @@ class CollectorStep(unittest.TestCase):
         self.lua.execute('gc.nudge()')
         self.assertEqual(self.lua.eval('collects'), 0)
         held = self.lua.eval('gc.nudgeMb.held')
-        self.assertAlmostEqual(held, 300 * self.lua.eval('gc.HELD'))
+        # the array brings the engine's reference to REF_MB, within HELD..HELD_MAX of the heap
+        want = min(self.lua.eval('gc.REF_MB') - 300, 300 * self.lua.eval('gc.HELD_MAX'))
+        self.assertAlmostEqual(held, max(300 * self.lua.eval('gc.HELD'), want))
         # the arrays are garbage for the engine to free, not a reason to slice
-        self.assertEqual(self.drive(420), 0)
+        self.assertEqual(self.drive(360 + held), 0)
         # the engine's full collection came in the second frame; it left 280 MB and the held array
         self.drive(280 + held, frame_ms=400)
         self.assertEqual(self.lua.eval('gc.nudgeFrames'), 1)
@@ -131,6 +150,64 @@ class CollectorStep(unittest.TestCase):
         # it counts from both, the drive from 280 MB: 50 MB of garbage is a quarter of the room
         self.assertEqual(self.drive(330), 0)
         self.assertLess(self.lua.eval('gc.used'), self.lua.eval('gc.PACE_FROM'))
+
+    def test_a_collection_that_frees_little_beside_the_held_array_is_seen(self):
+        # out/perf p45-user-s: 450 MB live, 645 MB held, the engine's collection freed only the 45 MB
+        # of the nudge's garbage (4 % of the heap): its own collector time tells it
+        self.lua.execute('Engine = {Debug = {getLastPerformanceMetrics = function(t) t.LuaGC = luaGC end}}; luaGC = 0.3')
+        self.lua.execute('heap = 450 * 1024; gc.step(true, .016, true); gc.nudge()')
+        held = self.lua.eval('gc.nudgeMb.held')
+        self.assertGreater(held, 600)
+        self.lua.execute(f'frameMs = 16; heap = {450 + held + 45} * 1024; gc.step(true, .016, true)')
+        self.assertTrue(self.lua.eval('gc.waiting()'))
+        self.lua.execute(f'luaGC = 480; frameMs = 560; heap = {450 + held + 2} * 1024; gc.step(true, .016, true)')
+        self.assertFalse(self.lua.eval('gc.waiting()'))
+        self.assertEqual(self.lua.eval('collects'), 0)
+        # the engine counts from the heap with the array: the drive's room is from 450 MB to 0.94 x 4/3 of that
+        self.lua.execute('luaGC = 0.3')
+        self.assertEqual(self.drive(452), 0)
+        self.assertEqual(self.drive(700), 0)
+        self.assertLess(self.lua.eval('gc.used'), self.lua.eval('gc.PACE_FROM'))
+
+    def test_long_engine_collector_steps_are_logged_with_the_heap_across_them(self):
+        self.lua.execute('Engine = {Debug = {getLastPerformanceMetrics = function(t) t.LuaGC = luaGC end}}; luaGC = 0.3')
+        self.lua.execute('gc.watch = true; heap = 400 * 1024; gc.step(true, .016, false)')
+        self.lua.execute('heap = 400.5 * 1024; gc.step(true, .016, false)')
+        self.lua.execute('luaGC = 40; frameMs = 52; heap = 388 * 1024; gc.step(true, .016, false)')
+        # the six frames after it: sweeping, the heap falls
+        self.lua.execute('luaGC = 2; frameMs = 16; for k = 1, 6 do heap = (388 - k) * 1024; gc.step(true, .016, false) end')
+        log = self.lua.eval('gc.report().spikeLog')
+        self.assertEqual(len(log), 1)
+        self.assertIn('LuaGC 40', log[1])
+        self.assertIn('-12.5', log[1])
+        self.assertIn('| pre 0/+0.5 | post 2/-1.0 2/-1.0', log[1])
+        self.assertEqual(log[1].count('/'), 7)
+        self.lua.execute('gc.watch = false; luaGC = 40; heap = 380 * 1024; gc.step(true, .016, false)')
+        self.assertEqual(len(self.lua.eval('gc.report().spikeLog')), 1)
+
+    def test_the_touch_down_nudge_can_run_in_the_hover(self):
+        # world.lua nudges while the camera still hangs over the landing (loading frames)
+        self.lua.execute('gc.step(true, .016, true); gc.nudge()')
+        held = self.lua.eval('gc.nudgeMb.held')
+        self.assertTrue(self.lua.eval('gc.waiting()'))
+        self.lua.execute(f'frameMs = 16; heap = {360 + held} * 1024; gc.step(true, .016, true)')
+        self.assertTrue(self.lua.eval('gc.waiting()'))
+        # the engine's full collection in the next loading frame: the wait is over, nothing of ours ran
+        self.lua.execute(f'frameMs = 400; heap = {280 + held} * 1024; gc.step(true, .016, true)')
+        self.assertFalse(self.lua.eval('gc.waiting()'))
+        self.assertEqual(self.lua.eval('collects'), 0)
+        # the drive starts from 280 MB, the held array not counted as live
+        self.assertEqual(self.drive(330), 0)
+        self.assertLess(self.lua.eval('gc.used'), self.lua.eval('gc.PACE_FROM'))
+
+    def test_without_the_engines_collection_the_hover_collects_itself(self):
+        self.lua.execute('gc.step(true, .016, true); gc.nudge()')
+        for _ in range(self.lua.eval('gc.NUDGE_FRAMES')):
+            self.lua.execute('heap = 420 * 1024; gc.step(true, .016, true)')
+        self.assertEqual(self.lua.eval('collects'), 0)
+        self.lua.execute('gc.step(true, .016, true)')
+        self.assertEqual(self.lua.eval('collects'), 1)
+        self.assertFalse(self.lua.eval('gc.waiting()'))
 
     def test_the_landings_collection_sizes_the_garbage(self):
         self.lua.execute('gc.step(true, .016, true); heap = 500 * 1024; gc.step(true, .016, true)')

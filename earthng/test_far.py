@@ -119,6 +119,127 @@ class FarCurveTests(unittest.TestCase):
         ''')
 
 
+    def test_held_ground_plans_level_zero_again_only_a_while_after_the_last_batch(self):
+        # (out/perf p47-user-s: 199 of 252 batches were for held ground alone, ~15 band frames each)
+        self.lua.execute('''
+          local function up(name, value, set)
+            for i=1,200 do
+              local n, old = debug.getupvalue(far.update, i)
+              if not n then break end
+              if n == name then
+                if set then debug.setupvalue(far.update, i, value) end
+                return old
+              end
+            end
+            error('missing upvalue: '..name)
+          end
+          local source = {region = {}}
+          up('RS', {source=source, list={}, byRegion={}, home={}}, true)
+          up('active', true, true)
+          local p = {x=10, y=20, z=0}
+          local LV = up('plan')(p, 3000, 3000)
+          LV.marks = {x=p.x, y=p.y}
+          up('LV', LV, true)
+          hptimer = function() return {stop=function() return 0 end} end
+          far.stale, far.batchAt = true, os.clock()
+          far.update(p, source, 3000, nil, true, 3000)
+          assert(up('job') == nil, 'held ground right after a batch waits')
+          far.batchAt = os.clock() - far.FAR.STALE_GAP - 1
+          far.update(p, source, 3000, nil, true, 3000)
+          assert(up('job') ~= nil, 'held ground a while after the batch plans level 0 again')
+        ''')
+
+
+    def test_the_build_waits_out_a_frame_that_puts_in_a_shape_file(self):
+        self.lua.execute('''
+          local function up(name, value, set)
+            for i=1,200 do
+              local n, old = debug.getupvalue(far.update, i)
+              if not n then break end
+              if n == name then
+                if set then debug.setupvalue(far.update, i, value) end
+                return old
+              end
+            end
+            error('missing upvalue: '..name)
+          end
+          local source = {region = {}}
+          up('RS', {source=source, list={}, byRegion={}}, true)
+          up('active', true, true)
+          local resumed = 0
+          up('job', {co=coroutine.create(function() while true do resumed = resumed + 1; coroutine.yield() end end)}, true)
+          hptimer = function() return {stop=function() return 0 end} end
+          local p = {x=0, y=0, z=0}
+          far.hold = true
+          far.update(p, source, 1, nil, true)
+          assert(resumed == 0, 'no build slice in a shape frame')
+          far.hold = false
+          far.update(p, source, 1, nil, true)
+          assert(resumed == 1)
+        ''')
+
+    def test_a_reveal_hides_what_it_replaces_and_deletes_it_a_few_a_frame(self):
+        # (out/perf p50/p51: deleting a level's 30-60 bands in the reveal's frame took 30-56 ms)
+        self.lua.execute('''
+          local function upOf(f, name, value, set)
+            for i=1,200 do
+              local n, old = debug.getupvalue(f, i)
+              if not n then break end
+              if n == name then
+                if set then debug.setupvalue(f, i, value) end
+                return old
+              end
+            end
+            error('missing upvalue: '..name)
+          end
+          local function up(name, value, set) return upOf(far.update, name, value, set) end
+          local source = {region = {}}
+          up('RS', {source=source}, true)
+          up('active', true, true)
+          upOf(up('reveal'), 'current', {[0] = {'old1', 'old2', 'old3'}}, true)
+          local objs = {}
+          scenetree = {findObject=function(name)
+            local o = objs[name]
+            if not o then
+              o = {hidden=false, deleted=false}
+              function o:setHidden(v) self.hidden = v end
+              function o:delete() self.deleted = true end
+              objs[name] = o
+            end
+            return o
+          end}
+          hptimer = function() return {stop=function() return 2 end} end
+          far.applied = true
+          up('staged', {items={}, next=1, names={[0]={'new1'}},
+            done={plan={[0]={circle={0,0,1}}}, out={[0]={faces=1}}, p={x=0,y=0}}}, true)
+          local p = {x=0, y=0, z=0}
+          far.update(p, source, 1, nil, true)
+          assert(up('staged') == nil, 'the batch is revealed')
+          for _, name in ipairs({'old1', 'old2', 'old3'}) do
+            assert(objs[name].hidden and not objs[name].deleted, 'hidden in the reveal, not deleted: '..name)
+          end
+          assert(not objs.new1.hidden)
+          -- later frames: the next batch waits on the gate; deletes go on, one a frame past DROP_MS
+          up('staged', {items={{name='x'}}, next=1, names={}, done={}}, true)
+          far.gate = function() return false end
+          local function deleted()
+            local n = 0
+            for _, name in ipairs({'old1', 'old2', 'old3'}) do if objs[name].deleted then n = n + 1 end end
+            return n
+          end
+          far.hold = true
+          far.update(p, source, 1, nil, true)
+          assert(deleted() == 0, 'no deletes in a shape frame')
+          far.hold = false
+          far.update(p, source, 1, nil, true)
+          assert(deleted() == 1, 'one delete over the frame budget')
+          far.update(p, source, 1, nil, true)
+          far.update(p, source, 1, nil, true)
+          assert(deleted() == 3 and not objs.new1.deleted)
+          far.gate = nil
+        ''')
+
+
 class FarLevelTests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime()
@@ -149,6 +270,21 @@ class FarLevelTests(unittest.TestCase):
                     meshes.setdefault(str(m.material), []).extend(verts)
             result[level] = meshes
         return result
+
+    def test_a_band_ends_at_its_triangle_budget(self):
+        # a forest raised over the ground costs ~3x its quads: by rows alone such a band took ~30 ms
+        # of createMesh in one frame (out/perf p50-user-s far spawnMax 29.8)
+        self.lua.globals().blob = flat_raster(30000, forest_box=(-30000, -30000, 30000, 30000))
+        self.lua.execute('R = far.parse(blob)')
+        self.lua.execute('out, P = far.buildLevels(R, {x = 150, y = -90, z = 102}, 4600, 2, nil)')
+        cap, row = int(self.far.FAR.BAND_TRIS), 6 * int(self.far.FAR.N)
+        for level in range(2):
+            built = self.lua.globals().out[level]
+            faces = [int(built.bands[b].faces) for b in range(1, len(built.bands) + 1)]
+            self.assertTrue(faces)
+            # (skirts are not in the estimate: an edge row may run over by one)
+            self.assertLessEqual(max(faces), cap + row, faces)
+            self.assertGreater(len(faces), 128 // int(self.far.FAR.BAND), 'bands split under the rows cap')
 
     def test_the_ground_only_sinks_with_distance(self):
         cam = (150.0, -90.0)

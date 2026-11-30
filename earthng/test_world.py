@@ -13,6 +13,9 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+# --lang: EarthNG's language -> the game's own (settings.json userLanguage)
+# (the game has no Ukrainian translation: its own UI stays English either way)
+GAME_LANG = {'en': 'en-US', 'uk': 'en-US'}
 sys.path.insert(0, str(HERE))
 from game_bench import game_exe, log_metrics, memory
 import build_mod  # noqa: E402
@@ -106,6 +109,9 @@ def main():
     p.add_argument('--record-fps', type=int, default=60)
     p.add_argument('--resolution', default='1280x720', help='game window, WxH')
     p.add_argument('--graphics', default='Normal', help="the game's preset: Lowest, Low, Normal, High, Ultra")
+    p.add_argument('--renderer', choices=('D3D12', 'Vulkan'),
+                   help="the game's renderer ($pref::Video::displayDevice in settings/game-settings.json); a new "
+                        "profile starts on D3D12, a player's may be on Vulkan")
     p.add_argument('--display', default='Window', choices=('Window', 'Borderless', 'Fullscreen'))
     p.add_argument('--manual', action='store_true', help='land, then hand the car to the player; runs until the game is closed')
     p.add_argument('--probe', action='store_true', help='add the e2rprobe mod (earthng/probe.py runs Lua in the game)')
@@ -117,6 +123,8 @@ def main():
     p.add_argument('--native', action='store_true', default=True, help='native mode (default; retained for existing commands)')
     p.add_argument('--planet', type=Path, help='test an existing planet ZIP (for repeatable before/after runs)')
     p.add_argument('--quality', type=int, choices=range(101), metavar='0..100', help='native world quality preset')
+    p.add_argument('--near-m', type=int, help='near world reach in m over the preset (400..4000)')
+    p.add_argument('--far-m', type=int, help='far world reach in m over the preset (800..8000)')
     p.add_argument('--mode', choices=('auto', 'extreme', 'screenshot'),
                    help="the generator's mode (world.lua M.setMode; the game's own default is auto)")
     p.add_argument('--prop-spacing', type=float, help='street props every this many metres of sidewalk (0: none)')
@@ -126,19 +134,36 @@ def main():
     p.add_argument('--picker-zoom', type=int, help='--picker-only: centre the map on --lat/--lon at this zoom')
     p.add_argument('--picker-hold', type=float, default=4, help='--picker-only: seconds the picker stays open')
     p.add_argument('--replay', action='store_true', help='camera/pose replay at constant speed; not a physics test')
+    p.add_argument('--replay-eye', type=float, help="with --replay: the camera this many m over the ground, a driver's view")
     p.add_argument('--no-pace', action='store_true', help='no frame gate while driving (pace.lua; A/B)')
+    p.add_argument('--pace-quiet', type=int, help='calm frames between two scene-changing frames (pace.lua QUIET; A/B)')
+    p.add_argument('--burst-ms', type=float, help="with --pace-quiet: the spawn queue's ms in an open frame (A/B)")
     p.add_argument('--traffic', type=int, help="after landing: the game's AI traffic, this many cars")
+    p.add_argument('--parked', type=int, help='parked cars of the game (parking.lua: 0, 8, 16; default: what the quality sets)')
     p.add_argument('--flow', type=int, help='after landing: this many flow cars without physics (flow.lua)')
     p.add_argument('--flow-real', type=int, help='of them round the player this many real cars (handoff.lua, default 8)')
     p.add_argument('--sample', action='store_true', help="the landing's Lua by function, sampled every 5 ms (result.samples)")
+    p.add_argument('--sample-drive', action='store_true', help="the drive's GE Lua by function, sampled every 1 ms (result.driveSamples)")
+    p.add_argument('--heap-census', type=int, help='s into the drive: the GE Lua heap by path (result.heapCensus; one long frame)')
+    p.add_argument('--udata-census', type=int, help='s into the drive: the userdata that die in the next 60 s, by kind (result.udataCensus)')
     p.add_argument('--late-arrival', action='store_true',
                    help='wait for the whole landing square before leaving the old place (no early arrival; A/B)')
     p.add_argument('--gc-cycle', help='the collector step of the landing changes every 2 s among these (10,1,400,-10,100)')
     p.add_argument('--walkers', type=int, help='after landing: this many pedestrians (walkers.lua)')
     p.add_argument('--pool', type=int, help='tile workers: near tiles are built in this many vehicle VMs (workers.lua; the mod uses 6; 0: none)')
     p.add_argument('--no-far-turn', action='store_true', help="far tiles' shapes through the spawn queue alone, without their own turn (A/B)")
+    p.add_argument('--no-bundle', action='store_true', help="one shape file a frame while driving, no bundles (world.lua LIMIT.bundles, A/B)")
+    p.add_argument('--no-dynamic', action='store_true', help="tile shapes as static TSStatics, not 'dynamic' (world.lua LIMIT.dynamicShapes, A/B)")
+    p.add_argument('--lang', choices=sorted(GAME_LANG), default='en',
+                   help="the test profile's language, the game's UI and EarthNG's (English: the user's rule of 30.11.2026)")
+    p.add_argument('--turf-warm', action='store_true',
+                   help="make the grass's terrain block before the landing (turf.lua M.warm): its textures are built then")
+    p.add_argument('--ground-block', action='store_true',
+                   help="the land on the engine's terrain block (turf.lua M.GROUND, the prototype of 29.11); use with --near-m 250")
     p.add_argument('--no-pool', action='store_true', help='no tile workers: every tile is built on the game thread, as before (A/B)')
     p.add_argument('--no-park', action='store_true', help="a worker builds a tile to its end, its grass at once, as until 24.11 (A/B)")
+    p.add_argument('--workers', help='JSON of workers.lua fields for an A/B, e.g. \'{"ADAPT": {"on": false}}\'')
+    p.add_argument('--collision', help='JSON of collision.lua fields for an A/B, e.g. \'{"KEEP_RING": 2}\'')
     p.add_argument('--slices', help="the workers' ms a frame by need (far ring only, near owed, road due): 2,4,6 in the mod (A/B)")
     p.add_argument('--boost', help="the workers' longer slice before a long step at any speed: the share of the step and "
                    "its cap in ms, 0.7,24 (the mod: by the car's speed, none under 54 km/h; A/B)")
@@ -156,6 +181,12 @@ def main():
     p.add_argument('--rain', type=int, help="after landing: the game's own rain (core_environment numOfDrops)")
     p.add_argument('--mod', action='append', default=[], type=Path, help='another mod ZIP for the test profile (e.g. Agent Traffic)')
     p.add_argument('--stream-cache', type=Path, help='copy an earlier e2r_stream folder in (warm tiles)')
+    p.add_argument('--shader-cache', type=Path,
+                   help="copy an earlier temp/shaders folder in: a player's game has its shaders compiled, a new profile compiles each at its first draw")
+    p.add_argument('--forest-kinds', type=Path, action='append', default=[],
+                   help="the Forest kinds and shape materials a player's profile has met (world.lua forestWarm, "
+                        "matWarmShape): an e2r_world/forest_kinds.json, or an earlier run's report.json (its metKinds "
+                        "and metMats); repeatable, merged")
     p.add_argument('--hop', action='append', default=[], metavar='LAT,LON[,STAGE]',
                    help='after landing, teleport here (from driving, or STAGE spawning/warmup mid-descent); repeatable')
     a = p.parse_args()
@@ -209,10 +240,21 @@ def main():
         'GraphicFullscreen': a.display == 'Fullscreen', 'GraphicOverallQuality': a.graphics,
         **({} if a.sound else {'AudioMasterVol': 0}), 'fpsLimitBackgroundEnabled': False, 'onlineFeatures': 'disable', 'telemetry': 'disable', 'PostFXMotionBlurEnabled': False,
         # the first-run "Input Changes" page pauses the simulation (fast-game-02 never moved under it)
-        'showedInputLayoutPopupV37': True}), encoding='utf8')
+        'showedInputLayoutPopupV37': True,
+        # the game's own UI: a new profile takes the OS language otherwise (ru-RU on this machine)
+        'userLanguage': GAME_LANG[a.lang]}), encoding='utf8')
+    # EarthNG's UI language, whatever the planet was built with (world.lua loadLang)
+    (profile / 'settings/earthng.json').write_text(json.dumps({'lang': a.lang}), encoding='utf8')
+    if a.renderer:
+        (profile / 'settings/game-settings.json').write_text(json.dumps({'$pref': {'Video': {'displayDevice': a.renderer}}}),
+                                                            encoding='utf8')
     test = {'lat': a.lat, 'lon': a.lon, 'driveSeconds': a.drive_seconds, 'skipMap': True, 'minDistance': a.min_distance}
     if a.quality is not None:
         test['quality'] = a.quality
+    if a.near_m:
+        test['nearM'] = a.near_m
+    if a.far_m:
+        test['farM'] = a.far_m
     if a.mode:
         test['mode'] = a.mode
     if a.prop_spacing is not None:
@@ -236,6 +278,8 @@ def main():
         if not native_route:
             p.error('--replay requires a native geo route')
         test['replay'] = True
+        if a.replay_eye:
+            test['replayEye'] = a.replay_eye
     if a.packs:
         test['packs'] = True
     if a.pack:
@@ -275,6 +319,10 @@ def main():
         test['floraAll'] = True
     if a.no_pace:
         test['pace'] = False
+    if a.pace_quiet is not None:
+        test['paceQuiet'] = a.pace_quiet
+        if a.burst_ms:
+            test['burstMs'] = a.burst_ms
     if a.lights is not None:
         test['lights'] = a.lights
     if a.flight:
@@ -291,6 +339,12 @@ def main():
         test['flowReal'] = a.flow_real
     if a.sample:
         test['sample'] = True
+    if a.sample_drive:
+        test['sampleDrive'] = True
+    if a.heap_census:
+        test['heapCensus'] = a.heap_census
+    if a.udata_census:
+        test['udataCensus'] = a.udata_census
     if a.late_arrival:
         test['lateArrival'] = True
     if a.gc_cycle:
@@ -303,6 +357,14 @@ def main():
         test['batches'] = False
     if a.no_far_turn:
         test['farTurn'] = False
+    if a.no_bundle:
+        test['bundle'] = False
+    if a.no_dynamic:
+        test['dynamic'] = False
+    if a.ground_block:
+        test['groundBlock'] = True
+    if a.turf_warm:
+        test['turfWarm'] = True
     if a.no_park:
         test['park'] = False
     if a.no_boost:
@@ -311,12 +373,18 @@ def main():
         test['slices'] = [float(v) for v in a.slices.split(',')]
     if a.boost:
         test['boostBy'] = [float(v) for v in a.boost.split(',')]
+    if a.workers:
+        test['workers'] = json.loads(a.workers)
+    if a.collision:
+        test['collision'] = json.loads(a.collision)
     if a.no_shell:
         test['shell'] = False
     if a.no_pool:
         test['pool'] = 0
     elif a.pool is not None:
         test['pool'] = a.pool
+    if a.parked is not None:
+        test['parked'] = a.parked
     if a.traffic is not None:
         test['traffic'] = a.traffic
         test['trafficKind'] = a.traffic_kind
@@ -330,6 +398,35 @@ def main():
         a.timeout = 10**9
     if a.stream_cache:
         shutil.copytree(a.stream_cache, profile / 'e2r_stream')
+    if a.shader_cache:
+        shutil.copytree(a.shader_cache, profile / 'temp' / 'shaders', dirs_exist_ok=True)
+    if a.forest_kinds:
+        # (and the tile shapes' materials it has met, mats: world.lua matWarmShape)
+        kinds, mats = {}, {}
+        for source in a.forest_kinds:
+            data = json.loads(source.read_text(encoding='utf8'))
+            if 'kinds' in data:
+                for name, n in data['kinds'].items():
+                    kinds[name] = kinds.get(name, 0) + n
+                for name, n in (data.get('mats') or {}).items():
+                    mats[name] = mats.get(name, 0) + n
+            else:
+                game = data.get('game') or data
+                for name in game.get('metKinds') or []:
+                    kinds[name] = kinds.get(name, 0) + 1
+                for name in game.get('metMats') or []:
+                    mats[name] = mats.get(name, 0) + 1
+        forest_kinds = json.dumps({'kinds': kinds, 'mats': mats})
+    else:
+        forest_kinds = None
+
+    def write_forest_kinds():
+        # (the game's first start in a new profile moves it to a backup like any unknown file: put
+        # back until the landing, which reads it when the descent begins)
+        path = profile / 'e2r_world' / 'forest_kinds.json'
+        if forest_kinds and not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(forest_kinds, encoding='utf8')
     if a.native:
         test['skipMap'] = True  # native picker has an offline vector map instead of downloaded textures
 
@@ -339,10 +436,12 @@ def main():
         (profile / 'e2r-world-test.json').write_text(json.dumps(dict(test, stamp=int(time.time()))), encoding='utf8')
 
     write_test()
+    write_forest_kinds()
     EXE = game_exe()
     started = time.perf_counter()
     game = subprocess.Popen([str(EXE), '-userpath', str(user), '-level', build_mod.LEVEL, '-nosteam']
-                            + (['-enablemcp'] if a.mcp else []), cwd=str(EXE.parent))
+                            + (['-enablemcp'] if a.mcp else [])
+                            + (['-gfx', 'vk'] if a.renderer == 'Vulkan' else []), cwd=str(EXE.parent))
     peak = 0
     recorder = Recorder(out, a.record_fps) if a.record else None
     try:
@@ -365,6 +464,8 @@ def main():
             else:
                 finished = None
             # the game's first start in a new profile removes unknown files; keep putting it back
+            if not progress.get('landedAt'):
+                write_forest_kinds()
             if not test_file.exists() and not res_path.exists():
                 write_test()
                 if a.route and not (profile / 'e2r-route.json').exists():

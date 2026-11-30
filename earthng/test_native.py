@@ -1121,6 +1121,35 @@ class NativeV2Tests(NativeTests.__base__):
         self.assertGreater(far, 0)
         self.assertGreater(horizon, 0)
 
+    def test_the_predicted_path_is_a_corridor_and_its_side_tiles_are_not_urgent(self):
+        # 1.12: the tiles within PATH.side m of the path are near too (the block beside the street),
+        # PATH.sideCost m of road later than the path's own, and none of them makes a road urgent
+        _, mod, cv = self.make(fixture(12))
+        lat, lon = geographic(2750, 5250)
+        mod.land(cv(dict(seq=12, lat=lat, lon=lon)))
+        self.assertEqual(self.pump(mod).state, 'ready')
+        # 30 m/s east along y = 5400: 100 m under row 11, 400 m over row 9
+        path = []
+        for k in range(0, 31):
+            path += [2750 + 50 * k, 5400, 50 * k]
+        mod.pose(cv(dict(x=2750, y=5400, vx=30, vy=0, state='driving', path=path)))
+        mod.update(.016, 2)
+        wanted = mod.status().stream.wanted
+        # (the corridor reaches ahead as it does aside: 7_10 is within 230 m of the point 550 m on)
+        self.assertAlmostEqual(wanted['7_10'], (550 + 120) / 30)
+        self.assertAlmostEqual(wanted['7_11'], (550 + 120) / 30)     # the tile beside it, the same
+        self.assertGreaterEqual(wanted['7_9'], 1_000_000)            # 400 m to the other side: far ground
+        self.assertAlmostEqual(wanted['6_11'], (50 + 120) / 30)
+        # 6_11 is due within the urgent 6 s... were it the path's own: beside the way it hurries nobody
+        # (1: near tiles are waiting; 3 would be a road due within the urgent seconds)
+        self.assertEqual(mod.poolNeed(), 1)
+        # and the same tile missing on the path itself is urgent (a pose 100 m short of an unbuilt tile)
+        mod.pose(cv(dict(x=3400, y=5250, vx=30, vy=0, state='driving',
+                         path=[3400, 5250, 0, 3600, 5250, 200, 4100, 5250, 700])))
+        mod.update(.016, 2)
+        self.assertLess(mod.status().stream.wanted['7_10'], 6)
+        self.assertEqual(mod.poolNeed(), 3)
+
     def test_at_speed_the_road_ahead_comes_before_the_tiles_beside(self):
         _, mod, cv = self.make(fixture(12))
         lat, lon = geographic(2750, 5250)
@@ -1146,13 +1175,14 @@ class NativeV2Tests(NativeTests.__base__):
         near = {k for k, p in wanted.items() if p is not None and p < 1_000_000}
         self.assertIn('10_10', near)
         self.assertNotIn('11_10', near)
-        # the ground the car drives towards goes before the ground beside it (a car further on,
-        # where no tile beside it stands yet: 7_11 is 150 m ahead of it and 500 m to the side)
+        # a car further on, where no tile beside it stands yet: 7_11's edge is 250 m to its side,
+        # inside a fast car's bubble (PATH.bubbleFast, 260 m since 1.12: the tile beside the street
+        # is what the driver looks at; it was far ground, asked for as near at 100 m)
         mod.pose(cv(dict(x=3600, y=5250, vx=100, vy=0, state='driving')))
         mod.update(.016, 2)
         wanted = mod.status().stream.wanted
-        self.assertGreaterEqual(wanted['7_11'], 1_000_000)
-        self.assertLess(wanted['11_11'], wanted['7_11'])
+        self.assertAlmostEqual(wanted['7_11'], 2.5)
+        self.assertGreaterEqual(wanted['8_11'], 1_000_000)
         # standing still it is the distance again, the same all round
         mod.pose(cv(dict(x=2750, y=5250, vx=0, vy=0, state='driving')))
         mod.update(.016, 2)
@@ -1183,6 +1213,31 @@ class NativeV2Tests(NativeTests.__base__):
             dist = ((cx - 2750) ** 2 + (cy - 5250) ** 2) ** .5
             if along < 0 and dist > 200 + 55 * 3.5 + 250:
                 self.fail(f'behind tile {key} still wanted at priority {wanted[key]}')
+
+    def test_a_tile_left_behind_at_speed_stays_unwanted_when_the_car_slows(self):
+        # a town drive crossing 15 m/s: the tiles left behind going up were asked for again going down
+        # (out/perf p43: 75 of 139 near tiles built twice); now they wait until the car comes back
+        lat, lon = geographic(2750, 5250)
+
+        def drive(steps, seq):
+            _, mod, cv = self.make(fixture(12))
+            mod.land(cv(dict(seq=seq, lat=lat, lon=lon)))
+            self.assertEqual(self.pump(mod).state, 'ready')
+            out = []
+            for x, vx in steps:
+                # (the plan is made again every 100 m: native.lua pose)
+                mod.pose(cv(dict(x=x, y=5250, vx=vx, vy=0, state='driving')))
+                mod.update(.016, 2)
+                out.append(dict(mod.status().stream.wanted.items()))
+            return out
+        # west at 20 m/s: 6_10 (its centre 500 m behind) is past keepBack; slowing down 110 m on, the
+        # slow bubble would take it again, and it stays out; turned round, it lies ahead and comes
+        fast, slow, back = drive(((2750, -20), (2640, -8), (2540, 8)), 16)
+        self.assertNotIn('6_10', fast)
+        self.assertNotIn('6_10', slow)
+        self.assertIn('6_10', back)
+        # (a car that never went fast there wants it)
+        self.assertIn('6_10', drive(((2640, -8),), 17)[0])
 
     def test_tile_under_the_car_stays_near_after_its_centre_is_behind(self):
         # past mid-tile the centre is rearward; dropping that tile unloaded the road under the car

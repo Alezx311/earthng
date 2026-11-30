@@ -52,7 +52,7 @@ class ForestQueueTests(unittest.TestCase):
           hptimer=function() return {stop=function() return 0 end} end
           vec3=function(x,y,z) return {x=x,y=y,z=z} end
           Box3F=function() return {} end
-          MatrixF=function() return {setFromEuler=function() end,setPosition=function() end} end
+          MatrixF=function() return {setFromEuler=function() end,setPosition=function(self,p) self.x=p.x end} end
           function findUp(fn, target, seen)
             seen=seen or {}; if seen[fn] then return end; seen[fn]=true
             local children={}
@@ -63,14 +63,18 @@ class ForestQueueTests(unittest.TestCase):
             end
             for _,child in ipairs(children) do local v=findUp(child,target,seen);if v then return v end end
           end
-          items={}; removed={}; created=0
+          items={}; removed={}; created=0; keepers=0
           kind={getName=function() return 'bench' end}
           data={getItemsBox=function() return items end,
             removeItem=function(_,item)
               assert(not removed[item.key], 'duplicate engine removal')
               removed[item.key]=true
             end,
-            createNewItem=function() created=created+1;return {} end}
+            -- (a kind's keeper crown stands far off the map: counted apart)
+            createNewItem=function(_,_,m)
+              if m and m.x and m.x>=1e6 then keepers=keepers+1 else created=created+1 end
+              return {}
+            end}
           forest={getID=function() return 1 end,getData=function() return data end}
           scenetree={findObject=function(name) if name=='e2rForest' then return forest end;return kind end,
             findObjectById=function() return forest end}
@@ -140,6 +144,9 @@ class ForestQueueTests(unittest.TestCase):
         self.world()
         self.lua.execute('''
           local birch='/art/shapes/trees/birch/birch_a.dae'
+          -- a species is one kind until it is common (each spelling is a load the engine pays)
+          assert(world.variantShape(birch,1010,10)==birch, 'a rare species is not split')
+          S.forestSeen={[birch]=1e6, ['/art/shapes/trees/oak/oak_a.dae']=1e6}
           assert(world.variantShape(birch,10,10)==birch)
           assert(world.variantShape(birch,1010,10)=='/art/shapes/trees/birch/./birch_a.dae')
           assert(world.variantShape(birch,3010,10)==birch, 'residues repeat every three cells')
@@ -147,8 +154,9 @@ class ForestQueueTests(unittest.TestCase):
           -- west and south of the origin too: cell -1 is residue 2, so 2 + 3 * 2 spellings
           assert(world.variantShape(birch,-990,-990)=='/art/shapes/trees/birch/'..string.rep('./',8)..'birch_a.dae')
           local queue=findUp(retire,'forestQueue')
+          -- (kinds with crowns standing: a kind with none goes alone, below)
           for v=0,2 do
-            local q=queue(world.variantShape(birch,v*1000+10,10)); q.since=1+v
+            local q=queue(world.variantShape(birch,v*1000+10,10)); q.since=1+v; q.live=1
             for i=1,10 do fifo.push(q.adds,{{shape=birch,pos={v*1000+10,10,0}},{},0}) end
           end
           commit()
@@ -165,6 +173,50 @@ class ForestQueueTests(unittest.TestCase):
           fifo.push(bench.adds,{{shape='bench.dae',pos={0,0,0}},{},0})
           S.now=14; commit()
           assert(created==32 and fifo.size(small.adds)==1)
+          -- a kind with no crown standing (its first ones cost the engine 30-100 ms) goes alone,
+          -- and joins no commit either
+          local oak='/art/shapes/trees/oak/oak_a.dae'
+          local coldA, coldB = queue(oak), queue(world.variantShape(oak,1010,10))
+          coldA.since, coldB.since = 0, 0
+          fifo.push(coldA.adds,{{shape=oak,pos={10,10,0}},{},0})
+          fifo.push(coldB.adds,{{shape=oak,pos={1010,10,0}},{},0})
+          S.now=16; commit()
+          assert(created==33 and fifo.size(coldA.adds)+fifo.size(coldB.adds)==1, 'cold kinds alone: '..created)
+          local warm=queue(world.variantShape(birch,2010,10)); warm.live=5; warm.since=-1
+          fifo.push(warm.adds,{{shape=birch,pos={2010,10,0}},{},0})
+          S.now=18; commit()
+          assert(created==34 and fifo.size(coldA.adds)+fifo.size(coldB.adds)==1,
+            'a warm kind does not take a cold one along: '..created)
+          -- one keeper a tree kind in its first commit (three birch spellings, the big one, the oak),
+          -- none for a solid prop
+          assert(keepers==5, 'keepers: '..keepers)
+        ''')
+
+    def test_a_kind_with_a_keeper_stays_warm_when_its_crowns_go(self):
+        """A kind emptied by the tiles behind the car keeps one crown far off, and is warm."""
+        self.world()
+        self.lua.execute('''
+          local oak, birch = '/art/shapes/trees/oak/oak_a.dae', '/art/shapes/trees/birch/birch_a.dae'
+          local queue=findUp(retire,'forestQueue')
+          local a=queue(oak); a.since=0
+          fifo.push(a.adds,{{shape=oak,pos={10,10,0}},{},0})
+          commit()
+          assert(created==1 and keepers==1 and a.keep and a.live==1)
+          -- its crown goes with its tile: the kind is empty but for the keeper
+          shapes.bench=oak; items={item(1,10,10)}
+          retire({forestId=1,i=0,j=0}); S.now=12; commit()
+          assert(a.live==0 and removed[1])
+          -- crowns again, with a warm kind: one commit takes both, and no second keeper
+          local b=queue(birch); b.live=3; b.keep=true; b.since=1; b.at=-10
+          fifo.push(b.adds,{{shape=birch,pos={20,10,0}},{},0})
+          fifo.push(a.adds,{{shape=oak,pos={10,10,0}},{},0}); a.since=2
+          S.now=14; commit()
+          assert(created==3 and keepers==1, 'warm with a keeper: '..created..' '..keepers)
+          -- a solid prop kind gets no keeper
+          local bench=queue('bench.dae#solid'); bench.since=0
+          fifo.push(bench.adds,{{shape='bench.dae',pos={0,0,0}},{},0})
+          S.now=16; commit()
+          assert(created==4 and keepers==1 and not bench.keep)
         ''')
 
 

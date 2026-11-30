@@ -81,9 +81,38 @@ class KnockTest(unittest.TestCase):
           local sign = knock.kindOf("/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_stop.dae")
           local caps = knock.kindOf("/art/shapes/garage_and_dealership/Clutter/italy_clutter_metal_bin.DAE")
           return a.class, b.class, c == nil, sign.class, caps ~= nil,
-            knock.kindOf("/levels/east_coast_usa/art/shapes/clutter/clutter_city_bollard_concrete.dae") == nil
+            knock.kindOf("/levels/east_coast_usa/art/shapes/clutter/clutter_city_bollard_concrete.dae").class
         ''')
-        self.assertEqual(r, ('light', 'heavy', True, 'light', True, True))
+        self.assertEqual(r, ('light', 'heavy', True, 'light', True, 'heavy'))
+
+    def test_small_trees_give_way_and_tall_ones_stand(self):
+        # 1.12: everything but the buildings is knocked down; a tree by its height, to TREE_MAX m
+        r = self.run_lua('''
+          local oak = "/levels/east_coast_usa/art/shapes/trees/trees_oak/tree_oak_sml_a.dae"
+          local big = "/levels/east_coast_usa/art/shapes/trees/trees_oak/tree_oak_large_a.dae"
+          local flora = "/art/shapes/earthng/flora/hazel/hazel_a.cdae"
+          local street = knock.specOf({shape = oak, scale = .65, prop = true})
+          local young = knock.specOf({shape = flora, scale = .8, small = 3.2})
+          return street ~= nil and street.tree, street.hz * .65 * 2, knock.specOf({shape = oak, scale = 1}) == nil,
+            knock.specOf({shape = big, scale = .65}) == nil, young.hz * .8 * 2, knock.specOf({shape = flora, scale = 1}) == nil,
+            knock.specOf({shape = flora, scale = 1, small = 12}) == nil,
+            knock.specOf({shape = "/levels/x/art/shapes/trees/a/tree_beech_bush_b.dae", scale = .6}).class
+        ''')
+        self.assertEqual(r[0], True)
+        self.assertAlmostEqual(r[1], 5.85, delta=.3)    # the street oak stands ~6 m
+        self.assertEqual(r[2:4], (True, True))          # at full size it is 9 m: solid; a large oak too
+        self.assertAlmostEqual(r[4], 3.2, delta=.3)
+        self.assertEqual(r[5:], (True, True, 'heavy'))
+
+    def test_a_small_tree_registers_with_its_own_spec(self):
+        r = self.run_lua('''
+          local K = knock.new{}
+          local shape = "/art/shapes/earthng/flora/hazel/hazel_a.cdae"
+          local none = knock.register(K, {}, shape, 0, 0, 0, 0, 1, 1)
+          local id = knock.register(K, {}, shape, 0, 0, 0, 0, 1, .8, knock.specOf({shape = shape, scale = .8, small = 3.2}))
+          return none == nil, id ~= nil, K.SPEC[id].tree
+        ''')
+        self.assertEqual(r, (True, True, True))
 
     def test_every_kind_complete(self):
         bad = self.run_lua('''

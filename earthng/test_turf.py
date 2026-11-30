@@ -132,6 +132,72 @@ class TurfTests(unittest.TestCase):
         self.turf.remove(b)
         self.assertIsNone(self.gather(0, 0))
 
+    def test_new_lawn_at_the_same_place_is_a_patch_of_the_samples_that_changed(self):
+        run = self.lua.eval('''function(turf, add)
+          local tile = {}
+          turf.take(tile, add(80, 80, 10.0))
+          local h0, l0, base, range = turf.gather(0, 0)
+          local keep = {base = base, range = range}
+          -- a second patch 600 m away: the block keeps its scale, and only its samples differ
+          turf.take(tile, add(600, 600, 12.0))
+          local h1, l1, b1, r1, squares, kept = turf.gather(0, 0, nil, keep)
+          local chunks, n = turf.diff(h0, l0, h1, l1)
+          local N, C = turf.N, turf.PATCH_CHUNK
+          local inside = true
+          for _, c in ipairs(chunks) do
+            for _, k in ipairs(c[5]) do
+              local x, y = k % N, math.floor(k / N)
+              if x < c[1] or x > c[3] or y < c[2] or y > c[4] then inside = false end
+            end
+          end
+          -- lawn far over the block's top: written whole again
+          turf.take(tile, add(300, 300, base + range + 50))
+          local _, _, b2, r2, _, kept2 = turf.gather(0, 0, nil, keep)
+          turf.PATCH_MAX = 3
+          local none, many = turf.diff(h0, l0, h1, l1)
+          return {kept = kept, same = b1 == base and r1 == range, chunks = #chunks, n = n, inside = inside,
+            first = chunks[1][1] .. ',' .. chunks[1][2], kept2 = kept2, grew = r2 > range, none = none == nil, many = many}
+        end''')
+        add = self.lua.eval('''function(x, y, z) return {x = x, y = y, samples = {0, z, 0, 0}} end''')
+        out = run(self.turf, add)
+        self.assertTrue(out.kept)
+        self.assertTrue(out.same)
+        # one square: its four corner heights and its layer, all in the chunk at (300, 300)
+        self.assertEqual(out.n, 4)
+        self.assertEqual(out.chunks, 1)
+        self.assertEqual(out.first, '288,288')
+        self.assertTrue(out.inside)
+        self.assertFalse(out.kept2)
+        self.assertTrue(out.grew)
+        self.assertTrue(out.none)
+        self.assertEqual(out.many, 4)
+
+    def test_a_move_regrows_only_the_chunks_near_the_car_whose_lawn_changed(self):
+        run = self.lua.eval('''function(turf, add)
+          local tile = {}
+          turf.take(tile, add(480, 480, 10.0))
+          local h0, l0, base0, range0 = turf.gather(0, 0)
+          local old = {x0 = 0, y0 = 0, heights = h0, layers = l0, base = base0, range = range0}
+          -- new lawn lower down (the moved block's base falls with it) near the car, and far off
+          turf.take(tile, add(520, 520, 5.0))
+          turf.take(tile, add(900, 100, 10.0))
+          local h1, l1, base1, range1 = turf.gather(64, 0)
+          local chunks, n = turf.moveDiff(old, 64, 0, h1, l1, base1, range1, 500, 500, 120)
+          -- the same block again, nothing changed
+          local _, none = turf.moveDiff({x0 = 64, y0 = 0, heights = h1, layers = l1, base = base1, range = range1},
+            64, 0, h1, l1, base1, range1, 500, 500, 120)
+          return {n = n, first = chunks[1] and table.concat({chunks[1][1], chunks[1][2], chunks[1][3], chunks[1][4]}, ','),
+            moved = base1 ~= base0, none = none}
+        end''')
+        add = self.lua.eval('''function(x, y, z) return {x = x, y = y, samples = {0, z, 0, 0}} end''')
+        out = run(self.turf, add)
+        # the old lawn stands where it stood although the base moved: only the new square's chunk
+        self.assertTrue(out.moved)
+        self.assertEqual(out.n, 1)
+        c = self.turf.PATCH_CHUNK
+        self.assertEqual(out.first, f'224,256,{224 + c},{256 + c}')
+        self.assertEqual(out.none, 0)
+
     def test_the_terrain_file_is_the_games_format(self):
         tile = self.lua.table()
         self.turf.take(tile, self.patch(8, 16, [(0, 50.0, 0, 0)]))

@@ -88,15 +88,67 @@ M.KINDS = {
   ['s_wood_crate_closed.dae'] = {class = H, mass = 80, r = 1.5, hx = .79, hy = 1.5, hz = .5, e = 0.1, lift = .06, spin = 0.22, keep = .6},
   ['italy_clutter_dumpster.dae'] = {class = H, mass = 110, r = .8, hx = .78, hy = .41, hz = .6, e = 0.1, lift = .05, spin = 0.22, keep = .6},
   ['lamp1.dae'] = {class = H, mass = 140, r = .25, hx = .2, hy = .2, hz = 4, e = 0.1, lift = .03, spin = 0.18, keep = .6},
+  -- (1.12, the user: everything but the buildings is to give way) what stood solid until then
+  ['clutter_city_bollard_concrete.dae'] = {class = H, mass = 180, r = .39, hx = .38, hy = .38, hz = .45, e = 0.05, lift = .03, spin = 0.15, keep = .35},
+  ['ind_dumpster_full.dae'] = {class = H, mass = 380, r = 1.5, hx = 1.5, hy = .82, hz = .7, e = 0.05, lift = .02, spin = 0.1, keep = .3},
+  ['ind_dumpster_empty.dae'] = {class = H, mass = 220, r = 1.5, hx = 1.5, hy = .82, hz = .7, e = 0.08, lift = .03, spin = 0.14, keep = .4},
+  ['electric_pole_wood_old_01.dae'] = {class = H, mass = 280, r = .2, hx = .2, hy = .2, hz = 4.5, e = 0.05, lift = .02, spin = 0.12, keep = .4},
+  ['cypress_hedge_3m.dae'] = {class = H, mass = 70, r = .9, hx = 1.5, hy = .45, hz = 1.5, e = 0.05, lift = .04, spin = 0.15, keep = .5},
 }
+-- A small tree or a shrub gives way too: its trunk snaps and it goes over as one piece. Up to
+-- TREE_MAX m of height (a taller one stands as it did). The spec is the model's, by its own height
+-- (an item's scale multiplies the box as it does a prop's): a thin tall box that tips onto its side.
+M.TREE_MAX, M.TREE_MIN = 7, 1.2
+local treeSpecs = {}
+function M.treeSpec(height)
+  local h = max(1, floor(height * 2 + .5) / 2)
+  local s = treeSpecs[h]
+  if not s then
+    s = {class = H, mass = 2.5 * h * h, r = .22, hx = .25, hy = .25, hz = h / 2, e = 0.05, lift = .04, spin = 0.12,
+      keep = .5, tree = true}
+    treeSpecs[h] = s
+  end
+  return s
+end
+-- the height in m a stock plant's name stands for at scale 1 (the flora pack's items carry their own)
+function M.plantHeight(shape)
+  local base = shape:match('([^/]+)$')
+  base = base and base:lower()
+  if not base then return nil end
+  if base:find('bush', 1, true) or base:find('hedge', 1, true) or base:find('shrub', 1, true) then return 3 end
+  if base:find('_sml', 1, true) or base:find('_small', 1, true) or base:find('small_', 1, true) then return 9 end
+  return nil
+end
+-- The spec of an item of a manifest (a table with shape, scale and, a plant of the flora, small =
+-- its height in m), or nil: a prop of the table, a small tree, a shrub.
+function M.specOf(it)
+  local shape = it.shape
+  local k = M.kindOf(shape)
+  if k then return k end
+  if type(shape) ~= 'string' then return nil end
+  local scale = type(it.scale) == 'number' and it.scale > 0 and it.scale or 1
+  local h = type(it.small) == 'number' and it.small or nil
+  if not h and (shape:find('/trees/', 1, true) or shape:find('/earthng/flora/', 1, true)) then
+    local nominal = M.plantHeight(shape)
+    h = nominal and nominal * scale
+  end
+  if h and h >= M.TREE_MIN and h <= M.TREE_MAX then return M.treeSpec(h / scale) end
+  return nil
+end
+do
+  -- the sections of what was mesh until 1.12 (breakaway.lua: guard rails)
+  local ok, module = pcall(require, 'ge/extensions/e2r/breakaway')
+  if ok and type(module) == 'table' and type(module.KINDS) == 'table' then
+    for name, spec in pairs(module.KINDS) do M.KINDS[name] = spec end
+  end
+end
 -- shapes known by the start of their name (the Italy traffic sign set: a post with a plate)
 M.PREFIXES = {
   {'italy_traf_sign_', {class = L, mass = 22, r = .2, hx = .3, hy = .1, hz = 1.3, e = 0.1, lift = .15, spin = .3}},
 }
--- What is solid on purpose, for the report and the doc (not used by the step): trees, poles,
--- concrete bollards, dumpsters, bus stops, and every shape not named above.
-M.SOLID = {'trees', 'electric_pole_wood_old_01.dae', 'clutter_city_bollard_concrete.dae', 'ind_dumpster_full.dae',
-  'ind_dumpster_empty.dae', 's_busstop_jri.dae'}
+-- What is solid on purpose, for the report and the doc (not used by the step): the trees over
+-- TREE_MAX m and every prop shape not named above.
+M.SOLID = {'trees over 7 m'}
 
 -- The paths the generator places these shapes at, for world.lua's load-time warm-up: a shape's first
 -- TSStatic costs ~10 ms to create and ~26 ms in the next frame (p24b); later ones ~11 us and nothing.
@@ -202,8 +254,9 @@ end
 
 -- One prop of a tile: shape path, position, yaw quaternion parts (qz, qw), scale. Returns its id or
 -- nil (a solid shape).
-function M.register(K, tileKey, shape, x, y, z, qz, qw, scale)
-  local spec = M.kindOf(shape)
+function M.register(K, tileKey, shape, x, y, z, qz, qw, scale, spec)
+  -- (spec: the item's own, M.specOf: a small tree's is by its height, not by its shape's name)
+  spec = spec or M.kindOf(shape)
   if not spec then return nil end
   local id
   if K.nfree > 0 then

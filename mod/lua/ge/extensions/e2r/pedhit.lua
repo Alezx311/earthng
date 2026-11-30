@@ -31,6 +31,11 @@ local M = {}
 M.SIZE = 24             -- bodies in the pool (was 6: crowds left most walkers without a hit)
 M.LEAD = .12            -- s before touch: keep the animated walker standing until the car is close
 local MISS_T = .9       -- s a placed body waits for the hit (a statue on a slope tips over in ~1 s)
+-- s a new body runs switched on, where it was spawned, before it is parked idle: a body's first
+-- setActive(1) costs 15-27 ms of PhysicsAndVLUA two frames later, the next ones ~nothing (out/perf
+-- probe-p50 p_pedplace: 4 pool bodies x 3 rounds). The pool grows only at a stop (world.lua
+-- bodySpawnV), so that first time is paid there and not at the hit.
+local WARM_T = .3
 local FREE_R = 120      -- m from the player beyond which a lying body goes back to the pool
 local RESET_T = .35     -- s for a reset (the vehicle's own Lua) before the body is parked again
 local MIN_SPEED = .8    -- m/s: a vehicle slower than this hits nobody
@@ -46,6 +51,18 @@ local TRAIL_GROW = 1.22                          -- each mark this much further 
 local RECLAIM_R = 55    -- m: a 'down' body this far from the player may be recycled for a new hit
 local GHOST_LEAD = .04  -- s: no body available; wait until immediately before contact
 local POOL_T, POOL_V = 1.5, .6   -- s after the hit and m/s below which a body lies still: its pool of blood
+-- A body that rides on with the car that struck it (1.12, the user: the walkers still stick to the
+-- car; out/goal/g1-ped hit c: at 30 km/h the figure is scooped onto the bonnet and stays there while
+-- the car drives on). Once it has been inside the box of a hitter moving over CARRY_V m/s for
+-- CARRY_T s it is slid off to the nearer side: SHOVE_V m/s across the car and SHOVE_UP up, again
+-- every SHOVE_EVERY s while it still rides, SHOVE_MAX times at most. The hit itself still gives the
+-- body nothing by hand.
+local CARRY_T, CARRY_V = .45, 1.5
+local SHOVE_V, SHOVE_UP, SHOVE_EVERY, SHOVE_MAX = 4.5, 1.2, .5, 6
+-- A body the car pressed through the ground (hit a of the same session: 3.5 m under the square
+-- within a second, out of sight for good): more than SUNK m under the ground over it, it is put
+-- back onto that ground, LIFT_EVERY s apart at most.
+local SUNK, LIFT_EVERY = 1.2, 1
 
 function M.new(opts)
   opts = opts or {}
@@ -71,8 +88,25 @@ function M.prewarmOne(P, api, fx, fy)
   end
   local id = api.spawn(fx, fy, fig)
   if not id then return false end
-  P.pool[#P.pool + 1] = {id = id, state = 'idle', fig = fig}
+  local e = {id = id, state = 'idle', fig = fig}
+  -- switched on once now (WARM_T): no hit takes it until it is parked
+  if api.warm and api.warm(id) then e.state = 'warm' end
+  P.pool[#P.pool + 1] = e
   return true
+end
+
+-- new bodies switched on for their first time (prewarmOne) parked idle after WARM_T (also while the
+-- landing grows the pool, world.lua walkPoolWarm, before step runs)
+function M.settleWarm(P, api, now)
+  for _, e in ipairs(P.pool) do
+    if e.state == 'warm' then
+      if not e.at then e.at = now
+      elseif now - e.at > WARM_T then
+        api.park(e.id)
+        e.state, e.at = 'idle', nil
+      end
+    end
+  end
 end
 
 -- the whole pool at once (tests; the game prefers prewarmOne)
@@ -253,6 +287,30 @@ function M.step(P, walkers, W, hitters, now, api, px, py)
           e.tx, e.ty = bx, by
         end
       end
+      -- riding on the car: slid off it (CARRY_T)
+      local rider = bx and api.shove and touching(hitters, bx, by)
+      if rider and rider.vx * rider.vx + rider.vy * rider.vy > CARRY_V * CARRY_V then
+        e.carrySince = e.carrySince or now
+        if now - e.carrySince > CARRY_T and now - (e.shoveAt or -1e9) > SHOVE_EVERY and (e.shoves or 0) < SHOVE_MAX then
+          -- to the side it is already nearer to (left of the heading: (-fy, fx))
+          local left = -(bx - rider.x) * rider.fy + (by - rider.y) * rider.fx
+          local s = left >= 0 and 1 or -1
+          api.shove(e.id, -rider.fy * s * SHOVE_V, rider.fx * s * SHOVE_V, SHOVE_UP)
+          e.shoveAt, e.shoves = now, (e.shoves or 0) + 1
+          P.stats.shoved = (P.stats.shoved or 0) + 1
+        end
+      else
+        e.carrySince = nil
+      end
+      -- pressed through the ground: back onto it (SUNK)
+      if bx and bz and api.lift and api.groundUnder and now - (e.liftAt or -1e9) > LIFT_EVERY then
+        local g = api.groundUnder(bx, by, (e.z or bz) + 3)
+        if g and bz < g - SUNK then
+          api.lift(e.id, bx, by, g)
+          e.liftAt = now
+          P.stats.lifted = (P.stats.lifted or 0) + 1
+        end
+      end
       -- come to rest: a pool of blood under it, once
       -- (lying on the ground, not on a bonnet)
       if bx and not e.pooled and now - e.at > POOL_T and bvx * bvx + bvy * bvy < POOL_V * POOL_V
@@ -272,6 +330,7 @@ function M.step(P, walkers, W, hitters, now, api, px, py)
       e.state = 'idle'
     end
   end
+  M.settleWarm(P, api, now)
   -- the walkers about to be touched (nearest touch first so the pool goes to real hits)
   local pending, pn = P.pending, 0
   if not pending then pending = {}; P.pending = pending end
@@ -330,6 +389,7 @@ function M.step(P, walkers, W, hitters, now, api, px, py)
         walkers.take(W, w)
         api.place(e.id, sx, sy, walkers.standZ(w), w.hx, w.hy, row.speed, w, {vx = ivx, vy = ivy, vz = 0})
         e.state, e.at, e.walker, e.pooled, e.trail, e.tx = 'placed', now, w, nil, nil, nil
+        e.carrySince, e.shoveAt, e.shoves, e.liftAt = nil, nil, nil, nil
         e.vx, e.vy, e.nx, e.ny, e.z = ivx, ivy, nx, ny, walkers.standZ(w)
         e.hitter = {x = h.x, y = h.y, vx = h.vx, vy = h.vy, fx = h.fx, fy = h.fy, hl = h.hl, hw = h.hw,
           id = h.id, player = h.player, z = h.z}
@@ -500,6 +560,13 @@ function M.gameApi(looks)
     figOfBody[veh:getID()] = char and char.body and fig or nil
     return veh:getID()
   end
+  -- a new body's first switch-on (pedhit WARM_T), where it was spawned
+  function api.warm(id)
+    local obj = getObjectByID(id)
+    if not obj then return false end
+    obj:setActive(1)
+    return true
+  end
   function api.pose(id)
     local obj = getObjectByID(id)
     if not obj then return end
@@ -538,6 +605,19 @@ function M.gameApi(looks)
     under.x, under.y, under.z = x, y, z + .5
     local h = be:getSurfaceHeightBelow(under)
     if h and h > -1e6 then return h end
+  end
+  -- a velocity added to the whole body (one that rides on a car: M.step's CARRY_T)
+  function api.shove(id, vx, vy, vz)
+    local obj = getObjectByID(id)
+    if obj then obj:applyClusterVelocityScaleAdd(obj:getRefNodeId(), 1, vx, vy, vz) end
+  end
+  -- the body as it lies, put onto the ground at z (it was under it: M.step's SUNK)
+  function api.lift(id, x, y, z)
+    local obj = getObjectByID(id)
+    if not obj then return end
+    local q = quatFromDir(obj:getDirectionVector(), obj:getDirectionVectorUp())
+    obj:setPositionRotation(x, y, z + .45, q.x, q.y, q.z, q.w)
+    obj:applyClusterVelocityScaleAdd(obj:getRefNodeId(), 0, 0, 0, 0)
   end
   -- back to its standing shape (the vehicle's Lua does it in a frame or two)
   function api.reset(id)

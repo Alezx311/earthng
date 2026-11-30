@@ -80,48 +80,49 @@ class TurfLayersTest(unittest.TestCase):
             answers.append(bool(self.turf.motion(self.point(x, 0), t)))
         return answers, x, t
 
-    def test_the_layers_fill_up_under_fifty_kilometres_an_hour(self):
+    def test_the_full_layers_are_a_standing_cars(self):
+        # 1.12 (the user: the grass is drawn again all the time): they came under 50 km/h and went
+        # over 60, so a town's pace made and dropped them at every touch of the pedal
         still = self.turf.STILL
-        self.assertAlmostEqual(still.slow * 3.6, 50, delta=.1)
-        self.assertGreater(still.fast, still.slow)
-        # at 90 km/h: what a fast car reads
-        answers, x, t = self.drive(0, 0, 25, 2)
+        self.assertLess(still.slow, 1)
+        # a town's 40 km/h, a crawl: what a moving car reads, however long
+        for speed in (25, 11, 3):
+            answers, x, t = self.drive(0, 0, speed, 4)
+            self.assertFalse(any(answers), speed)
+        # standing: full after STILL.after seconds, not at once
+        answers, x, t = self.drive(x, t, 0, 1)
         self.assertFalse(any(answers))
-        # down to 40 km/h: full after STILL.after seconds, not at once
-        answers, x, t = self.drive(x, t, 11, 1)
-        self.assertFalse(any(answers))
-        answers, x, t = self.drive(x, t, 11, 1)
+        answers, x, t = self.drive(x, t, 0, 1)
         self.assertTrue(answers[-1])
-        # standing, crawling and a town's 50 keep them
-        for speed in (0, 1.5, 13.5):
-            answers, x, t = self.drive(x, t, speed, 2)
-            self.assertTrue(all(answers), speed)
 
-    def test_the_layers_go_only_after_a_while_above_sixty(self):
-        answers, x, t = self.drive(0, 0, 5, 2)
+    def test_the_layers_go_by_the_distance_not_by_the_speed(self):
+        answers, x, t = self.drive(0, 0, 0, 2)
         self.assertTrue(answers[-1])
-        # 55 km/h, between the two bars: kept
-        answers, x, t = self.drive(x, t, 15.3, 4)
-        self.assertTrue(all(answers))
-        # a burst to 80 km/h shorter than STILL.leave: kept; held: gone
-        answers, x, t = self.drive(x, t, 22, 1)
-        self.assertTrue(all(answers))
-        answers, x, t = self.drive(x, t, 5, 3)
-        self.assertTrue(all(answers))
+        # pulling away at 80 km/h: kept while the place they grew at is in sight (STILL.leaveM)
+        answers, x, t = self.drive(x, t, 22, 5)
+        self.assertTrue(all(answers[:-1]))
+        self.assertLess(x, self.turf.STILL.leaveM)
+        # past it they go, out of their own reach, and no pace brings them back but a stand
         answers, x, t = self.drive(x, t, 22, 3)
         self.assertFalse(answers[-1])
-        # and between the bars again nothing comes back
-        answers, x, t = self.drive(x, t, 15.3, 3)
-        self.assertFalse(any(answers))
+        for speed in (15.3, 5):
+            answers, x, t = self.drive(x, t, speed, 3)
+            self.assertFalse(any(answers), speed)
+        answers, x, t = self.drive(x, t, 0, 2)
+        self.assertTrue(answers[-1])
 
-    def test_a_cameras_jump_is_not_a_drive(self):
+    def test_a_standing_cameras_jump_keeps_the_layers_and_asks_for_them_there(self):
         motion, point = self.turf.motion, self.point
         motion(point(0, 0), 0)
         motion(point(0, 0), 1)
         self.assertTrue(motion(point(0, 0), 2.5))
-        # a view 300 m away, in one frame: the layers stay
+        self.turf.stale = False
+        # a view 300 m away, in one frame: no drive (its speed is not one), the layers stay on
         self.assertTrue(motion(point(300, 40), 2.52))
         self.assertTrue(motion(point(300, 40), 3))
+        # and are to be grown at the new place (the stand's flush, M.stale)
+        self.assertTrue(self.turf.stale)
+        self.assertAlmostEqual(self.turf.stillAt.x, 300)
 
 
 class DetailWoodTest(unittest.TestCase):

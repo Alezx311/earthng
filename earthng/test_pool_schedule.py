@@ -27,12 +27,21 @@ local function start(job)
     for name, value in pairs(args.options) do options[name] = value end
     options.pause = function() coroutine.yield() end
     if args.roadEarly then
-      options.roadReady = function(road, nav) emit(job, 'road', {road = road, nav = nav}) end
+      -- (a stop: passed once the job was told to go on as often as it has stops behind it;
+      -- tileworker.lua stopHere)
+      local function stopHere()
+        job.stops = (job.stops or 0) + 1
+        if (job.goes or 0) < job.stops then coroutine.yield('park') end
+      end
+      options.roadReady = function(road, nav)
+        emit(job, 'road', {road = road, nav = nav})
+        if args.parkRoad then stopHere() end
+      end
       if args.sceneEarly then
         options.sceneReady = function(scene)
           emit(job, 'scene', {scene = scene})
           job.sceneOut = true
-          if args.park and not job.go then coroutine.yield('park') end
+          if args.park then stopHere() end
           job.inGrass = true
         end
       end
@@ -52,7 +61,7 @@ function pool.tick()
   for k, w in ipairs(pool.workers) do
     if not w.current then
       for id, job in pairs(pool.jobs) do
-        if job.worker == k and job.parked and job.go then
+        if job.worker == k and job.parked and (job.goes or 0) >= (job.stops or 0) then
           job.parked, w.current, w.parked = false, id, w.parked - 1
           break
         end
@@ -105,7 +114,8 @@ fakeWorkers = {
   parked = function(id) local job = pool.jobs[id]; return job ~= nil and job.parked == true end,
   ready = function(id)
     local job = pool.jobs[id]
-    return job ~= nil and job.state == 'running' and not job.go and pool.workers[job.worker].current == nil
+    return job ~= nil and job.state == 'running' and (job.parked or (job.goes or 0) == 0)
+      and pool.workers[job.worker].current == nil
   end,
 }
 function fakeWorkers.submit(args)
@@ -121,11 +131,12 @@ function fakeWorkers.submit(args)
   start(job)
   return id
 end
-function fakeWorkers.go(id)
+function fakeWorkers.go(id, stop)
   local job = pool.jobs[id]
   if not job or job.state ~= 'running' then return false end
-  if job.go then return true end
-  job.go = true
+  stop = stop or 1
+  if (job.goes or 0) >= stop then return true end
+  job.goes = stop
   pool.goes = pool.goes + 1
   -- told while its worker has another job in hand: how far away the car was (s)
   if pool.workers[job.worker].current ~= nil and pool.workers[job.worker].current ~= id then
@@ -182,7 +193,9 @@ class PoolScheduleTests(unittest.TestCase):
         lua.globals().pool.every = every
         return lua, mod, cv
 
-    def drive(self, lua, mod, cv, frames=1500, speed=60.0, x=1250.0):
+    # (36 m/s: under native.lua PATH.sceneOff, 40, from which no scene is built with the pool, and
+    # over REMOTE.roadStopFrom, 20, so a job stops after its road and after its scene)
+    def drive(self, lua, mod, cv, frames=1500, speed=36.0, x=1250.0):
         pool = lua.globals().pool
         most = 0
         for _ in range(frames):

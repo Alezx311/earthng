@@ -16,7 +16,9 @@ written, log = {}, {}
 local realOpen = io.open
 io.open = function(path, mode)
   if mode == 'wb' then
-    return {write = function(_, bytes) written[path] = bytes end, close = function() end}
+    written[path] = ''
+    return {write = function(_, bytes) written[path] = written[path] .. bytes; writes = (writes or 0) + 1 end,
+      close = function() end}
   end
   return realOpen(path, mode)
 end
@@ -56,7 +58,7 @@ package.loaded['ge/extensions/e2r/generator'] = {
     resumes = (resumes or 0) + 1
     return coroutine.resume(co)
   end}
-package.loaded['ge/extensions/e2r/bridge_codec'] = {encode = function(value) return 'part' end}
+package.loaded['ge/extensions/e2r/bridge_codec'] = {encodeParts = function(value) return pieces or {'part'}, 4 end}
 package.loaded['ge/extensions/e2r/cellformat'] = {BLOCK = 8}
 package.loaded['ge/extensions/e2r/tileshapes'] = {pack = function() return nil end}
 loadfile = function() return assert(load(workerSource, '@tileworker.lua')) end
@@ -128,6 +130,22 @@ class PoolTests(unittest.TestCase):
           assert(table.concat(log, ' ') == '0_0:road 0_0:scene 0_0:grass')
         ''')
 
+    def test_a_message_in_pieces_is_written_whole_with_pauses_between_them(self):
+        # (out/perf p49-long-a: a write that waits on the disk ends the slice, the rest goes after)
+        lua = self.make(1)
+        lua.execute('''
+          pieces = {'ab', 'cd', 'ef'}
+          local id = job(0, 0)
+          settle(6)
+          assert(kinds(id) == 'road scene final done', kinds(id))
+          local n = 0
+          for path, bytes in pairs(written) do
+            if path:match('part%d+%.emc$') then n = n + 1; assert(bytes == 'abcdef', bytes) end
+          end
+          assert(n > 0, 'parts written')
+          pieces = nil
+        ''')
+
     def test_a_parked_job_stops_after_its_scene_and_its_worker_takes_another(self):
         lua = self.make(1)
         lua.execute('''
@@ -150,8 +168,9 @@ class PoolTests(unittest.TestCase):
           assert(workers.free() ~= nil and workers.stats().parkedNow == 1)
           assert(table.concat(log, ' ') == '0_0:road 0_0:scene 1_0:road 1_0:scene 0_0:grass')
           -- the builds took turns in one VM through the generator's own resume (it keeps each
-          -- build's scratch state): every slice after the VM's first
-          assert(resumes == 2, resumes)
+          -- build's scratch state): every slice after the VM's first (how many slices the
+          -- collector's share leaves the end of a build is the clock's)
+          assert(resumes >= 2, resumes)
         ''')
 
     def test_a_new_job_goes_before_a_parked_one_told_to_go(self):

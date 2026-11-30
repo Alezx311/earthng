@@ -48,12 +48,75 @@ M.PERIOD = 1.5       -- s between two moves at the least
 -- for every arrival moved the block every PERIOD all the way down a road.
 M.NEAR, M.NEAR_CELL = 170, 32
 M.BUDGET = 1.5       -- ms a frame for gathering the next block
+-- New lawn at the block's own place goes into the block in place (28.11): only the samples that
+-- changed, a few chunks a frame (setHeightGrid, setMaterialIdx, then updateGrid on the chunk's
+-- rectangle, which regrows only the grass cells over it). A move was a new .ter file, the
+-- engine's whole terrain rebuilt, every grass cell of every definition regrown at once
+-- (flushGroundCoverGrids) and the collision rebuilt with it: a 430-470 ms frame (out/perf
+-- adapt-d1, Render ~350 ms of it), six or seven a 150 s drive through Kyiv. The physics never
+-- has the block (M.sinkForCollision): the lawn lies under the drawn ground and its collision proxy.
+M.PATCH = true
+-- samples a side of a chunk updateGrid is asked for: an updateGrid of 32 (64 m) was 25-30 ms of
+-- the frame (out/perf p10-a: turfPatch=4, two chunks, 52-59 ms of Lua), the grass regrown on the CPU
+M.PATCH_CHUNK = 16
+M.PATCH_CALLS = 3000 -- engine calls (a sample's height and layer) a frame at most
+-- and ms of them a frame: a call is ~45 us in the game (out/perf p7-w: 2146 calls, 97 ms of Lua in
+-- one frame); a chunk's samples go on in the next frame, its updateGrid once they are all in
+M.PATCH_MS = 2
+M.PATCH_MAX = 60000  -- samples that differ: beyond, the block is written again
+-- A move is a new file too, but without the flush (28.11, M.MOVE 'diff'): the flush itself was the
+-- frame (~340 ms of Render at 34 definitions, the reload ~20 ms of Lua; out/perf probe-p3
+-- p_turf2). The cells standing near the car were grown from the old block and stand where the
+-- lawn is; only those over lawn that changed are grown again, by updateGrid on their chunks
+-- (M.moveDiff), GROW_CHUNKS a frame, nearest the car first, within GROW_REACH m. 'flush': as before.
+-- updateGridMaterials is not called (GRID_MATERIALS): the hidden block's grass reads the layers
+-- from the samples, and after it the grass regrew with part of the definitions only (no flowers,
+-- no tall tufts; probe-p4 p_turf3).
+-- What a move without the flush leaves (probe-p4h p_turf9, both placements): the moving
+-- definitions' cells stay where they stood, and the cells the camera comes to grow as before.
+-- The still ones (M.STILL: flowers, seeded heads, nettles) grow only at a flush or in the frame
+-- they are made, never in cells the camera comes to; the move takes the ones that stood away. A
+-- flush costs 80-210 ms of Render whatever is in it (p_turf8: 80 with the still ones gone), so
+-- they come back with one flush once the car stands (STILL.stand m/s for STILL.standFor s),
+-- where the long frame is not a stutter of the picture (M.stale: a move since the last flush).
+M.MOVE = 'diff'
+M.GROW_CHUNKS = 2
+M.GROW_REACH = 260
+M.GRID_MATERIALS = false
 -- the block's layers (earthng/turf_art.py LAYERS, the same order): its layer map holds index - 1
 -- (the last is the roadside's: the squares within 3 m of a road, generator.lua VEG.verge)
 M.LAYERS = {'e2rTurfNone', 'e2rTurfGrass', 'e2rTurfLush', 'e2rTurfDry', 'e2rTurfCrop', 'e2rTurfForest', 'e2rTurfPine',
   'e2rTurfVerge'}
-M.STILL = {slow = 13.9, fast = 16.7, after = 1.2, leave = 2, step = 2, crawl = 2.5, pace = .25}
+-- (1.12, the user: the grass and the plants are drawn again all the time, and it shows. The full
+-- layers came under 50 km/h and went over 60, so a town's pace made and dropped half the plants at
+-- every touch of the pedal; and a still definition never grows in the cells the car comes to, so
+-- what was made stayed behind. Now the full layers are a standing car's: under `slow` m/s for
+-- `after` s. They stay until the car is `leaveM` m from where they were made, out of their own
+-- reach, so neither their coming nor their going is seen from a moving car; a car that stands
+-- again `regrowM` m on gets them there with the stand's flush.)
+M.STILL = {slow = .7, fast = 16.7, after = 1.2, leave = 2, step = 2, crawl = 2.5, pace = .25, stand = .5, standFor = 1.5,
+  leaveM = 150, regrowM = 30}
 M.enabled = true
+-- The block as the drawn land itself (the prototype of 29.11, branch rewrite/terrain-ground;
+-- M.setGround, world.lua test.groundBlock, test_world.py --ground-block). The generator then gives
+-- every square of a near tile, not the lawn's alone (options.groundBlock: a bare square is flag
+-- 4096, layer 0) and draws no land of its own there; the block is drawn, GROUND.sink m under the
+-- ground the roads and the collision lie on, and GROUND.n samples a side, so it reaches past the
+-- near tiles (the test's near reach is GROUND.near m: a tile's far corner is then within 750 m).
+-- It moves when the car is GROUND.edge m from its edge, and gathers again for new squares anywhere
+-- in it. The physics still never has it (M.sinkForCollision): the wheels are on the ground's proxy.
+-- Second round (29.11 late): the first drive had 21 updates of the block, each an 80-110 ms frame
+-- (the 2 x 2 km block's new file is 50 ms of the call and ~18 ms of the render). So:
+--  * the block stands on the tiles' own lattice (GROUND.tile m), over a whole number of tiles round
+--    a tile corner (M.originFor), and moves only when the car's near reach (GROUND.near m) would
+--    leave it by GROUND.hyst m: every 750-1000 m of the road, not every 270;
+--  * a new tile's squares go in place (GROUND.patchMax samples that differ, GROUND.grow chunks a
+--    frame), not as a new file: without grass over them a sample is ~2 us of an engine call;
+--  * the engine builds the layers' textures at the block's first file (8.1-8.5 s with the real
+--    1024 px maps): M.warm makes the block, empty and far away, before the landing.
+M.GROUND = false
+M.GROUND_SET = {n = 1024, sink = .03, edge = 750, budget = 3, near = 250, tile = 500, hyst = 30,
+  patchMax = 600000, grow = 6}
 -- element count factor (the settings: grass density) and draw distance factor
 M.density, M.distance = 1, 1
 
@@ -388,9 +451,11 @@ function M.tinted(m, name, tint)
 end
 
 M.PREFIX = 'e2rTurfGC_'
--- CPU placement: all cells regrow in the frame of a move (flushGroundCoverGrids); GPU-placed
--- cells draw a frame later and read a layer copy the hidden block never refreshes (BeamNG.Earth)
-M.PLACEMENT = {{'useNewPlacement', '1'}, {'useNewPlacementGpu', '0'}}
+-- CPU placement: GPU-placed cells draw a frame later and read a layer copy the hidden block never
+-- refreshes (BeamNG.Earth). The old CPU placement (useNewPlacement 0, 28.11): the same look
+-- (out/perf probe-p4f m7_1/m7_2), and a flush of the moved block ~100-200 ms of Render against
+-- the new placement's 350-415 (p_turf7, p_turf9).
+M.PLACEMENT = {{'useNewPlacement', '0'}, {'useNewPlacementGpu', '0'}}
 
 local ffi
 do
@@ -405,15 +470,19 @@ local revision = 0      -- bumped when the patches change
 local pending = {}      -- NEAR_CELL squares that got lawn since the block was last gathered
 local block             -- the block in the game: {x0, y0, seq, revision, file}
 local work              -- the next block being gathered (a coroutine)
+local patch             -- an in-place patch being put in: {chunks, i, heights, layers, n}
 local covers = {}       -- GroundCover object names made
 local coverSet = {}     -- name -> true
 local defsCache, loadedMaterials = {}, {}
 local stats = {moves = 0, patches = 0, squares = 0, ms = 0, error = nil}
 M.stats = stats
+function M.dbgBlock() return block end
 
 -- the layer (0-based index into M.LAYERS) of a lawn sample's flags (generator.lua lawnCarpet:
 -- 16 a lush hollow, 32 thin on dry ground, 64 ripe wheat, 128 a field's rows)
 function M.layerOf(flags)
+  -- the bare ground of a block that is the land itself (M.GROUND)
+  if flags >= 4096 then return 0 end
   -- the roadside (0: the planet has no such layer yet, the common lawn then)
   if flags >= 2048 then return M.vergeLayer == false and 1 or 7 end
   -- a wood's floor: under conifers, under broadleaves (0: the planet has no such layers yet)
@@ -438,6 +507,8 @@ end
 
 -- lawn that is not in the block yet lies within NEAR of (x, y)
 function M.freshNear(x, y)
+  -- (the land itself: anywhere in the block)
+  if M.GROUND then return next(pending) ~= nil end
   local c, r = M.NEAR_CELL, M.NEAR
   for cx = floor((x - r) / c), floor((x + r) / c) do
     for cy = floor((y - r) / c), floor((y + r) / c) do
@@ -457,6 +528,15 @@ end
 -- Pure: the block's south-west corner for a car at (x, y): on the lawn's 8 m lattice, the car
 -- in the middle.
 function M.originFor(x, y)
+  if M.GROUND then
+    -- the land itself: the tile corner nearest the car in the middle, a whole number of tiles
+    -- inside (four of 500 m in 2046 m), the rest shared between the two sides on the even lattice
+    local G = M.GROUND_SET
+    local span = (M.N - 1) * M.SQUARE
+    local side = floor(span / G.tile)
+    local lead = side / 2 * G.tile + floor((span - side * G.tile) / 4) * 2
+    return floor(x / G.tile + .5) * G.tile - lead, floor(y / G.tile + .5) * G.tile - lead
+  end
   local half = (M.N - 1) * M.SQUARE / 2
   return floor((x - half) / 8 + .5) * 8, floor((y - half) / 8 + .5) * 8
 end
@@ -464,12 +544,20 @@ end
 -- Pure: gather the patches into a block at (x0, y0). Returns heights (uint16[N * N], row 0
 -- south), layers (uint8[N * N]), base (the block's z), maxHeight, and the squares of lawn; or
 -- nil when no lawn lies in it. pause() is called between patches.
-function M.gather(x0, y0, pause)
+function M.gather(x0, y0, pause, keep)
   local N, SQ = M.N, M.SQUARE
   local zs = ffi.new('float[?]', N * N)
   local layers = ffi.new('uint8_t[?]', N * N)
   local BIG = 1e30
-  for k = 0, N * N - 1 do zs[k] = BIG end
+  -- "no sample yet" in every float: bytes 0x7f are 3.4e38. One call: the loop was 43 ms of one
+  -- frame at 1024 samples a side (an FFI array's element is ~41 ns in the game; out/terrain
+  -- d3-ground: 16 'lua:queue' frames of 45-57 ms, one a gathering)
+  if not pcall(ffi.fill, zs, N * N * 4, 0x7f) then
+    for k = 0, N * N - 1 do
+      zs[k] = BIG
+      if pause and k % 32768 == 32767 then pause() end
+    end
+  end
   local low, high, squares, n = BIG, -BIG, 0, 0
   local x1, y1 = x0 + (N - 1) * SQ, y0 + (N - 1) * SQ
   for _, list in pairs(tiles) do
@@ -506,6 +594,12 @@ function M.gather(x0, y0, pause)
   -- the height range the 16 bits cover: a power of two over the lawn's own, so most moves keep it
   local range = 64
   while range < high - base + 2 do range = range * 2 end
+  -- the block in place keeps its own scale while the lawn fits in it (M.PATCH): its floor at
+  -- least SINK-safe under the lowest lawn, its top over the highest
+  local kept = false
+  if keep and low - keep.base >= 2 and high < keep.base + keep.range - 1 then
+    base, range, kept = keep.base, keep.range, true
+  end
   local heights = ffi.new('uint16_t[?]', N * N)
   local scale = 65535 / range
   for k = 0, N * N - 1 do
@@ -513,7 +607,85 @@ function M.gather(x0, y0, pause)
     heights[k] = z < BIG and floor((z - base) * scale + .5) or 0
     if pause and k % 32768 == 32767 then pause() end
   end
-  return heights, layers, base, range, squares
+  return heights, layers, base, range, squares, kept
+end
+
+-- Pure: the samples where a block gathered again in place differs from the one in the game, by
+-- chunks of PATCH_CHUNK samples a side: {{x0, y0, x1, y1, {k...}}...} and the count, or nil when
+-- more than PATCH_MAX differ (a reload is then cheaper). A sample is one height and one layer.
+function M.diff(old, oldLayers, heights, layers, pause)
+  local N, C = M.N, M.PATCH_CHUNK
+  local per = floor((N + C - 1) / C)
+  local byChunk, chunks, n = {}, {}, 0
+  for k = 0, N * N - 1 do
+    if old[k] ~= heights[k] or oldLayers[k] ~= layers[k] then
+      n = n + 1
+      if n > M.PATCH_MAX then return nil, n end
+      local x, y = k % N, floor(k / N)
+      local id = floor(y / C) * per + floor(x / C)
+      local c = byChunk[id]
+      if not c then
+        local cx, cy = floor(x / C) * C, floor(y / C) * C
+        c = {cx, cy, min(N - 1, cx + C), min(N - 1, cy + C), {}}
+        byChunk[id] = c
+        chunks[#chunks + 1] = c
+      end
+      local list = c[5]
+      list[#list + 1] = k
+    end
+    if pause and k % 16384 == 16383 then pause() end
+  end
+  return chunks, n
+end
+
+-- Pure: after a move, the chunks of the new block (x0, y0, heights, layers, base, range) whose lawn
+-- is not what the old block `old` ({x0, y0, heights, layers, base, range}) had at the same place in
+-- the world, among the chunks within `reach` m of (px, py): {{x0, y0, x1, y1, false}...} and the
+-- count. The grass cells standing near the car were grown from the old block and stand where the
+-- lawn is; only those over a change are grown again. Farther cells are not standing: the grass
+-- grows them from the block as it is when the car nears them. A sample at the bottom of both
+-- blocks (no lawn, no lawn's corner) is the same whatever the bases.
+function M.moveDiff(old, x0, y0, heights, layers, base, range, px, py, reach, pause)
+  local N, SQ, C = M.N, M.SQUARE, M.PATCH_CHUNK
+  local dx, dy = floor((x0 - old.x0) / SQ + .5), floor((y0 - old.y0) / SQ + .5)
+  local oh, ol, ob = old.heights, old.layers, old.base
+  local oscale, scale = old.range / 65535, range / 65535
+  local last = floor((N - 1) / C)
+  local function index(v, o) return max(0, min(last, floor((v - o) / SQ / C))) end
+  local cx0, cx1 = index(px - reach, x0), index(px + reach, x0)
+  local cy0, cy1 = index(py - reach, y0), index(py + reach, y0)
+  local chunks, scanned = {}, 0
+  for cy = cy0, cy1 do
+    for cx = cx0, cx1 do
+      local ax, ay = cx * C, cy * C
+      local bx, by = min(N - 1, ax + C), min(N - 1, ay + C)
+      local changed = false
+      for y = ay, by do
+        local oy = y + dy
+        for x = ax, bx do
+          local k, ox = y * N + x, x + dx
+          local h, l = heights[k], layers[k]
+          if ox < 0 or oy < 0 or ox >= N or oy >= N then
+            changed = h ~= 0 or l ~= 0
+          else
+            local o = oy * N + ox
+            if l ~= ol[o] then
+              changed = true
+            elseif h ~= 0 or oh[o] ~= 0 then
+              local d = (base + h * scale) - (ob + oh[o] * oscale)
+              changed = d > .02 or d < -.02
+            end
+          end
+          if changed then break end
+        end
+        if changed then break end
+      end
+      if changed then chunks[#chunks + 1] = {ax, ay, bx, by, false} end
+      scanned = scanned + 1
+      if pause and scanned % 8 == 0 then pause() end
+    end
+  end
+  return chunks, #chunks
 end
 
 -- Pure: the bytes of the game's terrain file (version 9: size, heights, layers, material names)
@@ -720,14 +892,22 @@ function M.motion(p, now)
   if not last or now > last.t then M.lastP = {x = p.x, y = p.y, z = p.z or 0, t = now} end
   local v = M.speed
   if not v then return M.still end
-  if v > T.fast then
-    M.slowSince, M.fastSince = nil, M.fastSince or now
-    if now - M.fastSince >= (T.leave or 0) then M.still = false end
-  elseif v < T.slow then
-    M.fastSince, M.slowSince = nil, M.slowSince or now
-    if now - M.slowSince >= T.after then M.still = true end
+  local at = M.still and M.stillAt
+  if at then
+    local d2 = (p.x - at.x) ^ 2 + (p.y - at.y) ^ 2
+    if d2 > T.leaveM ^ 2 then M.still, M.stillAt = false, nil
+    -- (the still definitions grow only at a flush: the car has moved on, the next stand flushes)
+    elseif d2 > T.regrowM ^ 2 then M.stale = true end
+  end
+  if v < T.slow then
+    M.slowSince = M.slowSince or now
+    if now - M.slowSince >= T.after and not M.still then
+      -- (a standing camera that jumped keeps its layers and gets them at the new place with the
+      -- stand's flush: they were grown where it stood)
+      M.still, M.stillAt, M.stale = true, {x = p.x, y = p.y}, true
+    end
   else
-    M.slowSince, M.fastSince = nil, nil
+    M.slowSince = nil
   end
   return M.still
 end
@@ -742,12 +922,13 @@ end
 
 -- Put a gathered block into the game: a new terrain file, the block made or moved, the grass
 -- regrown this frame.
-local function commit(x0, y0, heights, layers, base, range)
+local function commit(x0, y0, heights, layers, base, range, refresh)
   local timer = hptimer and hptimer()
   local seq = (block and block.seq or 0) + 1
   -- a new name each time: the engine skips a file it already has
   local path = M.DIR .. '/block_' .. seq .. '.ter'
   write(path, M.terBytes(heights, layers))
+  local tWrite = timer and timer:stop()
   local tb = scenetree.findObject(M.NAME)
   if not tb then
     tb = TerrainBlock and TerrainBlock() or createObject('TerrainBlock')
@@ -767,13 +948,149 @@ local function commit(x0, y0, heights, layers, base, range)
     tb:postApply()
   end
   tb:setPosition(vec3(x0, y0, base))
-  if tb.setRenderEnabled then tb:setRenderEnabled(false) end
+  if tb.setRenderEnabled then tb:setRenderEnabled(M.GROUND and true or false) end
   if block and block.file and FS.removeFile then pcall(function() FS:removeFile('/' .. block.file) end) end
-  block = {x0 = x0, y0 = y0, seq = seq, file = path, base = base, range = range}
-  if ensureCovers() and flushGroundCoverGrids then flushGroundCoverGrids() end
+  local moved = block ~= nil
+  -- (the samples in the game: what an in-place patch is a difference from)
+  block = {x0 = x0, y0 = y0, seq = seq, file = path, base = base, range = range, heights = heights, layers = layers}
+  patch = nil
+  local tBlock = timer and timer:stop()
+  if ensureCovers() then
+    if moved and refresh then
+      -- (M.MOVE, see the top) the cells over what changed near the car, a few a frame; the still
+      -- definitions wait for the car to stand
+      if #refresh > 0 then patch = {chunks = refresh, i = 1, heights = heights, layers = layers, refresh = true} end
+      stats.refreshChunks = (stats.refreshChunks or 0) + #refresh
+      M.stale, M.standSince = true, nil
+    elseif flushGroundCoverGrids then
+      flushGroundCoverGrids()
+      M.stale = false
+    end
+  end
   M.coversLeft = 0
   stats.moves = stats.moves + 1
-  if timer then stats.ms = timer:stop() end
+  if timer then
+    stats.ms = timer:stop()
+    -- each move: ms of the file, of the block, of the covers' flush (the frame's render is the ledger's)
+    stats.log = stats.log or {}
+    if #stats.log < 40 then
+      stats.log[#stats.log + 1] = string.format('%.1f/%.1f/%.1f', tWrite, tBlock - tWrite, stats.ms - tBlock)
+    end
+  end
+end
+
+-- The block made before it is needed (world.lua at the landing's choice, test.turfWarm /
+-- test.groundBlock): an empty file, far under everything and not drawn. The engine builds the
+-- layers' textures for the block's first file (one frame of 8.1-8.5 s with 1024 px detail and macro
+-- maps, out/terrain d1-*; none to speak of with the flat 256 px ones); the first lawn then goes into
+-- the block that is already there (commit's other branch: a new file on it).
+M.WARM_AT = -400000
+function M.warm()
+  if not M.active() or not scenetree or scenetree.findObject(M.NAME) then return false end
+  local timer = hptimer and hptimer()
+  local N = M.N
+  local path = M.DIR .. '/warm.ter'
+  write(path, M.terBytes(ffi.new('uint16_t[?]', N * N), ffi.new('uint8_t[?]', N * N)))
+  local tb = TerrainBlock and TerrainBlock() or createObject('TerrainBlock')
+  tb:setName(M.NAME)
+  tb:setField('baseTexSize', 0, '256')
+  tb:setField('castShadows', 0, '0')
+  tb:setField('squareSize', 0, tostring(M.SQUARE))
+  tb:setField('maxHeight', 0, '64')
+  tb:setField('materialTextureSet', 0, M.TEXTURE_SET)
+  tb:setField('terrainFile', 0, '/' .. path)
+  tb.canSave = false
+  tb:registerObject(M.NAME)
+  scenetree.MissionGroup:addObject(tb)
+  -- far off to the side as well: at the region's origin it lay under the tile workers' hidden
+  -- cars (workers.lua spawns them at x 2..16, y 0, z -100), and landing tiles' jobs then never
+  -- came back (out/terrain d2-base: 3 of 8, d2-ground: 1; which of the two did it was not isolated)
+  tb:setPosition(vec3(M.WARM_AT, M.WARM_AT, -M.PHYSICS_SINK))
+  if tb.setRenderEnabled then tb:setRenderEnabled(false) end
+  stats.warmMs = timer and floor(timer:stop() + .5) or nil
+  return true
+end
+
+-- A sample's layer on the block: by its grid square, or (an engine without the grid call) by its
+-- place in the world
+local function setLayer(tb, x, y, idx)
+  if M.layerByGrid ~= false then
+    local ok = pcall(tb.setMaterialIdx, tb, x, y, idx)
+    if ok then M.layerByGrid = true; return end
+    if M.layerByGrid then error('setMaterialIdx failed') end
+    M.layerByGrid = false
+  end
+  tb:setMaterialIdxWs(vec3(block.x0 + x * M.SQUARE, block.y0 + y * M.SQUARE, 0), idx)
+end
+
+-- A few chunks of the patch into the block: their samples, then the engine told the rectangle
+-- changed (its grass cells there regrow). Returns the engine calls made.
+local function patchStep()
+  local P = patch
+  local tb = scenetree.findObject(M.NAME)
+  if not tb or not block then patch = nil; return 0 end
+  local N, scale = M.N, block.range / 65535
+  local old, oldLayers, hs, ls = block.heights, block.layers, P.heights, P.layers
+  local calls, grown = 0, 0
+  local clock = hptimer and hptimer()
+  local spent = false
+  local growMax = M.GROUND and M.GROUND_SET.grow or M.GROW_CHUNKS
+  while P.i <= #P.chunks and calls < M.PATCH_CALLS and grown < growMax and not spent do
+    local c = P.chunks[P.i]
+    local list = c[5] or {}
+    local j = P.j or 1
+    while j <= #list do
+      local k = list[j]
+      local x, y = k % N, floor(k / N)
+      if old[k] ~= hs[k] then
+        tb:setHeightGrid(x, y, hs[k] * scale)
+        old[k], calls = hs[k], calls + 1
+      end
+      if oldLayers[k] ~= ls[k] then
+        setLayer(tb, x, y, ls[k])
+        oldLayers[k], calls, P.layersDirty = ls[k], calls + 1, true
+      end
+      j = j + 1
+      if calls >= M.PATCH_CALLS or (clock and j % 16 == 0 and clock:stop() >= M.PATCH_MS) then spent = true; break end
+    end
+    if j <= #list then
+      P.j = j   -- the rest of this chunk's samples next frame
+    else
+      local a, b = vec3(c[1], c[2], 0), vec3(c[3], c[4], 0)
+      -- (a block that is drawn shows its layers: they are told too)
+      if P.layersDirty and (M.GRID_MATERIALS or M.GROUND) then tb:updateGridMaterials(a, b) end
+      local before = clock and clock:stop()
+      tb:updateGrid(a, b)
+      calls, grown = calls + 2, grown + 1
+      P.i, P.j, P.layersDirty = P.i + 1, nil, nil
+      if clock then
+        -- (each regrow timed: the report's turf.gridMs is the longest, gridSum all of them)
+        local ms = clock:stop()
+        local one = ms - before
+        if one > (stats.gridMs or 0) then stats.gridMs = one end
+        stats.gridSum, stats.gridN = (stats.gridSum or 0) + one, (stats.gridN or 0) + 1
+        if ms >= M.PATCH_MS then spent = true end
+      end
+    end
+  end
+  if P.i > #P.chunks then
+    patch = nil
+    if P.refresh then stats.refreshed = (stats.refreshed or 0) + 1 else stats.inPlace = (stats.inPlace or 0) + 1 end
+  end
+  -- (what the in-place edits cost: the report's turf.patchMs over turf.patchCalls engine calls)
+  if clock then stats.patchMs = (stats.patchMs or 0) + clock:stop() end
+  stats.patchCalls, stats.patchFrames = (stats.patchCalls or 0) + calls, (stats.patchFrames or 0) + 1
+  return calls
+end
+
+-- Before the drive starts (world.lua's touch-down, the camera still over the landing): the still
+-- layers a move without the flush left out come back now, one flush, not in the drive's first seconds.
+function M.settle()
+  if not M.stale or not flushGroundCoverGrids then return false end
+  flushGroundCoverGrids()
+  M.stale, M.standSince, M.standFlush = false, nil, nil
+  stats.settleFlushes = (stats.settleFlushes or 0) + 1
+  return true
 end
 
 -- The quality's grass settings as the turf's own (quality.lua: Balanced is 100 m and 9000 tufts):
@@ -789,6 +1106,7 @@ end
 -- quality in force. Returns true in the frame the block moved.
 function M.step(p, now, tune)
   if not p or count == 0 or not M.active() then return false end
+  M.carP = p
   if tune and tune ~= M.tune then
     -- a new quality: the grass thinner or thicker, nearer or farther (0: none)
     M.tune = tune
@@ -804,6 +1122,21 @@ function M.step(p, now, tune)
   if M.off then return false end
   -- standing still: the layers fill up; moving off: back to what a moving car reads
   local was = M.still
+  -- (the still definitions after a move without the flush: see M.MOVE)
+  if M.stale and block and M.still and not patch and not work then
+    local T = M.STILL
+    if (M.speed or 0) < T.stand then
+      M.standSince = M.standSince or now
+      if now - M.standSince >= T.standFor then
+        if flushGroundCoverGrids then flushGroundCoverGrids() end
+        M.stale, M.standSince, M.standFlush = false, nil, true
+        if M.stillAt then M.stillAt = {x = p.x, y = p.y} end
+        stats.standFlushes = (stats.standFlushes or 0) + 1
+      end
+    else
+      M.standSince = nil
+    end
+  end
   -- (M.full, world.lua's extreme and screenshot modes: the full layers at any speed)
   if M.stillOn ~= false then M.motion(p, now) else M.still = false end
   if M.full and M.stillOn ~= false then M.still = true end
@@ -816,22 +1149,53 @@ function M.step(p, now, tune)
       stats.still = M.still or false
     end
   end
+  if patch then
+    local ok, calls = pcall(patchStep)
+    if not ok then
+      -- an engine that will not patch: the block is written whole from here on
+      stats.error, patch, M.PATCH = tostring(calls), nil, false
+      log('W', 'e2r.turf', 'patch: ' .. tostring(calls))
+      if block then block.revision = -1 end
+      return false
+    end
+    M.patchCalls = calls
+    return false
+  end
   if work then
     -- (the coroutine keeps the pause it was started with: the clock is this frame's)
     M.timer = hptimer()
-    local ok, x0, y0, heights, layers, base, range, squares = coroutine.resume(work, function()
+    local ok, r = coroutine.resume(work, function()
       if M.timer:stop() >= M.BUDGET then coroutine.yield() end
     end)
     if not ok then
-      work, stats.error = nil, tostring(x0)
-      log('W', 'e2r.turf', 'gather: ' .. tostring(x0))
+      work, stats.error = nil, tostring(r)
+      log('W', 'e2r.turf', 'gather: ' .. tostring(r))
       return false
     end
     if coroutine.status(work) ~= 'dead' then return false end
     work = nil
     M.at = now
-    if not heights then return false end
-    local done, err = pcall(commit, x0, y0, heights, layers, base, range)
+    -- (how long a gathering took, start to end: the report's turf.gatherS)
+    if M.workAt then
+      stats.gatherS = stats.gatherS or {}
+      if #stats.gatherS < 60 then stats.gatherS[#stats.gatherS + 1] = floor((now - M.workAt) * 10 + .5) / 10 end
+    end
+    if not r or not r.heights then return false end
+    local x0, y0, heights, layers, base, range, squares = r.x0, r.y0, r.heights, r.layers, r.base, r.range, r.squares
+    if r.chunks and block and x0 == block.x0 and y0 == block.y0 and base == block.base and range == block.range then
+      -- in place: nothing changed, or the samples that did, nearest the car first
+      if #r.chunks > 0 then
+        local sx, sy = (p.x - x0) / M.SQUARE, (p.y - y0) / M.SQUARE
+        local function d(c) return ((c[1] + c[3]) / 2 - sx) ^ 2 + ((c[2] + c[4]) / 2 - sy) ^ 2 end
+        table.sort(r.chunks, function(a, b) return d(a) < d(b) end)
+        patch = {chunks = r.chunks, i = 1, heights = heights, layers = layers, n = r.changed}
+        stats.patchSamples = (stats.patchSamples or 0) + r.changed
+      end
+      block.revision, stats.squares, stats.patches = M.gathered, squares, count
+      return false
+    end
+    if r.changed then stats.patchTooBig = (stats.patchTooBig or 0) + 1 end
+    local done, err = pcall(commit, x0, y0, heights, layers, base, range, r.refresh)
     if not done then
       -- an engine that will not take the block: the lawn goes back to its tufts from here on
       stats.error = tostring(err)
@@ -846,15 +1210,61 @@ function M.step(p, now, tune)
   local span = (M.N - 1) * M.SQUARE
   local near = block and (p.x - block.x0 < M.EDGE or block.x0 + span - p.x < M.EDGE
     or p.y - block.y0 < M.EDGE or block.y0 + span - p.y < M.EDGE)
+  if M.GROUND and block then
+    -- the land itself: when the near tiles round the car would not all be inside (M.originFor)
+    local G = M.GROUND_SET
+    local side = floor(span / G.tile)
+    local lead = side / 2 * G.tile + floor((span - side * G.tile) / 4) * 2
+    local lim = side / 2 * G.tile - G.near + G.hyst
+    near = math.abs(p.x - (block.x0 + lead)) > lim or math.abs(p.y - (block.y0 + lead)) > lim
+  end
   if block and not near and (block.revision == revision or not M.freshNear(p.x, p.y)) then return false end
   -- the same place again for new lawn; a new place when the car nears the edge
   local x0, y0 = M.originFor(p.x, p.y)
   if block and not near then x0, y0 = block.x0, block.y0 end
   M.gathered, pending = revision, {}
+  -- the same place: the block keeps its scale if the lawn fits, and only what changed goes in
+  local keep = M.PATCH and block and not near and block.heights and block or nil
+  -- a move (or the block written again in place): the cells near the car over what changed
+  local old = M.MOVE == 'diff' and block and block.heights and block or nil
+  M.workAt = now
   work = coroutine.create(function(pause)
-    return x0, y0, M.gather(x0, y0, pause)
+    local heights, layers, base, range, squares, kept = M.gather(x0, y0, pause, keep)
+    local r = {x0 = x0, y0 = y0, heights = heights, layers = layers, base = base, range = range, squares = squares}
+    if heights and kept then
+      r.chunks, r.changed = M.diff(keep.heights, keep.layers, heights, layers, pause)
+    end
+    if heights and old and not r.chunks then
+      -- (the car where it is now: the gathering took a second or so)
+      local q = M.carP or p
+      r.refresh = M.moveDiff(old, x0, y0, heights, layers, base, range, q.x, q.y, M.GROW_REACH, pause)
+      table.sort(r.refresh, function(a, b)
+        local ax, ay = x0 + (a[1] + a[3]) * M.SQUARE / 2 - q.x, y0 + (a[2] + a[4]) * M.SQUARE / 2 - q.y
+        local bx, by = x0 + (b[1] + b[3]) * M.SQUARE / 2 - q.x, y0 + (b[2] + b[4]) * M.SQUARE / 2 - q.y
+        return ax * ax + ay * ay < bx * bx + by * by
+      end)
+    end
+    return r
   end)
   return false
+end
+
+-- The physics without the block (28.11): world.lua's collision rebuilds call this round
+-- be:reloadCollision. The block goes PHYSICS_SINK m down for the call and back at once, so the
+-- physics never has it: it lies under the drawn ground and its collision proxy, and only ever
+-- made a moved block's old lawn a row of invisible steps until the next rebuild (turf_sync,
+-- 25.11), which is why every move rebuilt the collision in its own frame. Returns the function
+-- that puts it back, or nil.
+M.PHYSICS_FREE = true
+M.PHYSICS_SINK = 20000
+function M.sinkForCollision()
+  -- (also the block made ahead of its first lawn, M.warm: `block` is nil until then)
+  if not M.PHYSICS_FREE or not scenetree then return nil end
+  local tb = scenetree.findObject(M.NAME)
+  if not tb then return nil end
+  local pos = tb:getPosition()
+  tb:setPosition(vec3(pos.x, pos.y, pos.z - M.PHYSICS_SINK))
+  return function() tb:setPosition(pos) end
 end
 
 -- density ('low', 'normal', 'high' or a factor) and distance: the objects are made again
@@ -864,7 +1274,7 @@ function M.set(density, distance)
   M.density, M.distance = d, r
   if #covers > 0 then
     removeCovers()
-    if ensureCovers() and flushGroundCoverGrids then flushGroundCoverGrids() end
+    if ensureCovers() and flushGroundCoverGrids then flushGroundCoverGrids(); M.stale = false end
   end
 end
 
@@ -880,7 +1290,7 @@ function M.setPlace(name)
   defsCache = {}
   if scenetree then
     removeCovers()
-    if block and ensureCovers() and flushGroundCoverGrids then flushGroundCoverGrids() end
+    if block and ensureCovers() and flushGroundCoverGrids then flushGroundCoverGrids(); M.stale = false end
   else
     covers, coverSet = {}, {}
   end
@@ -891,7 +1301,7 @@ local function clear()
   removeCovers()
   local tb = scenetree and scenetree.findObject(M.NAME)
   if tb then pcall(function() tb:delete() end) end
-  block, work = nil, nil
+  block, work, patch = nil, nil, nil
 end
 
 -- The texture pack in force (world.lua): the engine's grass is the real pack's. Every other
@@ -906,6 +1316,24 @@ function M.setReal(on)
   end
 end
 
+-- The block as the land itself, on or off (M.GROUND): before the first tile is built, since the
+-- generator's options follow it. The block in the game, if any, goes; the next is the new size.
+function M.setGround(on)
+  on = on and true or false
+  if on == M.GROUND then return end
+  local G = M.GROUND_SET
+  if on then
+    G.was = {n = M.N, sink = M.SINK, edge = M.EDGE, budget = M.BUDGET, patchMax = M.PATCH_MAX}
+    M.N, M.SINK, M.EDGE, M.BUDGET, M.PATCH_MAX = G.n, G.sink, G.edge, G.budget, G.patchMax
+  elseif G.was then
+    M.N, M.SINK, M.EDGE, M.BUDGET, M.PATCH_MAX = G.was.n, G.was.sink, G.was.edge, G.was.budget, G.was.patchMax
+  end
+  M.GROUND = on
+  stats.ground = on or nil
+  clear()
+  tiles, count, revision, pending = {}, 0, revision + 1, {}
+end
+
 -- The player's switch (world.lua option 'turf'). Off: the grass and its block go; the lawns of
 -- tiles built from then on are tufts again (detail.lua), those already here stay bare until then.
 function M.setEnabled(on)
@@ -917,10 +1345,11 @@ end
 
 -- The level ended: its objects and the stock materials loaded for it went with it.
 function M.reset()
-  tiles, count, revision, block, work, pending = {}, 0, 0, nil, nil, {}
+  tiles, count, revision, block, work, pending, patch = {}, 0, 0, nil, nil, {}, nil
   covers, coverSet, defsCache, loadedMaterials = {}, {}, {}, {}
   M.readyState, M.at, M.failed, M.tune, M.off, M.woodLayers = nil, nil, nil, nil, nil, nil
   M.still, M.speed, M.lastP, M.slowSince, M.fastSince, M.coversLeft, M.coverAt = nil, nil, nil, nil, nil, nil, nil
+  M.stale, M.standSince, M.standFlush = nil, nil, nil
   M.DEFS, M.placeSet, stats.set = M.SETS.temperate, nil, nil
   stats.moves, stats.patches, stats.squares, stats.error = 0, 0, 0, nil
 end

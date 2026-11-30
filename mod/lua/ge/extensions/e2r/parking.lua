@@ -32,7 +32,9 @@ end
 -- tiles: key -> {parking = list, collided, state}. Adds the spots not seen yet, bans the ones
 -- that cannot hold a car now. Returns the number of usable spots. A tile whose list is the one
 -- seen before costs only its spots' membership (the first pass over Kyiv's 1600 took 24 ms).
-function M.sync(P, tiles)
+-- active(x, y): is the ground at a spot in the collision now (a road met through its cells'
+-- proxies, tileshapes.lua CELLS: only the cells round the car and the cars are; nil: the tile's)
+function M.sync(P, tiles, active)
   local added, live, count = 0, {}, 0
   for _, tile in pairs(tiles) do
     local spots = P.spotsOf[tile]
@@ -47,6 +49,7 @@ function M.sync(P, tiles)
           ps:set(vec3(s[1], s[2], s[3]), quatFromDir(vec3(math.cos(s[4]), math.sin(s[4]), 0), vec3(0, 0, 1)),
             vec3(SPOT[1], SPOT[2], SPOT[3]))
           ps.customFields:addTag('banned')
+          ps.e2rX, ps.e2rY = s[1], s[2]
           P.byKey[key] = ps
           added = added + 1
         end
@@ -56,7 +59,7 @@ function M.sync(P, tiles)
     end
     if tile.collided and tile.state == 'loaded' and not tile.failed then
       for _, ps in ipairs(spots) do
-        if not live[ps] then live[ps] = true; count = count + 1 end
+        if not live[ps] and (not active or active(ps.e2rX, ps.e2rY)) then live[ps] = true; count = count + 1 end
       end
     end
   end

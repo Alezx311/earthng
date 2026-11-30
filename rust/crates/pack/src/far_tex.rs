@@ -22,6 +22,19 @@ use crate::far::{FarCell, grid_height, ring_area, BARE, FARMLAND, FOREST, MEADOW
 /// Subsamples a texel side.
 pub const SUB: usize = 4;
 
+/// The relief painted into the map (see `albedo`): the radius the land round a point is taken
+/// at, m; the metres over or under it at which the shade is full; how much lighter a ridge and how
+/// much darker a gully are.
+pub const RELIEF_R: f64 = 120.0;
+pub const RELIEF_M: f32 = 18.0;
+pub const RIDGE_LIGHT: f32 = 0.16;
+pub const GULLY_DARK: f32 = 0.24;
+/// The slope (rise over run) from which unmapped land and fields are grass, and the slopes between
+/// which rock shows through any cover.
+pub const STEEP_FIELD: f32 = 0.14;
+pub const ROCK_FROM: f32 = 0.62;
+pub const ROCK_FULL: f32 = 1.05;
+
 /// One cell's texels, row by row along x, south row first, linear RGB.
 pub struct CellTex {
     pub k: usize,
@@ -273,7 +286,10 @@ fn ground(class: u8, x: f64, y: f64, sub: f64) -> [f32; 3] {
             // pine and broadleaf stands at hundreds of metres, crowns and gaps below a texel
             let stand = (0.5 + 0.5 * fbm(x, y, 420.0, 51)) as f32;
             let base = mix(rgb([36, 54, 32]), rgb([60, 82, 44]), stand);
-            scale(base, (1.0 + 0.1 * fbm(x, y, 120.0, 52)) as f32)
+            // and the canopy's own grain at a texel or two (30.11): groups of crowns and the gaps
+            // between them, so a wooded slope seen from a summit is not one flat green
+            let grain = 0.1 * fbm(x, y, 120.0, 52) + 0.13 * fbm(x, y, 55.0, 53);
+            scale(base, (1.0 + grain) as f32)
         }
         ORCHARD => scale(rgb([92, 116, 60]), (1.0 + 0.08 * fbm(x, y, 90.0, 55)) as f32),
         RESIDENTIAL => {
@@ -395,6 +411,20 @@ pub fn albedo(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option
         let gy = grid_height(cell, size, x, (y + d).min(size)) - grid_height(cell, size, x, (y - d).max(0.0));
         ((gx * gx + gy * gy).sqrt() / (2.0 * d)) as f32
     };
+    // How far a point stands over (ridge, +) or under (gully, -) the land RELIEF_R m round it, in
+    // metres (30.11). The far mesh has a node every 200 m and its light is the sun's of the moment:
+    // the ridges and gullies between its nodes are in this map alone. A ridge reads lighter (thin
+    // grass, open to the sky) and a gully darker (its own shade, wetter and wooded), whatever the
+    // hour: no sun's side is painted, so the map does not argue with the game's light.
+    let relief = |a: usize, b: usize| -> f32 {
+        let (x, y) = ((a as f64 + 0.5) * sub, (b as f64 + 0.5) * sub);
+        let at = |px: f64, py: f64| grid_height(cell, size, px.clamp(0.0, size), py.clamp(0.0, size));
+        let r = RELIEF_R;
+        let round = (at(x + r, y) + at(x - r, y) + at(x, y + r) + at(x, y - r)
+            + at(x + r * 0.7, y + r * 0.7) + at(x - r * 0.7, y + r * 0.7)
+            + at(x + r * 0.7, y - r * 0.7) + at(x - r * 0.7, y - r * 0.7)) / 8.0;
+        (at(x, y) - round) as f32
+    };
     for b in 0..g {
         for a in 0..g {
             let at = b * g + a;
@@ -402,10 +432,23 @@ pub fn albedo(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option
                 roofs[roof[at] as usize - 1]
             } else {
                 let (x, y) = (origin[0] + x0 + (a as f64 + 0.5) * sub, origin[1] + y0 + (b as f64 + 0.5) * sub);
-                let mut c = ground(class[at], x, y, sub);
+                let s = if matches!(class[at], WATER | SEA | SNOW) { 0.0 } else { slope(a, b) };
+                // unmapped land and fields on a slope are not ploughed (30.11): a mountain's open
+                // side was painted as crop fields with their tree belts and tracks. From STEEP_FIELD
+                // on it is grass, as a meadow is
+                let kind = if matches!(class[at], NONE | FARMLAND) && s >= STEEP_FIELD { MEADOW } else { class[at] };
+                let mut c = ground(kind, x, y, sub);
                 if !matches!(class[at], WATER | SEA | SNOW) {
-                    let s = slope(a, b);
+                    // and the steepest ground shows its rock and scree through whatever grows there
+                    if s > ROCK_FROM {
+                        let t = ((s - ROCK_FROM) / (ROCK_FULL - ROCK_FROM)).min(1.0);
+                        let patchy = (0.5 + 0.5 * fbm(x, y, 70.0, 91)) as f32;
+                        c = mix(c, ground(ROCK, x, y, sub), t * (0.45 + 0.55 * patchy));
+                    }
                     c = scale(c, 1.0 - 0.22 * (s / 0.45).min(1.0));
+                    let up = relief(a, b);
+                    let k = if up >= 0.0 { RIDGE_LIGHT * (up / RELIEF_M).min(1.0) } else { -GULLY_DARK * (-up / RELIEF_M).min(1.0) };
+                    c = scale(c, 1.0 + k);
                     // the land's slow swings of colour: soils, wetness, haze of a summer afternoon
                     let n1 = noise(x, y, 2400.0, 81) as f32;
                     let n2 = noise(x, y, 700.0, 82) as f32;

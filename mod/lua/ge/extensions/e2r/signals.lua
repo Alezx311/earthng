@@ -35,13 +35,21 @@ function M.current(group, now)
   return st.colours[group] or M.colour(group, now)
 end
 
+-- lens meshes of a light a car has knocked down (M.kill): never shown again
+local dead = {}
 local function show(id, on)
+  if dead[id] then on = false end
   local obj = scenetree.findObjectById(id)
   if obj then obj:setHidden(not on) end
   return obj ~= nil
 end
 
-function M.clear() st = fresh() end
+function M.clear() st = fresh(); dead = {} end
+-- a lens mesh goes dark for good (its pole lies on the road: world.lua's knock glue)
+function M.kill(id)
+  dead[id] = true
+  show(id, false)
+end
 
 -- a lens mesh is in the scene (world.lua spawnItem)
 function M.addMesh(id, group, colour)
@@ -116,7 +124,10 @@ end
 
 local function send(now)
   st.sendAt = now
-  be:queueAllObjectLua(string.format('mapmgr.setSignals(%s)', serialize(dictionary(now))))
+  local text = string.format('mapmgr.setSignals(%s)', serialize(dictionary(now)))
+  -- (sends and the size of the last: every vehicle's Lua parses it, the workers' too; world.lua ledger)
+  M.sends, M.sentBytes = (M.sends or 0) + 1, #text
+  be:queueAllObjectLua(text)
 end
 
 -- After a navBuild: the lights on the new graph. An edge stays until the car is KEEP m off: a car

@@ -456,6 +456,24 @@ class WalkerTests(unittest.TestCase):
         self.assertIn('reset 1', calls)
         self.assertIn('park 1', calls)
 
+    def test_a_new_body_runs_once_switched_on_before_it_joins_the_idle_pool(self):
+        # a body's first setActive(1) costs 15-27 ms two frames later (probe-p50 p_pedplace): it is paid
+        # where the pool grows, at a stop, not at the hit
+        out = self.lua().execute('''
+          local api, P = fakeApi(), pedhit.new{size = 1}
+          function api.warm(id) api.bodies[id].active = true; api.calls[#api.calls + 1] = 'warm ' .. id; return true end
+          local W = walkers.new{seed = 2}
+          pedhit.prewarmOne(P, api, 0, 0)
+          local s0, a0 = P.pool[1].state, api.bodies[1].active
+          pedhit.step(P, walkers, W, {}, 1.0, api, 0, 0)
+          local s1 = P.pool[1].state
+          pedhit.step(P, walkers, W, {}, 1.2, api, 0, 0)
+          local s2 = P.pool[1].state
+          pedhit.step(P, walkers, W, {}, 1.4, api, 0, 0)
+          return {s0, a0 and 1 or 0, s1, s2, P.pool[1].state, api.bodies[1].active and 1 or 0, table.concat(api.calls, ',')}
+        ''')
+        self.assertEqual([out[k] for k in range(1, 8)], ['warm', 1, 'warm', 'warm', 'idle', 0, 'warm 1,park 1'])
+
     def test_a_struck_body_bleeds_one_pool_once_it_lies_still(self):
         out = self.lua().execute('''
           local W = walkers.new{seed = 2}
@@ -580,6 +598,62 @@ class WalkerTests(unittest.TestCase):
         ''')
         self.assertLess(out[1], .01)
         self.assertEqual((out[2], out[3]), (0, 'placed'))
+
+    def test_a_body_that_rides_on_the_car_is_slid_off_it(self):
+        # 1.12: scooped onto the bonnet at 30 km/h, the figure stayed there while the car drove on
+        out = self.lua().execute('''
+          local W = walkers.new{seed = 4}
+          local api, P = fakeApi(), pedhit.new{size = 1}
+          pedhit.prewarm(P, api, 0, 0)
+          local shoves = {}
+          function api.shove(id, vx, vy, vz) shoves[#shoves + 1] = {vx, vy, vz} end
+          local b = api.bodies[1]
+          P.pool[1].state, P.pool[1].at = 'down', 0
+          -- the car drives east at 8 m/s, the body on its bonnet, 0.3 m to the left of its middle
+          local function car(t) return {x = 8 * t, y = 0, vx = 8, vy = 0, fx = 1, fy = 0, hl = 2.3, hw = .9} end
+          for k = 1, 60 do
+            local t = k * .05
+            b.x, b.y, b.vx, b.vy = 8 * t + 1, .3, 8, 0
+            pedhit.step(P, walkers, W, {car(t)}, t, api, 8 * t, 0)
+          end
+          local first = shoves[1]
+          -- a body lying on the road as a car passes 3 m beside it is left alone
+          local n = #shoves
+          b.x, b.y, b.vx, b.vy = 100, 3, 0, 0
+          for k = 61, 100 do
+            local t = k * .05
+            pedhit.step(P, walkers, W, {{x = 100, y = 0, vx = 8, vy = 0, fx = 1, fy = 0, hl = 2.3, hw = .9}}, t, api, 100, 0)
+          end
+          return {#shoves, first[1], first[2], first[3], n, P.stats.shoved}
+        ''')
+        count, vx, vy, vz, before, stat = (out[k] for k in range(1, 7))
+        # every half second or so of the three it rode, six times at most, and none for the passer-by
+        self.assertEqual((before, stat), (count, count))
+        self.assertIn(count, (5, 6))
+        self.assertAlmostEqual(vx, 0)
+        self.assertGreater(vy, 4)                                # to its own side, the left
+        self.assertGreater(vz, 1)
+
+    def test_a_body_pressed_through_the_ground_is_put_back_onto_it(self):
+        out = self.lua().execute('''
+          local W = walkers.new{seed = 4}
+          local api, P = fakeApi(), pedhit.new{size = 1}
+          pedhit.prewarm(P, api, 0, 0)
+          local lifts = {}
+          function api.pose(id) local b = api.bodies[id]; return b.x, b.y, b.vx, b.vy, b.z end
+          function api.groundUnder(x, y, z) return 100 end
+          function api.lift(id, x, y, z) lifts[#lifts + 1] = z; api.bodies[id].z = z + .3 end
+          local b = api.bodies[1]
+          b.x, b.y, b.z, b.vx, b.vy = 0, 0, 100.2, 0, 0
+          P.pool[1].state, P.pool[1].at, P.pool[1].z = 'down', 0, 100
+          pedhit.step(P, walkers, W, {}, 1, api, 0, 0)
+          local lying = #lifts
+          b.z = 96.5
+          pedhit.step(P, walkers, W, {}, 2, api, 0, 0)
+          pedhit.step(P, walkers, W, {}, 2.1, api, 0, 0)
+          return {lying, #lifts, lifts[1], P.stats.lifted}
+        ''')
+        self.assertEqual([out[k] for k in range(1, 5)], [0, 1, 100, 1])
 
     def test_a_nearby_down_body_is_not_removed_on_a_timer(self):
         out = self.lua().execute('''

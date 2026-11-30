@@ -16,7 +16,14 @@
 -- there is no game time to warp).
 local M = {}
 
-M.QUIET = 2          -- calm frames before a scene-changing frame (and so after the one before)
+-- (2 until 1.12, with a burst of 20 ms: every third frame at most changed the scene, which was
+-- right while a new shape file's frame was 25-30 ms. With the files as dynamic TSStatics it is
+-- ~10 ms, and at a town's pace the spawn queue stood 300-475 jobs deep at an 11.5 ms frame while
+-- the tiles round the car waited for their scenes: out/goal/g1-city-14* at 50 km/h through Kyiv,
+-- scene within 200 m of the camera 89 % of the tile-frames with 2, 100 % with 1 and a burst of
+-- 10 ms, the mean frame 11.6 -> 11.8 ms, frames over 33 ms 51 -> 57; with no calm frame at all
+-- and 6 ms, 12.6 ms and 69.)
+M.QUIET = 1          -- calm frames before a scene-changing frame (and so after the one before)
 M.MARGIN_MS = 2.0    -- calm: no longer than the median calm frame + max(MARGIN_MS, SHARE * median)
 M.SHARE = .25
 M.TIMEOUT = 24       -- frames a waiting gate holds at most
@@ -81,6 +88,13 @@ function Gate:open()
   end
   self.held = self.held + 1
   return false
+end
+
+-- would open() say yes now? (a look ahead: it counts no held frame and starts no wait)
+function Gate:wouldOpen()
+  if self.paused then return true end
+  if self.worked or self.frame - self.last <= M.QUIET then return false end
+  return self:calm() or (self.since ~= nil and self.frame - self.since >= M.TIMEOUT)
 end
 
 -- the step changed the scene in this frame

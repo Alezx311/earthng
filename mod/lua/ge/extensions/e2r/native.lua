@@ -63,8 +63,15 @@ local VISTA_RADIUS, VISTA_BLOCK, VISTA_STEP, VISTA_RELIEF, VISTA_SPEED = 24000, 
 -- flowers and loose stones (generator sceneReady): nearby grass waits a smaller fixed offset,
 -- otherwise `grassLag` s more, in at most `grassParked` builds; a tile that lost its grass is built again only when the
 -- car is under `slow` m/s.
+-- behindFrom: m/s from which a tile behind the car past keepBack is not wanted (with world.lua
+-- LIMIT.nearBehindFrom). A town drive at 5-16 m/s crossed 15 m/s 30 times in 600 s, each time up
+-- the tiles 450-850 m behind went and each time down the bubble asked for them again (out/perf
+-- p43: 75 of 139 near tiles built twice). From 30 (p45) they were kept, but the live files grew
+-- 598 -> 714 and every new file's frame paid ~2 ms more (S 9.3 -> 11.6). So a tile left behind
+-- at speed stays unwanted (a.leftBehind) until the car is back within keepBack of it or it lies
+-- ahead again (a U-turn, a turn).
 local AHEAD = {across = 3, back = 3, slow = 10, fast = 30, corridor = 18, half = 150, reach = 2500,
-  around = 450, backM = 200, backS = 3.5,
+  around = 450, backM = 200, backS = 3.5, behindFrom = 15,
   lag = 3, lagPerMs = .1, parked = 3, urgent = 6, urgentMs = 6, grassLag = 10, grassParked = 4}
 -- The tiles the car will reach (22.11; the user at 200-300 km/h: the tiles behind and beside the
 -- car are ready and the ones ahead are not, and the generator goes on with tiles nobody will see).
@@ -88,12 +95,26 @@ local AHEAD = {across = 3, back = 3, slow = 10, fast = 30, corridor = 18, half =
 -- on. Before, the nearest scene always went first: at 300 km/h that was the tile under the
 -- car, finished behind it, and the parked build given up for a new road was the farthest one,
 -- the only one that could still have been on time.
-local PATH = {seconds = 24, reach = 2500, minShare = .4, stopShare = .85, bubbleFast = 100, keep = 60,
-  half = 70, sleeveFrom = 15, sleeveFull = 45, farSleeve = 700, horizonSleeve = 1800,
+-- (1.12, the user after a drive at ordinary speeds: beside the road low-detail buildings and bare
+-- ground, good tiles a few tiles away. At 100 km/h through Kyiv the tiles within 200 m of the
+-- camera had their near scene in 55 % of the tile-frames and their grass in 29 %, with the workers
+-- idle 71 % of the time, out/goal/b0-city-28: the near set at speed was the path's own tiles and a
+-- bubble of 100 m, so the tile beside the street was asked for when the car was already at it.
+-- Now the bubble at speed is `bubbleFast` 260 m and the path is a corridor: the tiles within
+-- `side` m of a point of the path are near too, `sideCost` m of road later than the path's own.)
+local PATH = {seconds = 24, reach = 2500, minShare = .4, stopShare = .85, bubbleFast = 260, keep = 60,
+  side = 230, sideCost = 120, lateFrom = 40,
+  half = 70, sleeveFrom = 15, sleeveFull = 45, sleeveHoldS = 20, farSleeve = 700, horizonSleeve = 1800,
   late = .5, grassLate = .15, sceneAfter = 2, grassAfter = 3, parked = 4,
   -- a far tile's trees are cards (generator.lua VEG.CARD), cheap enough to stand until this speed
   -- (its buildings wait for stream.farFast, as before)
   treesFast = 45,
+  -- the far tiles as the land's skin at speed (30.11): whole (buildings, tree cards) at any speed
+  -- while the tile workers run, and wanted `skinS` s of driving ahead inside the sleeve
+  skin = true, skinS = 40, fastSeconds = 14, skinMaxSpeed = 110,
+  -- m/s from which a late scene is not built (55 is 198 km/h; 40 until 1.12: a drive at 150 km/h
+  -- got no near scene at all, the user's "low-detail buildings where I am")
+  sceneOff = 55,
   -- ms a frame the generator gets at least while a near road is owed and due within `owedS` s,
   -- the car under `owedUnder` m/s (23.11, the user: the car reaches a tile and the far one still
   -- lies there). Between 2 and 15 m/s the frame gave 4 ms, and a town's roads alone asked for
@@ -122,7 +143,9 @@ local REMOTE = {on = false, jobs = {}, bad = {}, sent = 0, done = 0, fell = 0,
   -- near tile's scene was missing 4 s ahead in 45 % of the frames against 3.5 % (ab-pool-6
   -- against ab-pool-5). With no near tile owed they leave `spare` workers free, so a road that
   -- comes due does not wait for a far tile to end.
-  farShare = 3, spare = 2,
+  farShare = 3, spare = 2, farShareFast = 5,
+  -- a near tile's job stops after its road from this speed on, m/s (REMOTE.send): 20 is 72 km/h
+  roadStops = {}, roadStopFrom = 45,
   -- A near tile's job stops in its worker once the scene is out (tileworker.lua, args.park) and
   -- goes on to the grass when the scheduler below gives the grass its turn (parkedGrass), the
   -- worker building other tiles meanwhile. Its turn comes when its worker has nothing else to
@@ -130,7 +153,11 @@ local REMOTE = {on = false, jobs = {}, bad = {}, sent = 0, done = 0, fell = 0,
   -- The scheduler keeps up to `grassParked` of them (AHEAD.grassParked, 4, is for builds parked
   -- in this VM: over it a worker's whole job was thrown away mid-grass and the tile built again
   -- from its road later). park = false: a worker builds a tile to its end, as until 24.11.
-  park = true, grassParked = 12, goSoon = 8, parking = {}}
+  -- (goSoon 8 until 1.12: a worker that held a parked grass build nearly always had a far tile in
+  -- hand, so the grass went on only once the car was 8 s from its tile: at 50 km/h through Kyiv no
+  -- tile within 200 m of the camera had its grass, out/goal/b0-city-14. A go is queued behind the
+  -- worker's job in hand and new tiles go to the free workers, so it holds nothing up.)
+  park = true, grassParked = 12, goSoon = 60, parking = {}}
 do
   local okW, workers = pcall(require, 'ge/extensions/e2r/workers')
   local okC, codec = pcall(require, 'ge/extensions/e2r/bridge_codec')
@@ -961,11 +988,22 @@ M.park = function(on)
   return REMOTE.park ~= false
 end
 
--- How pressing the pool's work is, for the workers' slice of a frame (workers.lua): 2 a near road
--- is due within seconds, 1 near tiles are owed, 0 only the far ring is left.
+-- How pressing the pool's work is, for the workers' slice of a frame (workers.lua): 3 a near road
+-- the car reaches within AHEAD.urgent s is missing, 2 one is due within PATH.owedS s, 1 near tiles
+-- are owed, 0 only the far ring is left.
 M.poolNeed = function()
   if not active then return 1 end
-  if active.nearUrgent or active.nearOwed then return 2 end
+  -- (30.11: a fast car with the far tiles as its skin is carried by the far tile's own ground and
+  -- roads until the near road is in, so a near road still owed is not an emergency there. With the
+  -- near road asked for late, PATH.fastSeconds, it was "urgent" in 1416 of 10 224 frames of
+  -- r7-nyc-nearlate, each a 10 ms slice of every worker: the mean frame 15.5 ms, 276 over 33 ms.)
+  local pose = active.pose
+  if PATH.skin and REMOTE.live() and MODE.name == 'auto' and pose
+      and (pose.vx or 0) ^ 2 + (pose.vy or 0) ^ 2 >= PATH.sleeveFull ^ 2 then
+    return (active.nearUrgent or active.nearOwed or active.nearWaiting) and 1 or 0
+  end
+  if active.nearUrgent then return 3 end
+  if active.nearOwed then return 2 end
   return active.nearWaiting and 1 or 0
 end
 
@@ -1041,7 +1079,18 @@ local function priorities()
   local ext = t / 2 * (math.abs(ux) + math.abs(uy))
   local keepBack = math.max(AHEAD.backM, speed * AHEAD.backS) + ext
   -- the path read ahead and the bubble round the car (PATH)
-  local look = math.min(math.max(radius, PATH.reach), math.max(radius * PATH.minShare, speed * PATH.seconds))
+  -- (PATH.fastSeconds, 30.11: with the far tiles as the land's skin a fast car asks for the near
+  -- road late. A tile was wanted far 40 s ahead and near 24 s ahead: 16 s for its far job to be
+  -- built and its files let in, and where that was not enough the far job was given up and the near
+  -- road stood on bare land, r6-nyc-sceneoff: no buildings at the camera in 18 % of the frames,
+  -- every one of them a near road with no far tile before it. The far tile carries the car until
+  -- the near road is in: it collides as ground and roads.)
+  -- (only where the scenes stop, PATH.lateFrom..sceneOff: under it the near tiles are what the
+  -- driver looks at and are asked for PATH.seconds ahead, 1.12)
+  local skinSpeed = PATH.skin and REMOTE.live() and MODE.name == 'auto'
+    and math.max(0, math.min(1, (speed - PATH.lateFrom) / math.max(1, PATH.sceneOff - PATH.lateFrom))) or 0
+  local nearSeconds = PATH.seconds + (PATH.fastSeconds - PATH.seconds) * skinSpeed
+  local look = math.min(math.max(radius, PATH.reach), math.max(radius * PATH.minShare, speed * nearSeconds))
   local wb = math.max(0, math.min(1, (speed - AHEAD.slow) / (AHEAD.fast - AHEAD.slow)))
   local bubble = radius * PATH.stopShare * (1 - wb) + PATH.bubbleFast * wb
   -- A tile that stands near stays near inside the bubble of a slow car, whatever the speed: the
@@ -1060,6 +1109,13 @@ local function priorities()
   st.look, st.bubble = look, bubble
   -- The far ring: a disk while slow, a sleeve along the path at speed (PATH.sleeveFrom..Full)
   local ws = math.max(0, math.min(1, (speed - PATH.sleeveFrom) / (PATH.sleeveFull - PATH.sleeveFrom)))
+  -- held at its highest for PATH.sleeveHoldS: a car braking and speeding up round 15 m/s (the test's
+  -- autopilot: 30 crossings in 600 s) changed the ring's edge every time, and a 1000 m horizon block
+  -- one of whose quadrants left the ring became four 500 m ones (out/perf p44-user-s: 53 horizon
+  -- blocks taken again after native stopped wanting them, dropped at 15.6 m/s)
+  local now, hold = a.elapsed or 0, a.sleeveHold
+  if not hold or ws >= hold[1] or now - hold[2] >= PATH.sleeveHoldS then hold = {ws, now}; a.sleeveHold = hold end
+  ws = hold[1]
   if extreme then ws = 0 end
   local farHalf = farRadius * (1 - ws) + PATH.farSleeve * ws
   local farBack = farRadius * (1 - ws) + t * .25 * ws
@@ -1096,7 +1152,12 @@ local function priorities()
     local inBubble = edge <= (whole and math.max(bubble, bubbleBuilt) or bubble) + margin
     if inBubble or onPath then
       local round = edge * (along < 0 and speed > 1 and AHEAD.back or 1)
-      return math.min(inBubble and round / pace or math.huge, onPath and cost / pace or math.huge)
+      -- beside the way (the bubble's and the corridor's tiles, PATH.side): near, and never a road
+      -- the frame or the workers are hurried for (nearPending). With the corridor every tile beside
+      -- a fast car was "due within seconds": at 100 km/h through Kyiv the workers had their 10 ms
+      -- slice in 1369 frames against 283, and the frame went 12.0 -> 17.7 ms (out/goal/g3-city-28).
+      local own = onPath and (not path or (a.pathOwn and a.pathOwn[key]) or (line and along > 0))
+      return math.min(inBubble and round / pace or math.huge, onPath and cost / pace or math.huge), not own
     end
   end
   -- The camera's look in screenshot mode (MODE.look, a unit vector): cosines of the two sectors
@@ -1108,7 +1169,18 @@ local function priorities()
     return ((cx - p.x) * MODE.look[1] + (cy - p.y) * MODE.look[2]) / d
   end
   local farReach = shot and math.max(farRadius, shot.reach) or farRadius
+  -- The far ground along the path by time, not by the ring's metres (30.11, PATH.skinS): at 250 km/h
+  -- a ring of 2400 m is 35 s of road, and the tile 2 km ahead entered it 6 s before the car was
+  -- there (r1-nyc-base: no ground 2 km ahead in 58 % of the frames). Only inside the sleeve.
+  -- (the speed capped at PATH.skinMaxSpeed: a camera that jumps, a teleport, has the speed of its
+  -- jump for a few frames, and the reach, hundreds of km then, made the loop below walk millions of
+  -- tiles: seven frames of 3 s each at the start of r10-nyc-final)
+  local skinAhead = PATH.skin and not extreme and ws > 0 and math.min(speed, PATH.skinMaxSpeed) * PATH.skinS or 0
+  if skinAhead > farReach then farReach = skinAhead end
   st.farReach = farReach
+  -- the tiles left behind at speed (AHEAD.behindFrom), by (i, j); a long drive's marks go at 4000
+  if not a.leftBehind or (a.leftBehindN or 0) > 4000 then a.leftBehind, a.leftBehindN = {}, 0 end
+  local left = a.leftBehind
   local ex, ey = p.x + ux * (line and look or 0), p.y + uy * (line and look or 0)
   local span = PATH.half + t
   for i = math.floor(math.min(p.x - farReach, ex - span) / t), math.floor(math.max(p.x + farReach, ex + span) / t) do
@@ -1122,30 +1194,43 @@ local function priorities()
       -- The tile under the car is never "behind": past mid-tile its centre is rearwards, and
       -- dropping it made the road under the wheels vanish and reload every few hundred metres.
       local underfoot = i == math.floor(p.x / t) and j == math.floor(p.y / t)
-      local behind = speed >= 15 and not underfoot and along < 0 and farD > keepBack
+      local behind = speed >= AHEAD.behindFrom and not underfoot and along < 0 and farD > keepBack
+      local lid = (i + 32768) * 65536 + j + 32768
+      if behind then
+        if not left[lid] then left[lid] = true; a.leftBehindN = (a.leftBehindN or 0) + 1 end
+      elseif left[lid] then
+        if underfoot or along >= 0 or farD <= keepBack then left[lid] = nil else behind = true end
+      end
       if tileCovered(a.region, i, j) then
         local key = keyOf(i, j)
-        local eta = underfoot and 0 or (not behind and nearTile(i, j, key, cx, cy, along))
+        local eta, beside1 = nil, nil
+        if underfoot then eta = 0 elseif not behind then eta, beside1 = nearTile(i, j, key, cx, cy, along) end
         local seen = shot and farD <= shot.reach and lookCos(cx, cy, farD) or nil
         if not eta and seen and seen >= shotNearCos and farD <= shot.near then
           -- along the look: after the tiles round the car, the nearest first
           eta = 30 + farD / pace
         end
         if eta then
-          out[key] = {i = i, j = j, priority = eta, size = t}
+          out[key] = {i = i, j = j, priority = eta, size = t, side = beside1 or nil}
         elseif seen and seen >= shotCos and farD > farRadius then
           -- the land the camera looks at, past the far ring: whole far tiles, the nearest first
           out[key] = {i = i, j = j, far = true, decor = true, trees = true, priority = 1e6 + farD, size = t}
-        elseif farD <= farRadius and not behind and along >= -farBack
-            and (across <= farHalf or (beside and beside[key])) then
+        elseif (farD <= farRadius or (along > 0 and along <= skinAhead and across <= farHalf)) and not behind
+            and along >= -farBack and (across <= farHalf or (beside and beside[key])) then
           -- Ground ahead and beside the path. Buildings and trees are the part that used to churn
           -- the far ring above 90 km/h; they wait until the car slows down. Behind the keep
           -- bubble stays out so unload is not undone by a far rebuild. At speed the ground the
           -- car is driving towards goes first, not the nearest: what it passes within three
           -- seconds would stand behind it by the time it was built.
           local order = math.max(0, along) + 2 * across + (along < speed * 3 and 4000 or 0)
-          out[key] = {i = i, j = j, far = true, decor = extreme or speed <= st.farFast,
-            trees = extreme or speed <= PATH.treesFast,
+          -- (PATH.skin, 30.11: with the tile workers a far tile keeps its buildings and its trees'
+          -- cards at any speed. Above 90 km/h it had neither, and at 250 km/h, where no near scene
+          -- is ever on time, a city was bare ground with roads. The far palette made such a tile
+          -- two shape files; the churn this guarded against was a tile built again each time the
+          -- speed crossed the line.)
+          local skin = PATH.skin and REMOTE.live()
+          out[key] = {i = i, j = j, far = true, decor = extreme or skin or speed <= st.farFast,
+            trees = extreme or skin or speed <= PATH.treesFast,
             priority = 1e6 + farD * (1 - ws) + order * ws, size = t}
         end
       end
@@ -1156,7 +1241,9 @@ local function priorities()
     if not out[key] and cost <= look then
       local i, j = key:match('^(-?%d+)_(-?%d+)$')
       i, j = tonumber(i), tonumber(j)
-      if i and tileCovered(a.region, i, j) then out[key] = {i = i, j = j, priority = cost / pace, size = t} end
+      if i and tileCovered(a.region, i, j) then
+        out[key] = {i = i, j = j, priority = cost / pace, size = t, side = not (a.pathOwn and a.pathOwn[key]) or nil}
+      end
     end
   end
   -- DEM-only horizon past the far ring. A 1000 m block is one mesh when all four of its
@@ -1488,16 +1575,23 @@ function REMOTE.send(key, wanted, options, size)
   end
   local park = REMOTE.park ~= false and options.roadReady ~= nil and options.sceneReady ~= nil
     and type(REMOTE.workers.go) == 'function'
+  local pose = active.pose
+  local speed = pose and math.sqrt((pose.vx or 0) ^ 2 + (pose.vy or 0) ^ 2) or 0
+  local parkRoad = park and REMOTE.roadStop ~= false and speed >= REMOTE.roadStopFrom
   local id = REMOTE.workers.submit({manifest = active.region.descriptor.manifest, i = wanted.i, j = wanted.j,
     size = size, options = data, roadEarly = options.roadReady ~= nil, sceneEarly = options.sceneReady ~= nil,
     -- the job stops after its scene until it is told to go on (REMOTE.receive)
     park = park or nil,
+    -- and after its road too when the car is fast (REMOTE.roadStopFrom m/s): the scene is built
+    -- when the scheduler gives it its turn, not for every road sent
+    parkRoad = parkRoad or nil,
     -- a vista block is built from the cells' elevation grids alone (loadTerrain)
     vista = wanted.vista and true or nil})
   if id then
     REMOTE.jobs[key] = id
     REMOTE.sent = REMOTE.sent + 1
     REMOTE.parking[id] = park or nil
+    REMOTE.roadStops[id] = parkRoad or nil
   end
   return id
 end
@@ -1507,7 +1601,7 @@ function REMOTE.drop(key)
   local id = REMOTE.jobs[key]
   if id then
     REMOTE.workers.cancel(id)
-    REMOTE.jobs[key], REMOTE.parking[id] = nil, nil
+    REMOTE.jobs[key], REMOTE.parking[id], REMOTE.roadStops[id] = nil, nil, nil
   end
   if active and active.waiting then active.waiting[key] = nil end
 end
@@ -1547,18 +1641,20 @@ function REMOTE.receive(key, job, roadReady, sceneReady)
         local value = open(part.a)
         road, nav = value.road, value.nav
         if roadReady then roadReady(road, nav) end
+        -- (roadReady parked this build until its scene's turn: a job stopped after its road goes on)
+        if REMOTE.roadStops[job] then REMOTE.workers.go(job, 1) end
       elseif part.kind == 'scene' then
         scene = open(part.a).scene
         if sceneReady then sceneReady(scene) end
         -- (sceneReady parked this build until the grass's turn: the worker's job goes on now)
-        if REMOTE.parking[job] then REMOTE.workers.go(job) end
+        if REMOTE.parking[job] then REMOTE.workers.go(job, REMOTE.roadStops[job] and 2 or 1) end
       elseif part.kind == 'final' then
         final = open(part.a)
       end
     end
     if not final then coroutine.yield(WAIT) end
   end
-  REMOTE.jobs[key], REMOTE.parking[job] = nil, nil
+  REMOTE.jobs[key], REMOTE.parking[job], REMOTE.roadStops[job] = nil, nil, nil
   REMOTE.done = REMOTE.done + 1
   for cellKey, low in pairs(final.lows or NONE_LIST) do
     if active.lows[cellKey] == nil then active.lows[cellKey] = low end
@@ -1766,6 +1862,9 @@ local function buildTile(key, wanted)
       -- and the dry lands' own cover (a steppe, a savanna, a desert: turf.lua M.SETS)
       aridLawn = realStyle ~= false and package.loaded['ge/extensions/e2r/turf'] ~= nil
         and package.loaded['ge/extensions/e2r/turf'].active() or false,
+      -- the land on the engine's terrain block (turf.lua M.GROUND, the prototype of 29.11)
+      groundBlock = realStyle ~= false and package.loaded['ge/extensions/e2r/turf'] ~= nil
+        and package.loaded['ge/extensions/e2r/turf'].active() and package.loaded['ge/extensions/e2r/turf'].GROUND or nil,
       grassFocus = function() return active and active.pose end, grassChunk = sceneReady and function(items, stock)
         local entry = active.tiles[key]
         if entry and entry.grassChunks then
@@ -1888,6 +1987,12 @@ local function buildTile(key, wanted)
   entry.triangles, entry.vertices = entrySize(entry)
   active.tiles[key] = entry
   st.ready[key], st.scenes[key] = entry.road and true or nil, entry.scene and true or nil
+  -- (a near tile built whole, a landing's: its grass is in its scene, no layer of its own follows;
+  -- for the replay's measure of the grass round the camera, world.lua M.replayAhead)
+  if not wanted.far and entry.scene then
+    st.whole = st.whole or {}
+    st.whole[key] = true
+  end
   if not wanted.far then st.far[key] = nil end
   st.built = st.built + 1
   local layerKey = key .. (wanted.far and ':far' or ':road')
@@ -1913,8 +2018,8 @@ local function nearPending(wanted)
       local cached = active.tiles[key]
       if cached and (cached.grassLost or cached.grassAgain) then grassLost = grassLost + 1 end
       if not (cached and cached.road) then
-        pending, urgent = true, urgent or entry.priority < AHEAD.urgent
-        if entry.priority < PATH.owedS then active.nearOwed = true end
+        pending, urgent = true, urgent or (not entry.side and entry.priority < AHEAD.urgent)
+        if not entry.side and entry.priority < PATH.owedS then active.nearOwed = true end
       elseif cached.sceneLost or (cached.grassLost and slow) then
         pending = true
       end
@@ -2017,6 +2122,8 @@ local function update(dt, budgetMs, farBudgetMs, now)
   state.stream.spend = SPEND
   local steps = 0
   local poolNow = REMOTE.live()
+  -- no scenes at speed (PATH.sceneOff): only while the far tiles are whole there, the land's skin
+  local sceneOff = PATH.skin and poolNow and MODE.name == 'auto'
   repeat
     -- At the frame's first step a scene build (its road is out) goes back among the parked, and a
     -- far one too when a road is urgent: a road that came due since then goes first, and the
@@ -2071,7 +2178,10 @@ local function update(dt, budgetMs, farBudgetMs, now)
       if poolLive then
         local ready, free = REMOTE.workers.count()
         poolFree = free
-        farReserve = active.nearWaiting and math.max(REMOTE.spare, ready - REMOTE.farShare) or REMOTE.spare
+        -- (at speed the far tiles are what the driver sees: their share grows to farShareFast)
+        local share = REMOTE.farShare
+        if PATH.skin and speed >= PATH.sleeveFull then share = REMOTE.farShareFast end
+        farReserve = active.nearWaiting and math.max(REMOTE.spare, ready - share) or REMOTE.spare
       end
       -- Far tiles wait while far geometry the renderer has not taken fills half the budget:
       -- a generator ahead of the renderer (a stills budget, a fast drive) built them only to
@@ -2112,7 +2222,12 @@ local function update(dt, budgetMs, farBudgetMs, now)
           -- a scene owed is built from the start (its road's part again), and a grass layer after
           -- it: each when it can be on time, as a parked one
           if cached and cached.road then
-            if cached.sceneLost then priority = sceneRank(entry.priority, SPEND.road + SPEND.scene)
+            if cached.sceneLost then
+              local late
+              priority, late = sceneRank(entry.priority, SPEND.road + SPEND.scene)
+              -- (PATH.sceneOff: a late scene is not built at this speed, so its tile is not built
+              -- again for it either: the road would be built once more for nothing)
+              if sceneOff and speed >= PATH.sceneOff then ready = true end
             else priority = grassRank(entry.priority, SPEND.road + SPEND.scene + SPEND.grass) end
           end
         end
@@ -2146,7 +2261,16 @@ local function update(dt, budgetMs, farBudgetMs, now)
         else
           local priority, late = sceneRank(want.priority, leftOf(slot, 'scene'))
           parkedCount = parkedCount + 1
-          if not parkedPriority or priority < parkedPriority then parkedKey, parkedPriority = key, priority end
+          -- (PATH.sceneOff, 30.11: from this speed a scene that cannot be on time is not built at
+          -- all. It was built after the far ground ahead, for a tile the car had passed, and its
+          -- files went in behind the car: every long shape frame of a 250 km/h replay was a scene's
+          -- file, 107-172 ms each at a material's first use, r4 and r5. The far tile's buildings
+          -- stand there meanwhile, world.lua LIMIT.skin.)
+          -- (late or not: at 250 km/h the ones judged on time were 10-14 scenes a replay, their
+          -- files 15-28 of the long frames after its first half minute, r5-r7)
+          -- (only where the far tiles stand in for the scene: with the tile workers, PATH.skin)
+          if not (sceneOff and speed >= PATH.sceneOff)
+              and (not parkedPriority or priority < parkedPriority) then parkedKey, parkedPriority = key, priority end
           if late then
             if not lateEta or want.priority < lateEta then lateKey, lateEta = key, want.priority end
           elseif not worstPriority or priority > worstPriority then worstKey, worstPriority = key, priority end
@@ -2342,12 +2466,30 @@ local function pose(p)
   -- tile, for priorities() (PATH). The wanted set is computed again when a tile joins or leaves
   -- the path or its cost moves by 100 m.
   if type(p.path) == 'table' then
-    local cost, pts = {}, p.path
+    local cost, pts, own = {}, p.path, {}
     for k = 1, #pts - 2, 3 do
       local x, y, c = pts[k], pts[k + 1], pts[k + 2]
       if finite(x) and finite(y) and finite(c) then
         local key = keyOf(math.floor(x / t), math.floor(y / t))
         if not cost[key] or c < cost[key] then cost[key] = c end
+        -- (the tiles the path itself crosses: a road missing there is urgent, one beside it is not)
+        own[key] = true
+        -- the corridor: the tiles within PATH.side m of the point (a street's other side, the
+        -- block beside it), each PATH.sideCost m of road later
+        local side = PATH.side
+        if side and side > 0 then
+          local i0, i1 = math.floor((x - side) / t), math.floor((x + side) / t)
+          local j0, j1 = math.floor((y - side) / t), math.floor((y + side) / t)
+          if i0 ~= i1 or j0 ~= j1 then
+            local cs = c + PATH.sideCost
+            for i = i0, i1 do
+              for j = j0, j1 do
+                local k2 = keyOf(i, j)
+                if k2 ~= key and (not cost[k2] or cs < cost[k2]) then cost[k2] = cs end
+              end
+            end
+          end
+        end
       end
     end
     local keys = {}
@@ -2355,9 +2497,9 @@ local function pose(p)
     table.sort(keys)
     local pathSignature = table.concat(keys, ',')
     if pathSignature ~= active.pathSignature then active.pathSignature, active.prioritiesDirty = pathSignature, true end
-    active.pathCost = cost
+    active.pathCost, active.pathOwn = cost, own
   elseif active.pathCost then
-    active.pathCost, active.pathSignature, active.prioritiesDirty = nil, nil, true
+    active.pathCost, active.pathOwn, active.pathSignature, active.prioritiesDirty = nil, nil, nil, true
   end
   local ep = active.epochPoint
   if (p.x - ep[1]) ^ 2 + (p.y - ep[2]) ^ 2 >= 250 * 250 then
@@ -2474,6 +2616,7 @@ unload = function(key, layer)
       entry.grassChunks, entry.grassVersion = nil, nil
     end
     st.ready[key], st.scenes[key], st.grass[key], active.evicted[key .. ':road'] = nil, nil, nil, nil
+    if st.whole then st.whole[key] = nil end
     active.manifests[key .. ':road'], active.manifests[key .. ':scene'], active.manifests[key .. ':grass'] = nil, nil, nil
   end
   active.failed[key] = nil
@@ -2723,6 +2866,12 @@ M.update = update
 M.pose = pose
 M.manifest = manifest
 M.release = release
+-- Is the far tile the generator holds whole: its buildings in, not the ground alone? (the replay's
+-- measure of the land ahead, world.lua replayAhead)
+M.farWhole = function(key)
+  local entry = active and active.tiles[key]
+  return entry ~= nil and entry.far ~= nil and entry.decor == true
+end
 -- Pending lawn chunks have their own owner in world.lua, so a restarted build can replace
 -- them without removing other scene detail. At most one chunk is taken per frame.
 M.grassChunkState = function(key)

@@ -26,6 +26,9 @@
 -- The proxies a rebuild keeps reach KEEP_RING cells round each focus point, and one is asked for
 -- when a proxy within WANT_RING cells is not in: the car covers KEEP_RING - WANT_RING cells
 -- between two rebuilds the proxies ask for. With both at one cell every 64 m of a drive asked.
+-- A point may carry its own rings (slots 7 and 8, below 0: none): world.lua gives the car the
+-- defaults and the other cars and the points along the road ahead less (out/perf p23: of a drive's
+-- rebuilds asked by a proxy, most were asked round a parked car or a point 300 m ahead, not the car).
 local M = {WANT_RING = 1, KEEP_RING = 3}
 
 local QUIET = {road = {}, scene = {}}
@@ -98,16 +101,20 @@ function M.drawn(item, meshes)
   return true
 end
 
--- is a proxy cell {ix, iy, size} within `ring` cells of a focus point (1, its 3x3, when not given)
-function M.nearCell(cell, points, ring)
+-- is a proxy cell {ix, iy, size} within `ring` cells of a focus point (1, its 3x3, when not given);
+-- slot: a point's own ring where it has one (q[slot], below 0: the point wants none)
+function M.nearCell(cell, points, ring, slot)
   if not cell then return false end
   if not points or #points == 0 then return true end
   local size = cell[3] or 64
   if size < 1 then size = 64 end
   ring = ring or 1
   for _, q in ipairs(points) do
-    local cx, cy = math.floor(q[1] / size), math.floor(q[2] / size)
-    if math.abs(cx - cell[1]) <= ring and math.abs(cy - cell[2]) <= ring then return true end
+    local r = slot and q[slot] or ring
+    if r >= 0 then
+      local cx, cy = math.floor(q[1] / size), math.floor(q[2] / size)
+      if math.abs(cx - cell[1]) <= r and math.abs(cy - cell[2]) <= r then return true end
+    end
   end
   return false
 end
@@ -161,7 +168,13 @@ function M.new()
     for owner in pairs(self.owners) do
       if not owner.dropped and owner.proxyIds then
         for _, id in ipairs(owner.proxyIds) do
-          if not self.activeProxies[id] and M.nearCell(owner.proxyCell[id], points, M.WANT_RING) then return true end
+          if not self.activeProxies[id] and M.nearCell(owner.proxyCell[id], points, M.WANT_RING, 7) then
+            -- (and the first point it is near: 1 the car, then the others, world.lua collisionPoints)
+            for k, q in ipairs(points) do
+              if M.nearCell(owner.proxyCell[id], {q}, M.WANT_RING, 7) then return true, k end
+            end
+            return true
+          end
         end
       end
     end
@@ -213,6 +226,16 @@ function M.new()
 
   -- find(id) -> object or nil; reload() runs the engine rebuild. Everything hidden here is
   -- shown again even when reload() fails, so a failed rebuild cannot blank the world.
+  -- does the last rebuild's ring take the cell of `size` m at (x, y): a road met through its cells'
+  -- proxies (tileshapes.lua CELLS) has ground there only then, and a car parked there needs it. By
+  -- the rule the rebuild kept its proxies with (KEEP_RING, the points' own rings), not by the
+  -- proxies it found: a cell with no road of its own is as near as its neighbours. nil: no rebuild.
+  function self:cellActive(x, y, size)
+    if not self.keptPoints then return nil end
+    size = size or 64
+    return M.nearCell({math.floor(x / size), math.floor(y / size), size}, self.keptPoints, M.KEEP_RING, 8)
+  end
+
   function self:rebuild(points, size, find, reload)
     local hidden, opened, solid, scenes, kept, active = {}, {}, 0, 0, {}, {}
     for owner in pairs(self.owners) do
@@ -222,7 +245,7 @@ function M.new()
           local id = owner.proxyIds[k]
           local obj = find(id)
           if obj then
-            if not owner.dropped and M.nearCell(cells and cells[id], points, M.KEEP_RING) then
+            if not owner.dropped and M.nearCell(cells and cells[id], points, M.KEEP_RING, 8) then
               active[id] = true
               if obj:isHidden() then obj:setHidden(false); opened[#opened + 1] = obj end
             elseif not obj:isHidden() then
@@ -265,7 +288,10 @@ function M.new()
     for k = 1, #hidden do hidden[k]:setHidden(false) end
     self.lastHidden, self.lastSolid, self.lastScenes, self.lastKept = #hidden, solid, scenes, kept
     if not ok then error(err, 0) end
-    self.activeProxies = active
+    -- (a copy: the caller's list of points is its own, cellActive)
+    local keptPoints = {}
+    for k, q in ipairs(points) do keptPoints[k] = q end
+    self.activeProxies, self.keptPoints = active, keptPoints
     return #hidden
   end
 

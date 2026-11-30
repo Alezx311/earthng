@@ -784,6 +784,10 @@ VEG.stockExtra = {
   [JRI .. 'trees/trees_tropical_1/'] = {JRI .. 'trees/vines_tropical/main.materials.json'},
   [JRI .. 'trees/trees_tropical_2/'] = {JRI .. 'trees/trees_tropical_1/main.materials.json', JRI .. 'trees/vines_tropical/main.materials.json'},
   [JRI .. 'trees/bush_tropical_2/'] = {JRI .. 'trees/vines_tropical/main.materials.json'},
+  -- the chopped fir's cut and splinters (a wood's dead layer, VEG.layers.deadwood) are in the
+  -- level's common tree file: every stump stood orange without it (1.12, beamng.log:
+  -- [NO-MATERIAL] trunk_chopped, wood_splinters)
+  [ECA_TREE .. 'trees_douglasfir/'] = {ECA_TREE .. 'common/main.materials.json'},
 }
 -- Street furniture on the sidewalks of near tiles (experiment): stock props, solid items of the
 -- level's Forest (world.lua), where a TSStatic cost ~8 times the spawn time and its collision
@@ -3240,6 +3244,11 @@ function ROADS.roundPath(path, radius)
   return out
 end
 
+do
+  -- the sections of a rail a car can knock down (breakaway.lua; nil outside the mod's own tree)
+  local ok, module = pcall(require, 'ge/extensions/e2r/breakaway')
+  ROADS.BREAK = ok and type(module) == 'table' and module.railSections and module or nil
+end
 function ROADS.guardRail(ctx, path)
   local rail, rect, face = ROADS.rail, ctx.rect, ctx.face
   local behind = ctx.behind or 1
@@ -3267,6 +3276,26 @@ function ROADS.guardRail(ctx, path)
       for k = 2, #pts - 1 do z[k] = (pts[k - 1][3] + 2 * pts[k][3] + pts[k + 1][3]) / 4 end
       for k = 2, #pts - 1 do pts[k][3] = z[k] end
     end
+  end
+  -- (1.12) ctx.section(shape, x, y, z, yaw, pitch): the beam and its posts are sections of the
+  -- Forest, each an item knock.lua takes out when a car reaches it (breakaway.lua), not faces of
+  -- the tile's mesh. One every BREAK.RAIL.step m of the rail's own length; the bank's wall under
+  -- it is drawn below as before.
+  local sectioned = ctx.section and ROADS.BREAK
+  if sectioned then
+    local total = along[#pts]
+    local n = math.max(1, math.floor(total / sectioned.RAIL.step + .5))
+    local sec, k = {}, 1
+    for i = 0, n do
+      local d = total * i / n
+      while k < #pts - 1 and along[k + 1] < d do k = k + 1 end
+      local a, b = pts[k], pts[k + 1]
+      local t = math.max(0, math.min(1, (d - along[k]) / math.max(EPS, along[k + 1] - along[k])))
+      sec[#sec + 1] = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t}
+    end
+    sectioned.railSections(sec, behind, function(x, y)
+      return x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4]
+    end, ctx.section)
   end
   -- per point: the mean tangent, and the mitre that keeps the beam's depth through a bend
   local frames = {}
@@ -3316,7 +3345,7 @@ function ROADS.guardRail(ctx, path)
     local tx, ty = dx / l, dy / l
     local mx, my = (a[1] + b[1]) / 2, (a[2] + b[2]) / 2
     local mine = mx >= rect[1] and mx < rect[3] and my >= rect[2] and my < rect[4]
-    if mine then
+    if mine and not sectioned then
       local u0, u1 = along[k] / 4, along[k + 1] / 4
       for _, side in ipairs({1, -1}) do
         for i = 1, #profile - 1 do
@@ -3352,7 +3381,7 @@ function ROADS.guardRail(ctx, path)
     end
     -- posts at 0, posts, 2 * posts, ... metres along the rail, each in the segment holding it
     while post <= along[k + 1] + EPS do
-      if mine then
+      if mine and not sectioned then
         local t = math.max(0, math.min(1, (post - along[k]) / math.max(EPS, along[k + 1] - along[k])))
         local off = (rail.thick / 2 + rail.post / 2) * behind
         local z0 = a[3] + (b[3] - a[3]) * t - rail.sink
@@ -3662,7 +3691,7 @@ function ROADS.substructure(ctx)
             -- (+ side) is the path's left; from the far end it is the path's right. Posts stand
             -- away from the road.
             local behind = sign * step
-            if #path >= 2 then ROADS.guardRail({rect = rect, face = face, behind = behind}, path) end
+            if #path >= 2 then ROADS.guardRail({rect = rect, face = face, behind = behind, section = ctx.section}, path) end
           end
         end
       end
@@ -3932,7 +3961,7 @@ function ROADS.embankmentRails(ctx)
         end
         close(dist[n])
         for _, rails in ipairs(paths) do
-          ROADS.guardRail({rect = ctx.rect, face = ctx.face, behind = sign, beside = ctx.dem}, rails)
+          ROADS.guardRail({rect = ctx.rect, face = ctx.face, behind = sign, beside = ctx.dem, section = ctx.section}, rails)
         end
       end
     end
@@ -10453,8 +10482,20 @@ end
 local CAR_BODY = {{-2.15, .30}, {2.15, .30}, {2.22, .52}, {2.12, .74}, {1.05, .84}, {-1.75, .87}, {-2.17, .80},
   {-2.22, .52}}
 local CAR_GLASS = {{-1.72, .84}, {1.02, .82}, {.22, 1.38}, {-1.22, 1.41}}
+-- The car is met as a box (the proxy of its 64 m cell, as a building's shell is): drawn whole, its
+-- ~100 triangles were 42 % of the scene's solid triangles in a drive through Kyiv's yards (out/perf
+-- p12 solidTris: 318k of 759k, every collision rebuild carrying them).
+local CAR_BOX = {-2.2, -.86, 0, 2.2, .86, 1.35}
 local function parkedCar(mesh, x, y, z, yaw, colour)
   local T = SOLID.frame(x, y, z, yaw)
+  local hooks = mesh.hooks
+  local wasQuiet = hooks and hooks.quiet
+  if hooks and not hooks.drawn then
+    hooks.cell = {floor(x / 64), floor(y / 64), 64}
+    local b = CAR_BOX
+    SOLID.box(mesh, 'col_bldg', 0, T, b[1], b[2], b[3], b[4], b[5], b[6])
+    hooks.cell, hooks.quiet = nil, true
+  end
   SOLID.extrude(mesh, 'car', T, CAR_BODY, -.88, .88, colour)
   SOLID.extrude(mesh, 'car', T, CAR_GLASS, -.76, .76, 8, function(k) return k == 3 and colour or 8 end)
   local wheel = {}
@@ -10469,6 +10510,7 @@ local function parkedCar(mesh, x, y, z, yaw, colour)
     -- the other side's wheel, the car turned round: its outer face is the +y cap again
     SOLID.extrude(mesh, 'car', SOLID.frame(x, y, z, yaw + math.pi), ring, .70, .92, 9, nil, true)
   end
+  if hooks then hooks.quiet = wasQuiet end
 end
 
 -- Per source cell, once: its features deduplicated by id and sorted. The renderer's cell cache
@@ -11887,6 +11929,11 @@ VEG.verge = {reach = 6.5, pad = -.6, ramp = 1.7, band = 2.2, hide = .26, into = 
 -- ground's where no strip is (the ground under a seated strip lies a few cm under its paving: by
 -- the ground alone 1.2 % of the lawn's squares went, by the strip's 0.1 %).
 VEG.paving = {under = .05, crown = .08, drop = .25, corners = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}}}
+-- The ground on the engine's own terrain block (options.groundBlock, turf.lua M.GROUND; the
+-- prototype of 29.11): `flag` of a bare square in a lawn patch's samples, `paved` m it lies lower
+-- within `pad` m of the drawn asphalt, `slope` the steepest a square's plane is given. `drawn`:
+-- the covers that are still draped as meshes (the rest is the block's layers).
+VEG.groundBlock = {flag = 4096, paved = .06, pad = 1.5, slope = 1.5, drawn = {paved = true, ballast = true, water = true}}
 -- metres the square's worst corner on the asphalt stands over the line it must keep under (0: none)
 function VEG.overPaving(onAsphalt, pavedZ, ground, x, y, z, gx, gy)
   if not onAsphalt then return 0 end
@@ -16854,8 +16901,14 @@ local function build(cells, i, j, options)
     ROADS.unitedDecks({strips = strips, rect = rect, ground = ground, face = face, roads = roads, waterDecks = asphaltBins.waterDecks,
       lift = lift, pause = pause, sidewalk = tune.sidewalk, onOther = onOtherSurface,
       asphaltBins = options.realStyle ~= false and asphaltBins})
+    -- a guard rail's sections (breakaway.lua) are kept for the items made after the lines; the rails
+    -- of a bridge's approach and of an embankment are sections as a mapped rail's are
+    scene.railSection = options.breakaway ~= false and function(shape, x, y, z, yaw, pitch)
+      scene.railSections = scene.railSections or {}
+      scene.railSections[#scene.railSections + 1] = {shape, x, y, z, yaw, pitch}
+    end or nil
     ROADS.substructure({strips = strips, rect = rect, ground = ground, face = face, pause = pause, sidewalk = tune.sidewalk,
-      lift = lift, asphaltBins = options.realStyle ~= false and asphaltBins})
+      lift = lift, asphaltBins = options.realStyle ~= false and asphaltBins, section = scene.railSection})
     ROADS.portals({strips = strips, rect = rect, face = face, pause = pause})
     -- the land is cut out of the tubes: what is drawn from here on (the ground's lattice, the
     -- verges, the covers and the collision's ground)
@@ -16871,6 +16924,7 @@ local function build(cells, i, j, options)
       end
     end
     ROADS.embankmentRails({strips = strips, rect = rect, dem = #terrain > 0 and demAt or nil, face = face, pause = pause, sidewalk = tune.sidewalk,
+      section = scene.railSection,
       crowded = function(x, y, road, clear)
         for _, segment in ipairs(segmentBins[(floor(x / 50) + 32768) * 65536 + floor(y / 50) + 32768] or NONE) do
           if segment.road ~= road then
@@ -17581,7 +17635,10 @@ local function build(cells, i, j, options)
     pause()
   end
   mark('sidewalks')
-  for _, plate in ipairs(plates) do
+  -- (the worker's slices: this stage to mark('verges') had loops with no pause at all, 15-63 ms
+  -- slices in a city, the frame waiting for the vehicles, out/perf p46-user-s 'sidewalks>sidewalks')
+  for index, plate in ipairs(plates) do
+    if index % 8 == 0 then pause() end
     for _, quad in ipairs(plate.walks or NONE) do
       -- the ring's inner side (corner to corner) is the kerb round the corner
       if visualRoads and BOX.touch(rect, quad, 0) then
@@ -17649,6 +17706,7 @@ local function build(cells, i, j, options)
         local n = math.ceil(l / tune.densePress)
         if n >= 2 then
           for i = 0, n do
+            if i % 8 == 7 then pause() end
             for j = 0, n - i do
               local wp, wq = i / n, j / n
               local wc = 1 - wp - wq
@@ -17775,7 +17833,8 @@ local function build(cells, i, j, options)
     if not distant then return true end
     return not options.horizon and not (box[1] >= inner[1] and box[2] >= inner[2] and box[3] <= inner[3] and box[4] <= inner[4])
   end
-  for _, plate in ipairs(plates) do
+  for index, plate in ipairs(plates) do
+    if index % 8 == 0 then pause() end
     for _, quad in ipairs(plate.verges or NONE) do
       if vergeWanted(ringBounds({quad})) then
         local outerA = {quad[3][1], quad[3][2], ground(quad[3][1], quad[3][2])}
@@ -17854,6 +17913,9 @@ local function build(cells, i, j, options)
   for _, strip in ipairs(strips) do
     local kind = edgeKind(strip)
     for _, item in ipairs(strip.verges or NONE) do
+      -- (every verge counts, edge decal or not: a city's verges alone ran 15-63 ms unpaused)
+      edgeOps = edgeOps + 1
+      if edgeOps % 16 == 0 then pause() end
       local verge = item[1]
       if tune.seat ~= 0 then
         -- the seated road's verge, shaped by the ground as it now lies (ROADS.VERGE)
@@ -18094,7 +18156,9 @@ local function build(cells, i, j, options)
     local kind = area.kind
     -- a meadow claims its whole ground triangles (rock where steep, the climate's ground), but
     -- its grass edges are the ground's own sheet and lands (VEG.land): no grass drape over grass
-    if CLAIM[kind] and not (((area.tags or NONE).source or ''):find('worldcover', 1, true)) and ringsTouch(area.rings, rect) then
+    -- (options.groundBlock: the land's covers are the terrain block's layers, not meshes over it)
+    if CLAIM[kind] and not (options.groundBlock and not VEG.groundBlock.drawn[kind])
+        and not (((area.tags or NONE).source or ''):find('worldcover', 1, true)) and ringsTouch(area.rings, rect) then
       drapeRings(FIELD.of(area, RAIL.cover(area)), area.rings, .025, kind == 'meadow' and not bio.landOff)
     end
     pause()
@@ -18202,7 +18266,8 @@ local function build(cells, i, j, options)
   end
   -- The ground lattice: each cell two triangles along its (x0, y0)-(x1, y1) diagonal, drawn in
   -- the material of the cover that fills it whole (claims), else as grass.
-  for gy = 0, distant and -1 or count - 1 do
+  -- (options.groundBlock: a near tile's land is drawn by the terrain block, turf.lua M.GROUND)
+  for gy = 0, (distant or options.groundBlock) and -1 or count - 1 do
     for gx = 0, count - 1 do
       local cx, cy = n0x + 1 + gx, n0y + 1 + gy
       local x0, y0 = cx * step, cy * step
@@ -18727,7 +18792,9 @@ local function build(cells, i, j, options)
       end
       -- A plinth under low brick and plaster walls (the photo panels have their own); garage
       -- doors along a row's long walls, or a single garage's short ones.
-      local plinth = not lifted and height <= 13 and (kind:find('wall_brk_', 1, true) == 1 or kind:find('wall_pls_', 1, true) == 1)
+      -- (not on a far box: a strip under a metre high, a pixel at a far tile's distance, and its own
+      -- material in the far tile's files, research/perf far_palette.py)
+      local plinth = not distant and not lifted and height <= 13 and (kind:find('wall_brk_', 1, true) == 1 or kind:find('wall_pls_', 1, true) == 1)
       -- a house (BLD.house): its plinth colour, windows, door, gables and roof guesses
       local dress = kind:find('hw_', 1, true) == 1 and not BLD.isMonument(tags) and BLD.dress(kind, h, BLD.houseStyle(building, h), tags) or nil
       -- with the kit's art, a house's window and door are its region's (kit.lua M.houses), unless
@@ -18735,7 +18802,7 @@ local function build(cells, i, j, options)
       if dress and not dress.kitWin and BLD.kit and not distant and BLD.kit.enabled(options) then
         dress.kitWin, dress.kitDoor = BLD.kit.house(look.block or BLD.packBlock, h)
       end
-      if dress then plinth = not lifted and dress.plinth end
+      if dress then plinth = not distant and not lifted and dress.plinth end
       -- Grammar v0, near tiles at Balanced and above: cornice, porch, one balcony, chimney.
       if dress and not options.far and BLD.mass(options.detail) then
         dress.mass = true
@@ -18755,7 +18822,7 @@ local function build(cells, i, j, options)
         BLD.plane = BLD.skillion(rings, setmetatable({['roof:shape'] = 'skillion', ['roof:height'] = BLD.smallPlan.rise}, {__index = tags}), top)
       end
       BLD.bare = BLD.plane and tags.e2r_part and tags.wall == 'no'
-      local doors = (use == 'garage' or use == 'garages') and (h % 3 == 0 and 'door_rust' or 'door_garage')
+      local doors = not distant and (use == 'garage' or use == 'garages') and (h % 3 == 0 and 'door_rust' or 'door_garage')
       -- the kit's facade instead of the photo wall and what is hung on it (canopies, AC, balconies)
       BLD.kitPlan = not dress and not open and not lifted and not shopWalls and not doors and not BLD.plane and not distant and not BLD.smallPlan
         and BLD.kitFor(building, tags, rings, height, footprint, h, look.block or BLD.packBlock, options, rect, ground, segmentBins) or nil
@@ -19063,7 +19130,9 @@ local function build(cells, i, j, options)
       if p.kind == 'gate' and p.pos then gatePoints[#gatePoints + 1] = p end
     end
   end
-  for _, line in ipairs(options.horizon and NONE or lists.lines) do
+  -- (fences, rails and gantries not in a far tile: two metres high, a line of pixels past the near
+  -- tiles, and two or three more materials in each far tile's files)
+  for _, line in ipairs(distant and NONE or lists.lines) do
     local points, tags = line.points or {}, line.tags or {}
     if line.kind == 'gantry' then
       ROADS.gantry({rect = rect, ground = ground, face = function(poly, ox, oy, oz, material)
@@ -19084,7 +19153,7 @@ local function build(cells, i, j, options)
           for k, p in ipairs(piece) do path[k] = {p[1], p[2], 0} end
           ROADS.guardRail({rect = rect, ground = ground, beside = ground, face = function(poly, ox, oy, oz, material)
             ROADS.orient(scene.polygon, material, poly, ox, oy, oz)
-          end}, path)
+          end, section = scene.railSection}, path)
         end
         pause()
       end
@@ -19115,6 +19184,14 @@ local function build(cells, i, j, options)
       shape = shape, decor = true, layer = 'scene', collision = 'None', materials = materials}
   end
   mark('lines')
+  -- a guard rail's sections (ROADS.guardRail, breakaway.lua): props knock.lua knocks down
+  for n, s in ipairs(scene.railSections or NONE) do
+    -- (an item's yaw turns the other way round from the frame's angle: SOLID.frame(x, y, z, -yaw))
+    static('rail_' .. n, s[1], s[2], s[3], s[4], -s[5], 1)
+    local it = scene.items[#scene.items]
+    it.prop, it.streetKind, it.collision, it.pitch = true, 'rail', 'Collision Mesh', s[6]
+  end
+  scene.railSections = nil
   local parking = {}
   if not distant then
     local occupied = {}
@@ -19619,7 +19696,21 @@ local function build(cells, i, j, options)
     counts, OFFROAD.signs = SIGNS.place(OFFROAD.signRequests,
       {rect = rect, nearAsphalt = OFFROAD.nearAsphalt, nearestOn = OFFROAD.nearestOn, walkAt = OFFROAD.walkAt,
         ground = ground, clear = OFFROAD.signClear, put = function(name, shape, x, y, z, yaw, kind, request)
-          if kind == 'signal' then
+          if kind == 'signal' and options.breakaway ~= false and ROADS.BREAK and ROADS.BREAK.signalShape then
+            -- (1.12) the pole and its heads are a prop a car knocks down (breakaway.lua: the same
+            -- meshes, written once as a shape); what is drawn here is only the lit lenses, the
+            -- rest goes into a collector nobody reads. The arm in whole metres, as the shapes are.
+            local H = SIGNS.head
+            local reach = ROADS.BREAK.signalReach(request.road.width, H.armMin, H.armMax)
+            scene.signalSink = scene.signalSink or collector(rect, key .. '_signal_sink', 'scene', pause)
+            SIGNS.drawLight(scene.signalSink, OFFROAD.lensMesh, x, y, z, yaw, request.group, reach and reach * 2 or nil)
+            static(name, ROADS.BREAK.signalShape(reach), x, y, z, yaw)
+            local it = scene.items[#scene.items]
+            it.prop, it.streetKind, it.collision, it.signalGroup = true, 'signal', 'Collision Mesh', request.group
+            local stop = request.stop
+            OFFROAD.lights[#OFFROAD.lights + 1] = {road = tostring(request.road.id), x = stop[1], y = stop[2], z = stop[3] or 0,
+              dx = request.tx, dy = request.ty, group = request.group}
+          elseif kind == 'signal' then
             SIGNS.drawLight(sceneDecor, OFFROAD.lensMesh, x, y, z, yaw, request.group, request.road.width)
             local stop = request.stop
             OFFROAD.lights[#OFFROAD.lights + 1] = {road = tostring(request.road.id), x = stop[1], y = stop[2], z = stop[3] or 0,
@@ -20043,6 +20134,8 @@ local function build(cells, i, j, options)
       bio.cardHeight = height
       static(string.format('tree_%s_%d', kind, c.key), shape, x, y, z, h % 6283 / 1000, scale, materials)
       bio.cardHeight = nil
+      -- a small tree or a shrub says its height: a car knocks it down (world.lua, knock.lua specOf)
+      if height >= 1.2 and height <= 7 then scene.items[#scene.items].small = math.floor(height * 10 + .5) / 10 end
       if bio.fill then scene.items[#scene.items].fill = true end
       return true
     end
@@ -20056,6 +20149,7 @@ local function build(cells, i, j, options)
       local shape, scale, materials = F.plant(species, height, c.hash)
       if not shape then return false end
       static(prefix .. '_' .. c.key, shape, x, y, z, c.hash % 6283 / 1000, scale, materials)
+      if height and height >= 1.2 and height <= 7 then scene.items[#scene.items].small = math.floor(height * 10 + .5) / 10 end
       if fill then scene.items[#scene.items].fill = true end
       return true
     end
@@ -20823,14 +20917,21 @@ local function build(cells, i, j, options)
       local spans = {mesh[shapes[1]].span, mesh[shapes[2]].span, mesh[shapes[3]].span}
       local bottoms = {mesh[shapes[1]].bottom, mesh[shapes[2]].bottom, mesh[shapes[3]].bottom}
       local x0, y0 = floor(rect[1] / cell) * cell, floor(rect[2] / cell) * cell
+      -- options.groundBlock (the prototype of 29.11, turf.lua M.GROUND): the block is the drawn land
+      -- itself, so every square of the tile goes into it, not the lawn's alone. A square that is
+      -- no lawn is flag 4096, the bare ground: its height the drawn ground's (a little lower by the
+      -- paving, which lies on it), no square inside a tunnel's tube.
+      local G = options.groundBlock and VEG.groundBlock or nil
       local function makePatch(ox, oy)
           local allowed, climateGroup = climate(ox + 4, oy + 4)
-          if ox >= rect[1] and ox < rect[3] and oy >= rect[2] and oy < rect[4] and allowed then
+          if ox >= rect[1] and ox < rect[3] and oy >= rect[2] and oy < rect[4] and (allowed or G) then
             local samples, anchor, dryAny = {}, nil, false
             for sy = 0, 3 do
               for sx = 0, 3 do
                 local x, y = ox + sx * step + 1, oy + sy * step + 1
-                local wild = x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] and lawnAt(x, y)
+                local within = x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4]
+                local wild = within and allowed and lawnAt(x, y)
+                local took = false
                 if wild and (climateGroup == 'mediterranean' or climateGroup == 'steppe' or climateGroup == 'savanna'
                     or climateGroup == 'desert') then
                   -- a park is watered (the set's own lawn), and a yard by the Mediterranean; the
@@ -20897,8 +20998,20 @@ local function build(cells, i, j, options)
                       samples[n + 1], samples[n + 2] = sy * 4 + sx + flag, z
                       samples[n + 3], samples[n + 4] = gx, gy
                       if not anchor then anchor = {x, y, z} end
+                      took = true
                     end
                   end
+                end
+                if G and within and not took and not (ROADS.tubeAt and ROADS.tubeAt(x, y, rawHeight(x, y))) then
+                  local z = ground(x, y)
+                  local nx, ny, nz = groundNormal(x, y)
+                  local gx, gy = nz > 1e-4 and -nx / nz or 0, nz > 1e-4 and -ny / nz or 0
+                  gx, gy = math.max(-G.slope, math.min(G.slope, gx)), math.max(-G.slope, math.min(G.slope, gy))
+                  if OFFROAD.nearAsphalt(x, y, G.pad) then z = z - G.paved end
+                  local n = #samples
+                  samples[n + 1], samples[n + 2] = sy * 4 + sx + G.flag, z
+                  samples[n + 3], samples[n + 4] = gx, gy
+                  if not anchor then anchor = {x, y, z} end
                 end
               end
             end
@@ -21209,6 +21322,21 @@ M.TUNE = TUNE
 M.ERI = {FILLET = ROADS.FILLET, CLUSTER = ROADS.CLUSTER, fillKerbs = ROADS.fillKerbs, ringInsets = ROADS.ringInsets}
 M.EDGE_MAPS = EDGE_MAPS
 M.STREET_PROPS = VEG.props
+-- the stock material files a shape needs (world.lua M.forestWarmStep)
+M.stockFor = VEG.stockFor
+-- The meshes of a traffic light standing at the origin, its face to -y (breakaway.lua's shape
+-- files): reach, the arm's whole metres, or nil for the plain pole. The lit lenses are left out.
+function M.signalMeshes(reach)
+  local solid = collector({-50, -50, 50, 50}, 'kit_signal', 'scene', function() end)
+  local lenses = collector({-50, -50, 50, 50}, 'kit_signal_lit', 'scene', function() end)
+  SIGNS.drawLight(solid, function() return lenses end, 0, 0, 0, 0, 0, reach and reach * 2 or nil)
+  solid.finish()
+  local out = {}
+  for _, item in ipairs(solid.items) do
+    for _, mesh in ipairs(item.meshes or {}) do out[#out + 1] = mesh end
+  end
+  return out
+end
 -- an arch through a house and the wall of supporters (earthng/test_arches.py, test_supporters.py)
 M.ARCH, M.wallPlan, M.supportersWall = BLD.ARCH, BLD.wallPlan, BLD.supportersWall
 return M

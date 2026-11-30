@@ -64,6 +64,7 @@ M.shapeBatch.PRIME_FRAMES = 45   -- a kind's batch comes 45 frames after its sha
 M.useBatches = true
 M.pedHit = require('ge/extensions/e2r/pedhit')   -- a physical body in a walker's place before a hit
 M.knock = require('ge/extensions/e2r/knock')   -- street furniture a vehicle knocks down (knock.lua)
+M.breakaway = require('ge/extensions/e2r/breakaway')   -- the shapes of what breaks off a road (guard rails)
 M.winguard = require('ge/extensions/e2r/winguard')   -- widget windows stay on the game screen (winguard.lua)
 M.waterfx = require('ge/extensions/e2r/waterfx')     -- the water's look by the weather (waterfx.lua)
 M.far = NATIVE and require('ge/extensions/e2r/far') or nil   -- the land to the horizon (far.lua)
@@ -196,21 +197,31 @@ local LIMIT = {pairsDriving = 3, pairsCatch = 6, pairsLanding = 24, plantBatch =
   -- been under fillSlow m/s (50 km/h, as turf.lua STILL.slow; a walking pace before 21.11) for
   -- fillAfter s will be in fillLead s, the farthest from the car first, fillRate of them a pass
   -- every fillEvery s.
-  fillCell = 32, fillRadius = 90, fillSlow = 13.9, fillAfter = 1.2, fillLead = 3, fillRate = 120, fillEvery = .2,
+  -- (1.12, the user: the trees are drawn again all the time. A moving car's fill is planted from
+  -- fillNear m out, where the trunks already standing hide it, to fillRadius; a standing car's
+  -- (under fillStand m/s) right up to it.)
+  fillCell = 32, fillRadius = 160, fillSlow = 13.9, fillAfter = 1.2, fillLead = 3, fillRate = 120, fillEvery = .2,
+  fillNear = 75, fillStand = .7,
   -- Trees of one shape split into forestVariants^2 kinds by cells of forestCell m (0: off), and a
   -- commit takes kinds until forestLive crowns stand in them (see forestCommit)
   forestCell = 1000, forestVariants = 3, forestLive = 6000,
+  -- m east and north of the origin: each kind's keeper crown (M.commitKind; nil: none)
+  forestKeep = 2.5e6,
+  -- crowns of one species met before it is split by cells (M.variantShape)
+  forestSplitAt = 3000,
   -- kinds joining the first one: at most this many more, while the commit has taken under
   -- forestJoinCalls engine calls and forestJoinMs (79 kinds and 2500 calls in one commit were
   -- 51 ms of Lua at a landing, far-view-06)
   forestJoinKinds = 3, forestJoinCalls = 400, forestJoinMs = 4,
   collisionWant = 200, collisionLead = 4, collisionSceneLead = 2.5, collisionMargin = 200, vehicleCollision = {100, 300}, otherCars = {80, 160},
   collisionScene = {fast = 15, ahead = 1.5, want = 1, side = 100, margin = 100,
-    roadSide = 120, roadKeep = 200, roadLane = 120, roadStep = 100},
+    -- (p20, 16 m/s in Kyiv: 120/200/120 and the lane out to want + collisionMargin kept 3-6 tiles,
+    -- 100-180k road triangles a rebuild: 26-36 ms and ~20 ms of physics the next frame)
+    roadSide = 90, roadKeep = 150, roadLane = 80, roadStep = 100, laneMargin = 100},
   roadAhead = 18, roadUrgent = 8, roadFloorMs = 2.5,
   -- the spawn budget of a frame the gate opens (it opens every QUIET + 1 frames at most): the
   -- trickle of BUDGET_MS a frame in one go, the engine's cost of it landing in a single frame
-  burstMs = 20,
+  burstMs = 10,
   -- Until the car stands on the road (the landing: the player waits and the camera hangs still)
   -- the generator and the spawn queue take most of the frame instead of BUDGET_MS: at 4 ms a
   -- frame the nine tiles of a landing in central Kyiv took 82 s, most of them idle. 60 ms: the
@@ -226,6 +237,24 @@ local LIMIT = {pairsDriving = 3, pairsCatch = 6, pairsLanding = 24, plantBatch =
   -- s a near tile stays after native.lua stops wanting it (a turn back, a tile at the bubble's
   -- rim): nearHoldS at speed, nearHoldSlowS under 15 m/s
   pathPad = 200, pathM = 1000, pathStraightS = 12, pathOffRoute = 1.5, nearHoldS = 4, nearHoldSlowS = 20,
+  -- near tiles unloaded a frame at most (updateTiles): the rest go in the next frames
+  unloadsAFrame = 1,
+  -- Far tiles behind the car (updateTiles LIMIT.farBack). They went from 15 m/s on, as the near
+  -- tiles: a town drive at 5-16 m/s crossed it 30 times in 600 s, each time up the half ring behind
+  -- went (~23 tiles) and each time down native.lua's disk asked for it again, 344 of the 441 far
+  -- tiles built a drive (out/perf p40-user-a), ~1000 shape frames and the horizon blocks under them.
+  -- Kept at any speed (p43) the 4 km ring of quality 100 held twice the live files (432 -> 857,
+  -- RenderShadows of a new file 9.9 -> 12.4 ms, p43-long-a). Now whatever the speed: farKeepM all
+  -- round, past it only ahead of the way the car last went (from farDirFrom m/s), and a tile behind
+  -- goes after farBehindS s there (a roundabout, a turn and back)
+  farKeepM = 2000, farBehindS = 8, farDirFrom = 3,
+  -- m/s from which a near tile behind the car past keepBack goes (updateTiles behind; native.lua
+  -- AHEAD.behindFrom, the same; native keeps such a tile unwanted until the car is back near it or
+  -- it lies ahead: from 15 without that, 75 of a town drive's 139 near tiles were built twice, p43;
+  -- from 30, the kept tiles cost every new file's frame ~2 ms, p45)
+  nearBehindFrom = 15,
+  -- s between two sorts of the spawn queue when no new job has come (updateTiles)
+  queueSortS = 0.25,
   -- s a far tile's cards stay after the near tile's scene is in (the Forest plants its crowns
   -- a kind every forestKind s)
   cardsKeep = 3.5,
@@ -568,8 +597,9 @@ local function plantDataFor(shape)
     local knockFile = shape:match('^(.-)#knock$')
     setPlantField(created, 'shapeFile', file or knockFile or shape)
     setPlantField(created, 'collidable', file and '1' or '0')
-    -- props do not sway
+    -- props do not sway (a small tree that can be knocked down does)
     file = file or knockFile
+    if file and vegetationShape(file) then file = nil end
     setPlantField(created, 'windScale', file and '0' or '0.35')
     setPlantField(created, 'branchAmp', file and '0' or '0.08')
     setPlantField(created, 'detailAmp', file and '0' or '0.15')
@@ -664,6 +694,11 @@ function M.variantShape(shape, x, y)
   -- (a drive through a wood was a hitch a commit, out/flora/game-01). Its species are many, so
   -- a kind holds a fraction of the crowns a stock tree's does.
   if shape:find('/earthng/flora/', 1, true) then return shape end
+  -- A spelling's first crowns cost the engine 60-90 ms of Ticking (its load; out/perf p5-d1: four
+  -- spellings of the dead and chopped firs in a row, 65-72 ms each), so a species is split only
+  -- once it is common: forestSplitAt of its crowns met this session (S.forestSeen, spawnForestItem).
+  -- Before that it is one kind, as small as a split one.
+  if (S.forestSeen and S.forestSeen[shape] or 0) < (LIMIT.forestSplitAt or 0) then return shape end
   local v = math.floor(x / cell) % k + k * (math.floor(y / cell) % k)
   if v == 0 then return shape end
   local dir, file = shape:match('^(.*/)([^/]+)$')
@@ -673,12 +708,25 @@ end
 
 local function spawnForestItem(it, tile)
   if S.forestOff or not tile or not MatrixF then return false end
+  -- a section of breakaway.lua whose shape file was not written is left out (a failed item
+  -- would count against the Forest itself, S.forestFails)
+  local kitDir = M.breakaway and M.breakaway.DIR
+  if kitDir and it.shape:sub(1, #kitDir) == kitDir and not M.breakaway.ready then return true end
   -- a wood's fill waits for a car that stands near it (M.fillStep)
   if it.fill and not it.filled then return M.fillTake(it, tile) end
   -- a knockable prop (knock.lua's table) has no static collision while knocking is on
-  local key = it.prop and it.shape .. ((not S.knockOff and M.knock.kindOf(it.shape)) and '#knock' or '#solid')
+  -- (and a small tree or a shrub, a prop or a wood's own: knock.lua specOf; one kind a shape,
+  -- no spelling by cells, so knock.lua's hide finds the item by its shape)
+  local spec = not S.knockOff and (M.knock.specOf and M.knock.specOf(it) or (it.prop and M.knock.kindOf(it.shape)))
+  local key = it.prop and it.shape .. (spec and '#knock' or '#solid')
+    or (spec and it.shape .. '#knock')
     or M.variantShape(it.shape, it.pos[1], it.pos[2])
-  if it.prop then result.propsQueued = (result.propsQueued or 0) + 1 end
+  if it.prop then
+    result.propsQueued = (result.propsQueued or 0) + 1
+  else
+    S.forestSeen = S.forestSeen or {}
+    S.forestSeen[it.shape] = (S.forestSeen[it.shape] or 0) + 1
+  end
   local kind = forestFor(tile) and plantDataFor(key)
   if not kind then return false end
   -- the far crowns of this kind that stood here go in the commit this one comes in (M.farSwap)
@@ -798,6 +846,19 @@ function M.commitKind(name, q, data, limit)
     if kind and not tile.dropped and not tile.vegetationDropped and (tile.forestGen or 0) == entry[3] then
       euler.z = yawOf(it.rot)
       m:setFromEuler(euler)
+      if it.pitch and it.pitch ~= 0 and m.setColumn then
+        -- a section tipped along its own length (breakaway.lua: a rail on a slope). The engine turns
+        -- a yaw the other way round (its x axis to (cos, -sin)), and its Euler pitch is about the
+        -- world's axis after the yaw, not the model's own (research/goal/p_matrix.lua): the columns
+        -- are set outright: x along the slope, y level, z their cross.
+        local hx, hy, cp, sp = math.cos(euler.z), -math.sin(euler.z), math.cos(it.pitch), math.sin(it.pitch)
+        at.x, at.y, at.z = hx * cp, hy * cp, sp
+        m:setColumn(0, at)
+        at.x, at.y, at.z = -hy, hx, 0
+        m:setColumn(1, at)
+        at.x, at.y, at.z = -sp * hx, -sp * hy, cp
+        m:setColumn(2, at)
+      end
       at.x, at.y, at.z = it.pos[1], it.pos[2], it.pos[3]
       m:setPosition(at)
       local ok, item = pcall(data.createNewItem, data, kind, m, it.scale or 1)
@@ -805,7 +866,12 @@ function M.commitKind(name, q, data, limit)
         tile.forestId = sharedForestId
         added = added + 1
         -- knock.lua finds it again by its tile, place and kind (no ForestItem kept in Lua)
-        if knockKind then M.knockRegister(tile, it.shape, at, m, it.scale) end
+        if knockKind then M.knockRegister(tile, it.shape, at, m, it.scale, M.knock.specOf and M.knock.specOf(it) or nil) end
+        -- a traffic light's pole (breakaway.lua): where it stands and its phase group, for its lenses
+        if it.signalGroup then
+          tile.signalPoles = tile.signalPoles or {}
+          tile.signalPoles[#tile.signalPoles + 1] = {at.x, at.y, it.signalGroup}
+        end
         if it.shape == LAMP_SHAPE then
           S.lamps = S.lamps or {}
           S.lamps[string.format('%d_%d', math.floor(at.x), math.floor(at.y))] = {at.x, at.y, at.z}
@@ -820,9 +886,217 @@ function M.commitKind(name, q, data, limit)
       end
     end
   end
+  -- A kind whose crowns have all gone pays the engine's warm-up again when they come back: 27-45
+  -- ms of Ticking (out/perf p_forest3: 20 palms from none again 27.5 ms; p4-d1: dozens of 35-45
+  -- ms commits of kinds emptied by the tiles behind the car). One crown of each kind (its keeper)
+  -- stands for the session LIMIT.forestKeep m east and north of the frame's origin, where no tile
+  -- reaches, and the kind stays warm (a keeper 3 or 6 km off did it: 0.4 ms for the next 20).
+  -- Solid props collide: they get none, their kinds seldom empty.
+  if added > 0 and not q.keep and kind and LIMIT.forestKeep and not name:find('#solid', 1, true) then
+    local n = S.forestKeepers or 0
+    at.x, at.y, at.z = LIMIT.forestKeep + (n % 64) * 16, LIMIT.forestKeep + math.floor(n / 64) * 16, 0
+    m:setPosition(at)
+    local ok, item = pcall(data.createNewItem, data, kind, m, 1)
+    if ok and item then q.keep, S.forestKeepers = true, n + 1 end
+  end
+  -- a kind's first crowns (its load: 60-235 ms of the engine's): while driving when and which, the
+  -- count before (out/perf: is warming a region's kinds in the landing worth it)
+  if added > 0 and not q.met then
+    q.met = true
+    S.forestKinds = (S.forestKinds or 0) + 1
+    -- (the kinds this profile meets: warmed in the next landings, M.forestWarmStep)
+    S.metKinds = S.metKinds or {}
+    S.metKinds[name] = true
+    if S.state == 'driving' then
+      result.coldKinds = result.coldKinds or {}
+      if #result.coldKinds < 120 then
+        -- (v: the spelling, M.variantShape: a split species' cells)
+        result.coldKinds[#result.coldKinds + 1] = string.format('%.1f %s v%d', S.now or 0, name:match('[^/]*$'),
+          select(2, name:gsub('%./', '')))
+      end
+    else
+      result.landingKinds = S.forestKinds
+    end
+  end
   q.live = math.max(0, (q.live or 0) + added - removed)
   q.since = (M.fifo.size(adds) > 0 or M.fifo.size(q.removes) > 0) and S.now or nil
   return added, removed, retireCount + count
+end
+
+-- Forest kinds warmed in the landing. A kind's first crowns load its shape: 40-90 ms of Ticking or
+-- of the vehicles' wait, whoever pays it (out/perf p_forest3; p12: 48-50 kinds met for the first
+-- time in the first 1.2 km of a drive through central Kyiv, 46-75 s, on top of the landing's 40).
+-- The kinds this profile has met (LIMIT.forestWarm.file, the most often met first) get their keeper
+-- crown (M.commitKind) in the hover, where a long frame is not a stutter: forestWarm.ms of them a
+-- frame while the tiles come, and the touch-down waits up to forestWarm.wait s for the rest.
+LIMIT.forestWarm = {file = '/e2r_world/forest_kinds.json', max = 240, ms = 30, waitMs = 120, wait = 8, saveEvery = 60}
+function M.forestWarmLoad()
+  local W = {list = {}, k = 1, done = 0, counts = {}}
+  S.warm = W
+  local ok, t = pcall(function()
+    return FS:fileExists(LIMIT.forestWarm.file) and jsonReadFile(LIMIT.forestWarm.file) or nil
+  end)
+  if not ok or type(t) ~= 'table' or type(t.kinds) ~= 'table' then return W end
+  for name, n in pairs(t.kinds) do
+    if type(name) == 'string' and tonumber(n) then W.list[#W.list + 1], W.counts[name] = name, tonumber(n) end
+  end
+  table.sort(W.list, function(a, b)
+    if W.counts[a] ~= W.counts[b] then return W.counts[a] > W.counts[b] end
+    return a < b
+  end)
+  for k = #W.list, LIMIT.forestWarm.max + 1, -1 do W.list[k] = nil end
+  result.forestWarmList = #W.list
+  return W
+end
+-- warm the list's next kinds for up to ms; true while some are left
+function M.forestWarmStep(ms)
+  local W = S.warm
+  if not W or W.k > #W.list or S.forestOff then return false end
+  local f = forestFor()
+  local data = f and f:getData()
+  if not data or not MatrixF then return false end
+  local timer, m, at = hptimer(), MatrixF(true), vec3(0, 0, 0)
+  while W.k <= #W.list do
+    local name = W.list[W.k]
+    W.k = W.k + 1
+    local q = S.forestQ and S.forestQ[name]
+    if not (q and (q.keep or q.met)) then
+      -- The kind's material files first, as a tile's manifest names them (generator.lua
+      -- VEG.stockFor): a shape loaded before its materials draws orange, "No Texture", for the
+      -- session. The warm-up came before any manifest, so every flora model, the junipers and the
+      -- chopped firs of the list did (the user, 1.12; beamng.log: [NO-MATERIAL] e2rfl_*, juniper_*).
+      -- The name without its kind (#solid, #knock) and its spelling (M.variantShape's './').
+      if M.stockFor == nil then
+        local okG, gen = pcall(require, 'ge/extensions/e2r/generator')
+        M.stockFor = okG and type(gen) == 'table' and gen.stockFor or false
+      end
+      if M.stockFor then
+        local base, n = name:gsub('#%a+$', ''), 1
+        while n > 0 do base, n = base:gsub('/%./', '/') end
+        local okS, files = pcall(M.stockFor, {}, {base})
+        if okS then loadNewMaterials(nil, files) end
+      end
+      local kind = plantDataFor(name)
+      if kind then
+        local n = S.forestKeepers or 0
+        at.x, at.y, at.z = LIMIT.forestKeep + (n % 64) * 16, LIMIT.forestKeep + math.floor(n / 64) * 16, 0
+        m:setPosition(at)
+        local ok, item = pcall(data.createNewItem, data, kind, m, 1)
+        if ok and item then
+          q = forestQueue(name)
+          q.since, q.keep, q.met, S.forestKeepers = nil, true, true, n + 1
+          S.forestKinds, W.done = (S.forestKinds or 0) + 1, W.done + 1
+          S.metKinds = S.metKinds or {}
+          S.metKinds[name] = true
+        end
+      end
+    end
+    if timer:stop() >= ms then break end
+  end
+  result.forestWarmed, result.forestWarmMs = W.done, (result.forestWarmMs or 0) + timer:stop()
+  return W.k <= #W.list
+end
+-- the kinds met this session into the profile's list: each one counted once a session
+function M.forestWarmSave()
+  local met = S.metKinds
+  if not met then return end
+  S.warmSaved = S.warmSaved or {}
+  local fresh = false
+  for name in pairs(met) do if not S.warmSaved[name] then fresh = true; break end end
+  if not fresh then return end
+  pcall(function()
+    local file = LIMIT.forestWarm.file
+    local t = FS:fileExists(file) and jsonReadFile(file) or nil
+    if type(t) ~= 'table' or type(t.kinds) ~= 'table' then t = {kinds = {}} end
+    for name in pairs(met) do
+      if not S.warmSaved[name] then
+        t.kinds[name] = (tonumber(t.kinds[name]) or 0) + 1
+        S.warmSaved[name] = true
+      end
+    end
+    jsonWriteFile(file:sub(2), t, false)
+  end)
+end
+
+-- Tile shapes' materials: the first shape of a session to use one loads its textures and makes
+-- its shaders in the frame it is spawned, 72-106 ms in place of ~25 (out/perf p15: the land fades,
+-- manhole, patch and wear decals of a road decor file at the same tile in both drives; far walls).
+-- The landing draws a quad of each material the profile has met (the forest list's file, t.mats,
+-- counted once a session like the kinds) and of the land fades and road decals any drive meets,
+-- in one shape of the warm-up (a TSStatic, the way the tiles draw them, not a ProceduralMesh).
+LIMIT.matWarm = {max = 320, dir = '/temp/e2r_warm/',
+  fixed = {'^e2rf_fade_', '^e2rf_cut_', '^e2rf_ruts', '^e2rf_crack', '^e2rf_edge_', '^e2rf_manhole$', '^e2rf_patch$',
+    '^e2rf_wear$', '^e2rf_drain$', '^e2rf_mark$', '^e2rf_mark_yellow$',
+    -- the far tiles' wall families (tileshapes.lua PALETTE): every far tile's files draw with them
+    '^e2rf_fv_'}}
+-- a shape of one quad per material to warm (nil when none): the profile's met ones, most met
+-- first, and the fixed ones, of the materials loaded (S.knownMats)
+function M.matWarmShape()
+  local known, list, seen = S.knownMats or {}, {}, {}
+  local function take(name)
+    if type(name) == 'string' and known[name] and not seen[name] and #list < LIMIT.matWarm.max then
+      seen[name] = true
+      list[#list + 1] = name
+    end
+  end
+  for name in pairs(known) do
+    for _, pattern in ipairs(LIMIT.matWarm.fixed) do
+      if name:find(pattern) then take(name); break end
+    end
+  end
+  local ok, t = pcall(function()
+    return FS:fileExists(LIMIT.forestWarm.file) and jsonReadFile(LIMIT.forestWarm.file) or nil
+  end)
+  if ok and type(t) == 'table' and type(t.mats) == 'table' then
+    local met = {}
+    for name, n in pairs(t.mats) do if tonumber(n) then met[#met + 1] = {name, tonumber(n)} end end
+    table.sort(met, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+    for _, row in ipairs(met) do take(row[1]) end
+  end
+  result.matWarmList = #list
+  if #list == 0 then return nil end
+  local cdae = require('ge/extensions/e2r/cdae')
+  local b = cdae.builder()
+  local up = {x = 0, y = 0, z = 1}
+  local uvs = {{u = 0, v = 0}, {u = 1, v = 0}, {u = 0, v = 1}, {u = 1, v = 1}}
+  for k, name in ipairs(list) do
+    local x, y = (k % 24) * 2, math.floor(k / 24) * 2
+    b:add('quiet', {verts = {{x = x, y = y, z = 0}, {x = x + 1.5, y = y, z = 0}, {x = x, y = y + 1.5, z = 0},
+      {x = x + 1.5, y = y + 1.5, z = 0}}, normals = {up}, uvs = uvs,
+      faces = {{v = 0, n = 0, u = 0}, {v = 2, n = 0, u = 2}, {v = 1, n = 0, u = 1},
+        {v = 1, n = 0, u = 1}, {v = 2, n = 0, u = 2}, {v = 3, n = 0, u = 3}}, material = name}, 0, 0, 0)
+  end
+  local parts = b:encodeParts(1)
+  b:release()
+  if not parts then return nil end
+  pcall(function() FS:directoryCreate(LIMIT.matWarm.dir) end)
+  S.matSeq = (S.matSeq or 0) + 1
+  local path = string.format('%smats_%d_%d.cdae', LIMIT.matWarm.dir, os.time() % 100000, S.matSeq)
+  writeFile(path, table.concat(parts))
+  return path
+end
+-- the shape materials met this session into the profile's list (with the kinds' save)
+function M.matWarmSave()
+  local met = S.metMats
+  if not met then return end
+  S.matSaved = S.matSaved or {}
+  local fresh = false
+  for name in pairs(met) do if not S.matSaved[name] then fresh = true; break end end
+  if not fresh then return end
+  pcall(function()
+    local file = LIMIT.forestWarm.file
+    local t = FS:fileExists(file) and jsonReadFile(file) or nil
+    if type(t) ~= 'table' then t = {} end
+    if type(t.kinds) ~= 'table' then t.kinds = {} end
+    if type(t.mats) ~= 'table' then t.mats = {} end
+    for name in pairs(met) do
+      if not S.matSaved[name] then
+        t.mats[name] = (tonumber(t.mats[name]) or 0) + 1
+        S.matSaved[name] = true
+      end
+    end
+    jsonWriteFile(file:sub(2), t, false)
+  end)
 end
 
 local function forestCommit()
@@ -853,12 +1127,18 @@ local function forestCommit()
   local limit = (first:find('#knock', 1, true) or first:find('#solid', 1, true)) and LIMIT.propMax or LIMIT.forestMax
   local live, calls, kinds = 0, 0, 0
   local added, removed = 0, 0
+  -- A kind with no crown standing costs the engine 30-100 ms of Ticking for its first ones,
+  -- whatever their number (out/perf p_forest2: 20 palms 96 ms, 20 more 0.3), and a commit took up
+  -- to four such kinds: 150-180 ms frames (p4-d1). A cold kind joins no commit: it goes alone.
+  -- (one with a keeper, M.commitKind, is warm with no crown of its own standing)
+  local function coldKind(q) return not q.keep and (q.live or 0) == 0 and M.fifo.size(q.adds) > 0 end
+  local cold = coldKind(queues[first])
   for index, name in ipairs(ready) do
     local q = queues[name]
     local standing = (q.live or 0) + M.fifo.size(q.adds)
-    if index > 1 and (live + standing > LIMIT.forestLive or kinds > LIMIT.forestJoinKinds
+    if index > 1 and (cold or live + standing > LIMIT.forestLive or kinds > LIMIT.forestJoinKinds
         or calls >= LIMIT.forestJoinCalls or timer:stop() > LIMIT.forestJoinMs
-        or (name:find('#', 1, true) ~= nil) ~= (first:find('#', 1, true) ~= nil)) then
+        or (name:find('#', 1, true) ~= nil) ~= (first:find('#', 1, true) ~= nil) or coldKind(q)) then
       break
     end
     q.at = S.now
@@ -879,6 +1159,8 @@ local function forestCommit()
   end
   result.forestCommits = (result.forestCommits or 0) + 1
   LIMIT.did('forest')
+  -- (the ledger's long frames name the commit: its engine cost lands a few frames later)
+  S.lastForest = {S.now or 0, string.format('%s live=%d +%d -%d kinds=%d', first:match('[^/]*$'), live, added, removed, kinds)}
   result.forestCommitKinds = math.max(result.forestCommitKinds or 0, kinds)
   result.forestCommitLive = math.max(result.forestCommitLive or 0, live)
   local ms = timer:stop()
@@ -953,7 +1235,10 @@ function M.fillStep(p, now)
   for cx = math.floor((ax - r) / c), math.floor((ax + r) / c) do
     for cy = math.floor((ay - r) / c), math.floor((ay + r) / c) do
       local key = (cx + 32768) * 65536 + cy + 32768
-      if F.cells[key] and ((cx + .5) * c - ax) ^ 2 + ((cy + .5) * c - ay) ^ 2 <= (r + c * .71) ^ 2 then
+      local dCar = ((cx + .5) * c - p.x) ^ 2 + ((cy + .5) * c - p.y) ^ 2
+      local speedNow = math.sqrt((F.vx or 0) ^ 2 + (F.vy or 0) ^ 2)
+      if F.cells[key] and ((cx + .5) * c - ax) ^ 2 + ((cy + .5) * c - ay) ^ 2 <= (r + c * .71) ^ 2
+          and (speedNow < LIMIT.fillStand or dCar >= LIMIT.fillNear ^ 2) then
         -- (the order is by the way from the car, not from where it is heading)
         near[#near + 1] = {key, ((cx + .5) * c - p.x) ^ 2 + ((cy + .5) * c - p.y) ^ 2}
       end
@@ -984,7 +1269,8 @@ local function resetForests()
   detailStream = nil
   S.fill = nil
   sharedForestId, plantData, plantShape = nil, {}, {}
-  S.forestQ, S.forestOff, S.forestFails, S.forestCommitAt = nil, nil, nil, nil
+  S.forestQ, S.forestOff, S.forestFails, S.forestCommitAt, S.forestKeepers, S.forestSeen = nil, nil, nil, nil, nil, nil
+  S.forestKinds, S.warm = nil, nil
 end
 
 -- The engine pays ~2.3 ms the first frame it draws each new (object, material) pair
@@ -1001,6 +1287,41 @@ local function pairsLeft()
   -- was tried and made it worse: the frame went from 36 to 41 ms and the scene under the car was
   -- late for 429 frames against 271, traffic-ab-03/04. What helps is a cheaper frame.)
   return cap - (S.pairsFrame or 0)
+end
+-- A frame that is to put in a shape file (one announced, LIMIT.armedDue, or one at the head of the
+-- queue with nothing to hold it): its call is ~10 ms and the engine's ~8 ms more, and the
+-- generator's own slice on top of them (driveNativeMs, 8 ms at speed) made such frames 33-50 ms.
+-- That frame leaves the generator shapeNativeMs (native.lua still raises it for a road due now).
+LIMIT.shapeNativeMs = 1
+-- frames in a row the walkers may wait out for a shape or a rebuild (world.lua walkersStep)
+LIMIT.walkSkips = 3
+-- m/s under which the car is taken to stand: the walkers' body pool grows only then (walkersStep)
+LIMIT.bodySpawnV = .5
+-- A frame that put in a shape file or rebuilt the collision is ~30 ms already: work of the queue's
+-- step that can wait a frame (the graves, the detail stream, the grass's block) asks LIMIT.busy(key)
+-- and waits, walkSkips frames in a row at most (out/perf p48-user-s: shape frames over 33 ms held
+-- 2.7-4 ms of the queue's step besides the spawn call)
+function LIMIT.busy(key)
+  local did, skips = S.frameDid, S.busySkips
+  if not skips then skips = {}; S.busySkips = skips end
+  if did and ((did.shape and LIMIT.shapeHeavy()) or did.collision) and (skips[key] or 0) < LIMIT.walkSkips then
+    skips[key] = (skips[key] or 0) + 1
+    local by = result.busySkipped or {}
+    result.busySkipped = by
+    by[key] = (by[key] or 0) + 1
+    return true
+  end
+  skips[key] = 0
+  return false
+end
+function LIMIT.shapeDue()
+  if S.state ~= 'driving' then return false end
+  if LIMIT.armedDue and LIMIT.armedDue() then return true end
+  if S.co or (S.shapeWait or 0) > 0 or pairsLeft() <= 0 then return false end
+  if S.gate and not S.gate:wouldOpen() then return false end
+  local job = S.queue and S.queue[1]
+  return job ~= nil and job.item ~= nil and job.item.kind == 'shape' and not (job.tile and job.tile.dropped)
+    and LIMIT.heavyJob(job)
 end
 
 -- layer: 'road' or 'scene' for a near tile's job (collision.quiet), nil otherwise
@@ -1108,6 +1429,7 @@ local function spawnItem(it, group, pause, tile, layer)
     obj:setField('shapeName', 0, it.file)
     obj:setField('collisionType', 0, it.solid and 'Visible Mesh Final' or 'None')
     obj:setField('decalType', 0, it.solid and 'Visible Mesh Final' or 'None')
+    if LIMIT.dynamicShapes() then obj:setField('dynamic', 0, '1') end
     obj.canSave = false
     obj:setPosRot(it.pos[1], it.pos[2], it.pos[3] or 0, 0, 0, 0, 1)
     obj:registerObject(it.name or '')
@@ -1119,21 +1441,65 @@ local function spawnItem(it, group, pause, tile, layer)
     -- and the next shape of a scene two frames later: the engine moves the world by a smoothed
     -- frame time, which drops a lone slow frame but not a run of them (pace.lua; the first drive
     -- with the pool loaded a tile's fifteen files in fifteen frames in a row)
-    S.shapeWait = LIMIT.shapeGap
+    -- (a dynamic file's frame is a calm one's with its call on top: the gate's own calm frame is gap enough)
+    S.shapeWait = LIMIT.dynamicShapes() and 0 or LIMIT.shapeGap
     LIMIT.did('shape'); LIMIT.did('shapeMats', #(it.mats or {})); LIMIT.did('shapeTris', it.triangles or 0)
+    if S.state == 'driving' then
+      local B = S.bundle
+      if not B or B.frame ~= S.frameNo then B = {frame = S.frameNo, n = 0, ms = 0}; S.bundle = B end
+      B.n, B.ms = B.n + 1, B.ms + LIMIT.callMs(it)
+      if B.n > 1 then LIMIT.did('shapeBundled'); result.shapesBundled = (result.shapesBundled or 0) + 1 end
+    end
+    -- (the files by what they are: count, (file, material) pairs, triangles; '@load' before the drive)
+    local slot = (tile and (tile.horizon and 'horizon' or tile.far and 'far') or layer or 'other')
+      .. (it.cards and '_cards' or '') .. (S.state == 'driving' and '' or '@load')
+    -- (the layer of the frame's file, for the ledger's long frames and shape frames)
+    if S.frameDid then S.frameDid.slot = slot end
+    local by = result.shapesBy or {}
+    result.shapesBy = by
+    local row = by[slot] or {0, 0, 0}
+    by[slot] = row
+    row[1], row[2], row[3] = row[1] + 1, row[2] + #(it.mats or {}), row[3] + (it.triangles or 0)
+    -- (its materials, for the next landing's warm shape: M.matWarmShape)
+    S.metMats = S.metMats or {}
+    for _, material in ipairs(it.mats or {}) do S.metMats[material] = true end
+    if it.solid then LIMIT.did('shapeSolid') end
     if M.workers then M.workers.own(it.file, obj:getID()) end
     if NATIVE and tile and it.solid then
       S.coll = S.coll or collision.new()
       S.coll:track(tile, obj:getID(), false, it.triangles, layer)
+      -- the solid files' triangles by layer and material, summed over the session (what the
+      -- collision rebuilds carry: 120-200k of roads and 30-150k of scene in Kyiv, p9-w)
+      if it.matTris then
+        local by = result.solidTris or {}
+        result.solidTris = by
+        local row = by[layer or 'other'] or {}
+        by[layer or 'other'] = row
+        for material, n in pairs(it.matTris) do row[material] = (row[material] or 0) + n end
+      end
     end
-    LIMIT.ownMesh(tile, it.cards and 'cards' or layer, obj:getID())
+    LIMIT.ownMesh(tile, it.cards and 'cards' or (tile and tile.skin and not it.solid and 'skin') or layer, obj:getID())
     result.shapes = (result.shapes or 0) + 1
     local ms = t:stop()
+    LIMIT.did('callMs', ms)   -- (the spawn call alone, for the ledger: 'queue' also holds the detail stream)
     result.shapesMs = (result.shapesMs or 0) + ms
     if ms > (result.shapeMs or 0) then result.shapeMs, result.shapeItem = ms, it.name end
+    -- (a shape that took long while driving: its file and materials, research/perf; a 143-triangle
+    -- file of 8 materials held frames for 93-106 ms of Lua in every drive, p10-p13)
+    if ms > 40 and S.state == 'driving' then
+      result.slowShapes = result.slowShapes or {}
+      if #result.slowShapes < 40 then
+        result.slowShapes[#result.slowShapes + 1] = string.format('%.1f %.0fms %s %dtri %s', S.now or 0, ms,
+          tostring(it.file):match('[^/]*$'), it.triangles or 0, table.concat(it.mats or {}, ','))
+      end
+    end
   elseif it.kind == 'proc' then
     local meshes = it.meshes or binMeshes(it.shape, pause)
-    S.pairsFrame = (S.pairsFrame or 0) + #(meshes or {})
+    -- (a collision proxy is never drawn: it is no new pair for the renderer. At 150 km/h through
+    -- Kyiv the 64 m cells' proxies were 3470 of the queue's jobs, 12 400 pairs against a cap of
+    -- three to six a frame, and the scenes stood 400-850 jobs deep behind them: out/goal/g4-city-42,
+    -- the near scene at the camera missing in 82 % of the frames.)
+    if not it.proxy then S.pairsFrame = (S.pairsFrame or 0) + #(meshes or {}) end
     if not meshes then error('missing mesh: ' .. tostring(it.shape)) end
     pause()
     -- the one call that cannot yield: its worst case is the floor of a frame's streaming cost
@@ -1142,6 +1508,13 @@ local function spawnItem(it, group, pause, tile, layer)
     obj:registerObject(it.name)
     obj.canSave = false
     group:addObject(obj.obj)
+    -- A near tile's drawn-only mesh (collision.quiet: its proxies collide) cooks no hull and stays out
+    -- of every rebuild: collisionType None before createMesh (the game's own meshPart.lua does so).
+    -- p32 drew such meshes with hulls: physics after rebuilds was 55 frames over 100 ms a drive. Where
+    -- the game has no batches (0.39) the field may not be there: those are hidden through rebuilds.
+    local quietPM = NATIVE and tile and not tile.far and not tile.horizon and not it.proxy and not it.forceCollision
+      and M.shapeBatch and M.shapeBatch.available and M.shapeBatch.available() and collision.quiet(meshes, layer)
+    if quietPM then obj:setField('collisionType', 0, 'None') end
     obj:createMesh({meshes})
     obj:setPosition(vec3(it.pos[1], it.pos[2], it.pos[3]))
     -- a collision proxy is invisible until a rebuild unhides the cells round the car
@@ -1152,12 +1525,30 @@ local function spawnItem(it, group, pause, tile, layer)
       local quiet
       if tile.far or tile.horizon then quiet = collision.drawn(it, meshes)
       else quiet = not it.proxy and not it.forceCollision and collision.quiet(meshes, layer) end
-      S.coll:track(tile, obj:getID(), quiet, it.triangles, layer, it.proxy and it.cell)
+      -- (one without a hull has nothing to hide in a rebuild)
+      if not quietPM then S.coll:track(tile, obj:getID(), quiet, it.triangles, layer, it.proxy and it.cell) end
+      -- (a proxy asks for its rebuild itself, collision.lua missingProxies)
+      it.joinsCollision = not quiet and not it.proxy
     end
-    if it.lens and M.signals then M.signals.addMesh(obj:getID(), it.lens, it.colour) end
+    if it.lens and M.signals then
+      M.signals.addMesh(obj:getID(), it.lens, it.colour)
+      -- (by tile and group: a light knocked down takes its group's lenses of the tile with it)
+      if tile then
+        tile.lensIds = tile.lensIds or {}
+        tile.lensIds[#tile.lensIds + 1] = {obj:getID(), it.lens}
+      end
+    end
     LIMIT.ownMesh(tile, it.cards and 'cards' or layer, obj:getID())
     local ms = t:stop()
-    LIMIT.did('proc')
+    LIMIT.did('proc'); LIMIT.did('procPairs', #meshes); LIMIT.did('procTris', it.triangles or 0)
+    -- (the meshes by what they are, as result.shapesBy: count, pairs, triangles, ms)
+    local slot = (tile and (tile.horizon and 'horizon' or tile.far and 'far') or layer or 'other')
+      .. (it.proxy and '_proxy' or '') .. (S.state == 'driving' and '' or '@load')
+    local by = result.procsBy or {}
+    result.procsBy = by
+    local row = by[slot] or {0, 0, 0, 0}
+    by[slot] = row
+    row[1], row[2], row[3], row[4] = row[1] + 1, row[2] + #meshes, row[3] + (it.triangles or 0), math.floor(row[4] + ms)
     if ms > (result.createMeshMs or 0) then result.createMeshMs, result.createMeshItem = ms, it.name end
   else
     if it.editorObject then
@@ -1514,7 +1905,9 @@ function LIMIT.lodStep(speed)
   if not S.lodSet or math.abs(now - S.lodSet) > 1e-3 then S.lodBase, S.lodSet = now, nil end
   local next = LIMIT.lodScale(S.lodBase, S.lodSet or S.lodBase, speed or 0, dt)
   if math.abs(next - now) > 1e-3 then
-    setVar(L.var, tostring(next))
+    -- (0.40's registry takes a float: a string was an error line in the log five times a second,
+    -- 1328 of them in the user's drive of 1.12; 0.39's TorqueScriptLua takes the string)
+    setVar(L.var, rawget(_G, 'VariableRegistry') and next or tostring(next))
     S.lodSet = next
     result.lodScale = math.floor(next / S.lodBase * 100 + .5) / 100
   end
@@ -1523,7 +1916,7 @@ end
 function LIMIT.lodRestore()
   local _, setVar = LIMIT.lodVars()
   if S.lodBase and S.lodSet and setVar then
-    pcall(setVar, LIMIT.lod.var, tostring(S.lodBase))
+    pcall(setVar, LIMIT.lod.var, rawget(_G, 'VariableRegistry') and S.lodBase or tostring(S.lodBase))
   end
   S.lodSet, S.lodBase, S.lodAt = nil, nil, nil
 end
@@ -1736,7 +2129,14 @@ loadNewMaterials = function(path, stock)
   for _, file in ipairs(type(stock) == 'table' and stock or {}) do
     if type(file) == 'string' and not S.stockMats[file] then
       S.stockMats[file] = true
+      local t = hptimer()
       if FS:fileExists(file) then loadJsonMaterialsFile(file) end
+      -- (a level's material file loaded while driving: when, which, ms; research/perf)
+      local ms = t:stop()
+      if ms > 10 and S.state == 'driving' then
+        result.slowMats = result.slowMats or {}
+        if #result.slowMats < 40 then result.slowMats[#result.slowMats + 1] = string.format('%.1f %.0fms %s', S.now or 0, ms, file) end
+      end
     end
   end
   if not path then return end
@@ -1753,8 +2153,14 @@ loadNewMaterials = function(path, stock)
   if n == 0 then return end
   S.matSeq = (S.matSeq or 0) + 1
   local tmp = string.format('e2r_world/materials_%d.json', S.matSeq)
+  local t = hptimer()
   jsonWriteFile(tmp, fresh, false)
   loadJsonMaterialsFile('/' .. tmp)
+  local ms = t:stop()
+  if ms > 10 and S.state == 'driving' then
+    result.slowMats = result.slowMats or {}
+    if #result.slowMats < 40 then result.slowMats[#result.slowMats + 1] = string.format('%.1f %.0fms %d new', S.now or 0, ms, n) end
+  end
   result.materialLoads = (result.materialLoads or 0) + 1
   result.materialsLoaded = (result.materialsLoaded or 0) + n
 end
@@ -1828,6 +2234,7 @@ local function startTile(key, i, j)
   local tile = {state = 'loading', i = i, j = j, manifest = manifest, group = tileGroup('E2RT_' .. key), decor = tileGroup('E2RD_' .. key, true),
                 left = #manifest.items, roadLeft = #manifest.items, startedAt = S.now}
   S.tiles[key] = tile
+  LIMIT.countTake('near', key)
   if manifest.nav then table.insert(S.navPending, {key = key, path = manifest.nav}) end
   if manifest.navSegments then
     table.insert(S.navPending, {key = key, data = {segments = manifest.navSegments,
@@ -2085,7 +2492,7 @@ local function trafficRunning()
   return gameplay_traffic and gameplay_traffic.getState and gameplay_traffic.getState() ~= 'off'
 end
 
-local function navBuild()
+local function navBuild(now)
   local p = focus()
   if not p then return end
   local t = hptimer()
@@ -2153,6 +2560,23 @@ local function navBuild()
     end
   end
   local tLua = t:stop()
+  S.navDirty, S.navAt, S.navPos = false, S.now, {p.x, p.y}
+  S.navStats = {nodes = count, segments = segs, ms = tLua, luaMs = tLua}
+  -- The graph goes to the game in the next frame, then the traffic lights onto it and the stock
+  -- minimap's tree, each in a frame of its own (navStep): the four in one were frames of 22-49 ms
+  -- of Lua every 250 m of a drive (out/perf p16-vk, p17-vk; p19: Lua 2-7, map.reset 7-17 ms).
+  -- now: the caller needs the graph in this frame (the traffic's setup).
+  S.navFollow = {reset = nodes, signals = M.signals and {true, p.x, p.y} or nil, minimap = true}
+  if now then LIMIT.navReset() end
+end
+
+-- map.reset with the graph navBuild made (S.navFollow.reset)
+function LIMIT.navReset()
+  local F = S.navFollow
+  local nodes = F and F.reset
+  if not nodes then return end
+  F.reset = nil
+  local t = hptimer()
   -- map.reset(custom) puts our table in map.nodes; the traffic extension keeps the old one
   -- (mapNodes, refreshed only on respawns) and indexed it every frame with our node names
   -- (traffic.lua:1252 "attempt to index a nil value", traffic-03). The old table keeps its place.
@@ -2161,10 +2585,6 @@ local function navBuild()
   local rules = map.getRoadRules and map.getRoadRules()
   if rules and native.keepsLeft then rules.rightHandDrive = native.keepsLeft() end
   map.reset(nodes)
-  if M.signals then
-    M.signals.navgraph(nodes, S.nav, p.x, p.y, trafficRunning(), vec3)
-    S.signalDirty, S.signalAt = false, S.now
-  end
   m = map.getMap()
   if keep and m.nodes ~= keep then
     table.clear(keep)
@@ -2172,15 +2592,57 @@ local function navBuild()
     m.nodes = keep
   end
   S.navSerial = m.buildSerial
-  -- BeamNG 0.38+ caches a separate spatial tree for its stock minimap. map.reset does not
-  -- invalidate that tree. Do not load the app if it is disabled/absent on an older game.
-  if ui_apps_minimap_roads and ui_apps_minimap_roads.reset then ui_apps_minimap_roads.reset() end
-  S.navDirty, S.navAt, S.navPos = false, S.now, {p.x, p.y}
-  S.navStats = {nodes = count, segments = segs, ms = t:stop(), luaMs = tLua}
-  result.nav = S.navStats
+  local n = S.navStats or {}
+  n.resetMs = t:stop()
+  n.ms = (n.luaMs or 0) + n.resetMs
+  -- (the graph goes to every vehicle with an AI the next frames: map.lua mapData, mapmgr.setMap)
+  LIMIT.did('nav')
+  result.nav = n
 end
 
 local function navStep()
+  -- a frame that put in a shape file or rebuilt the collision: the graph's work waits for the next
+  -- (LIMIT.walkSkips frames in a row at most; a navBuild or its map.reset is 2-13 ms more)
+  local did = S.frameDid
+  if did and ((did.shape and LIMIT.shapeHeavy()) or did.collision) and (S.navWaits or 0) < LIMIT.walkSkips then
+    S.navWaits = (S.navWaits or 0) + 1
+    return
+  end
+  S.navWaits = 0
+  -- what follows a rebuild (navBuild), a part a frame
+  local F = S.navFollow
+  if F then
+    if F.reset then LIMIT.navReset(); return end
+    local t = hptimer()
+    if F.signals then
+      local g = F.signals
+      F.signals = nil
+      -- onto the game's graph as it is now (map.reset left our nodes in the table it keeps), unless
+      -- someone else has rebuilt it since: then navStep's own pass puts them on ours later
+      local current = map.getMap()
+      if M.signals and current.buildSerial == S.navSerial then
+        M.signals.navgraph(current.nodes, S.nav, g[2], g[3], trafficRunning(), vec3)
+        S.signalDirty, S.signalAt = false, S.now
+      end
+      if S.navStats then S.navStats.signalsMs = t:stop() end
+      return
+    end
+    S.navFollow = nil
+    -- BeamNG 0.38+ caches a separate spatial tree for its stock minimap. map.reset does not
+    -- invalidate that tree. Do not load the app if it is disabled/absent on an older game.
+    if ui_apps_minimap_roads and ui_apps_minimap_roads.reset then ui_apps_minimap_roads.reset() end
+    if S.navStats then S.navStats.minimapMs = t:stop() end
+    -- (each rebuild of a drive: s, its ms, Lua, map.reset, signals, minimap)
+    if S.state == 'driving' and S.navStats then
+      local n = S.navStats
+      result.navLog = result.navLog or {}
+      if #result.navLog < 40 then
+        table.insert(result.navLog, {math.floor(S.now * 10) / 10, math.floor(n.ms * 10) / 10, math.floor(n.luaMs * 10) / 10,
+          math.floor((n.resetMs or 0) * 10) / 10, math.floor((n.signalsMs or 0) * 10) / 10, math.floor(n.minimapMs * 10) / 10})
+      end
+    end
+    return
+  end
   if #S.navPending > 0 then navRead() end
   if not S.stream or not map or not map.getMap then return end
   -- someone else (an editor tool, a mission) rebuilt the graph from the empty level: ours again
@@ -2213,7 +2675,7 @@ local function setTraffic(amount, kind)
     return
   end
   S.trafficWanted = true
-  navBuild()
+  navBuild(true)
   if not next(map.getMap().nodes or {}) then
     S.lastError = L('Трафік: доріг поруч ще немає', 'Traffic: no roads nearby yet')
     return
@@ -2640,6 +3102,8 @@ function M.walkPoolWarm()
     pool = {api = ph.gameApi(ws), P = ph.new{size = S.walkBodies or ph.SIZE}}
     S.walkPool = pool
   end
+  -- (new bodies run once switched on, then park: pedhit WARM_T)
+  ph.settleWarm(pool.P, pool.api, S.now)
   if #pool.P.pool < math.min(pool.P.size, math.max(4, pool.api.figures())) and S.now - (pool.at or -1e9) > .3 then
     local veh = getPlayerVehicle(0)
     local q = veh and veh:getPosition() or focus()
@@ -3254,6 +3718,19 @@ function M.walkersStep()
   if not p then return end
   local t = wk.timer
   t:stopAndReset()
+  -- A frame that put in a shape file or rebuilt the collision is ~30 ms already: the walkers' sync,
+  -- step and draw wait for the next frame (their time carried, three frames at most), the bodies'
+  -- hits are still looked at. (out/perf p47-user-s: shape frames of 33-36 ms with 1-6 ms of walk)
+  local did, dt = S.frameDid, S.dtSim or S.dt or 1 / 60
+  local busy = did and ((did.shape and LIMIT.shapeHeavy()) or did.collision) and (wk.skips or 0) < LIMIT.walkSkips
+  if busy then
+    wk.skips, wk.owed = (wk.skips or 0) + 1, (wk.owed or 0) + dt
+    result.walkSkipped = (result.walkSkipped or 0) + 1
+    local hitters = ph.gameHitters(wk.H, wk.P, wk.boxes, p.x, p.y)
+    ph.step(wk.P, ws, wk.W, hitters, S.now, wk.api, p.x, p.y)
+    return
+  end
+  dt, wk.skips, wk.owed = dt + (wk.owed or 0), 0, 0
   -- the sidewalks follow the graph (a tile came or went) in a coroutine, ~1.5 ms a frame: a whole
   -- landing's sync is ~20-30 ms of Lua, a tile's 4-5 (earthng/walkers_bench.py)
   -- Paths and walk flags (navRead) and places to stop (startScene) come between graph builds: at
@@ -3278,14 +3755,16 @@ function M.walkersStep()
   -- grow the body pool on demand (fewer than 2 idle, or a hit found no body), one at a time, 2 s
   -- apart and only near a stop: a spawn is ~0.2 s of the frame, and two a frame at speed were ~4 s
   -- of 3 fps right after landing (all-08, 340 ms frames). Short of bodies, a struck walker is a
-  -- ghost hit (pedhit.lua), never one walked through.
+  -- ghost hit (pedhit.lua), never one walked through. 'Near a stop' was under 8 m/s: a town's
+  -- driving speed, a 173 ms frame at 257 s of out/perf p49-user-s; now the car stands (bodySpawnV).
   local P = wk.P
   if #P.pool < P.size and S.now - (wk.fillAt or -1e9) > 2 then
     local idle = 0
     for _, e in ipairs(P.pool) do if e.state == 'idle' then idle = idle + 1 end end
     local veh = getPlayerVehicle(0)
     -- (or a hit took another figure's body for want of its own: P.wantFig)
-    if (idle < 2 or P.wantFig or P.stats.noBody > (wk.noBodySeen or 0)) and (not veh or veh:getVelocity():length() < 8) then
+    if (idle < 2 or P.wantFig or P.stats.noBody > (wk.noBodySeen or 0))
+        and (not veh or veh:getVelocity():length() < LIMIT.bodySpawnV) then
       ph.prewarmOne(P, wk.api, p.x, p.y)
       wk.fillAt, wk.noBodySeen = S.now, P.stats.noBody
     end
@@ -3293,7 +3772,7 @@ function M.walkersStep()
   -- the vehicles that can hit (every active one with physics but the pool's own bodies); walkers
   -- wait at the kerb for them and for the flow's cars (as drawn)
   local hitters = ph.gameHitters(wk.H, wk.P, wk.boxes, p.x, p.y)
-  ws.step(wk.W, S.dtSim or S.dt or 1 / 60, p.x, p.y, hitters, S.flow and S.flow.F.cars)
+  ws.step(wk.W, dt, p.x, p.y, hitters, S.flow and S.flow.F.cars)
   ph.step(wk.P, ws, wk.W, hitters, S.now, wk.api, p.x, p.y)
   if wk.blood then M.walkBloodStep(wk, p.x, p.y) end
   wk.simMs = t:stopAndReset()
@@ -3320,6 +3799,8 @@ local function updateTiles()
   if not (S.stream and st and st.region == S.stream.region) then return end
   local p, v = focus()
   if not p then return end
+  S.tilesLap = S.tilesLap or hptimer()
+  S.tilesLap:stopAndReset()
   local fast = st.generator ~= nil
   local loadR = fast and (st.loadRadius or 1000) or LOAD_R
   -- the descent needs every tile within 500 m of the spawn (tick): a corner tile's centre is up to
@@ -3336,7 +3817,7 @@ local function updateTiles()
   local keepBack = math.max(200, speed * 3.5) + tileSize * 0.5
   local underI, underJ = math.floor(p.x / tileSize), math.floor(p.y / tileSize)
   local function behind(cx, cy, d, i, j)
-    if not fast or speed < 15 then return false end
+    if not fast or speed < LIMIT.nearBehindFrom then return false end
     -- the tile the car stands on (and anything whose centre is still inside a half-tile) stays
     if (i and i == underI and j == underJ) or d <= tileSize * 0.71 then return false end
     return ((cx - p.x) * v.x + (cy - p.y) * v.y) < 0 and d > keepBack
@@ -3350,7 +3831,9 @@ local function updateTiles()
     return due and due < 1e6 and due or nil
   end
   local graveBacklog = S.graves and #S.graves or 0
-  -- unload far tiles (their queued items are skipped)
+  -- unload far tiles (their queued items are skipped), LIMIT.unloadsAFrame a frame: the rest wait
+  -- a frame (out/perf p51 user-s and long-a: 'unload' laps of 26-51 ms; its parts are laps too)
+  S.unloadsLeft = LIMIT.unloadsAFrame
   for key, tile in pairs(S.tiles) do
     local cx, cy = tileCentre(tile.i, tile.j)
     local d = math.sqrt((cx - p.x) ^ 2 + (cy - p.y) ^ 2)
@@ -3369,18 +3852,26 @@ local function updateTiles()
     elseif NATIVE then tile.unwantedAt = tile.unwantedAt or S.now end
     local unwanted = NATIVE and S.state == 'driving' and tile.unwantedAt
       and S.now - tile.unwantedAt >= (speed >= 15 and LIMIT.nearHoldS or LIMIT.nearHoldSlowS)
-    if not held and (d > unloadR or isBehind or unwanted) then
+    if not held and (d > unloadR or isBehind or unwanted) and S.unloadsLeft > 0 then
+      S.unloadsLeft = S.unloadsLeft - 1
+      LIMIT.did('unloads')
+      LIMIT.lap('unscan')
       retireForest(tile)
+      LIMIT.lap('unretire')
       -- bury roads too: dropGroup on a dense tile hitching the frame; digGraves drains them.
       -- The ground waits while the far view in sight still has its hole over it.
       LIMIT.bury('E2RT_' .. key, tile.i * tileSize, tile.j * tileSize, tileSize, LIMIT.meshesOf(tile, 'road'))
       buryGroup('E2RD_' .. key); buryGroup('E2RS_' .. key)
       if tile.cardsName then buryGroup(tile.cardsName); tile.cardsName = nil end
+      if tile.skinName then buryGroup(tile.skinName); tile.skinName = nil end
       if M.signals then M.signals.dropTile(key) end
       if tile.flowLights and #tile.flowLights > 0 then S.flowLightVersion = (S.flowLightVersion or 0) + 1 end
+      LIMIT.lap('unbury')
+      LIMIT.noteDrop('near', key, (d > unloadR and 'beyond') or (isBehind and 'behind') or 'unwanted', d, speed)
       S.tiles[key] = nil
       S.navDirty = true
       if NATIVE then native.unload(key) end
+      LIMIT.lap('unnative')
       tile.dropped = true
       S.collisionDirty = true
       -- fast: a far tile's stale collision is harmless until the next rebuild; forcing one per
@@ -3397,6 +3888,7 @@ local function updateTiles()
       tile.cardsName, tile.cardsDue = nil, nil
     end
   end
+  LIMIT.lap('unload')
   -- start the nearest ready tile in range (one per call keeps the material loads apart);
   -- the look-ahead point counts the speed, so the tile ahead comes before the one behind.
   -- Natively the first is the one the car reaches first (its wanted seconds), and a road due
@@ -3426,6 +3918,7 @@ local function updateTiles()
   if allowLoad and best and (#S.queue < 400 or (soon and soon < LIMIT.roadAhead)) then
     startTile(best[1], best[2], best[3])
   end
+  LIMIT.lap('road')
   -- the nearest scene (look-ahead point too) whose road is in: it used to wait for every road tile
   -- in loadR and then took any one, so buildings next to the car came after roads 1 km away
   if fast and #S.queue < 300 and st.scenes then
@@ -3443,11 +3936,13 @@ local function updateTiles()
     local sceneOk = allowLoad or (sceneDue and sceneDue < LIMIT.roadUrgent)
     if bestS and sceneOk and (not best or bestSD < bestD) then startScene(bestS[1], bestS[2]) end
   end
+  LIMIT.lap('scene')
   if NATIVE and st.grass then
     local key = LIMIT.nextGrass(S.tiles, st.grass, st.wanted)
     if key then startGrass(key, S.tiles[key]) end
   end
   if NATIVE then LIMIT.ingestGrassChunks(S.tiles, p) end
+  LIMIT.lap('grass')
   if fast then
     -- the far city (earthng/fast_far.py): a tile without its own scene, within farRadius, gets
     -- its far layer; the far layer goes when the scene is in or the car is far away
@@ -3457,7 +3952,9 @@ local function updateTiles()
     -- keeps loading; only its buildings and trees wait for a slower speed.
     local farLoadR = (not NATIVE and speed > (st.farFast or 25)) and 0 or farR
     -- screenshot mode: far tiles along the camera's look stand past the ring (native.lua MODE)
-    local farReach = NATIVE and S.mode == 'screenshot' and (st.farReach or 0) > farR and st.farReach or nil
+    -- (and the far ground along the path at speed, native.lua PATH.skinS: past the ring too)
+    local farReach = NATIVE and (st.farReach or 0) > farR and st.farReach or nil
+    if speed >= LIMIT.farDirFrom then S.farDir = {v.x / speed, v.y / speed} end
     for key, far in pairs(S.far) do
       local cx, cy = tileCentre(far.i, far.j)
       local d = math.sqrt((cx - p.x) ^ 2 + (cy - p.y) ^ 2)
@@ -3469,7 +3966,9 @@ local function updateTiles()
       local groundReady = near and near.roadComplete and not near.failed and not near.dropped
       -- (screenshot mode: a far tile of the camera's sector lives while native.lua wants it)
       local sector = farReach and d <= farReach + 500 and wantedNow[key] ~= nil
-      if (d > farR + 500 and not sector) or groundReady or behind(cx, cy, d) then
+      local back = LIMIT.farBack(cx, cy, d, p)
+      if back then far.backSince = far.backSince or S.now else far.backSince = nil end
+      if (d > farR + 500 and not sector) or groundReady or (back and S.now - far.backSince >= LIMIT.farBehindS) then
         -- under a near tile its crowns stay until the near tile's own are in (M.farSwap)
         if groundReady and not near.sceneComplete then retireForest(far, near) else retireForest(far) end
         -- and its cards (LIMIT.cardsKeep); with no near tile to take them they go with the ground
@@ -3477,6 +3976,19 @@ local function updateTiles()
           if groundReady and not near.sceneComplete and not near.cardsName then near.cardsName = far.cardsName
           else buryGroup(far.cardsName) end
           far.cardsName = nil
+        end
+        -- and its buildings, until the near scene's own stand (LIMIT.skin)
+        if far.skinName then
+          if groundReady and not near.sceneComplete and not near.skinName then
+            near.skinName = far.skinName
+            -- (taken over before all its files were in: the rest are dropped with the far tile)
+            near.skinPartial = (far.shapesLeft or 0) > 0 or nil
+            result.skinsKept = (result.skinsKept or 0) + 1
+            if near.skinPartial then result.skinsPartial = (result.skinsPartial or 0) + 1 end
+          else buryGroup(far.skinName) end
+          far.skinName = nil
+        elseif far.skinNone and groundReady and (far.shapesLeft or 0) == 0 then
+          near.skinNone = true
         end
         if groundReady then
           LIMIT.hideFarGround(far)
@@ -3489,6 +4001,7 @@ local function updateTiles()
         result.farDrops = result.farDrops or {ground = 0, beyond = 0, behind = 0}
         local why = groundReady and 'ground' or ((d > farR + 500 and not sector) and 'beyond' or 'behind')
         result.farDrops[why] = result.farDrops[why] + 1
+        LIMIT.noteDrop('far', key, why, d, speed)
       end
     end
     for key, token in pairs(st.far or {}) do
@@ -3497,6 +4010,7 @@ local function updateTiles()
         retireForest(spawned)
         buryGroup('E2RF_' .. key)
         if spawned.cardsName then buryGroup(spawned.cardsName); spawned.cardsName = nil end
+        if spawned.skinName then buryGroup(spawned.skinName); spawned.skinName = nil end
         spawned.dropped = true
         S.far[key] = nil
       end
@@ -3509,7 +4023,7 @@ local function updateTiles()
     -- however long the queue of the near tiles' trees is. The length kept every far tile out for
     -- a whole drive through a town, built and ready in the generator (ab-pool-11: three turns).
     local poolRing = S.poolStarted and S.state == 'driving' and graveBacklog < 8 and not LIMIT.farTurnOff()
-      and LIMIT.ringPending() < LIMIT.farPending
+      and LIMIT.ringPending('far') < LIMIT.farPendingNow()
     canRing = canRing or poolRing
     if canRing then
       local bestF, bestFD
@@ -3530,7 +4044,7 @@ local function updateTiles()
           -- for most of a minute.
           if S.poolStarted and speed >= 15 and not LIMIT.farTurnOff() then order = -d end
           local inReach = d <= farLoadR or (farReach and d <= farReach + 250 and wantedNow[key] ~= nil)
-          if inReach and not behind(cx, cy, d) and (not bestFD or order < bestFD) then
+          if inReach and not LIMIT.farBack(cx, cy, d, p) and (not bestFD or order < bestFD) then
             bestF, bestFD = {key, i, j}, order
           end
         end
@@ -3554,9 +4068,29 @@ local function updateTiles()
               break
             end
           end
+          -- Its buildings (the shapes it only draws: tileshapes' quiet far file) in a group of their
+          -- own as well (30.11, LIMIT.skin): they stay when the near road takes the far ground's
+          -- place and go when the near scene is in. They went with the ground, and at 250 km/h, where
+          -- no near scene is on time, the city round the car was roads on bare land (r3-nyc-skin: no
+          -- buildings at the camera in 33 % of the frames, the land itself missing in 0.6 %).
+          if LIMIT.skin ~= false then
+            for _, it in ipairs(manifest.items) do
+              if it.kind == 'shape' and not it.solid and not it.cards then
+                S.cardSeq = (S.cardSeq or 0) + 1
+                far.skinName = 'E2RB_' .. key .. '_' .. S.cardSeq
+                far.skin = tileGroup(far.skinName, true)
+                break
+              end
+            end
+            -- (a tile with nothing to draw but its ground: water, a park, a field)
+            if not far.skinName then far.skinNone = true end
+          end
           far.shapesLeft = LIMIT.shapeCount(manifest.items)
+          -- (whole: built with its buildings, for the replay's measure)
+          far.whole = NATIVE and native.farWhole and native.farWhole(key) or false
           far.shapesAll = far.shapesLeft
           result.farTaken = (result.farTaken or 0) + 1
+          LIMIT.countTake('far', key)
           S.far[key] = far
           far.left = queueItems(manifest.items, far, key, 'far')
           if NATIVE and far.left == 0 then native.release(key, 'far') end
@@ -3597,10 +4131,14 @@ local function updateTiles()
           else LIMIT.bury(name, cx - size / 2, cy - size / 2, size, LIMIT.meshesOf(spawned, 'ground')) end
           spawned.dropped = true
           S.horizon[key] = nil
+          LIMIT.noteDrop('horizon', key, covered and 'covered' or (not info and 'unwanted') or 'beyond', 0, speed)
           if NATIVE then native.unload(key, 'horizon') end
         end
       end
-      if (canRing and #S.queue < 200) or poolRing then
+      -- (horizon blocks wait to go in a few a frame, LIMIT.horizonBatch: they have their own count of
+      -- those not in yet, or they would hold the far tiles' places while they wait)
+      local poolH = S.poolStarted and S.state == 'driving' and graveBacklog < 8 and not LIMIT.farTurnOff()
+      if ((canRing and #S.queue < 200) or poolH) and LIMIT.ringPending('horizon') < LIMIT.horizonPending then
         local bestH, bestHD
         for key, info in pairs(st.horizon or {}) do
           if not S.horizon[key] and type(info) == 'table' and info.x and info.y then
@@ -3623,16 +4161,18 @@ local function updateTiles()
             horizon.shapesLeft = LIMIT.shapeCount(manifest.items)
             horizon.shapesAll = horizon.shapesLeft
             S.horizon[bestH] = horizon
+            LIMIT.countTake('horizon', bestH)
             if horizon.left == 0 then native.release(bestH, 'horizon')
             else
               for _, it in ipairs(manifest.items) do
-                table.insert(S.queue, {tile = horizon, key = bestH, item = it, horizon = true})
+                table.insert(S.queue, {tile = horizon, key = bestH, item = it, horizon = true, at = S.now})
               end
             end
           end
         end
       end
     end
+    LIMIT.lap('ring')
     local horizonCount = 0
     for _ in pairs(S.horizon) do horizonCount = horizonCount + 1 end
     result.horizonResident = horizonCount
@@ -3648,6 +4188,8 @@ local function updateTiles()
       -- ground standing then, and they come over minutes; a plan every pause took 28 of them
       -- and 54 s of Lua in shot-02).
       M.far.builtReach = farReach
+      -- (a frame that is to put in a shape file: the far view's build slice waits, far.lua M.hold)
+      M.far.hold = LIMIT.shapeDue()
       if farReach then
         local count = 0
         for _, far in pairs(S.far) do if far.left == 0 then count = count + 1 end end
@@ -3668,6 +4210,7 @@ local function updateTiles()
       if not okFar then result.farError = tostring(errFar) end
       LIMIT.releaseHeld()
       result.far = M.far.status()
+      LIMIT.lap('farview')
     end
     -- Reprioritize pending work when direction changes. Ground meshes of every
     -- tile come before any plant: a nearer tile's crowns used to sit ahead of
@@ -3687,21 +4230,32 @@ local function updateTiles()
       if name:find('grass', 1, true) or name:find('rock', 1, true) then return 1 end
       return 2
     end
-    table.sort(S.queue, function(a, b)
-      local dra, drb = decorRank(a), decorRank(b)
-      -- (a near tile's meshes first. A far tile's used to share that place: built here they came
-      -- one by one. Built by the pool they come by the hundred, and a near scene's trees and
-      -- props waited behind every far shape: no scene 4 s ahead in 45 % of a drive's frames
-      -- against 3.5 %, ab-pool-6 against ab-pool-5.)
-      local pa, pb = dra == 0 and rank(a) == 0, drb == 0 and rank(b) == 0
-      if pa ~= pb then return pa end
-      local ra, rb = rank(a), rank(b)
-      if ra ~= rb then return ra < rb end
-      local da, db = due(a), due(b)
-      if da ~= db then return da < db end
-      if dra ~= drb then return dra < drb end
-      return (a.scene and 1 or 0) < (b.scene and 1 or 0)
-    end)
+    -- (each job's ranks once; the whole queue again when new jobs came or every queueSortS s: sorted
+    -- every frame it was 0.24 ms of each, out/perf p43-user-s --sample-drive)
+    local q, fresh = S.queue, false
+    for k = 1, #q do
+      local job = q[k]
+      if not job.dr then job.dr, job.rk, fresh = decorRank(job), rank(job), true end
+    end
+    if #q > 1 and (fresh or S.now - (S.queueSortedAt or -1) >= LIMIT.queueSortS) then
+      S.queueSortedAt = S.now
+      table.sort(q, function(a, b)
+        local dra, drb = a.dr, b.dr
+        -- (a near tile's meshes first. A far tile's used to share that place: built here they came
+        -- one by one. Built by the pool they come by the hundred, and a near scene's trees and
+        -- props waited behind every far shape: no scene 4 s ahead in 45 % of a drive's frames
+        -- against 3.5 %, ab-pool-6 against ab-pool-5.)
+        local ra, rb = a.rk, b.rk
+        local pa, pb = dra == 0 and ra == 0, drb == 0 and rb == 0
+        if pa ~= pb then return pa end
+        if ra ~= rb then return ra < rb end
+        local da, db = due(a), due(b)
+        if da ~= db then return da < db end
+        if dra ~= drb then return dra < drb end
+        return (a.scene and 1 or 0) < (b.scene and 1 or 0)
+      end)
+    end
+    LIMIT.lap('sort')
   end
 end
 
@@ -3742,29 +4296,51 @@ local function stepQueue(burst)
       local job = table.remove(S.queue, 1)
       while job and job.tile.dropped do job = table.remove(S.queue, 1) end
       if not job then break end
-      if (job.item.kind == 'proc' or job.item.kind == 'shape') and pairsLeft() <= 0 then table.insert(S.queue, 1, job); break end
+      -- (a shape file into the bundle of a frame that has taken one: LIMIT.bundles)
+      local bundled = LIMIT.bundles(job)
+      -- (or a cheap file further on rides with it, the head staying first: LIMIT.rider)
+      if not bundled then
+        local k = LIMIT.riderAt()
+        if k then
+          local rider = table.remove(S.queue, k)
+          table.insert(S.queue, 1, job)
+          job, bundled = rider, true
+          result.riders = (result.riders or 0) + 1
+        end
+      end
+      if not bundled and ((job.item.kind == 'proc' and not job.item.proxy) or job.item.kind == 'shape') and pairsLeft() <= 0 then
+        table.insert(S.queue, 1, job)
+        break
+      end
+      -- (a horizon block waits for its batch: LIMIT.horizonBatch)
+      if not bundled and job.horizon and job.item.kind == 'shape' and S.state == 'driving' and not LIMIT.horizonRipe() then
+        table.insert(S.queue, 1, job)
+        break
+      end
       -- (a road's shapes do not wait: the car is coming)
-      if job.item.kind == 'shape' and (S.shapeWait or 0) > 0 and S.state == 'driving'
+      if not bundled and job.item.kind == 'shape' and (S.shapeWait or 0) > 0 and S.state == 'driving'
           and (job.scene or job.grass or job.far or job.horizon) then
         table.insert(S.queue, 1, job)
         break
       end
       -- a shape file is a long step: the workers hear of it a frame ahead (LIMIT.arm)
-      if job.item.kind == 'shape' and not LIMIT.arm(job,
-          LIMIT.boostShape.fixed + LIMIT.boostShape.material * #(job.item.mats or {})) then
+      if not bundled and job.item.kind == 'shape' and LIMIT.heavyJob(job) and not LIMIT.arm(job, LIMIT.bundleBoost(job)) then
         table.insert(S.queue, 1, job)
         break
       end
       LIMIT.disarm(job)
       S.job = job
-      local group = ((job.far or job.horizon) and ((job.item.cards and job.tile.cards) or job.tile.group))
+      local group = ((job.far or job.horizon) and ((job.item.cards and job.tile.cards) or LIMIT.skinGroup(job) or job.tile.group))
         or (job.item.decor and job.tile.decor) or (job.scene and job.tile.sceneGroup) or job.tile.group
       local layer = not (job.far or job.horizon) and ((job.scene or job.grass) and 'scene' or 'road') or nil
       S.co = coroutine.create(function(p) spawnItem(job.item, group, p, job.tile, layer) end)
+      S.coBundled = bundled
     end
     -- a resume far over the budget: is it the collector (Lua heap shrinks inside it)?
     local kb0, t0 = collectgarbage('count'), hptimer()
-    local ok, err = coroutine.resume(S.co, pause)
+    -- (a bundled file runs whole: the frame's budget is over by then, and it waits for nothing)
+    local ok, err = coroutine.resume(S.co, S.coBundled and LIMIT.noPause or pause)
+    S.coBundled = nil
     worked = true
     local resumeMs = t0:stop()
     if resumeMs > 30 then
@@ -3811,6 +4387,8 @@ local function stepQueue(burst)
         if tile.sceneLeft == 0 and tile.farItems then M.farSwap(tile) end
         -- the far tile's cards go once the scene's own crowns are planted (LIMIT.cardsKeep)
         if tile.sceneLeft == 0 and tile.cardsName then tile.cardsDue = S.now + LIMIT.cardsKeep end
+        -- and its buildings at once: the scene's own are in their place
+        if tile.sceneLeft == 0 and tile.skinName then buryGroup(tile.skinName); tile.skinName = nil end
         if NATIVE and tile.sceneComplete then native.release(S.job.key, 'scene') end
       end
       if tile.roadLeft <= 0 and not tile.dropped and not tile.failed and not tile.roadComplete then
@@ -3828,9 +4406,15 @@ local function stepQueue(burst)
         table.sort(sorted)
         S.deliveryP99 = sorted[math.ceil(#sorted * .99)]
       end
-      if S.job.scene and not tile.dropped and not S.job.item.decor then S.collisionDirty = true; tile.sceneDirty = true end
+      -- A scene's piece that is only drawn (a quiet shape file, collisionType None; a quiet mesh or a
+      -- proxy) changes no collision. Each one asked for a rebuild all the same: the scene files of
+      -- the tiles round the car came in one after another and the rebuilds every 2 s (COLLISION_EVERY)
+      -- kept the same triangles (out/perf p17-a, p19, p21: 21-23 a drive instead of 10-11).
+      local it = S.job.item
+      local drawnOnly = it and ((it.kind == 'shape' and not it.solid) or (it.kind == 'proc' and it.joinsCollision == false))
+      if S.job.scene and not tile.dropped and not it.decor and not drawnOnly then S.collisionDirty = true; tile.sceneDirty = true end
     end
-  until over()
+  until over() and not (not S.co and LIMIT.bundles(S.queue[1]))
   return worked or farTook
 end
 
@@ -3844,19 +4428,38 @@ end
 -- a turn left to "a frame the queue put no shape in" came three times in a drive, ab-pool-11).
 -- Not more often while the car moves: a shape file is a frame 12-30 ms longer.
 LIMIT.farShapeEvery = .3
+-- With 'dynamic' shapes (LIMIT.dynamicShapes) a far file is a frame ~3-8 ms longer, not 12-30: the
+-- turn comes three times as often, and twice as many far tiles may be on their way (farPendingDyn).
+-- At 250 km/h through Manhattan the turn was the limit of the far ground's lead: 626 far and
+-- horizon files went in in 150 s, 4.2 a second against the 3.3 one turn every 0.3 s gives alone,
+-- and a far tile the near road overtook before its files were in left the city bare there
+-- (r4-nyc-all: no buildings at the camera in 20 % of the frames).
+LIMIT.farShapeEveryDyn = .1
+LIMIT.farPendingDyn = 6
+function LIMIT.farPendingNow() return LIMIT.dynamicShapes() and LIMIT.farPendingDyn or LIMIT.farPending end
 function LIMIT.farTurn()
   if not S.poolStarted or S.state ~= 'driving' or LIMIT.farTurnOff() then return false end
   if pairsLeft() <= 0 or (S.shapeWait or 0) > 0 then return false end
-  if S.farShapeAt and S.now - S.farShapeAt < LIMIT.farShapeEvery then
+  if S.farShapeAt and S.now - S.farShapeAt < (LIMIT.dynamicShapes() and LIMIT.farShapeEveryDyn or LIMIT.farShapeEvery) then
     local at, v = focus()
     if at and v and v:length() >= 2 then return false end
   end
   local q = S.queue
-  for k = 1, #q do
+  local took, k, ripe, byHorizon, skipped = 0, 1, nil, false, false
+  while k <= #q do
     local job = q[k]
-    if (job.far or job.horizon) and job.item.kind == 'shape' and not job.tile.dropped then
+    local ring = (job.far or job.horizon) and job.item.kind == 'shape' and not job.tile.dropped
+    -- (a horizon block opens a frame only once a batch of them waits: LIMIT.horizonBatch)
+    if ring and job.horizon and took == 0 then
+      if ripe == nil then ripe = LIMIT.horizonRipe() end
+      ring = ripe
+      skipped = skipped or not ripe
+    end
+    if ring and byHorizon and took >= LIMIT.horizonBatch.n then ring = false end
+    if ring and (took == 0 or LIMIT.bundles(job)) then
+      if took == 0 then byHorizon = job.horizon and true or false end
       table.remove(q, k)
-      local group = (job.item.cards and job.tile.cards) or job.tile.group
+      local group = (job.item.cards and job.tile.cards) or LIMIT.skinGroup(job) or job.tile.group
       local ok, err = pcall(spawnItem, job.item, group, LIMIT.noPause, job.tile, nil)
       if not ok then
         log('E', logTag, tostring(err))
@@ -3866,12 +4469,23 @@ function LIMIT.farTurn()
       if job.tile.shapesLeft then job.tile.shapesLeft = job.tile.shapesLeft - 1 end
       if NATIVE and job.tile.left == 0 then native.release(job.key, job.horizon and 'horizon' or 'far') end
       S.farShapeAt = S.now
-      result.farTurns = (result.farTurns or 0) + 1
-      return true
+      took = took + 1
+      -- (the blocks passed over before a far file opened the frame may ride in it now)
+      if took == 1 and skipped then k = 1 end
+      if took == 1 then result.farTurns = (result.farTurns or 0) + 1
+      else result.farTurnMore = (result.farTurnMore or 0) + 1 end
+      -- more far and horizon files go into this frame while the bundle's calls fit (LIMIT.bundles):
+      -- the turn took one a frame, 734 frames of p44-user-s's 1720, its ground's cards and the
+      -- horizon blocks (one material, ~26 ms frames) each in a frame of their own
+      if LIMIT.farTurnMoreOff() then return true end
+    else
+      k = k + 1
     end
+    if took > 0 and k > LIMIT.rider.scan * 4 then break end
   end
-  return false
+  return took > 0
 end
+function LIMIT.farTurnMoreOff() return rawget(_G, 'E2R_FARMORE') == false or (test and test.farMore == false) or false end
 function LIMIT.noPause() end
 -- (test_world.py --no-far-turn, or E2R_FARTURN = false in the console: the far tiles through the
 -- queue alone, for an A/B)
@@ -3880,15 +4494,40 @@ function LIMIT.farTurnOff()
 end
 -- far tiles and horizon blocks whose shapes are not all in yet; the next is taken under farPending
 LIMIT.farPending = 3
-function LIMIT.ringPending()
+-- kind: 'far' or 'horizon' (nil: both)
+function LIMIT.ringPending(kind)
   local n = 0
-  for _, tile in pairs(S.far or {}) do
-    if not tile.dropped and (tile.shapesLeft or 0) > 0 then n = n + 1 end
+  if kind ~= 'horizon' then
+    for _, tile in pairs(S.far or {}) do
+      if not tile.dropped and (tile.shapesLeft or 0) > 0 then n = n + 1 end
+    end
   end
-  for _, tile in pairs(S.horizon or {}) do
-    if not tile.dropped and (tile.shapesLeft or 0) > 0 then n = n + 1 end
+  if kind ~= 'far' then
+    for _, tile in pairs(S.horizon or {}) do
+      if not tile.dropped and (tile.shapesLeft or 0) > 0 then n = n + 1 end
+    end
   end
   return n
+end
+-- Horizon blocks a few a frame. A block is one material (a ~2.6 ms call) and its frame pays the
+-- engine's ~10 ms for a new file all the same: 428 of p49-user-s's 1500 shape frames were a block
+-- each (676 blocks). A block opens no frame of its own until `n` wait or the oldest has waited
+-- `waitS` s; the frame then takes `n` (and a frame some other file opened takes them as the bundle
+-- allows). horizonPending: blocks taken and not in yet (far tiles keep their own farPending).
+LIMIT.horizonBatch = {n = 3, waitS = 5}
+LIMIT.horizonPending = 6
+function LIMIT.horizonRipe()
+  local hb = LIMIT.horizonBatch
+  if not hb or (hb.n or 1) <= 1 or S.state ~= 'driving' then return true end
+  local n, oldest = 0, nil
+  for _, job in ipairs(S.queue) do
+    if job.horizon and job.item and job.item.kind == 'shape' and not (job.tile and job.tile.dropped) then
+      n = n + 1
+      if n >= hb.n then return true end
+      if not oldest or (job.at or -1e9) < oldest then oldest = job.at or -1e9 end
+    end
+  end
+  return n > 0 and S.now - oldest >= hb.waitS
 end
 function LIMIT.shapeCount(items)
   local n = 0
@@ -3913,6 +4552,11 @@ local COLLISION_R = 450
 -- spawned (LIMIT.ownMesh). Hidden only by class, they stood over the near tile until the graves
 -- reached them, and the graves delete a group from its last object, the ground first spawned
 -- last (25.11).
+-- the group of a far tile's item that is only drawn (its buildings), where the tile has one
+function LIMIT.skinGroup(job)
+  local tile, it = job.tile, job.item
+  return tile and tile.skin and it.kind == 'shape' and not it.solid and not it.cards and tile.skin or nil
+end
 function LIMIT.hideFarGround(far)
   if not far then return end
   local ids = LIMIT.meshesOf(far, 'ground')
@@ -3923,6 +4567,42 @@ function LIMIT.hideFarGround(far)
     local obj = group:getObject(i)
     if obj then pcall(function() if obj:getClassName() == 'ProceduralMesh' then obj:setHidden(true) end end) end
   end
+end
+
+-- Tiles taken again (result.takes {near|far|horizon = {taken, again}}): a tile built, dropped and built
+-- once more is its files loaded twice (the far ring behind the car at 15 m/s: LIMIT.farBack)
+function LIMIT.countTake(kind, key)
+  local seen = S.takenKeys or {}
+  S.takenKeys = seen
+  local id = kind .. ':' .. key
+  local n = (seen[id] or 0) + 1
+  seen[id] = n
+  local t = result.takes or {}
+  result.takes = t
+  local row = t[kind] or {0, 0}
+  t[kind] = row
+  row[1] = row[1] + 1
+  if n > 1 then
+    row[2] = row[2] + 1
+    -- (result.takesLog: kind, key, s since it went, why it went, m from the car and m/s then)
+    local drop = S.dropNotes and S.dropNotes[id]
+    local log = result.takesLog or {}
+    result.takesLog = log
+    if #log < 400 then
+      log[#log + 1] = {kind, key, drop and math.floor(S.now - drop[1]) or -1, drop and drop[2] or '?',
+        drop and math.floor(drop[3] or 0) or -1, drop and math.floor((drop[4] or 0) * 10) / 10 or -1, math.floor(S.now)}
+    end
+  end
+end
+-- a far tile past farKeepM behind the way the car last went (S.farDir)
+function LIMIT.farBack(cx, cy, d, p)
+  local fd = S.farDir
+  return fd ~= nil and d > LIMIT.farKeepM and ((cx - p.x) * fd[1] + (cy - p.y) * fd[2]) < 0
+end
+function LIMIT.noteDrop(kind, key, why, d, speed)
+  local notes = S.dropNotes or {}
+  S.dropNotes = notes
+  notes[kind .. ':' .. key] = {S.now, why, d, speed}
 end
 
 -- A tile's meshes and shapes by what they are (spawnItem): a near tile's 'road' and 'scene', a far
@@ -4192,6 +4872,16 @@ end
 -- (collision.lua: central Kyiv 133 + 34 ms -> ~40 + 12 ms). Collision has to stay ahead of
 -- the next rebuild, not of the generator: the car's reach grows with speed, and the tiles it
 -- leaves out are rebuilt with collision once one of them comes within `want`.
+-- The proxy cells (a building's shell, the ground under the drawn one, a parked car's box) each point
+-- asks for and keeps, in cells round it, below 0 none (collision.lua slots 7 and 8; the car and the
+-- player's car left elsewhere: collision.WANT_RING and KEEP_RING). Of p23's rebuilds asked by a
+-- proxy, most came round a parked car (gameplay_parking moves them ahead of the player) or the road
+-- point 300 m ahead, not round the car: a car parked or in traffic is on its own cell, a point ahead
+-- keeps its cell (if a rebuild comes) but never asks for one.
+-- the road's collision cells (tileshapes.lua CELLS.road, built in the workers): where a parked car
+-- has ground, collision.lua cellActive
+LIMIT.roadCell = 64
+LIMIT.proxyRings = {ahead = {1, 2}, lane = {-1, 0}, other = {0, 1}}
 local function collisionPoints(p, v)
   local points = {}
   if not p then return points end
@@ -4214,11 +4904,14 @@ local function collisionPoints(p, v)
     local dx, dy = v.x / speed, v.y / speed
     local lead, around = speed * C.ahead, speed * C.want + 50
     points[1] = {p.x, p.y, C.roadSide, C.roadKeep, 0, C.side}
-    points[2] = {p.x + dx * lead, p.y + dy * lead, -1, -1, around, around + C.margin}
-    local reach = want + LIMIT.collisionMargin
+    -- (slots 7 and 8: the point's own rings of proxy cells to ask for and to keep, collision.lua)
+    local R = LIMIT.proxyRings
+    points[2] = {p.x + dx * lead, p.y + dy * lead, -1, -1, around, around + C.margin, R.ahead[1], R.ahead[2]}
+    local reach = want + (C.laneMargin or LIMIT.collisionMargin)
     for k = 1, math.ceil(reach / C.roadStep) do
       local d = math.min(k * C.roadStep, reach)
-      points[#points + 1] = {p.x + dx * d, p.y + dy * d, d <= want and C.roadLane or -1, C.roadLane + C.roadStep / 2, -1, -1}
+      points[#points + 1] = {p.x + dx * d, p.y + dy * d, d <= want and C.roadLane or -1, C.roadLane + C.roadStep / 2, -1, -1,
+        R.lane[1], R.lane[2]}
     end
   else
     points[1] = {p.x, p.y, want, want + LIMIT.collisionMargin, sceneWant, want + LIMIT.collisionMargin}
@@ -4234,18 +4927,29 @@ local function collisionPoints(p, v)
         -- parked cars and traffic: ground under them and a couple of seconds round them (a 300 m
         -- disc each kept 3x3 city tiles in every rebuild); the player's car is points[1]
         local q = obj:getPosition()
-        points[#points + 1] = {q.x, q.y, LIMIT.otherCars[1], LIMIT.otherCars[2], -1, -1}
+        points[#points + 1] = {q.x, q.y, LIMIT.otherCars[1], LIMIT.otherCars[2], -1, -1,
+          LIMIT.proxyRings.other[1], LIMIT.proxyRings.other[2]}
       end
     end
   end)
   return points
 end
 
+-- The engine's rebuild of the static collision, without the grass's hidden block (turf.lua
+-- sinkForCollision: it goes far down for the call and back)
+function LIMIT.reloadCollision()
+  local restore = detail.turf and detail.turf.sinkForCollision and detail.turf.sinkForCollision()
+  local ok, err = pcall(be.reloadCollision, be)
+  if restore then restore() end
+  if not ok then error(err) end
+end
+
 local function updateCollision()
   local p, v = focus()
   local size = S.stream and S.stream.tile or 500
   local points = NATIVE and collisionPoints(p, v) or {}
-  local missing = NATIVE and S.coll and S.coll:missingProxies(points)
+  local missing, missWho = false, nil
+  if NATIVE and S.coll then missing, missWho = S.coll:missingProxies(points) end
   if not S.collisionDirty and not missing and not S.turfSync then return end
   -- the proxy stays hidden until a rebuild. Waiting the full gap left the car on a tile
   -- whose texture was already there and whose collision was not (a fall at 250 km/h).
@@ -4272,13 +4976,30 @@ local function updateCollision()
   -- a rebuild and the landing waited forever (native-perf-10)
   if S.state ~= 'driving' then radius = math.max(radius, 500 * math.sqrt(2) + S.stream.tile * 0.71) end
   local near = missing or S.removedCollision or S.turfSync or false
+  -- (why: m a proxy round a point not in, x what went, t the grass's block, r a road, s a scene)
+  local why = (missing and ('m' .. tostring(missWho or '')) or '') .. (S.removedCollision and 'x' or '') .. (S.turfSync and 't' or '')
   for _, tile in pairs(S.tiles) do
     local empty = tile.manifest.empty or itemCount(tile.manifest) == 0
     if NATIVE then
-      if tile.state == 'loaded' and not tile.collided and not empty then
-        if #points == 0 or collision.within(tile, points, size, 3) then near = true; break end
+      -- (a road met only through its cells' proxies, tileshapes.lua CELLS, asks through them)
+      if tile.state == 'loaded' and not tile.collided and not empty and (tile.solidIds and #tile.solidIds > 0) then
+        if #points == 0 or collision.within(tile, points, size, 3) then near = true; why = why .. 'r'; break end
       elseif fast and tile.sceneIds and #tile.sceneIds > 0 and (tile.sceneDirty or not tile.sceneCollided) then
-        if #points == 0 or collision.within(tile, points, size, 5) then near = true; break end
+        if #points == 0 or collision.within(tile, points, size, 5) then
+          near = true; why = why .. (tile.sceneDirty and 's' or 'S'); break
+        end
+      end
+      -- a tile whose collision is all in cell proxies (tileshapes.lua CELLS road and scene) has
+      -- nothing of its own for a rebuild to take: the proxies near the points are in when none is
+      -- missing (missingProxies above), and it is met as a rebuild would have marked it. Without
+      -- this nothing asked for a rebuild once its cells were in, and the descent waited for the
+      -- corner tiles' flag for good (out/perf p26-vk-a: 300 s, 'Descent exceeded')
+      if not missing and tile.state == 'loaded' and tile.roadComplete and not tile.failed and not empty
+          and not (tile.solidIds and #tile.solidIds > 0) then
+        if not tile.collided then tile.collided = collision.solid(tile, points, size) end
+        if not (tile.sceneIds and #tile.sceneIds > 0) and not tile.sceneCollided then
+          tile.sceneCollided = collision.sceneSolid(tile, points, size)
+        end
       end
     else
       if tile.state == 'loaded' and not tile.collided and not empty then
@@ -4300,11 +5021,10 @@ local function updateCollision()
   local timer = hptimer()
   if NATIVE then
     S.coll = S.coll or collision.new()
-    S.coll:rebuild(points, size, function(id) return scenetree.findObjectById(id) end,
-      function() be:reloadCollision() end)
+    S.coll:rebuild(points, size, function(id) return scenetree.findObjectById(id) end, LIMIT.reloadCollision)
     result.collisionHidden = S.coll.lastHidden
   else
-    be:reloadCollision()
+    LIMIT.reloadCollision()
   end
   local ms = timer:stop()
   if NATIVE and S.state == 'driving' then
@@ -4313,7 +5033,8 @@ local function updateCollision()
     if #result.collisionLog < 80 then
       local k = {}
       for slot, n in pairs(S.coll.lastKept or {}) do k[slot] = math.floor(n / 1000) end
-      table.insert(result.collisionLog, {math.floor(S.now * 10) / 10, math.floor(ms), S.coll.lastSolid, S.coll.lastHidden, k})
+      table.insert(result.collisionLog, {math.floor(S.now * 10) / 10, math.floor(ms), S.coll.lastSolid, S.coll.lastHidden, k,
+        why, math.floor(v and v:length() or 0), #points})
     end
   end
   LIMIT.did('collision')
@@ -4811,6 +5532,20 @@ local function beginArrival(job, early)
   for _, path in ipairs(stockMaterials) do
     if FS:fileExists(path) then loadJsonMaterialsFile(path) end
   end
+  -- the shapes of what breaks off a road (breakaway.lua), before the first tile names them
+  -- (once a session: a file written again under a shape the Forest holds is a resource reload)
+  if not M.breakaway.ready then
+    local okB, errB = pcall(function()
+      local gen = NATIVE and require('ge/extensions/e2r/generator')
+      return M.breakaway.ensure(require('ge/extensions/e2r/cdae'), writeFile, function(dir) FS:directoryCreate(dir) end,
+        gen and gen.signalMeshes or nil)
+    end)
+    if not okB then
+      M.breakaway.ready = false
+      log('W', logTag, 'breakaway shapes: ' .. tostring(errB))
+    end
+  end
+  result.breakaway = M.breakaway.ready or false
   arrival.stock = arrivalTimer:stopAndReset()
   loadNewMaterials(manifest.materials, manifest.stockMaterials)
   arrival.materials = arrivalTimer:stopAndReset()
@@ -4925,6 +5660,14 @@ local function beginArrival(job, early)
       end
     end
   end
+  -- the shape materials a drive will meet (M.matWarmShape)
+  local okW, warmMats = pcall(M.matWarmShape)
+  if okW and warmMats then
+    manifest.warmShapes = manifest.warmShapes or {}
+    table.insert(manifest.warmShapes, warmMats)
+  elseif not okW then
+    log('W', logTag, 'material warm shape: ' .. tostring(warmMats))
+  end
   for k, shape in ipairs(manifest.warmShapes or {}) do
     local obj = createObject('TSStatic')
     obj:setField('shapeName', 0, shape)
@@ -4951,9 +5694,8 @@ end
 -- Called after the landing tile is loaded and its collision rebuilt (teleporting in the same frame
 -- as reloadCollision dropped the car through the new roads, world-test-04).
 local function touchDown()
-  -- the landing's garbage goes before the drive starts, not in sweeps during its first seconds: the
-  -- engine's own full collection, nudged to run here (gc.lua M.nudge)
-  result.touchDownCollectMs = M.gc.nudge()
+  -- (the landing's garbage went before it, while the camera still hung over the landing: the
+  -- spawning step, gc.lua M.nudge)
   local timer = hptimer()
   local veh = getPlayerVehicle(0)
   local s = S.landing.spawn
@@ -5993,7 +6735,7 @@ local function updateParking()
   S.parkAt = S.now
   S.park = S.park or parking.new()
   local timer = hptimer()
-  parking.sync(S.park, S.tiles)
+  parking.sync(S.park, S.tiles, S.coll and S.coll.keptPoints and function(x, y) return S.coll:cellActive(x, y, LIMIT.roadCell) end or nil)
   local syncMs = timer:stopAndReset()
   local p = focus()
   if S.state == 'spawning' then local sp = S.landing.spawn.pos; p = vec3(sp[1], sp[2], sp[3]) end
@@ -6006,8 +6748,10 @@ local function updateParking()
         if be:getObjectActive(id) then
           local x, y = be:getObjectPositionXYZ(id)
           local tile = S.tiles[string.format('%d_%d', tileOf(x, y))]
-          if not (tile and tile.collided) then
-            gameplay_parking.forceTeleport(id, vec3(p.x, p.y, p.z), 0, 400)
+          -- (a road met through its cells' proxies has ground only in the cells a rebuild took:
+          -- tileshapes.lua CELLS, collision.lua KEEP_RING round the car, 448 m across)
+          if not (tile and tile.collided) or (S.coll and S.coll:cellActive(x, y, LIMIT.roadCell) == false) then
+            gameplay_parking.forceTeleport(id, vec3(p.x, p.y, p.z), 0, 200)
             result.parkedRescued = (result.parkedRescued or 0) + 1
           end
         end
@@ -6369,12 +7113,32 @@ function LIMIT.poolStart()
   if test and type(test.boostBy) == 'table' and M.workers then
     M.workers.BOOST, M.workers.BOOST_MAX = test.boostBy[1], test.boostBy[2] or M.workers.BOOST_MAX
   end
+  -- test_world.py --collision '{"KEEP_RING": 2}': fields of collision.lua for an A/B
+  if test and type(test.collision) == 'table' then
+    for k, v in pairs(test.collision) do collision[k] = v end
+  end
+  -- the parked cars the drive keeps (parking.lua AMOUNTS; the quality's own when not given): the
+  -- game moves them ahead of the player, a real car each (A/B, test_world.py --parked)
+  if test and test.parked ~= nil then S.parkedPick = test.parked end
+  -- test_world.py --workers '{"ADAPT": {"on": false}, "SLICE": 3}': fields of workers.lua
+  -- for an A/B on one planet (a table merges into the field's table)
+  if test and type(test.workers) == 'table' and M.workers then
+    for k, v in pairs(test.workers) do
+      if type(v) == 'table' and type(M.workers[k]) == 'table' then
+        for kk, vv in pairs(v) do M.workers[k][kk] = vv end
+      else
+        M.workers[k] = v
+      end
+    end
+  end
   if n <= 0 then
     native.pool(false)
     return
   end
   if not S.poolStarted then
     local p = focus()
+    -- (the level's clock for the pool's report: when a worker's heap fell)
+    M.workers.now = function() return S.now or 0 end
     S.poolStarted = M.workers.start(n, p and p.x or 0, p and p.y or 0, p and p.z or 0)
   end
   native.pool(S.poolStarted and true or false)
@@ -6404,6 +7168,100 @@ function LIMIT.slowFrame(frameMs)
   row[1], row[2] = row[1] + 1, math.floor(row[2] + frameMs)
 end
 LIMIT.shapeGap = 2   -- frames between two shape files of a scene while driving
+-- Shape files bundled into one frame. A new shape file's frame has ~10-15 ms of RenderShadows,
+-- and once a frame however many files go in (out/perf probe-shape3: one, two or four new files in
+-- a frame 14-18 ms; another TSStatic of a loaded file and a ProceduralMesh none). So a frame
+-- that has taken a file while driving takes the next ones waiting at the head of the queue while
+-- their calls together stay under shapeBundle.ms, shapeBundle.n files at most (whatever the gap
+-- and the pairs: the frame is one shape frame either way). A call: shapeCall.fixed ms, .material
+-- for each material and .ktri for each thousand triangles (probe-shape2: 2.8, 1.25, 0.13).
+-- The hit comes with the load, not the first draw: a file registered and hidden in the same call
+-- has it in that frame, shown later it has none (probe-shape6, 29.11), so a frame that loads a file
+-- pays it whatever is shown when.
+-- (refit 29.11 on the drive's own calls, out/perf p43-user-s: 1 material 2.7 ms, 5 7.0, 8 10.9; the
+-- old 2.8 + 1.25 a material read a far tile's ground and its cards as 13.4 ms, and they never shared
+-- a frame: 89 of 1870 shape frames had two files)
+LIMIT.shapeCall = {fixed = 1.4, material = 1.15, ktri = .10}
+-- A tile's shape files go in as TSStatics with 'dynamic' set ("Disable render optimizations for
+-- static objects", BeamNG 0.40; the field's doc and id order in the exe, research/perf/p_tsfield.lua):
+-- a static one with a new file made the frame's RenderShadows 16 ms and its call 6.2 ms, a dynamic one
+-- 2.3 and 1.7 (probe-p51b, ten pairs of new 4-material files: frames 28.2 -> 10.3 ms). The static
+-- path's cost grew with the distinct files live (~0.007 ms each). Each file is drawn once, so the
+-- static path's sharing gives them nothing. Off: E2R_DYNAMIC = false, test_world.py --no-dynamic.
+-- (BeamNG 0.39 has no such field: setField makes a dynamic field of that name, nothing else.)
+function LIMIT.dynamicShapes()
+  if rawget(_G, 'E2R_DYNAMIC') == false or (test and test.dynamic == false) then return false end
+  return true
+end
+-- The dynamic files' own costs (probe-p51b: a 4-material file's call 1.6-1.8 ms, its frame as a calm
+-- one): the call model, the bundle (a dynamic file's frame has no fixed hit for more files to share,
+-- so a frame takes fewer ms of calls), the workers' boost for the frame of a heavy one.
+LIMIT.shapeCallDyn = {fixed = 1.2, material = .12, ktri = .10}
+-- (ms 6, n 4 until 1.12: with a frame in two for the queue, a town at speed needs its files in fewer frames)
+LIMIT.shapeBundleDyn = {ms = 8, n = 6}
+LIMIT.boostShapeDyn = {fixed = .3, material = .1}
+-- A frame with shape files is a heavy one (the work that can wait a frame waits: LIMIT.busy, the
+-- walkers, the graph, the far build, the generator's slice; the workers hear of it a frame ahead,
+-- LIMIT.arm): with static files always, with dynamic ones past shapeHeavyMs of calls
+LIMIT.shapeHeavyMs = 5
+function LIMIT.bundleCap() return LIMIT.dynamicShapes() and LIMIT.shapeBundleDyn or LIMIT.shapeBundle end
+function LIMIT.heavyJob(job)
+  return not LIMIT.dynamicShapes() or LIMIT.callMs(job.item) > LIMIT.shapeHeavyMs
+end
+function LIMIT.shapeHeavy()
+  if not LIMIT.dynamicShapes() then return true end
+  local B = S.bundle
+  return B ~= nil and B.frame == S.frameNo and B.ms > LIMIT.shapeHeavyMs
+end
+LIMIT.shapeBundle = {ms = 11, n = 4}
+-- Riders: a file of at most `mats` materials (a horizon block, a far tile's cards: one each, 712 of
+-- p43-user-s's 1870 shape frames) further on in the queue goes into a frame that has taken a file,
+-- while the bundle's calls stay under shapeBundle.ms; looked for among the first `scan` jobs
+LIMIT.rider = {mats = 2, scan = 80}
+function LIMIT.riderAt()
+  local B = S.bundle
+  if not (B and B.frame == S.frameNo and S.state == 'driving' and B.n < LIMIT.bundleCap().n) then return nil end
+  if rawget(_G, 'E2R_BUNDLE') == false or (test and test.bundle == false) then return nil end
+  local q = S.queue
+  for k = 1, math.min(#q, LIMIT.rider.scan) do
+    local job = q[k]
+    local it = job and job.item
+    if it and it.kind == 'shape' and not (job.tile and job.tile.dropped) and #(it.mats or {}) <= LIMIT.rider.mats
+        and B.ms + LIMIT.callMs(it) <= LIMIT.bundleCap().ms then
+      return k
+    end
+  end
+end
+function LIMIT.callMs(item)
+  local C = LIMIT.dynamicShapes() and LIMIT.shapeCallDyn or LIMIT.shapeCall
+  return C.fixed + C.material * #(item.mats or {}) + C.ktri * (item.triangles or 0) / 1000
+end
+-- true when the job's shape file goes into this frame's bundle
+function LIMIT.bundles(job)
+  local B = S.bundle
+  if not (B and B.frame == S.frameNo and S.state == 'driving' and job and job.item and job.item.kind == 'shape') then return false end
+  if job.tile and job.tile.dropped then return false end
+  if rawget(_G, 'E2R_BUNDLE') == false or (test and test.bundle == false) then return false end
+  return B.n < LIMIT.bundleCap().n and B.ms + LIMIT.callMs(job.item) <= LIMIT.bundleCap().ms
+end
+-- the workers' boost for a shape's frame (LIMIT.arm): its file and those that will bundle with it
+function LIMIT.bundleBoost(job)
+  local BS = LIMIT.dynamicShapes() and LIMIT.boostShapeDyn or LIMIT.boostShape
+  local function boost(item) return BS.fixed + BS.material * #(item.mats or {}) end
+  local total, ms, n = boost(job.item), LIMIT.callMs(job.item), 1
+  for k = 1, #S.queue do
+    local other = S.queue[k]
+    if other ~= job then
+      if n >= LIMIT.bundleCap().n or not (other.item and other.item.kind == 'shape') then break end
+      if not (other.tile and other.tile.dropped) then
+        local c = LIMIT.callMs(other.item)
+        if ms + c > LIMIT.bundleCap().ms then break end
+        ms, n, total = ms + c, n + 1, total + boost(other.item)
+      end
+    end
+  end
+  return total
+end
 -- A long step of the game thread, told a frame ahead (LIMIT.arm), and the workers' slices
 -- (LIMIT.poolTick). A vehicle's VM runs its slice from the end of this frame's GE Lua to the end
 -- of the next frame's (workers.lua M.tick), so the frame before a long step the workers get a
@@ -6471,8 +7329,8 @@ end
 function LIMIT.prearm(gate)
   if gate.frame - gate.last ~= M.pace.QUIET or (S.shapeWait or 0) > 0 or S.co then return end
   local job = S.queue[1]
-  if job and job.item and job.item.kind == 'shape' and job.tile and not job.tile.dropped then
-    LIMIT.arm(job, LIMIT.boostShape.fixed + LIMIT.boostShape.material * #(job.item.mats or {}))
+  if job and job.item and job.item.kind == 'shape' and job.tile and not job.tile.dropped and LIMIT.heavyJob(job) then
+    LIMIT.arm(job, LIMIT.bundleBoost(job))
   end
 end
 function LIMIT.poolTick()
@@ -6492,10 +7350,52 @@ function LIMIT.poolTick()
   if (M.workers.boosted or 0) > 0 then LIMIT.did('boost', M.workers.boosted) end
 end
 -- What a frame did that the engine pays for (the ledger below reads it at the next frame's start).
+-- this frame's Lua parts of a millisecond and more, longest first ('queue=11 native=4'), for the ledger
+-- The shape files the scene holds now (automation report, at the drive's start and end): a new file's
+-- frame pays ~6 ms + ~0.007 ms for each distinct file loaded (out/perf probe-shscale2: 710 files 11.3 ms
+-- of RenderShadows, 1461 16.0, 2346 22.8, back down when they go). {statics, files, by layer {objects, files}}
+function LIMIT.liveShapes()
+  local ok, out = pcall(function()
+    local names = scenetree.findClassObjects('TSStatic') or {}
+    local seen, files, by = {}, 0, {}
+    for _, name in ipairs(names) do
+      local o = scenetree.findObject(name)
+      local f = o and o:getField('shapeName', 0) or ''
+      local layer = 'other'
+      for _, l in ipairs({'road', 'scene', 'far', 'horizon', 'grass'}) do
+        if f:find('_' .. l .. '_', 1, true) and f:sub(-5) == '.cdae' then layer = l end
+      end
+      if f:find('cards', 1, true) then layer = layer .. '_cards' end
+      local row = by[layer] or {0, 0}
+      by[layer] = row
+      row[1] = row[1] + 1
+      if not seen[f] then seen[f] = true; files = files + 1; row[2] = row[2] + 1 end
+    end
+    return {statics = #names, files = files, by = by}
+  end)
+  return ok and out or nil
+end
+function LIMIT.partsText()
+  local list = {}
+  for part, ms in pairs(S.frameParts or {}) do
+    if ms >= 1 then list[#list + 1] = {part, ms} end
+  end
+  table.sort(list, function(x, y) return x[2] > y[2] end)
+  for k, row in ipairs(list) do list[k] = row[1] .. '=' .. math.floor(row[2] + .5) end
+  return table.concat(list, ' ')
+end
 function LIMIT.did(what, n)
   local d = S.frameDid
   if not d then d = {}; S.frameDid = d end
   d[what] = (d[what] or 0) + (n or 1)
+end
+-- updateTiles in parts for the ledger's long frames: 'T<part>=ms' of 3 ms and up (out/perf
+-- p49-user-s: three frames in a row of 160-230 ms of lua:tiles at 92.8 s, nothing to tell them by)
+function LIMIT.lap(part)
+  local t = S.tilesLap
+  if not t then return end
+  local ms = t:stopAndReset()
+  if ms >= 3 then LIMIT.did('T' .. part, math.floor(ms)) end
 end
 -- The ledger of a drive's frames, for the report (result.ledger; automation only: it reads the
 -- engine's split of every frame). Even frames need each frame's cost known before it is spent,
@@ -6513,18 +7413,48 @@ LIMIT.ledgerBands = {{17, '0-17'}, {33.4, '17-33'}, {50, '33-50'}, {100, '50-100
 function LIMIT.ledger(frameMs)
   local L = result.ledger
   if not L then
-    L = {frames = 0, ms = 0, engine = {}, bands = {}, calm = {0, 0}, worked = {0, 0, 0}, shapes = {},
+    L = {frames = 0, ms = 0, engine = {}, bands = {}, calm = {0, 0}, worked = {0, 0, 0}, shapes = {}, procs = {},
       -- the frames that changed nothing, by their wait for the vehicles' Lua (PhysicsAndVLUA):
       -- under 1 ms, to 3, to 6, to 10, to 20, over
       waits = {0, 0, 0, 0, 0, 0}}
     result.ledger = L
   end
   local did = S.frameDid or {}
+  -- signal states sent to every vehicle's Lua since the last frame (signals.lua send), its KB
+  if M.signals and (M.signals.sends or 0) ~= (S.ledgerSends or 0) then
+    S.ledgerSends = M.signals.sends
+    did.signalsKb = math.floor((M.signals.sentBytes or 0) / 1024)
+  end
+  -- a car of the game (parked, traffic; not a worker) moved over 30 m since the last frame: put
+  -- somewhere new, its physics reset (the game's parking moves its pool ahead of the player)
+  local seen = S.ledgerCars or {}
+  S.ledgerCars = seen
+  pcall(function()
+    local player = be:getPlayerVehicleID(0)
+    for k = 0, be:getObjectCount() - 1 do
+      local obj = be:getObject(k)
+      local id = obj:getID()
+      if id ~= player and not (M.workers and M.workers.is(id)) then
+        local x, y = be:getObjectPositionXYZ(id)
+        local last = seen[id]
+        if last and ((x - last[1]) ^ 2 + (y - last[2]) ^ 2) > 900 then did.teleport = (did.teleport or 0) + 1 end
+        -- (a car the ledger has not met before, after its first frame: spawned while driving)
+        if not last and S.ledgerMet then did.spawn = (did.spawn or 0) + 1 end
+        seen[id] = last or {}
+        seen[id][1], seen[id][2] = x, y
+      end
+    end
+    S.ledgerMet = true
+  end)
   local m = S.ledgerMetrics or {}
   S.ledgerMetrics = m
   local have = Engine and Engine.Debug and Engine.Debug.getLastPerformanceMetrics
     and pcall(Engine.Debug.getLastPerformanceMetrics, m)
   L.frames, L.ms = L.frames + 1, L.ms + frameMs
+  -- (our Lua by part over the drive: where the ~6 ms a frame of GE Lua goes)
+  local pm = L.partsMs or {}
+  L.partsMs = pm
+  for part, ms in pairs(S.frameParts or {}) do pm[part] = (pm[part] or 0) + ms end
   if have then
     for name, ms in pairs(m) do
       if type(ms) == 'number' and ms < 1e5 then L.engine[name] = (L.engine[name] or 0) + ms end
@@ -6544,6 +7474,16 @@ function LIMIT.ledger(frameMs)
       end
     end
     cause = top
+    -- (a frame of 17-50 ms that changed nothing and was mostly shadows: what the frame before did,
+    -- p48-user-s had 528 of them; L.rsAfter {keys of the frame before = count})
+    if top == 'engine:RenderShadows' and frameMs >= 16.7 and frameMs < 50 then
+      local keys = {}
+      for k in pairs(S.ledgerPrev or {}) do if k ~= 'slice' then keys[#keys + 1] = k end end
+      table.sort(keys)
+      local key = #keys > 0 and table.concat(keys, ',') or '-'
+      L.rsAfter = L.rsAfter or {}
+      if L.rsAfter[key] or #keys < 6 then L.rsAfter[key] = (L.rsAfter[key] or 0) + 1 end
+    end
     local slices = did.slice or 0
     local row = slices > 0 and L.worked or L.calm
     row[1], row[2] = row[1] + 1, row[2] + frameMs
@@ -6566,11 +7506,55 @@ function LIMIT.ledger(frameMs)
       break
     end
   end
-  if did.shape == 1 and not did.collision and not did.proc and not did.forest and #L.shapes < 400 then
+  -- (the files of a bundle together: [10] how many)
+  if (did.shape or 0) >= 1 and not did.collision and not did.proc and not did.forest and #L.shapes < 5000 then
     L.shapes[#L.shapes + 1] = {did.shapeMats or 0, did.shapeTris or 0, math.floor(frameMs * 10) / 10,
+      math.floor((m.PhysicsAndVLUA or 0) * 10) / 10, math.floor((m.RenderShadows or 0) * 10) / 10,
+      math.floor((m.Render or 0) * 10) / 10, math.floor((m.Lua or 0) * 10) / 10, math.floor((m.LuaGC or 0) * 10) / 10,
+      did.shapeSolid and 1 or 0, did.shape, did.slot, LIMIT.partsText(), math.floor((did.callMs or 0) * 10) / 10,
+      math.floor(S.now or 0), result.shapes or 0}
+  end
+  -- frames that put in meshes and nothing else, up to 400: {meshes, (mesh, material) pairs,
+  -- triangles, frame ms, PhysicsAndVLUA, RenderShadows, Render, Lua, LuaGC} (tileshapes.lua M.CUT)
+  if (did.proc or 0) >= 1 and not did.collision and not did.shape and not did.forest and #L.procs < 400 then
+    L.procs[#L.procs + 1] = {did.proc, did.procPairs or 0, did.procTris or 0, math.floor(frameMs * 10) / 10,
       math.floor((m.PhysicsAndVLUA or 0) * 10) / 10, math.floor((m.RenderShadows or 0) * 10) / 10,
       math.floor((m.Render or 0) * 10) / 10, math.floor((m.Lua or 0) * 10) / 10, math.floor((m.LuaGC or 0) * 10) / 10}
   end
+  -- every frame's length (0.1 ms), and the frames over 40 ms with the engine's parts and what the
+  -- frame did: the stutter's pattern, not only its sum (research/perf/frames.py)
+  local series = L.series
+  if not series then series = {}; L.series = series end
+  if #series < 30000 then series[#series + 1] = math.floor(frameMs * 10 + .5) / 10 end
+  if frameMs >= 40 then
+    local long = L.long
+    if not long then long = {}; L.long = long end
+    if #long < 800 then
+      local what = {}
+      for k, n in pairs(did) do what[#what + 1] = k .. '=' .. (type(n) == 'number' and math.floor(n) or tostring(n)) end
+      table.sort(what)
+      local function r(x) return math.floor((x or 0) * 10 + .5) / 10 end
+      if S.lastForest and (S.now or 0) - S.lastForest[1] < .6 then what[#what + 1] = 'F:' .. S.lastForest[2] end
+      -- and our Lua's longest part of the frame (a 'shape' frame with 94-103 ms of Lua, p9-w)
+      local topPart, topMs = nil, 0
+      for part, ms in pairs(S.frameParts or {}) do if ms > topMs then topPart, topMs = part, ms end end
+      if topPart and topMs >= 5 then what[#what + 1] = 'L:' .. topPart .. '=' .. math.floor(topMs) end
+      -- and the physics' own parts inside PhysicsAndVLUA (what is left of it is the vehicles' Lua:
+      -- the 100-200 ms waits of p24-p25 came with no car moved and often no worker's tell)
+      local phys = (m.PhysicsNodes or 0) + (m.PhysicsBeams or 0) + (m.PhysicsOther or 0) + (m.PhysicsState or 0)
+      if phys >= 3 then what[#what + 1] = 'Ph:' .. math.floor(phys) end
+      -- and what the frame before did (a command queued to the vehicles runs in their next update)
+      local before = {}
+      for k in pairs(S.ledgerPrev or {}) do before[#before + 1] = k end
+      if #before > 0 then table.sort(before); what[#what + 1] = 'P:' .. table.concat(before, ',') end
+      long[#long + 1] = {r(S.now), r(frameMs), cause, r(m.PhysicsAndVLUA), r(m.Render), r(m.RenderShadows), r(m.Lua),
+        r(m.LuaGC), r(m.Ticking), table.concat(what, ' ')}
+    end
+  end
+  local prev = S.ledgerPrev
+  if not prev then prev = {}; S.ledgerPrev = prev end
+  for k in pairs(prev) do prev[k] = nil end
+  for k, n in pairs(did) do prev[k] = n end
 end
 function LIMIT.poolStop()
   if M.workers then pcall(M.workers.stop) end
@@ -6579,6 +7563,7 @@ function LIMIT.poolStop()
 end
 
 function M.onExtensionUnloaded()
+  pcall(M.forestWarmSave); pcall(M.matWarmSave)
   if M.minimap then M.minimap.restore() end
   if type(M.worldmap) == 'table' and M.worldmap.closed then M.worldmap.closed() end   -- the world is rendered again
   LIMIT.poolStop()
@@ -6647,12 +7632,36 @@ local function runTest()
     S.testMode = true
     result.mode = M.setMode(test.mode)
   end
-  if (test.quality or test.propSpacing) and not S.testQuality and S.state == 'pick' then
+  -- test.groundBlock: the land on the engine's terrain block (turf.lua M.GROUND; test_world.py --ground-block)
+  if test.groundBlock and not S.testGround and S.state == 'pick' then
+    S.testGround = true
+    if detail.turf and detail.turf.setGround then
+      detail.turf.setGround(true)
+      result.groundBlock = true
+    end
+  end
+  -- test.turfWarm (and with the land on the block): the block made now, its textures built before
+  -- the landing and not in the drive's first seconds (turf.lua M.warm; test_world.py --turf-warm)
+  -- (not on by itself with the land on the block: in three of four runs with it a landing tile's
+  -- job never came back from its worker, out/terrain d2-*, d3-base; cause not found)
+  if test.turfWarm and not S.testTurfWarm and S.state == 'pick' then
+    S.testTurfWarm = true
+    if detail.turf and detail.turf.warm then
+      local ok, made = pcall(detail.turf.warm)
+      result.turfWarm = ok and made or tostring(made)
+    end
+  end
+  if (test.quality or test.propSpacing or test.nearM or test.farM) and not S.testQuality and S.state == 'pick' then
     S.testQuality = true
     S.tune = quality.preset(test.quality or 50)
     if test.propSpacing then S.tune.propSpacing = test.propSpacing end
+    -- (a player's own reach over the preset: the user's 4000 / 8000 m keep ~5x the live files)
+    if test.nearM then S.tune.nearM = test.nearM end
+    if test.farM then S.tune.farM = test.farM end
+    S.tune.farM = math.max(S.tune.nearM or 0, S.tune.farM or 0)
     applyTune()
     result.quality = test.quality or 50
+    result.reach = {S.tune.nearM, S.tune.farM}
   end
   if S.parkAfter then
     local veh = getPlayerVehicle(0)
@@ -6714,7 +7723,9 @@ local function runTest()
         -- gc.lua: cycles the pace ended, the engine's full collections seen, the touch-down's nudge
         gc = M.gc.report()}
     end
-    saveResult()
+    -- (not while driving: the whole result with its ledger, pretty, every 2 s was a frame of 24-45 ms
+    -- growing with the drive, 74 of p40-long-a's frames over 33 ms; the drive saves every 10 s without it)
+    if not (S.testDriving and not S.testDone) then saveResult() end
   end
   -- picker check: optionally centre the map on a point and hold it there (a desktop capture
   -- sees the imgui map; the game's own screenshots do not contain it)
@@ -6863,6 +7874,7 @@ local function runTest()
       jsonWriteFile('e2r-rec.json', {rec = 'start', clip = 'drive'}, false)
     end
     S.testDriving, S.frames = S.now, {}
+    result.liveShapesStart = LIMIT.liveShapes()
     if test.route then
       local ok, route = pcall(jsonReadFile, test.route)
       -- a native route is lat/lon (geo); the region's own projection puts it in the game's frame
@@ -6897,6 +7909,44 @@ local function runTest()
   elseif S.testDriving and not S.testDone then
     local veh = getPlayerVehicle(0)
     local p = veh:getPosition()
+    -- test.heapCensus = s into the drive: what the GE heap holds then, by path (heapcensus.lua; one
+    -- frame of seconds, so a run of its own)
+    if test.heapCensus and not result.heapCensus and S.now - S.testDriving >= test.heapCensus then
+      local ok, hc = pcall(require, 'ge/extensions/e2r/heapcensus')
+      if ok then
+        -- (breadth first: the big parts of S as roots of their own, so what they share is theirs)
+        local roots = {}
+        for _, k in ipairs({'tiles', 'queue', 'far', 'horizon', 'nav', 'flow', 'walk', 'parking', 'knock'}) do
+          if type(S[k]) == 'table' then roots[#roots + 1] = {S[k], 'S.' .. k} end
+        end
+        for _, r in ipairs({{S, 'S'}, {M, 'M'}, {LIMIT, 'LIMIT'}}) do roots[#roots + 1] = r end
+        for name, mod in pairs(package.loaded) do
+          if type(name) == 'string' and name:find('e2r', 1, true) and type(mod) == 'table' and mod ~= M then
+            roots[#roots + 1] = {mod, 'mod:' .. name:gsub('^.*/', '')}
+          end
+        end
+        -- (then the game's own: what is left of the heap, by its globals)
+        roots[#roots + 1] = {_G, 'G'}
+        local t = hptimer()
+        local ok2, out = pcall(hc.run, roots)
+        result.heapCensus = ok2 and out or {error = tostring(out)}
+        result.heapCensus.at, result.heapCensus.ms = math.floor(S.now - S.testDriving), t:stop()
+      end
+    end
+    -- test.udataCensus = s into the drive: the userdata that die in the next udataWindow s, by kind
+    if test.udataCensus and not result.udataCensus then
+      local hc = require('ge/extensions/e2r/heapcensus')
+      local into = S.now - S.testDriving
+      if not hc.udata and into >= test.udataCensus and not S.udataCensusOn then
+        S.udataCensusOn = true
+        local ok, n = pcall(hc.udataStart)
+        if not ok then result.udataCensus = {error = tostring(n)} end
+      elseif hc.udata and into >= test.udataCensus + (test.udataWindow or 60) then
+        local ok, out = pcall(hc.udataStop)
+        result.udataCensus = ok and out or {error = tostring(out)}
+        if ok and out then out.at = math.floor(into) end
+      end
+    end
     -- straight drive: horizontal distance actually covered by the car
     if not S.replay then
       if S.lastP then S.travelled = (S.travelled or 0) + math.sqrt((p.x - S.lastP.x) ^ 2 + (p.y - S.lastP.y) ^ 2) end
@@ -6912,7 +7962,7 @@ local function runTest()
       table.insert(S.trace, {math.floor(S.now), math.floor(tp.x), math.floor(tp.y), math.floor(tp.z * 10) / 10,
                              math.floor(speed * 10) / 10, loaded, loading, AP and math.floor(AP.travelled) or math.floor(S.travelled or 0),
                              AP and AP.offRoute and math.floor(AP.offRoute) or -1, AP and AP.waiting and AP.aheadKey or '',
-                             AP and AP.idx or 0})
+                             AP and AP.idx or 0, math.floor(collectgarbage('count') / 1024), #S.queue})
       if #S.trace > 4000 then table.remove(S.trace, 1) end
       result.trace = S.trace
       if test.traffic and gameplay_traffic then
@@ -6944,7 +7994,18 @@ local function runTest()
         result.fellAt = result.fellAt or {math.floor(S.now), math.floor(S.traceZ), math.floor(p.z)}
       end
       S.traceZ = p.z
-      saveResult()
+      -- (the whole result, pretty, every 10 s: written every second it held a frame 20-40 ms each time,
+      -- most of the drives' lua:test frames over 33 ms, out/perf p29-p33; test_world.py reads only
+      -- its status while it runs)
+      -- (and without the ledger, not pretty: a 10-minute drive's ledger made each save a 25-100 ms frame,
+      -- out/perf p37-long; the last save has it all)
+      if S.now - (S.savedAt or 0) >= 10 then
+        S.savedAt = S.now
+        local ledger = result.ledger
+        result.ledger = nil
+        jsonWriteFile('e2r-world-result.json', result, false)
+        result.ledger = ledger
+      end
     end
     if AP and not test.recordDrive and AP.travelled / 1000 >= S.nextShotKm then   -- a shot stalls a recorded frame
       shot(string.format('6-route-%02dkm', S.nextShotKm))
@@ -6958,7 +8019,19 @@ local function runTest()
       -- into a field (out/all-11) while the gallery framed where it had stopped
       S.parkAfter = true
       result.vehicleAfterDrive = {p.x, p.y, p.z, veh:getVelocity():length()}
+      result.liveShapesEnd = LIMIT.liveShapes()
       result.driveFrames = accStats(S.driveAcc)
+      if S.driveSamples then
+        local ds = S.driveSamples
+        result.driveSamples = {n = ds.n, calls = ds.calls, state = ds.state, frames = S.driveAcc and S.driveAcc.n or nil}
+        for _, kind in ipairs({'top', 'chain'}) do
+          local list = {}
+          for where, n in pairs(ds[kind]) do list[#list + 1] = {where, n} end
+          table.sort(list, function(a, b) return a[2] > b[2] end)
+          for k = 151, #list do list[k] = nil end
+          result.driveSamples[kind] = list
+        end
+      end
       result.travelledM = AP and AP.travelled or S.travelled or 0
       if AP then result.routeDone = AP.done or false end
       if test.recordDrive then jsonWriteFile('e2r-rec.json', {rec = 'stop', clip = 'drive'}, false) end
@@ -6983,6 +8056,16 @@ local function runTest()
       result.failures = f
       AP = nil
       S.testDone = S.now
+      pcall(M.forestWarmSave); pcall(M.matWarmSave)
+      -- (the kinds met, for a later run's list: test_world.py --forest-kinds)
+      local names = {}
+      for name in pairs(S.metKinds or {}) do names[#names + 1] = name end
+      table.sort(names)
+      result.metKinds = names
+      names = {}
+      for name in pairs(S.metMats or {}) do names[#names + 1] = name end
+      table.sort(names)
+      result.metMats = names
     end
   elseif S.testDone and not S.overviewShot and S.now - S.testDone > 0.5 then
     -- a view over the street from 60 m: the look of the city, not just the road under the car
@@ -7212,7 +8295,11 @@ end
 function M.replayAhead(r, p, d)
   local A = result.ahead
   if not A then
-    A = {frames = 0, road4 = 0, scene4 = 0, road8 = 0, scene8 = 0, road12 = 0, scene12 = 0, ground2km = 0}
+    A = {frames = 0, road4 = 0, scene4 = 0, road8 = 0, scene8 = 0, road12 = 0, scene12 = 0, ground2km = 0,
+      -- (30.11) what a driver sees as not drawn: `land`: neither the near road nor a far tile's
+      -- ground stands there; `city`: no buildings of either kind (the near scene, or a far tile
+      -- built whole and all in); at the camera (0) and 4, 8, 12 s ahead
+      land0 = 0, land4 = 0, land8 = 0, land12 = 0, city0 = 0, city4 = 0, city8 = 0, city12 = 0}
     result.ahead = A
   end
   A.frames = A.frames + 1
@@ -7232,6 +8319,48 @@ function M.replayAhead(r, p, d)
     local t = S.tiles[math.floor(x / size) .. '_' .. math.floor(y / size)]
     if not (t and t.roadComplete) then A['road' .. s] = A['road' .. s] + 1 end
     if not (t and t.sceneComplete) then A['scene' .. s] = A['scene' .. s] + 1 end
+  end
+  for _, s in ipairs({0, 4, 8, 12}) do
+    local x, y = at(r.speed * s)
+    local key = math.floor(x / size) .. '_' .. math.floor(y / size)
+    local t, f = S.tiles[key], S.far[key]
+    local ground = (t and t.roadComplete) or (f and LIMIT.groundIn(f))
+    if not ground then A['land' .. s] = (A['land' .. s] or 0) + 1 end
+    if not ((t and (t.sceneComplete or (t.skinName and not t.skinPartial) or t.skinNone)) or (f and f.whole and f.left == 0)) then
+      A['city' .. s] = (A['city' .. s] or 0) + 1
+      -- (at the camera, why: a near road with no far tile before it, one taken over half in, no near
+      -- road and the far tile not whole or not in yet)
+      if s == 0 then
+        local why = t and (t.skinPartial and 'partial' or 'noFar') or (f and (f.whole and 'farComing' or 'farBare') or 'nothing')
+        A.cityWhy = A.cityWhy or {}
+        A.cityWhy[why] = (A.cityWhy[why] or 0) + 1
+      end
+    end
+  end
+  -- (1.12) the near detail a driver looks for at any speed: the camera's own tile without its near
+  -- road, its scene, its grass (near0, scene0, grass0), and the same for every tile within `ringM`
+  -- of the camera (ringTiles, ringRoad, ringScene, ringGrass: tile-frames)
+  do
+    local whole = S.status and S.status.stream and S.status.stream.whole or {}
+    local function grassIn(t, k)
+      return t and t.sceneComplete and ((t.grassStarted and (t.grassLeft or 0) == 0) or whole[k])
+    end
+    local k0 = math.floor(p.x / size) .. '_' .. math.floor(p.y / size)
+    local t = S.tiles[k0]
+    if not (t and t.roadComplete) then A.near0 = (A.near0 or 0) + 1 end
+    if not (t and t.sceneComplete) then A.scene0 = (A.scene0 or 0) + 1 end
+    if not grassIn(t, k0) then A.grass0 = (A.grass0 or 0) + 1 end
+    local ringM = 200
+    for ti = math.floor((p.x - ringM) / size), math.floor((p.x + ringM) / size) do
+      for tj = math.floor((p.y - ringM) / size), math.floor((p.y + ringM) / size) do
+        local kq = ti .. '_' .. tj
+        local q = S.tiles[kq]
+        A.ringTiles = (A.ringTiles or 0) + 1
+        if q and q.roadComplete then A.ringRoad = (A.ringRoad or 0) + 1 end
+        if q and q.sceneComplete then A.ringScene = (A.ringScene or 0) + 1 end
+        if grassIn(q, kq) then A.ringGrass = (A.ringGrass or 0) + 1 end
+      end
+    end
   end
   local x, y = at(2000)
   local key = math.floor(x / size) .. '_' .. math.floor(y / size)
@@ -7267,7 +8396,26 @@ local function replayStep(dt)
   local p = vec3(a[1],a[2],200)+d*(r.distance-r.along)
   S.replayPose = {p=p,v=d*r.speed}
   local q = quatFromDir(vec3(d.x,d.y,-.45),vec3(0,0,1))
-  core_camera.setPosRot(0,p.x-d.x*30,p.y-d.y*30,240,q.x,q.y,q.z,q.w)
+  if test.replayEye then
+    -- a driver's eyes (test_world.py --replay-eye M): the camera M m over the ground under the
+    -- pose, looking along the route, so a recorded replay shows what a driver sees come and go
+    -- (from a little over the last ground known, else from higher and higher: a ray from 3000 m
+    -- found nothing in Kyiv, b0-eye-rural flew at its fallback height)
+    local gz
+    for _, from in ipairs({r.eyeZ and r.eyeZ + 60 or 400, 900, 2600}) do
+      local okZ, z = pcall(function() return be:getSurfaceHeightBelow(vec3(p.x, p.y, from)) end)
+      if okZ and type(z) == 'number' and z > -1000 and z < from - .5 then gz = z; break end
+    end
+    if gz then
+      r.eyeZ = r.eyeZ and r.eyeZ + (gz - r.eyeZ) * math.min(1, dt * 4) or gz
+    end
+    result.replayEyeZ = r.eyeZ and math.floor(r.eyeZ) or 'none'
+    local ez = (r.eyeZ or 200) + test.replayEye
+    q = quatFromDir(vec3(d.x, d.y, -.04), vec3(0, 0, 1))
+    core_camera.setPosRot(0, p.x, p.y, ez, q.x, q.y, q.z, q.w)
+  else
+    core_camera.setPosRot(0,p.x-d.x*30,p.y-d.y*30,240,q.x,q.y,q.z,q.w)
+  end
   local i,j = tileOf(p.x,p.y)
   local key = i .. '_' .. j
   -- delivered = loaded with collision; a replay crosses tiles without roads (not drivable)
@@ -7334,6 +8482,7 @@ end
 function M.onUpdate(dtReal, dtSim)
   local ours = inOurLevel()
   local heapKb = M.gc.count()   -- with the previous frame's: a hitch that swept the heap shows it
+  M.gc.watch = test ~= nil   -- (the collector's long steps into the report: gc.lua spikeLog)
   M.gc.step(ours, dtReal, S.state == 'generating' or S.state == 'warmup' or S.state == 'spawning')
   if not ours then
     S.state = 'off'
@@ -7353,6 +8502,12 @@ function M.onUpdate(dtReal, dtSim)
   S.frameAvg = (S.frameAvg or frameMs) * .97 + frameMs * .03
   table.insert(S.frames, frameMs)
   if S.state == 'driving' and M.paceOn ~= false and not (test and test.pace == false) then
+    -- (A/B of the gate's own numbers: test_world.py --pace-quiet N --burst-ms MS)
+    if test and test.paceQuiet and not S.paceSet then
+      S.paceSet = true
+      M.pace.QUIET = test.paceQuiet
+      if test.burstMs then LIMIT.burstMs = test.burstMs end
+    end
     S.gate = S.gate or M.pace.newGate()
     S.gate:beginFrame(frameMs, (S.dtSim or 0) == 0)
   else
@@ -7363,7 +8518,9 @@ function M.onUpdate(dtReal, dtSim)
   S.recent[S.recentAt] = frameMs
   if S.driveAcc and S.state == 'driving' then accFrame(S.driveAcc, frameMs, S.now) end
   if S.driveAcc and S.state == 'driving' and frameMs > 100 then LIMIT.slowFrame(frameMs) end
-  if test and S.driveAcc and S.state == 'driving' then LIMIT.ledger(frameMs) end
+  -- (the drive only: after it the test brakes to a standstill and flies the camera up for the
+  -- overview, 290-300 ms frames of the physics no player drives through; out/perf p7-w, p9-w)
+  if test and S.driveAcc and S.state == 'driving' and not S.testDone then LIMIT.ledger(frameMs) end
   for k in pairs(S.frameDid or {}) do S.frameDid[k] = nil end
   if frameMs > 300 and S.stream then
     result.hitches = result.hitches or {}
@@ -7421,8 +8578,21 @@ function M.onUpdate(dtReal, dtSim)
       local dumps, lastDump = 0, -1
       -- test.sample (automation): where the landing's Lua time goes, by the function on top of
       -- the stack and by its caller, every 5 ms (result.samples; the generator is one 13k-line file)
-      profile.start(test and test.sample and 'i5' or 'i200', function(thread)
+      profile.start(test and test.sampleDrive and 'i1' or test and test.sample and 'i5' or 'i200', function(thread, samples, vmstate)
         local now = os.clock()
+        -- test.sampleDrive (automation): the drive's GE Lua by function, every 1 ms while driving
+        -- (result.driveSamples: 'top' the function on top, 'chain' it and three callers by name, each
+        -- with the VM's state: I interpreted, N compiled, C a C function, G the collector, J the JIT;
+        -- the samples a callback stands for, which pile up while the VM is out of Lua)
+        if test and test.sampleDrive and S.testDriving and not S.testDone then
+          local hist = S.driveSamples or {top = {}, chain = {}, n = 0, calls = 0, state = {}}
+          S.driveSamples = hist
+          local k = samples or 1
+          local top = vmstate .. ' ' .. profile.dumpstack(thread, 'pl', 1)
+          local chain = vmstate .. ' ' .. profile.dumpstack(thread, 'pF < ', 4)
+          hist.top[top], hist.chain[chain] = (hist.top[top] or 0) + k, (hist.chain[chain] or 0) + k
+          hist.n, hist.calls, hist.state[vmstate] = hist.n + k, hist.calls + 1, (hist.state[vmstate] or 0) + k
+        end
         if test and test.sample and S.state ~= 'driving' and S.state ~= 'pick' then
           local hist = S.samples or {top = {}, pair = {}, n = 0}
           S.samples = hist
@@ -7494,15 +8664,32 @@ function M.tick(dt)
       -- matter to it; a camera flying faster keeps the driving budgets
       S.shotBudget = S.mode == 'screenshot' and speed < LIMIT.shotSlow or nil
       if S.shotBudget then genBudget = LIMIT.shotNativeMs end
+      -- (a frame that puts in a shape file: LIMIT.shapeDue)
+      if not S.shotBudget and LIMIT.shapeNativeMs and LIMIT.shapeDue() then
+        genBudget = math.min(genBudget, LIMIT.shapeNativeMs)
+        result.shapeFramesCapped = (result.shapeFramesCapped or 0) + 1
+      end
     end
     -- the workers' slices and what they have sent, before the generator looks for it
+    local poolMs = 0
     if M.workers and S.poolStarted then
       -- (their slices at the end of the frame's own work: LIMIT.poolTick)
       M.workers.update(S.state ~= 'driving', native.poolNeed and native.poolNeed(), M.workers.tick ~= nil)
+      poolMs = t:stop()
+      profAdd('pool', poolMs)
     end
     native.update(dt, genBudget, test and test.genBudget or (S.shotBudget and LIMIT.shotNativeMs or nil), S.now)
     S.nativeMs = t:stop()
-    profAdd('native', S.nativeMs, collectgarbage('count') - kb)
+    profAdd('native', S.nativeMs - poolMs, collectgarbage('count') - kb)
+    -- (a frame of the generator over 100 ms: where native.lua was, for the report)
+    -- and the heap across it: a fall of many MB is the collector's atomic step paid in there
+    if S.nativeMs - poolMs > 100 then
+      result.nativeLong = result.nativeLong or {}
+      if #result.nativeLong < 20 then
+        result.nativeLong[#result.nativeLong + 1] = string.format('%.1f %.0f ms heap %+.0f MB of %.0f', S.now,
+          S.nativeMs - poolMs, (collectgarbage('count') - kb) / 1024, kb / 1024)
+      end
+    end
     S.profKb = collectgarbage('count')
   end
   placeSun()
@@ -7541,7 +8728,9 @@ function M.tick(dt)
       local obj = scenetree.findObject('e2r_shape_' .. k)
       if obj then obj:setPosRot(sp[1] + k % 8, sp[2] + math.floor(k / 8), sp[3] - 3000, 0, 0, 0, 1) end
     end
-    S.state, S.frames, S.phaseAt = 'spawning', {}, S.now
+    S.state, S.frames, S.phaseAt, S.nudgeWait, S.nudgeCollected = 'spawning', {}, S.now, nil, nil
+    S.warmReadyAt = nil
+    pcall(M.forestWarmLoad)
   end
   if S.stream and (S.state == 'spawning' or S.state == 'driving') then
     -- which step made a slow frame (result.slow, automation and diagnosis)
@@ -7598,19 +8787,36 @@ function M.tick(dt)
         -- something spawns, without a triple budget that hitch the same frame
         local graveBudget = (vel and vel:length() >= 15) and 80 or 40
         if S.graves and #S.graves > 8 then graveBudget = math.max(graveBudget, 120) end
-        digGraves(graveBudget)
+        if not LIMIT.busy('graves') then digGraves(graveBudget) end
       end
       local detailTimer = hptimer()
-      if getDetailStream():step(p, S.appliedTune or TUNE_DEFAULT, S.now, detailTimer, gate and 3 or 1) then changed = true end
+      if not LIMIT.busy('detail')
+          and getDetailStream():step(p, S.appliedTune or TUNE_DEFAULT, S.now, detailTimer, gate and 3 or 1) then
+        changed = true
+      end
       -- the engine's grass follows the car on its hidden block (turf.lua), in the plants of the
       -- climate the car is in
       LIMIT.turfPlace(p)
       if S.state == 'driving' then LIMIT.lodStep(vel and vel:length() or 0) end
-      if detail.turf and detail.turf.step(p, S.now, S.appliedTune or TUNE_DEFAULT) then
+      if detail.turf and not LIMIT.busy('turf') and detail.turf.step(p, S.now, S.appliedTune or TUNE_DEFAULT) then
         changed = true
-        -- the physics has the block's old place until a rebuild: this frame (updateCollision)
-        S.turfSync = true
-        updateCollision()
+        LIMIT.did('turf')
+        -- the physics has the block's old place until a rebuild: this frame (updateCollision),
+        -- unless the physics never has the block (turf.lua PHYSICS_FREE)
+        if not detail.turf.PHYSICS_FREE then
+          S.turfSync = true
+          updateCollision()
+        end
+      end
+      -- (new lawn put into the block in place: no rebuild, the ledger counts its engine calls)
+      if detail.turf and detail.turf.patchCalls then
+        LIMIT.did('turfPatch', detail.turf.patchCalls)
+        detail.turf.patchCalls = nil
+      end
+      -- (the still grass back with one flush once the car stands after a move: turf.lua M.MOVE)
+      if detail.turf and detail.turf.standFlush then
+        LIMIT.did('turfFlush')
+        detail.turf.standFlush = nil
       end
       -- and a wood fills up round a car that stands in it
       M.fillStep(p, S.now)
@@ -7623,12 +8829,18 @@ function M.tick(dt)
     if gate then result.gate = gate:report() end
     local tQueue = timer:stopAndReset()
     local kb3 = collectgarbage('count')
+    -- (each its own part of the frame: 'nav' was all of them, lua:nav 62-95 ms frames, out/perf p7)
+    local tOwn = 0
     if S.state == 'driving' then
       navStep()
       if M.navigator then M.navigator.step(focus, S.now, lang) end
+      local tn = timer:stop()
       M.locationStep()
+      local tl = timer:stop()
       M.poiStep()
+      local tp = timer:stop()
       M.minimapStep()
+      local tm = timer:stop()
       if M.signals then M.signals.step(S.now, trafficRunning()) end
       local t0 = timer:stop()
       if S.flow then M.flowStep() end
@@ -7637,13 +8849,20 @@ function M.tick(dt)
       local t2 = timer:stop()
       if S.knock then M.knockStep() end
       local t3 = timer:stop()
+      profAdd('location', tl - tn); profAdd('poi', tp - tl); profAdd('minimap', tm - tp); profAdd('signals', t0 - tm)
       profAdd('flow', t1 - t0); profAdd('walk', t2 - t1); profAdd('knock', t3 - t2)
+      tOwn = t3 - tn
+      -- the forest kinds met so far into the profile's list (M.forestWarmSave), now and then
+      S.warmSaveAt = S.warmSaveAt or S.now
+      if S.now - S.warmSaveAt > LIMIT.forestWarm.saveEvery then S.warmSaveAt = S.now; pcall(M.forestWarmSave); pcall(M.matWarmSave) end
     end
+    local tParkAt = timer:stop()
     updateParking()
     local tNav = timer:stopAndReset()
     if tNav > (result.navStepMs or 0) then result.navStepMs = tNav end
     profAdd('pose', tPose); profAdd('tiles', tTiles, kb1 - kb0); profAdd('collision', tColl); profAdd('queue', tQueue, kb3 - kb2)
-    profAdd('nav', tNav)
+    profAdd('parking', tNav - tParkAt)
+    profAdd('nav', tParkAt - tOwn)
     if tPose + tTiles + tQueue + tColl + (S.nativeMs or 0) > 50 then
       result.slow = result.slow or {}
       if #result.slow < 60 then
@@ -7704,11 +8923,45 @@ function M.tick(dt)
         if test then result.status = 'failed'; saveResult(); shutdown(1) end
       end
     end
+    -- the profile's forest kinds, a few a frame while the tiles come, more once the touch-down
+    -- waits only for them (M.forestWarmStep)
+    if S.warm and S.warm.k <= #S.warm.list then
+      local ok, more = pcall(M.forestWarmStep, S.warmReadyAt and LIMIT.forestWarm.waitMs or LIMIT.forestWarm.ms)
+      S.warming = ok and more
+    else
+      S.warming = false
+    end
     if not S.landEarly and buffered and tileLoadedAt(sp[1], sp[2], S.landing.offRoad) and S.collisionAt > 0 and S.now - S.collisionAt > 0.2 then
-      result.spawnFrames = frameStats(S.frames)
-      result.spawnSeconds = S.now - S.phaseAt
-      S.frames = {}
-      touchDown()
+      -- the landing's garbage goes before the drive starts, not in sweeps during its first seconds:
+      -- the engine's own full collection, nudged (gc.lua M.nudge) while the camera still hangs over
+      -- the landing; the touch-down once it has run, or NUDGE_FRAMES later. At the touch-down it was
+      -- the drive's first frame: 581-598 ms, LuaGC 338-358 of it (out/perf p7-c, p7-w)
+      -- Then one collection of our own, still in the hover: the held array and the engine's sweep
+      -- after its collection were the drive's first second (out/perf p10-a: 148 MB freed in a 77 ms
+      -- frame, four of the engine's steps of 21-55 ms). Ours does not move the engine's 4/3 point
+      -- (gc.lua): the nudge has already moved it. And the grass's still layers come back here (one
+      -- flush, turf.lua M.stale), not in the drive's first seconds (a 104 ms frame, p10-a).
+      if S.warming and not S.nudgeWait and S.now - (S.warmReadyAt or S.now) < LIMIT.forestWarm.wait then
+        S.warmReadyAt = S.warmReadyAt or S.now
+      elseif not S.nudgeWait then
+        result.warmWaitSeconds = S.warmReadyAt and S.now - S.warmReadyAt or 0
+        result.touchDownCollectMs = M.gc.nudge()
+        S.nudgeWait = 0
+      elseif S.nudgeWait <= M.gc.NUDGE_FRAMES + 2 and M.gc.waiting() then
+        S.nudgeWait = S.nudgeWait + 1
+      elseif not S.nudgeCollected then
+        S.nudgeCollected, S.nudgeWait = true, S.nudgeWait + 1
+        if detail.turf and detail.turf.settle then pcall(detail.turf.settle) end
+        -- (the location line's first look-up was 29-30 ms of the drive's first second, p10-a/b)
+        pcall(M.locationStep)
+        result.settleCollectMs = M.gc.collect()
+      else
+        result.nudgeWaitFrames, S.nudgeWait, S.nudgeCollected = S.nudgeWait, nil, nil
+        result.spawnFrames = frameStats(S.frames)
+        result.spawnSeconds = S.now - S.phaseAt
+        S.frames = {}
+        touchDown()
+      end
     end
   end
   if S.state == 'driving' and AP then autopilotStep(dt) end
@@ -7729,6 +8982,18 @@ function M.knockState()
   end
   -- the item at (x, y, z) of kind shape .. '#knock' leaves the Forest (not one a retiring tile queued)
   function api.hide(id, shape, x, y, z)
+    -- a traffic light goes down: the lit lenses of its group in its tile go dark (signals.lua)
+    if M.breakaway.isSignal(shape) and M.signals and M.signals.kill then
+      local size = S.stream and S.stream.tile or 500
+      local tile = S.tiles[math.floor(x / size) .. '_' .. math.floor(y / size)]
+      local group
+      for _, pole in ipairs(tile and tile.signalPoles or {}) do
+        if (pole[1] - x) ^ 2 + (pole[2] - y) ^ 2 < 1 then group = pole[3] end
+      end
+      for _, lens in ipairs(group and tile.lensIds or {}) do
+        if lens[2] == group then M.signals.kill(lens[1]) end
+      end
+    end
     local key = shape .. '#knock'
     local d = plantData[key]
     local f = d and forestFor()
@@ -7835,26 +9100,27 @@ function M.knockState()
 end
 
 -- one committed '#knock' item (forestCommit): its transform's own rotation, so the debris matches it
-function M.knockRegister(tile, shape, pos, m, scale)
+function M.knockRegister(tile, shape, pos, m, scale, spec)
   if S.knockOff and not S.knock then return end
   local ks = M.knockState()
   local q = m:toQuatF()
-  M.knock.register(ks.K, tile, shape, pos.x, pos.y, pos.z, q.z, q.w, type(scale) == 'number' and scale or 1)
+  M.knock.register(ks.K, tile, shape, pos.x, pos.y, pos.z, q.z, q.w, type(scale) == 'number' and scale or 1, spec)
 end
 
 -- automation (earthng/probe/knock_row.lua): one knockable prop planted now as the generator's would be,
 -- owned by tile (any table; M.knock.unregisterTile takes it away). Returns its id or nil.
-function M.knockPlant(tile, shape, x, y, z, yaw)
+-- (scale, spec: a small tree's own, knock.lua treeSpec; a plain prop needs neither)
+function M.knockPlant(tile, shape, x, y, z, yaw, scale, spec)
   local kind = forestFor() and plantDataFor(shape .. '#knock')
   local data = kind and forestFor():getData()
   if not data then return end
   local m = MatrixF(true)
   m:setFromEuler(vec3(0, 0, yaw or 0))
   m:setPosition(vec3(x, y, z))
-  local ok, item = pcall(data.createNewItem, data, kind, m, 1)
+  local ok, item = pcall(data.createNewItem, data, kind, m, scale or 1)
   if not ok or not item then return end
   local q = m:toQuatF()
-  return M.knock.register(M.knockState().K, tile, shape, x, y, z, q.z, q.w, 1)
+  return M.knock.register(M.knockState().K, tile, shape, x, y, z, q.z, q.w, scale or 1, spec)
 end
 
 -- every moving vehicle with physics (player, hand-off cars, the game's traffic, not pedestrian bodies):

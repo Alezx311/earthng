@@ -24,15 +24,24 @@
 -- landing, so its first full collection came 15-35 s into the drive (out/gcpace-01: 379 MB). The
 -- touch-down lifts the heap over that 4/3 with an FFI array nobody holds: the engine's full collection
 -- runs there, where the landing's long frame hides it, and frees the landing's garbage. A second
--- array (HELD of the heap) is held through it, so that the engine counts its 4/3 from the live heap
--- and that array; then it is let go, and the room for the drive is a third of the live heap and
--- four thirds of the array. If the engine's collection has not come within NUDGE_FRAMES frames (another
--- engine), a collection of our own does what the touch-down did before (M.collect).
+-- array is held through it, so that the engine counts its 4/3 from the live heap and that array;
+-- then it is let go, and the room for the drive is a third of the live heap and four thirds of the
+-- array. The array brings the engine's reference to REF_MB (HELD to HELD_MAX of the heap): at HELD
+-- 0.35 (a 633 MB reference, the top 793 MB) the live heap of a city drive reached the top 4 minutes in
+-- (out/perf p40-user-a, p44-user-s: 770-830 MB from 240 to 460 s), the room fell to MIN_ROOM and a
+-- cycle ran every 2 s at PACE_RUSH_MS, 1.85-2.24 ms a frame. The game's LuaJIT is GC64 (objects
+-- over 4 GB in its logs): a heap past 1 GB is only memory. If the engine's collection has not come
+-- within NUDGE_FRAMES frames (another engine), a collection of our own does what the touch-down did
+-- before (M.collect).
 --
 -- The engine's full collection is told by a fall of ENGINE_DROP of the heap between two frames and the
 -- engine's own collector time of that frame (Engine.Debug.getLastPerformanceMetrics LuaGC, BeamNG
 -- 0.40) over ENGINE_GC_MS (its full collections: 141-321 ms in the landing, 415-442 ms driving; its
--- step that frees the touch-down's held array: 32-50 ms, out/gcfix-03..04). Without that metric, a
+-- step that frees the touch-down's held array: 32-50 ms, out/gcfix-03..04) and over
+-- ENGINE_FULL_MS_PER_MB a MB of the heap without the held array: a full collection marks all of it,
+-- 0.73-0.9 ms a MB in the logs, while a step that sweeps big objects took 124 ms at 557 MB freeing 70
+-- (out/perf p50-long-a, 110 s): read as the engine's collection it set the reference there, the room
+-- fell to a third of 487 MB and the pace's own cycles took the rest of the drive. Without that metric, a
 -- frame over ENGINE_MS_PER_MB ms a MB of the heap: a full collection takes ~1 ms a MB, while the sweep
 -- of a cycle of ours, which the mutator's steps also do, can free as much in a frame of the
 -- streaming's own 100-210 ms (out/gcfix-02: a scene object of 166 ms, 78 s, read as the engine's
@@ -43,10 +52,10 @@
 -- inside the generator's own allocations all but go (the nine tiles 12.7 s -> 8.8 s of generator
 -- time, load-03 -> load-05; probe p19). The default comes back over LOAD_CAP_MB.
 local M = {LOW = 100, LOAD = 10, LOAD_CAP_MB = 1300,
-  ENGINE_RATIO = 4 / 3, ENGINE_DROP = 0.08, ENGINE_GC_MS = 100, ENGINE_MS_PER_MB = 0.6,
+  ENGINE_RATIO = 4 / 3, ENGINE_DROP = 0.08, ENGINE_GC_MS = 100, ENGINE_FULL_MS_PER_MB = 0.3, ENGINE_MS_PER_MB = 0.6,
   MARGIN = 0.94, SPAN = 0.25, MIN_ROOM = 0.1,
   PACE_FROM = 0.4, PACE_FULL = 0.85, PACE_MS = 2.5, PACE_RUSH_MS = 6, PACE_K = 16,
-  HELD = 0.35, NUDGE = 0.4, NUDGE_MIN = 0.1, NUDGE_FRAMES = 20}
+  HELD = 0.35, HELD_MAX = 1.5, REF_MB = 1100, NUDGE = 0.4, NUDGE_MIN = 0.1, NUDGE_FRAMES = 20, SPIKE_MS = 15}
 local saved, mode, clock
 local base, ref, lastKb, nudged
 local ffi
@@ -127,20 +136,64 @@ function M.step(ours, dt, loading)
   local frameMs = clock and clock:stopAndReset() or 0
   clock = clock or hptimer()
   -- the heap fell since the last frame: the engine's full collection, or a sweep (see the top)
-  local fall = lastKb and lastKb - kb > M.ENGINE_DROP * kb
-  local gcMs = fall and engineGcMs()
+  -- (the drop is measured against the heap without the touch-down's held array, and while that waits
+  -- the engine's own collector time alone tells its collection: with 645 MB held, the collection
+  -- freed only the 45 MB of the nudge's garbage, under ENGINE_DROP of the heap, went unseen, and the
+  -- fallback collection of ours left the room at the landing's 4/3, out/perf p45-user-s: 185 cycles)
+  local heldKb = nudged and nudged.heldKb or 0
+  local fall = lastKb and lastKb - kb > M.ENGINE_DROP * math.max(kb - heldKb, 1)
+  local gcMs = (fall or nudged) and engineGcMs()
+  if not fall and nudged and gcMs and gcMs > M.ENGINE_GC_MS then fall = true end
   if fall then
-    local more = string.format(' from %.0f, frame %.0f ms, LuaGC %s', lastKb / 1024, frameMs, gcMs and string.format('%.0f', gcMs) or '-')
-    if gcMs then fall = gcMs > M.ENGINE_GC_MS else fall = frameMs > M.ENGINE_MS_PER_MB * kb / 1024 end
+    local more = string.format(' from %.0f, frame %.0f ms, LuaGC %s', (lastKb or kb) / 1024, frameMs, gcMs and string.format('%.0f', gcMs) or '-')
+    -- (the held array is one object: the collection's time follows the heap without it)
+    if gcMs then fall = gcMs > math.max(M.ENGINE_GC_MS, M.ENGINE_FULL_MS_PER_MB * (kb - heldKb) / 1024)
+    else fall = frameMs > M.ENGINE_MS_PER_MB * (kb - heldKb) / 1024 end
     note(fall and 'engineLog' or 'sweepLog', kb, more)
   end
+  -- (automation, M.watch: the frames whose engine collector step was long, with the heap across
+  -- it; a fall of many MB is a sweep that freed big objects, none the atomic step or one big table.
+  -- The collector's phase cannot be read: ffi.cast is a no-op in game Lua, out/perf p48-user-s)
+  -- Each with the frames round it (the engine's collector ms / the heap's change in MB, six before,
+  -- six after): marking frames grow the heap, sweeping frames shrink it, so a long step between a
+  -- growing run and a shrinking one is the atomic step, one inside a growing run a big table.
+  if M.watch and not loading and lastKb then
+    local gms = gcMs or engineGcMs()
+    local cell = string.format('%.0f/%+.1f', gms or -1, (kb - lastKb) / 1024)
+    local open = M.spikeOpen
+    if open then
+      open.post[#open.post + 1] = cell
+      if #open.post >= 6 then
+        local list = M.spikeLog
+        list[open.at] = list[open.at] .. ' | post ' .. table.concat(open.post, ' ')
+        M.spikeOpen = nil
+      end
+    end
+    if gms and gms > M.SPIKE_MS and not M.spikeOpen then
+      local list = M.spikeLog
+      if not list then list = {}; M.spikeLog = list end
+      if #list < 120 then
+        local ring, pre = M.spikeRing or {}, {}
+        for k = 1, #ring do pre[k] = ring[k] end
+        list[#list + 1] = string.format('%.1f LuaGC %.0f frame %.0f heap %.0f %+.1f | pre %s', M.t, gms, frameMs, kb / 1024,
+          (kb - lastKb) / 1024, table.concat(pre, ' '))
+        M.spikeOpen = {at = #list, post = {}}
+      end
+    end
+    local ring = M.spikeRing
+    if not ring then ring = {}; M.spikeRing = ring end
+    ring[#ring + 1] = cell
+    if #ring > 6 then table.remove(ring, 1) end
+  end
+  local freedKb = 0
   if fall then
     ref = kb
     M.engineCollections = (M.engineCollections or 0) + 1
     base = kb
     if nudged then
       -- the held array is garbage now: the live heap is what is left without it
-      base = math.max(kb - nudged.heldKb, 1)
+      freedKb = nudged.heldKb
+      base = math.max(kb - freedKb, 1)
       M.nudgeFrames, nudged = nudged.frames, nil
     end
   end
@@ -157,7 +210,15 @@ function M.step(ours, dt, loading)
     mode = want
     M.paceMs = 0
     -- what the landing leaves is live data or the touch-down's to free, not garbage piling up
-    base, lastKb = kb, kb
+    base, lastKb = math.max(kb - freedKb, 1), kb
+    if nudged then
+      -- the nudge while the camera still hangs over the landing (world.lua spawning): the same wait
+      nudged.frames = nudged.frames + 1
+      if nudged.frames > M.NUDGE_FRAMES then
+        nudged = nil
+        M.nudgeFallbackMs = M.collect()
+      end
+    end
     return
   end
   if mode ~= M.LOW then
@@ -194,7 +255,7 @@ function M.nudge()
   if not ffi then return M.collect() end
   local t = os.clock()
   local kb = M.count()
-  local heldKb = kb * M.HELD
+  local heldKb = math.max(kb * M.HELD, math.min(M.REF_MB * 1024 - kb, kb * M.HELD_MAX))
   -- over the 4/3 of the landing's last full collection, if one was seen; else NUDGE of the heap
   local garbageKb = ref and ref * M.ENGINE_RATIO * 1.05 - kb - heldKb or kb * M.NUDGE
   garbageKb = math.max(garbageKb, kb * M.NUDGE_MIN)
@@ -208,13 +269,16 @@ function M.nudge()
   return (os.clock() - t) * 1000
 end
 
+-- whether the touch-down's arrays still wait for the engine's full collection (world.lua spawning)
+function M.waiting() return nudged ~= nil end
+
 function M.lowered() return mode ~= nil and mode == M.LOW and saved ~= M.LOW end
 
 -- for the test report (world.lua runTest): what the collector did in the level
 function M.report()
   return {cycles = M.cycles, cycleLog = M.cycleLog, engine = M.engineCollections, engineLog = M.engineLog, sweepLog = M.sweepLog,
     nudgeFrames = M.nudgeFrames, nudgeFallbackMs = M.nudgeFallbackMs, nudgeMb = M.nudgeMb,
-    worstStepMs = M.worstStepMs, used = M.used}
+    worstStepMs = M.worstStepMs, used = M.used, spikeLog = M.spikeLog}
 end
 
 return M

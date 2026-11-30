@@ -35,17 +35,41 @@ local FAR = {
   RAISED = 3,              -- levels up to this one stand forests and towns up
   BUDGET = 2.2,            -- ms a frame for building
   BAND = 32,               -- rows of a level in one object (~8k triangles: ~15 ms of createMesh)
+  -- level 0 in thinner bands: it is planned again whenever the built ground round the car changes
+  -- (out/perf p46-user-s: 344 batches in 600 s, ~10.7 ms of createMesh a band frame, 18 s in all,
+  -- most of the 17-33 ms frames put down to 'tiles'); 8 rows are ~2k triangles, ~3.5 ms
+  BAND_L = {[0] = 8},
+  -- and a band ends at this many triangles too (a quad 2, and 2 a wall of a raised one):
+  -- createMesh is ~1.7 us a triangle and its frame is the far view's alone. By rows alone a raised
+  -- level's band with its forests and towns took up to 30 ms (out/perf p50-user-s: far spawnMax 29.8,
+  -- frames of 31-44 ms put down to the far view)
+  BAND_TRIS = 4000,
+  -- the objects a batch replaces are hidden in its reveal and deleted later, this many ms of
+  -- deletes a frame: deleting a level's 30-60 bands in the reveal's own frame made frames of
+  -- 30-56 ms of the far view's (out/perf p50/p51 user-s and long-a, Tfarview)
+  DROP_MS = 1,
+  -- a level 0 stale only by held ground (world.lua releaseHeld) waits this long after the last
+  -- batch went in: the held ground stays in sight meanwhile (released after 30 s at most), and
+  -- 199 of 252 batches in a 600 s city drive were for it (out/perf p47-user-s, far.why s0)
+  STALE_GAP = 8,
   LANDMARK_SIGHT = .0006,  -- a tower is drawn while height / distance is over this (30 m: 50 km)
   LANDMARK_MAX = 1800,
   -- vertices in one landmark object. Kyiv's 1800 towers with their glass rows were 94k in one
   -- createMesh, and the game spun in it for good (16-bit counts); 36k without the glass passed.
-  MARK_VERTS = 16000,
+  MARK_VERTS = 8000,
   R_EFF = 6371000 / (1 - .13),  -- the Earth's radius bent by standard refraction (k = 0.13), m
   VIEW = 100000,           -- nothing is drawn past this, m (the far plane)
   FOG = 0.00006,           -- haze, the density Ticino settled on (6e-5): 45 % at 10 km, 70 % at 20 km
   FOG_HEIGHT = 2500,       -- the haze thins with height over this (fogAtmosphereHeight)
   CLEAR = 2000,            -- visibleDistance pad past VIEW
   WHITE = '/levels/e2r_world/art/far_white.png',
+  -- The land's grain (30.11, research/terrain/far_grain.py): a tiling detail map and its normal map
+  -- over a region's colour map, a repeat every GRAIN_M m. The colour map is 25 m a texel: a wooded
+  -- slope seen from a summit was smooth green velvet. Crown-sized blobs with gaps between make it
+  -- read as a forest, and a meadow as rough grass. In a planet without the two files: none.
+  GRAIN = '/levels/e2r_world/art/far_grain_dc.data.png',
+  GRAIN_N = '/levels/e2r_world/art/far_grain_dn.normal.png',
+  GRAIN_M = 160, GRAIN_COLOUR = .26, GRAIN_NORMAL = .8,
 }
 M.FAR = FAR
 
@@ -251,7 +275,8 @@ local function loadRaster(r, pause)
           local okTex, hasTex = pcall(function() return FS:fileExists(dds) end)
           local okRough, hasRough = pcall(function() return FS:fileExists(rough) end)
           if okTex and hasTex and M.texMaterial then
-            R.texMat = M.texMaterial(tostring(key), dds, okRough and hasRough and rough or nil)
+            R.texMat = M.texMaterial(tostring(key), dds, okRough and hasRough and rough or nil,
+              R.nu * R.step, R.nv * R.step)
             R.texKind = R.texMat and ('farmap_' .. tostring(key):gsub('[^%w]', '_')) or nil
           end
           RS.byRegion[key] = R
@@ -560,6 +585,7 @@ end
 
 local function buildLevel(L, P, cam, pause, out)
   local o = P[L]
+  local BAND = FAR.BAND_L and FAR.BAND_L[L] or FAR.BAND
   local s, sq = o.s, o.square
   local nx, ny = floor((sq[3] - sq[1]) / s + .5), floor((sq[4] - sq[2]) / s + .5)
   local w = nx + 1
@@ -768,7 +794,32 @@ local function buildLevel(L, P, cam, pause, out)
     return terrainAt(sq[1] + a * s, sq[2] + b * s)
   end
   -- ground
-  -- meshes per band of BAND rows: a band is one object, made in a frame of its own
+  -- meshes per band of BAND rows at most and ~BAND_TRIS triangles: a band is one object, made in a
+  -- frame of its own
+  local rowBand = {}
+  do
+    local cap, cur, acc, rows = FAR.BAND_TRIS or 1e9, 0, 0, 0
+    for b = 0, ny - 1 do
+      local n = 0
+      for a = 0, nx - 1 do
+        local k = b * nx + a + 1
+        local t = Q[k] and T[k]
+        if t then
+          n = n + 2
+          -- a raised quad: its walls where a neighbour stands lower (two triangles each)
+          if t > 0 then
+            if a == 0 or not Q[k - 1] or T[k - 1] < t - .5 then n = n + 2 end
+            if a == nx - 1 or not Q[k + 1] or T[k + 1] < t - .5 then n = n + 2 end
+            if b == 0 or not Q[k - nx] or T[k - nx] < t - .5 then n = n + 2 end
+            if b == ny - 1 or not Q[k + nx] or T[k + nx] < t - .5 then n = n + 2 end
+          end
+        end
+      end
+      if rows > 0 and (rows >= BAND or acc + n > cap) then cur, acc, rows = cur + 1, 0, 0 end
+      rowBand[b] = cur
+      acc, rows = acc + n, rows + 1
+    end
+  end
   local bands = {}
   local band = 0
   local function mesh(name, textured)
@@ -837,16 +888,19 @@ local function buildLevel(L, P, cam, pause, out)
     local wx, wy = dy / l, -dx / l
     local pu, pv = texUV(R, px, py)
     local qu, qv = texUV(R, qx, qy)
-    local A = tvert(m, px - ox, py - oy, hp - depth, wx, wy, 0, pu, pv)
-    local B = tvert(m, px - ox, py - oy, hp, wx, wy, 0, pu, pv)
-    local C = tvert(m, qx - ox, qy - oy, hq, wx, wy, 0, qu, qv)
-    local D = tvert(m, qx - ox, qy - oy, hq - depth, wx, wy, 0, qu, qv)
+    -- lit as the land it hangs from, not as a wall (30.11): with its own sideways normal the skirt
+    -- was a dark line along every level's rim on the slopes seen from a summit (hov-summit-c1)
+    local nx, ny, nz = wx * .24, wy * .24, .94
+    local A = tvert(m, px - ox, py - oy, hp - depth, nx, ny, nz, pu, pv)
+    local B = tvert(m, px - ox, py - oy, hp, nx, ny, nz, pu, pv)
+    local C = tvert(m, qx - ox, qy - oy, hq, nx, ny, nz, qu, qv)
+    local D = tvert(m, qx - ox, qy - oy, hq - depth, nx, ny, nz, qu, qv)
     tri(m, A, B, C)
     tri(m, A, C, D)
   end
   local tops = 0
   for b = 0, ny - 1 do
-    band = floor(b / FAR.BAND)
+    band = rowBand[b]
     for a = 0, nx - 1 do
       local k = b * nx + a + 1
       local c = Q[k]
@@ -865,7 +919,7 @@ local function buildLevel(L, P, cam, pause, out)
   -- forests and towns: a top over the ground and walls where the neighbour is lower
   if tops > 0 then
     for b = 0, ny - 1 do
-      band = floor(b / FAR.BAND)
+      band = rowBand[b]
       for a = 0, nx - 1 do
         local k = b * nx + a + 1
         local t = T[k]
@@ -915,7 +969,7 @@ local function buildLevel(L, P, cam, pause, out)
       return max(skirt, top - lo)
     end
     for b = 0, ny - 1 do
-      band = floor(b / FAR.BAND)
+      band = rowBand[b]
       for a = 0, nx - 1 do
         local k = b * nx + a + 1
         local c = Q[k]
@@ -1050,14 +1104,26 @@ local function applyTex(spec)
     loadJsonMaterialsFile('/' .. spec.file)
   end)
 end
-function M.texMaterial(id, path, roughPath)
+function M.texMaterial(id, path, roughPath, spanU, spanV)
   local safe = tostring(id):gsub('[^%w]', '_')
   local name = 'e2rfar_tex_' .. safe
   if texDone[name] ~= nil then return texDone[name] or nil end
+  if FAR.grainOk == nil then
+    local ok, has = pcall(function() return FS:fileExists(FAR.GRAIN) and FS:fileExists(FAR.GRAIN_N) end)
+    FAR.grainOk = ok and has and M.grain ~= false or false
+  end
   -- with its roughness map the far water is smooth and mirrors the sky, the land is matte
   local function stage()
-    if roughPath then return {baseColorMap = path, roughnessMap = roughPath, roughnessFactor = 1, metallicFactor = 0} end
-    return {baseColorMap = path, roughnessFactor = .93, metallicFactor = 0}
+    local st
+    if roughPath then st = {baseColorMap = path, roughnessMap = roughPath, roughnessFactor = 1, metallicFactor = 0}
+    else st = {baseColorMap = path, roughnessFactor = .93, metallicFactor = 0} end
+    -- (spanU, spanV: the metres the map's UVs run over, so the grain repeats every GRAIN_M)
+    if FAR.grainOk and spanU and spanV then
+      st.detailMap, st.detailBaseColorMapStrength = FAR.GRAIN, FAR.GRAIN_COLOUR
+      st.detailNormalMap, st.detailNormalMapStrength = FAR.GRAIN_N, FAR.GRAIN_NORMAL
+      st.detailScale = {spanU / FAR.GRAIN_M, spanV / FAR.GRAIN_M}
+    end
+    return st
   end
   local defs = {}
   defs[name] = {name = name, mapTo = name, class = 'Material', version = 1.5, castShadows = false,
@@ -1127,9 +1193,19 @@ local function spawnHidden(name, meshes, pos, faces)
   local ms = t:stop()
   stats.spawnMs = stats.spawnMs + ms
   stats.spawnMax = max(stats.spawnMax or 0, ms)
+  -- the slowest few {ms, name, triangles}
+  local top = stats.spawnTop or {}
+  stats.spawnTop = top
+  if #top < 6 or ms > top[#top][1] then
+    top[#top + 1] = {floor(ms * 10) / 10, name, faces}
+    table.sort(top, function(x, y) return x[1] > y[1] end)
+    if #top > 6 then top[#top] = nil end
+  end
+  stats.spawns = (stats.spawns or 0) + 1
 end
 
 local current = {}   -- level (or 'marks') -> names of the objects in sight
+local doomed = {}    -- names of objects a reveal replaced: hidden, deleted a few a frame (M.update)
 local staged         -- the batch going in: {items, next, names = {level -> names}, done}
 local gen = 0
 
@@ -1140,7 +1216,11 @@ local function reveal(batch)
       local obj = scenetree.findObject(name)
       if obj then obj:setHidden(false) end
     end
-    for _, name in ipairs(current[key] or {}) do drop(name) end
+    for _, name in ipairs(current[key] or {}) do
+      local obj = scenetree.findObject(name)
+      if obj then obj:setHidden(true) end
+      doomed[#doomed + 1] = name
+    end
     current[key] = names
   end
 end
@@ -1169,7 +1249,7 @@ function M.reset()
   for name in pairs(spawned) do drop(name) end
   local g = scenetree.findObject('E2R_far')
   if g then g:delete() end
-  spawned, LV, job, RS, staged, current = {}, {}, nil, nil, nil, {}
+  spawned, LV, job, RS, staged, current, doomed = {}, {}, nil, nil, nil, {}, {}
   stats.faces, stats.triangles = {}, 0
   if active then apply(false) end
   active, M.applied = false, false
@@ -1275,8 +1355,17 @@ function M.update(p, source, holeR, track, enabled, dropR, built, cellT)
     stats.state = 'no far data'
     return
   end
-  -- resume the batch in progress
+  -- the objects the last reveal replaced (hidden there): a few deletes a frame (FAR.DROP_MS)
+  if #doomed > 0 and not M.hold then
+    local t = hptimer()
+    repeat
+      drop(table.remove(doomed))
+    until #doomed == 0 or t:stop() > FAR.DROP_MS
+    stats.doomedLeft = #doomed
+  end
+  -- resume the batch in progress (not in a frame that is to put in a shape file: M.hold, world.lua)
   if job then
+    if M.hold then return end
     local t = hptimer()
     RS.pause = function()
       if t:stop() > FAR.BUDGET then coroutine.yield(); t = hptimer() end
@@ -1331,10 +1420,13 @@ function M.update(p, source, holeR, track, enabled, dropR, built, cellT)
       return
     end
     local done = staged.done
+    local tr = hptimer()
     if not M.applied then apply(true, M.radius()); M.applied = true end
     reveal(staged)
+    stats.revealMax = max(stats.revealMax or 0, tr:stop())
     M.changed = true
     staged = nil
+    M.batchAt = os.clock()
     for L, built in pairs(done.out) do
       if type(L) == 'number' then
         LV[L] = done.plan[L]
@@ -1354,19 +1446,28 @@ function M.update(p, source, holeR, track, enabled, dropR, built, cellT)
   end
   -- what changed: the coarsest level whose centre moved takes every finer one with it
   local P = plan(p, holeR, dropR)
-  local from = nil
+  local from, why = nil, nil
   for L = FAR.LEVELS - 1, 0, -1 do
     local o, old = P[L], LV[L]
     -- M.stale (world.lua): ground held for the hole in sight has no ground of its own left under it
     -- M.refresh (world.lua, screenshot mode): the far tiles along the camera's look are in
-    if not old or old.cx ~= o.cx or old.cy ~= o.cy or (L == 0 and (M.stale or M.refresh or (old.circle[1] - p.x) ^ 2 + (old.circle[2] - p.y) ^ 2 > FAR.DRIFT ^ 2
+    local stale = M.stale and os.clock() - (M.batchAt or -1e9) >= FAR.STALE_GAP
+    if not old or old.cx ~= o.cx or old.cy ~= o.cy or (L == 0 and (stale or M.refresh or (old.circle[1] - p.x) ^ 2 + (old.circle[2] - p.y) ^ 2 > FAR.DRIFT ^ 2
         or abs(old.circle[3] - holeR) > 200 or abs((old.circle[4] or old.circle[3]) - dropR) > 200)) then
       from = L
+      -- (why, for the report: n new, c its centre moved, s stale, f refresh, d drift, h hole, r drop)
+      why = not old and 'n' or ((old.cx ~= o.cx or old.cy ~= o.cy) and 'c') or (stale and 's') or (M.refresh and 'f')
+        or ((old.circle[1] - p.x) ^ 2 + (old.circle[2] - p.y) ^ 2 > FAR.DRIFT ^ 2 and 'd')
+        or (abs(old.circle[3] - holeR) > 200 and 'h') or 'r'
+      why = why .. L
       break
     end
   end
   local marksDue = not LV.marks or (LV.marks.x - p.x) ^ 2 + (LV.marks.y - p.y) ^ 2 > 1500 ^ 2
   if not from and not marksDue then return end
+  stats.why = stats.why or {}
+  local wk = (why or '') .. (marksDue and 'm' or '')
+  stats.why[wk] = (stats.why[wk] or 0) + 1
   -- the built cells at the start of the build: shownHole/pendingHole carry them (world.lua bury)
   -- (M.builtReach: built cells are looked for this far, past the planned horizon)
   if from and built then P[0].circle[5] = M.cellsBuilt(p, max(dropR, M.builtReach or 0), built, cellT) end
@@ -1452,7 +1553,7 @@ end
 
 function M.status()
   return {active = active, radius = M.radius(), levels = (function() local n = 0; for k in pairs(LV) do if type(k) == 'number' then n = n + 1 end end; return n end)(),
-    building = job ~= nil or staged ~= nil, spawnMax = stats.spawnMax, rasters = stats.rasters, builds = stats.builds, buildMs = stats.buildMs, spawnMs = stats.spawnMs,
+    building = job ~= nil or staged ~= nil, why = stats.why, spawns = stats.spawns, spawnMax = stats.spawnMax, spawnTop = stats.spawnTop, revealMax = stats.revealMax, doomedLeft = stats.doomedLeft, rasters = stats.rasters, builds = stats.builds, buildMs = stats.buildMs, spawnMs = stats.spawnMs,
     landmarks = stats.landmarks, triangles = stats.triangles, state = stats.state, error = stats.error}
 end
 

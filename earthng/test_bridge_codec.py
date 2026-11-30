@@ -116,6 +116,22 @@ class CodecTests(unittest.TestCase):
         """, codec)
         self.assertGreaterEqual(pauses, 30)
 
+    def test_encode_pauses_in_big_scenes_and_writes_the_same_bytes(self):
+        lua, codec = self.make()
+        result = lua.execute("""
+          local codec = ...
+          local V = require('ffi').typeof('struct __luaVec3_t')
+          local items, verts = {}, {}
+          for k = 1, 30000 do items[k] = {shape = 'tree' .. (k % 9), pos = {k, k * .5, 1}, rot = {0, 0, k % 4}} end
+          for k = 1, 50000 do verts[k] = V(k, 0, 0) end
+          local root = {items = items, mesh = {verts = verts}}
+          local n = 0
+          local paused = codec.encode(root, nil, function() n = n + 1 end)
+          return {n = n, same = paused == codec.encode(root)}
+        """, codec)
+        self.assertTrue(result.same)
+        self.assertGreaterEqual(result.n, 30)
+
     def test_a_small_message_while_a_big_one_waits_at_a_pause(self):
         # the stats of a finished job are decoded while a tile's decode is suspended
         lua, codec = self.make()

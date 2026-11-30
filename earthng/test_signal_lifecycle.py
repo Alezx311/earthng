@@ -137,8 +137,11 @@ class SignalLifecycleTests(unittest.TestCase):
 
     def test_real_nav_build_absorbs_pending_signal_refresh(self):
         self.lua.execute('''
+          local step = assert(findUp(world.tick, 'navStep'))
           local build = assert(findUp(world.tick, 'navBuild'))
           replaceUp(build, 'focus', function() return {x=1,y=2} end)
+          -- the graph goes to the game a frame after it is made, the lights a frame after that
+          local function settle() for _ = 1, 4 do if not S.navFollow then return end; step() end end
           table.clear = function(t) for k in pairs(t) do t[k]=nil end end
           local m = {buildSerial=1, nodes={}}
           map = {getMap=function() return m end, reset=function(nodes)
@@ -150,10 +153,10 @@ class SignalLifecycleTests(unittest.TestCase):
             updates=updates+1
           end}
           S.nav, S.tiles, S.signalDirty, S.now = {}, {}, true, 10
-          build()
+          build(); settle()
           assert(updates == 1 and not S.signalDirty and S.signalAt == 10)
           -- If the signal module is not ready, do not lose a pending scene update.
-          world.signals=nil; S.signalDirty=true; S.now=20; build()
+          world.signals=nil; S.signalDirty=true; S.now=20; build(); settle()
           assert(S.signalDirty and S.signalAt == 10)
         ''')
 

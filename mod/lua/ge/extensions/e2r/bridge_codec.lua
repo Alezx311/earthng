@@ -51,29 +51,120 @@ local function keyOrder(a, b)
   return tostring(a) < tostring(b)
 end
 
+-- --- numbers to bytes (as cdae.lua) ------------------------------------------------------------
+-- In the game's LuaJIT indexing an FFI array is not compiled (~41 ns an element, read or write);
+-- a struct's named field is. The first encoder wrote every number through FFI arrays (the ops,
+-- the nums, each mesh array), then made a string of each array, joined the blobs and joined the
+-- message again: four to five copies of a message, each a block of megabytes that LuaJIT takes
+-- straight from the system and gives back at its sweep. In the game a freed MB costs ~0.55 ms
+-- whatever the size of its blocks (out/perf probe-vmfree, 29.11), and a sweep step frees up to 40
+-- objects at once: one collector step after a tile freed 106 MB in 113 ms (out/perf p13 gcWorst).
+-- Now the numbers go out through a struct of BLOCK named fields filled by generated code, one
+-- ffi.string a block, joined into pieces of ~PIECE bytes, and the message is a list of pieces
+-- (tileworker.lua writes them one after another).
+local BLOCK, PIECE = 64, 61440
+local concat = table.concat
+local packers = {}
+-- ctype: a value's C type, size: its bytes; fields: nil (t holds the numbers) or the names of an
+-- element's fields (t holds the game's mesh structs). Returns pack(out, t, first, count, pause):
+-- the bytes of t[first .. first + count - 1] appended to out as pieces.
+local function packer(ctype, size, fields)
+  local key = ctype .. ':' .. (fields and concat(fields, ',') or '')
+  local hit = packers[key]
+  if hit then return hit end
+  local per = fields and #fields or 1
+  local each = floor(BLOCK / per)
+  local width = each * per
+  local names, lines = {}, {}
+  for k = 0, width - 1 do names[k + 1] = 'f' .. k end
+  if fields then
+    for e = 0, each - 1 do
+      lines[#lines + 1] = string.format('e = t[at + %d]', e)
+      for f = 1, per do lines[#lines + 1] = string.format('s.f%d = e.%s', e * per + f - 1, fields[f]) end
+    end
+  else
+    for k = 0, width - 1 do lines[#lines + 1] = string.format('s.f%d = t[at + %d]', k, k) end
+  end
+  local name = 'e2r_codec_' .. ctype:gsub('[^%w]', '') .. '_' .. per .. '_' .. width .. '_t'
+  pcall(ffi.cdef, string.format('typedef struct { %s %s; } %s;', ctype, concat(names, ', '), name))
+  local block = ffi.new(name)
+  local fill = assert(loadstring('local s = ...\nreturn function(t, at)\nlocal e\n' .. concat(lines, '\n') .. '\nend'))(block)
+  local blockBytes = width * size
+  local group = math.max(1, floor(PIECE / blockBytes))
+  hit = function(out, t, first, count, pause)
+    local run, n, made, at, last = {}, 0, 0, first, first + count - 1
+    while at + each - 1 <= last do
+      fill(t, at)
+      n, made = n + 1, made + 1
+      run[n] = ffi.string(block, blockBytes)
+      at = at + each
+      if n == group then out[#out + 1] = concat(run, '', 1, n); n = 0 end
+      if pause and made % 64 == 0 then pause() end
+    end
+    if at <= last then
+      -- the tail, field by field
+      local k = 0
+      for i = at, last do
+        local e = t[i]
+        if fields then
+          for f = 1, per do k = k + 1; block[names[k]] = e[fields[f]] end
+        else
+          k = k + 1; block[names[k]] = e
+        end
+      end
+      n = n + 1
+      run[n] = ffi.string(block, k * size)
+    end
+    if n > 0 then out[#out + 1] = concat(run, '', 1, n) end
+    return count * per * size
+  end
+  packers[key] = hit
+  return hit
+end
+local function pad(n) local r = n % 8; return r == 0 and '' or string.rep('\0', 8 - r) end
+
+local INT32, DOUBLE = packer('int32_t', 4), packer('double', 8)
+-- KIND's mesh structs: vec3 {x, y, z} and uv {u, v} as doubles, face {v, n, u} as int32
+local PACK = {packer('double', 8, {'x', 'y', 'z'}), packer('int32_t', 4, {'v', 'n', 'u'}),
+  packer('double', 8, {'u', 'v'})}
+-- the structure's own tables, kept for the next message (a message abandoned at a pause, its job
+-- cancelled, keeps its set: the next one makes a new set and leaves it here when it is done)
+local spare = {}
+
 -- canonical: hash keys sorted (byte-identical output for equal tables; for parity checks)
-function M.encode(root, canonical)
-  local ops, no = {}, 0
-  local nums, nn = {}, 0
+-- pause: called every few thousand values (a worker's slice: a city tile's scene held the VM
+-- 100-200 ms in one piece, and the frame waits for a vehicle's Lua; out/perf gc2-adapt 28.11)
+-- Returns the message as a list of pieces and its length in bytes.
+function M.encodeParts(root, canonical, pause)
+  types()
+  local set = spare[#spare]
+  if set then spare[#spare] = nil else set = {ops = {}, nums = {}} end
+  local ops, no = set.ops, 0
+  local work = 0
+  local function tick(n)
+    work = work + n
+    if work >= 4096 then work = 0; pause() end
+  end
+  if not pause then tick = function() end end
+  local nums, nn = set.nums, 0
   local strIndex, strs, ns = {}, {}, 0
-  local blobs, nb = {}, 0
+  -- blobs: each one's pieces in turn, padded to 8 (bparts), and where each starts (bstarts)
+  local bparts, bstarts, nb, btotal = {}, {}, 0, 0
   local seen, tables = {}, 0
   local function str(s)
     local k = strIndex[s]
     if not k then strs[ns + 1] = s; k = ns; strIndex[s] = k; ns = ns + 1 end
     return k
   end
-  local function blob(list, first, count, kind)
+  local function blob(list, count, kind)
     local spec = KIND[kind]
-    local width = #spec
-    local a = ffi.new(spec.ct .. '[?]', count * width)
-    local at = 0
-    for k = first, first + count - 1 do
-      local v = list[k]
-      for f = 1, width do a[at] = v[spec[f]]; at = at + 1 end
-    end
-    blobs[nb + 1] = ffi.string(a, count * width * spec.size)
+    bstarts[nb + 1] = btotal
     nb = nb + 1
+    local bytes = PACK[kind](bparts, list, 1, count, pause)
+    local p = pad(bytes)
+    if p ~= '' then bparts[#bparts + 1] = p end
+    btotal = btotal + bytes + #p
+    tick(count)
     return nb - 1
   end
   local value
@@ -92,6 +183,7 @@ function M.encode(root, canonical)
       local id = seen[v]
       if id then ops[no + 1], ops[no + 2] = REF, id; no = no + 2; return end
       seen[v] = tables; tables = tables + 1
+      tick(1)
       local n = 0
       while v[n + 1] ~= nil do n = n + 1 end
       local keys, nk = nil, 0
@@ -109,7 +201,7 @@ function M.encode(root, canonical)
           for k = 2, n do if not ffi.istype(ct, v[k]) then same = false; break end end
         end
         if same then
-          ops[no + 1], ops[no + 2], ops[no + 3], ops[no + 4] = ARR, kind, n, blob(v, 1, n, kind)
+          ops[no + 1], ops[no + 2], ops[no + 3], ops[no + 4] = ARR, kind, n, blob(v, n, kind)
           no = no + 4
           return
         end
@@ -118,6 +210,7 @@ function M.encode(root, canonical)
       ops[no + 1], ops[no + 2], ops[no + 3] = TABLE, n, nk; no = no + 3
       for k = 1, n do value(v[k]) end
       for k = 1, nk do local key = keys[k]; value(key); value(v[key]) end
+      tick(n + nk)
     elseif tv == 'boolean' then
       ops[no + 1] = v and TRUE or FALSE; no = no + 1
     elseif tv == 'nil' then
@@ -125,33 +218,36 @@ function M.encode(root, canonical)
     elseif tv == 'cdata' then
       local kind = kindOf(v)
       if not kind then error('e2r-codec: unknown cdata ' .. tostring(ffi.typeof(v))) end
-      ops[no + 1], ops[no + 2], ops[no + 3] = ONE, kind, blob({v}, 1, 1, kind); no = no + 3
+      ops[no + 1], ops[no + 2], ops[no + 3] = ONE, kind, blob({v}, 1, kind); no = no + 3
     else
       error('e2r-codec: cannot encode a ' .. tv)
     end
   end
   value(root)
-  local function pad(n) local r = n % 8; return r == 0 and '' or string.rep('\0', 8 - r) end
-  local a = ffi.new('int32_t[?]', math.max(1, no))
-  for k = 1, no do a[k - 1] = ops[k] end
-  local d = ffi.new('double[?]', math.max(1, nn))
-  for k = 1, nn do d[k - 1] = nums[k] end
-  local sEnds, total = ffi.new('uint32_t[?]', math.max(1, ns)), 0
-  for k = 1, ns do total = total + #strs[k]; sEnds[k - 1] = total end
-  -- each blob starts on 8 bytes, so the decoder reads it through a double view of the message
-  local bStarts, btotal, padded = ffi.new('uint32_t[?]', math.max(1, nb)), 0, {}
-  for k = 1, nb do
-    bStarts[k - 1] = btotal
-    padded[#padded + 1] = blobs[k]
-    local p = pad(#blobs[k])
-    if p ~= '' then padded[#padded + 1] = p end
-    btotal = btotal + #blobs[k] + #p
-  end
-  local head = ffi.new('uint32_t[7]', no, nn, ns, total, nb, btotal, 0)
-  local opsBytes, strBytes = ffi.string(a, 4 * no), table.concat(strs)
-  local sEndBytes, bStartBytes = ffi.string(sEnds, 4 * ns), ffi.string(bStarts, 4 * nb)
-  return table.concat({M.MAGIC, ffi.string(head, 28), opsBytes, pad(4 * no), ffi.string(d, 8 * nn),
-    sEndBytes, strBytes, pad(4 * ns + #strBytes), bStartBytes, pad(4 * nb), table.concat(padded)})
+  local ends, total = {}, 0
+  for k = 1, ns do total = total + #strs[k]; ends[k] = total end
+  local strBytes = concat(strs)
+  local parts = {M.MAGIC, ffi.string(ffi.new('uint32_t[7]', no, nn, ns, total, nb, btotal, 0), 28)}
+  local size = 32
+  local function add(s) if s ~= '' then parts[#parts + 1] = s; size = size + #s end end
+  size = size + INT32(parts, ops, 1, no, pause)
+  add(pad(4 * no))
+  size = size + DOUBLE(parts, nums, 1, nn, pause)
+  size = size + INT32(parts, ends, 1, ns, pause)
+  add(strBytes)
+  add(pad(4 * ns + #strBytes))
+  size = size + INT32(parts, bstarts, 1, nb, pause)
+  add(pad(4 * nb))
+  for k = 1, #bparts do parts[#parts + 1] = bparts[k] end
+  size = size + btotal
+  -- (a kept table is walked by every collector cycle: one of a million slots is a step of its own)
+  if no <= 262144 and nn <= 262144 then spare[#spare + 1] = set end
+  return parts, size
+end
+
+-- the message as one string (tests, small messages)
+function M.encode(root, canonical, pause)
+  return concat((M.encodeParts(root, canonical, pause)))
 end
 
 -- The whole message is copied into two persistent typed views (int32 and double) and read by

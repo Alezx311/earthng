@@ -10,7 +10,11 @@
 -- node stand over the ground it was placed on and its speed: a body that is lifted, thrown up or
 -- sunk at the swap shows there. Options: speed (m/s), name, stand (the walker stands still),
 -- side (m, the camera's distance), after (s of stills after the hit), brake (s after the hit the car
--- brakes hard; nil: it rolls on), alone (m round the walker without another), run (m of the car's run-up).
+-- brakes hard; nil: it rolls on), alone (m round the walker without another), run (m of the car's run-up),
+-- throttle (0..1 held from the launch on: a driver who drives on, as a player does).
+-- The trace's 7th and 8th numbers: the body's distance from the car's own position and the car's
+-- speed; R.carried is the time after the hit the body spent within 2.5 m of a car moving over 3 m/s
+-- (a body that rides on with the car: "the walkers stick to the car", the user, 1.12).
 local O = _G.__hit or {}
 local SPEED = O.speed or 13.9
 local NAME = O.name or 'a'
@@ -82,6 +86,7 @@ local function launch(frame)
   elseif frame == 55 then
     car:queueLuaCommand("input.event('parkingbrake', 0, 2)")
     car:applyClusterVelocityScaleAdd(car:getRefNodeId(), 0, dir.x * SPEED, dir.y * SPEED, 0)
+    if O.throttle then car:queueLuaCommand(string.format("input.event('throttle', %g, 2)", O.throttle)) end
     launched = true
   end
 end
@@ -137,6 +142,7 @@ return P.task(function(dt)
   -- the driver brakes hard a moment after the hit (O.brake: s after it)
   if hitAt and O.brake and not R.braked and t - hitAt >= O.brake then
     R.braked = true
+    car:queueLuaCommand("input.event('throttle', 0, 2)")
     car:queueLuaCommand("input.event('parkingbrake', 1, 2)")
   end
   if body then
@@ -155,10 +161,22 @@ return P.task(function(dt)
         if z > hi then hi = z end
       end
       local v = o:getVelocity()
+      -- the body's own middle (its nodes' mean), not the vehicle object's origin
+      local mx, my, mz, nn = 0, 0, 0, o:getNodeCount()
+      for n = 0, nn - 1 do
+        local q = o:getNodePosition(n)
+        mx, my, mz = mx + q.x, my + q.y, mz + q.z
+      end
+      local mid = vec3(op.x + mx / math.max(1, nn), op.y + my / math.max(1, nn), op.z + mz / math.max(1, nn))
+      local cv = car:getVelocity():length()
+      local cd = (mid - c):length()
+      if hitAt and cd < 2.5 and cv > 3 then R.carried = (R.carried or 0) + (dt or 1 / 60) end
+      if hitAt then R.lastDist, R.lastCarSpeed = math.floor(cd * 10) / 10, math.floor(cv * 10) / 10 end
       if #R.trace < 400 then
         R.trace[#R.trace + 1] = {math.floor((t - placedAt) * 1000) / 1000, math.floor((lo - z0) * 1000) / 1000,
           math.floor((hi - z0) * 1000) / 1000, math.floor(v.z * 100) / 100,
-          math.floor(math.sqrt(v.x * v.x + v.y * v.y) * 100) / 100, body.state}
+          math.floor(math.sqrt(v.x * v.x + v.y * v.y) * 100) / 100, body.state, math.floor(cd * 10) / 10,
+          math.floor(cv * 10) / 10}
       end
     end
   end
@@ -170,6 +188,7 @@ return P.task(function(dt)
     R.placedAt, R.hitAt, R.frames, R.state = placedAt, hitAt, frame, body and body.state
     R.throw = bp and R.walkerAt and math.sqrt((bp.x - R.walkerAt[1]) ^ 2 + (bp.y - R.walkerAt[2]) ^ 2)
     R.carSpeed = car:getVelocity():length()
+    if O.throttle then car:queueLuaCommand("input.event('throttle', 0, 2)") end
 
     R.blood = world.bloodState and world.bloodState().kinds
     return R

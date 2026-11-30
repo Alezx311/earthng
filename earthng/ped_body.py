@@ -193,7 +193,8 @@ def jbeam(nodes, lock_strength, model=MODEL, mass=MASS, name='EarthNG pedestrian
     rows = [['id', 'posX', 'posY', 'posZ']]
     # (clothes on paint and on asphalt slide: with the grip of rubber a body stayed draped over the
     # bonnet of a car braking to a stand, hit-c1)
-    rows.append({'collision': True, 'selfCollision': False, 'frictionCoef': .62, 'nodeMaterial': '|NM_RUBBER'})
+    # (.62 until 1.12: at 30 km/h the figure still rode the bonnet of a car that drove on, out/goal/g1-ped)
+    rows.append({'collision': True, 'selfCollision': False, 'frictionCoef': .4, 'nodeMaterial': '|NM_RUBBER'})
     groups = {}
     for part, names in part_nodes().items():
         for node in names:

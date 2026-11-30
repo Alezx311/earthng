@@ -3623,11 +3623,14 @@ class GeneratorTests(unittest.TestCase):
                 self.assertIsNotNone(road_z, (x, y))
                 self.assertGreaterEqual(road_z, ground_z - .005, (x, y, road_z, ground_z))
 
-    def test_far_tiles_keep_fences_and_horizon_does_not(self):
+    def test_fences_stand_in_near_tiles_only(self):
+        # (a far tile drops them: two metres high, a line of pixels past the near tiles, and two or
+        # three more materials in each far tile's files, research/perf far_palette.py)
         cell = {'lines': [{'id': 'w', 'kind': 'fence', 'tags': {'barrier': 'wall'},
                            'points': [[50, 250, 0], [450, 250, 0]]}]}
+        self.assertTrue(list(self.triangles(self.build([cell])[1], 'e2rf_fence_wall')))
         far = self.build([cell], far=True)[2]
-        self.assertTrue(list(self.triangles(far, 'e2rf_fence_wall')))
+        self.assertFalse(list(self.triangles(far, 'e2rf_fence_wall')))
         self.assertFalse(list(self.triangles(far, 'e2rf_footway')))
         horizon = self.build([cell], horizon=True)[2]
         self.assertFalse(list(self.triangles(horizon, 'e2rf_fence_wall')))

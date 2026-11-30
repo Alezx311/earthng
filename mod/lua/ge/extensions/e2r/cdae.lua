@@ -72,11 +72,21 @@ local function floats(list)
 end
 M.pack = {int = int, num = num, str = str, bin = bin, floats = floats}
 
--- a vector: count, bytes of one element, the elements
+local function binHead(n)
+  if n < 256 then return char(0xc4, n) end
+  if n < 65536 then return char(0xc5) .. u16(n) end
+  return char(0xc6) .. u32(n)
+end
+-- a vector: count, bytes of one element, the elements (a string, or pieces {..., n = their bytes})
 local function vector(out, count, size, data)
   out[#out + 1] = int(count)
   out[#out + 1] = int(size)
-  out[#out + 1] = bin(data or '')
+  if type(data) == 'table' then
+    out[#out + 1] = binHead(data.n)
+    for k = 1, #data do out[#out + 1] = data[k] end
+  else
+    out[#out + 1] = bin(data or '')
+  end
 end
 local function i32s(...)
   local n = select('#', ...)
@@ -91,6 +101,11 @@ end
 -- BLOCK named fields written by generated code, one ffi.string a block (research/fast-tiles, p7
 -- and p8: the first writer indexed float arrays and held a worker ~1 s for a town tile's scene).
 local BLOCK = 64
+-- The bytes go out as pieces of GROUP blocks (~60 KB), not one string: LuaJIT takes a block over
+-- 128 KB straight from the system and gives it back at its sweep, and every array of a file was two
+-- such strings (the joined bytes, then bin's copy with its head), the bulk of a worker's garbage
+-- (out/perf p9-w: the collector's longest steps in the collect after a tile, 62-86 ms, 54-79 MB freed).
+local GROUP = 240
 local packers = {}
 local function packer(ctype, size)
   local hit = packers[ctype]
@@ -104,33 +119,88 @@ local function packer(ctype, size)
   pcall(ffi.cdef, string.format('typedef struct { %s %s; } %s;', ctype, concat(fields, ', '), name))
   local block = ffi.new(name)
   local fill = assert(loadstring('local s = ...\nreturn function(t, at)\n' .. concat(lines, '\n') .. '\nend'))(block)
-  -- the bytes of t[1 .. count]
+  -- the bytes of t[1 .. count] as pieces {..., n = bytes}
   hit = function(t, count, pause)
-    local out, n = {}, 0
+    local pieces, out, n, made = {n = count * size}, {}, 0, 0
     -- the last block reads past the end: zeros there
     for k = count + 1, count + BLOCK do t[k] = 0 end
     for at = 1, count, BLOCK do
       fill(t, at)
-      n = n + 1
+      n, made = n + 1, made + 1
       out[n] = ffi.string(block, math.min(BLOCK, count - at + 1) * size)
-      if pause and n % 64 == 0 then pause() end
+      if n == GROUP then pieces[#pieces + 1] = concat(out, '', 1, n); n = 0 end
+      if pause and made % 64 == 0 then pause() end
     end
-    return concat(out)
+    if n > 0 then pieces[#pieces + 1] = concat(out, '', 1, n) end
+    return pieces
   end
   packers[ctype] = hit
   return hit
 end
-local function floatBytes(t, count, pause) return packer('float', 4)(t, count, pause) end
-local function uintBytes(t, count, pause) return packer('uint32_t', 4)(t, count, pause) end
-M.floatBytes, M.uintBytes = floatBytes, uintBytes
+local function floatPieces(t, count, pause) return packer('float', 4)(t, count, pause) end
+local function uintPieces(t, count, pause) return packer('uint32_t', 4)(t, count, pause) end
+M.floatBytes = function(t, count, pause) return concat(floatPieces(t, count, pause)) end
+M.uintBytes = function(t, count, pause) return concat(uintPieces(t, count, pause)) end
+M.floatPieces, M.uintPieces = floatPieces, uintPieces
 
 -- An object of the shape being built: one mesh of the file, its vertices shared by its materials.
 -- pos, nor, uv: flat tables of numbers; vertex v (0-based) is pos[v * 3 + 1 .. v * 3 + 3].
 local Object = {}
 Object.__index = Object
 
+-- The big tables of a file (positions, normals, uvs, indices, tangents, the corners met) are kept
+-- for the next file, cleared, not left to the collector: in a worker's VM the engine's allocator
+-- gives a freed MB back at ~1 ms (out/perf p10: the collect after a tile, single steps of 50-114 ms
+-- that freed 50-93 MB), and a tile's ~19 files made tens of MB of them. SPARE tables at most.
+local clear
+do
+  local ok, f = pcall(require, 'table.clear')
+  clear = ok and f or function(t) for k in pairs(t) do t[k] = nil end end
+end
+-- (arrays and the corner maps apart: a cleared table keeps its parts, and integer keys written into
+-- a big hash part stay there, slower to read than an array)
+local spare, spareHash = {}, {}
+M.SPARE = 64
+local function pop(list)
+  local n = #list
+  if n == 0 then return {} end
+  local t = list[n]
+  list[n] = nil
+  return t
+end
+local function push(list, t, pause)
+  if type(t) ~= 'table' or #list >= M.SPARE then return end
+  clear(t)
+  list[#list + 1] = t
+  if pause then pause() end
+end
+local function take() return pop(spare) end
+local function give(t, pause) push(spare, t, pause) end
+local function takeHash() return pop(spareHash) end
+local function giveHash(t) push(spareHash, t) end
+M.take, M.give = take, give
+function M.spareCount() return #spare + #spareHash end
+-- Let the spare tables go (tileworker.lua, after a tile): kept between tiles they were 36 MB of a
+-- worker's live heap, ~40 % of it, and a full collection walks every slot of a cleared table, so
+-- marking it took 5-54 ms in lupa against 0-2 without them (research/perf/spare_census.py). A tile's
+-- ~19 files still share them.
+function M.dropSpare()
+  for k = #spare, 1, -1 do spare[k] = nil end
+  for k = #spareHash, 1, -1 do spareHash[k] = nil end
+end
+
+-- A vertex colour (the file's colors vector, a ColorI a vertex: r, g, b, a bytes) as the number
+-- uintPieces writes: {r, g, b[, a]} in 0..1, taken as the bytes are (no curve). A material draws
+-- it only with vertColor in its stage; without, the engine ignores it.
+local WHITE = 4294967295
+function M.colour(c)
+  if type(c) == 'number' then return c end
+  local function byte(v) v = floor((v or 1) * 255 + .5); return v < 0 and 0 or (v > 255 and 255 or v) end
+  return byte(c[1]) + byte(c[2]) * 256 + byte(c[3]) * 65536 + byte(c[4] or 1) * 16777216
+end
+
 local function newObject(name)
-  return setmetatable({name = name, n = 0, pos = {}, nor = {}, uv = {}, parts = {}, order = {},
+  return setmetatable({name = name, n = 0, pos = take(), nor = take(), uv = take(), parts = {}, order = {},
     lo = {math.huge, math.huge, math.huge}, hi = {-math.huge, -math.huge, -math.huge}}, Object)
 end
 
@@ -138,7 +208,7 @@ end
 local function partOf(self, material)
   local part = self.parts[material]
   if not part then
-    part = {material = material, n = 0, idx = {}}
+    part = {material = material, n = 0, idx = take()}
     self.parts[material] = part
     self.order[#self.order + 1] = material
   end
@@ -162,11 +232,20 @@ function Object:add(mesh, dx, dy, dz, pause)
   count = count - count % 3
   if count < 3 then return 0 end
   local part = partOf(self, mesh.material or '')
+  -- (a mesh's colour, M.colour: from the first coloured mesh on the object's vertices carry one,
+  -- white those before it and those of a mesh without)
+  local tint = mesh.color and M.colour(mesh.color) or (self.col and WHITE) or nil
+  if tint and not self.col then
+    local col = take()
+    for k = 1, self.n do col[k] = WHITE end
+    self.col = col
+  end
+  local col = self.col
   local pos, nor, uv, idx = self.pos, self.nor, self.uv, part.idx
   local n, at = self.n, part.n
   local lo, hi = self.lo, self.hi
   local lx, ly, lz, hx, hy, hz = lo[1], lo[2], lo[3], hi[1], hi[2], hi[3]
-  local seen = {}
+  local seen = takeHash()
   local wide = #verts >= CORNER or #normals >= CORNER or #uvs >= CORNER
   for t = 1, count do
     local f = faces[t]
@@ -190,6 +269,7 @@ function Object:add(mesh, dx, dy, dz, pause)
       pos[a + 1], pos[a + 2], pos[a + 3] = x, y, z
       nor[a + 1], nor[a + 2], nor[a + 3] = q.x, q.y, q.z
       uv[b + 1], uv[b + 2] = w.u, w.v
+      if col then col[n + 1] = tint end
       if x < lx then lx = x end
       if y < ly then ly = y end
       if z < lz then lz = z end
@@ -204,6 +284,7 @@ function Object:add(mesh, dx, dy, dz, pause)
   end
   lo[1], lo[2], lo[3], hi[1], hi[2], hi[3] = lx, ly, lz, hx, hy, hz
   self.n, part.n = n, at
+  giveHash(seen)
   return count / 3
 end
 
@@ -214,7 +295,7 @@ end
 -- Returns a flat table, four numbers a vertex.
 local function tangents(self, indices, count, pause)
   local n, pos, nor, uv = self.n, self.pos, self.nor, self.uv
-  local tan, bx = {}, {}
+  local tan, bx = take(), take()
   for k = 1, n * 4 do tan[k] = 0 end
   for k = 1, n * 3 do bx[k] = 0 end
   if pause then pause() end
@@ -260,6 +341,7 @@ local function tangents(self, indices, count, pause)
     local hand = cx * bx[v3 + 1] + cy * bx[v3 + 2] + cz * bx[v3 + 3]
     tan[v4 + 1], tan[v4 + 2], tan[v4 + 3], tan[v4 + 4] = tx, ty, tz, hand < 0 and -1 or 1
   end
+  give(bx, pause)
   return tan
 end
 M.tangents = tangents
@@ -307,10 +389,12 @@ function Builder:add(name, mesh, dx, dy, dz, pause)
   return n
 end
 
--- The file's bytes; nil when the shape has no triangle. visibleSize: the size on screen (pixels)
--- below which the engine stops drawing the shape. pause: called between pieces of the work (a
--- worker's slice of a frame).
-function Builder:encode(visibleSize, pause)
+-- The file's bytes as the pieces they are made of (written one after another: a town scene's
+-- file was 20-26 MB, and joining it three times over was 36-106 ms of a worker in one piece and
+-- ~75 MB of garbage, out/perf p2-d1), their total length and {triangles, objects, materials};
+-- nil when the shape has no triangle. visibleSize: the size on screen (pixels) below which the
+-- engine stops drawing the shape. pause: called between pieces of the work (a worker's slice).
+function Builder:encodeParts(visibleSize, pause)
   visibleSize = visibleSize or 2
   local objects = {}
   for _, object in ipairs(self.objects) do
@@ -365,7 +449,7 @@ function Builder:encode(visibleSize, pause)
   for _, object in ipairs(objects) do
     local n = object.n
     local total = 0
-    local indices, prims = {}, {}
+    local indices, prims = take(), {}
     for _, material in ipairs(object.order) do
       local part = object.parts[material]
       if part.n > 0 then
@@ -386,17 +470,19 @@ function Builder:encode(visibleSize, pause)
     put(floats({object.lo[1], object.lo[2], object.lo[3], object.hi[1], object.hi[2], object.hi[3]}))
     put(floats(c))
     put(num(r))
-    vector(packed, n, 12, floatBytes(object.pos, n * 3, pause))
-    vector(packed, n, 8, floatBytes(object.uv, n * 2, pause))
+    vector(packed, n, 12, floatPieces(object.pos, n * 3, pause))
+    vector(packed, n, 8, floatPieces(object.uv, n * 2, pause))
     vector(packed, 0, 8)                -- tverts2
-    vector(packed, 0, 4)                -- colors
-    vector(packed, n, 12, floatBytes(object.nor, n * 3, pause))
+    if object.col then vector(packed, n, 4, uintPieces(object.col, n, pause)) else vector(packed, 0, 4) end   -- colors
+    vector(packed, n, 12, floatPieces(object.nor, n * 3, pause))
     vector(packed, 0, 1)                -- encodedNorms
     vector(packed, #prims, 12, concat(prims))
-    vector(packed, total, 4, uintBytes(indices, total, pause))
-    vector(packed, n, 16, floatBytes(tangents(object, indices, total, pause), n * 4, pause))
+    vector(packed, total, 4, uintPieces(indices, total, pause))
+    local tan = tangents(object, indices, total, pause)
+    vector(packed, n, 16, floatPieces(tan, n * 4, pause))
     put(int(n))                         -- vertsPerFrame
     put(int(0))                         -- flags
+    give(tan, pause); give(indices, pause)
   end
   local detail = ffi.new('int32_t[3]', nameOf('detail' .. sizeName), 0, 0)
   local sizes = ffi.new('float[3]', visibleSize, -1, -1)
@@ -404,20 +490,41 @@ function Builder:encode(visibleSize, pause)
     .. ffi.string(ffi.new('float[1]', 0), 4) .. i32s(0))
   out[#out + 1] = int(#names)
   for _, name in ipairs(names) do out[#out + 1] = str(name) end
-  out[#out + 1] = concat(packed)
+  for _, piece in ipairs(packed) do out[#out + 1] = piece end
   out[#out + 1] = int(0)                -- sequences
   out[#out + 1] = int(#materials)
   for k, name in ipairs(materials) do
     -- S_Wrap | T_Wrap; the reflectance map is the material's index, bump and detail maps none
     out[#out + 1] = concat({str(name), int(3), int(k - 1), int(4294967295), int(4294967295), num(1), num(1)})
   end
-  local body = concat(out)
+  local bodySize = 0
+  for _, piece in ipairs(out) do bodySize = bodySize + #piece end
   local objectNames = {arrayHead(count)}
   for k, object in ipairs(objects) do objectNames[k + 1] = str(object.name) end
   local header = char(0x84) .. str('info') .. str(INFO) .. str('compression') .. char(0xc2)
-    .. str('bodysize') .. int(#body) .. str('objectNames') .. concat(objectNames)
+    .. str('bodysize') .. int(bodySize) .. str('objectNames') .. concat(objectNames)
   local version = ffi.new('uint32_t[2]', M.VERSION + M.EXPORTER * 65536, #header)
-  return ffi.string(version, 8) .. header .. body, {triangles = triangles, objects = count, materials = #materials}
+  local parts = {ffi.string(version, 8), header}
+  for _, piece in ipairs(out) do parts[#parts + 1] = piece end
+  return parts, 8 + #header + bodySize, {triangles = triangles, objects = count, materials = #materials}
+end
+
+-- The builder's tables back to the spare ones, once its file is written (the builder is done then).
+function Builder:release(pause)
+  for _, object in ipairs(self.objects) do
+    give(object.pos, pause); give(object.nor, pause); give(object.uv, pause)
+    if object.col then give(object.col, pause) end
+    for _, part in pairs(object.parts) do give(part.idx, pause); part.idx = nil end
+    object.pos, object.nor, object.uv, object.col, object.n = nil, nil, nil, nil, 0
+  end
+  self.objects, self.byName = {}, {}
+end
+
+-- The file's bytes in one string (and {triangles, objects, materials}); nil when the shape has no triangle.
+function Builder:encode(visibleSize, pause)
+  local parts, _, info = self:encodeParts(visibleSize, pause)
+  if not parts then return nil end
+  return concat(parts), info
 end
 
 return M

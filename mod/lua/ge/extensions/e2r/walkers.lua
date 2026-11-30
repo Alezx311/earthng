@@ -659,7 +659,10 @@ local function linkEnds(W, list, near, pause)
       end
     end
   end
-  -- the ends kept that lie in reach of those
+  -- the ends kept that lie in reach of those. They link again too, in place: their links led to
+  -- the ends made again before, those to the ends of their time, and on to every older end and
+  -- piece gone (out/perf p45-census: 202 MB, 1.46 M tables of a city drive's GE heap under W.list)
+  local np = #pending
   for k, piece in ipairs(list) do
     if pause and k % 256 == 0 then pause() end
     if piece.relink then
@@ -667,7 +670,12 @@ local function linkEnds(W, list, near, pause)
     else
       for e = -1, 1, 2 do
         local E = piece.ends[e]
-        if wanted[cellOf(E.x, E.y, LINK_R)] then put(E) end
+        if wanted[cellOf(E.x, E.y, LINK_R)] then
+          put(E)
+          local links = E.links
+          for i = #links, 1, -1 do links[i] = nil end
+          pending[#pending + 1] = E
+        end
       end
     end
   end
@@ -703,7 +711,7 @@ local function linkEnds(W, list, near, pause)
       end
     end
   end
-  for _, E in ipairs(pending) do E.piece.ends[E.e] = E end
+  for k = 1, np do local E = pending[k]; E.piece.ends[E.e] = E end
 end
 
 -- the roads' grid (W.grid, GRID m cells of {x1, y1, x2, y2, reach, road, z}) kept from sync to
