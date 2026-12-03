@@ -1452,6 +1452,16 @@ class GeneratorTests(unittest.TestCase):
         # right of the eastward road: beyond its 4 m half width, the 2 m sidewalk and 1.4 m more
         self.assertAlmostEqual(pos[2], 250 - 7.4)  # a Lua table: x, y, z at 1, 2, 3
         self.assertAlmostEqual(pos[1], 200.0)
+        # (issue #47) a European glass shelter, its front (local -X; an item's yaw turns clockwise)
+        # to the road and its length along it
+        self.assertTrue(str(shelters[0]['shape']).endswith('s_busstop_it.dae'))
+        rot = shelters[0]['rot']
+        yaw = 2 * math.atan2(rot[3], rot[4])
+        self.assertAlmostEqual(-math.cos(yaw), 0, places=6)
+        self.assertAlmostEqual(math.sin(yaw), 1, places=6)
+        # North America's own
+        scene = self.build([{'roads': [road], 'points': [stop]}], look={'block': 'north-america'})[1]
+        self.assertTrue([it for it in scene['items'].values() if str(it['shape']).endswith('s_busstop_ecu.dae')])
 
     def test_building_hole_roof_and_collision_walls(self):
         rings = [[[100, 100, 0], [140, 100, 0], [140, 140, 0], [100, 140, 0]],

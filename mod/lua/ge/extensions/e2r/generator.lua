@@ -472,7 +472,22 @@ function WATER.riverNodes(rings, rect, x0, y0, x1, y1, surface, demAt, level, in
 end
 local ECA_TREE = '/levels/east_coast_usa/art/shapes/trees/'
 local LAMP = '/art/shapes/objects/lamp1.dae'
-local BUS_STOP = '/art/shapes/objects/s_busstop_jri.dae'
+-- The bus shelter by where the tile is (issue #47): the game's own glass shelters (art_shapes.zip,
+-- in 0.39 too), West Coast's west of 100 W in North America, East Coast's east of it, the Italian
+-- glass and steel one everywhere else; Jungle Rock Island's wooden one stood everywhere until
+-- 3.12. Their front (the open side) is local -X (vis-12-stops measured it in game), their length
+-- local Y: until 3.12 the yaw turned the length across the road. `now`: this build's (BUS_STOP.pick).
+local BUS_STOP = {west = '/art/shapes/objects/s_busstop_wcu.dae', east = '/art/shapes/objects/s_busstop_ecu.dae',
+  europe = '/art/shapes/objects/s_busstop_it.dae', jri = '/art/shapes/objects/s_busstop_jri.dae'}
+BUS_STOP.shapes = {[BUS_STOP.west] = true, [BUS_STOP.east] = true, [BUS_STOP.europe] = true, [BUS_STOP.jri] = true}
+BUS_STOP.now = BUS_STOP.europe
+function BUS_STOP.pick(iso, look, lon)
+  local america = iso == 'US' or iso == 'CA' or (iso == nil and type(look) == 'table' and look.block == 'north-america')
+  if not america then return BUS_STOP.europe end
+  return (tonumber(lon) or -90) < -100 and BUS_STOP.west or BUS_STOP.east
+end
+-- the yaw that turns a shelter's front to (fx, fy) (an item's yaw turns clockwise from above)
+function BUS_STOP.yaw(fx, fy) return math.atan2(fy, -fx) end
 -- East Coast shapes have billboard LODs, so a crown stays up past the mesh pop.
 -- The foliage-library oak is the last slot: it still draws if a level mesh is missing.
 local TREES = {
@@ -11635,15 +11650,16 @@ function WALK.spots(items, lists, rect, yard, ground, pause)
   end
   for index, it in ipairs(items) do
     local p, r = it.pos, it.rot
-    if p and r and (it.shape == WALK.bench or it.shape == BUS_STOP) then
+    if p and r and (it.shape == WALK.bench or BUS_STOP.shapes[it.shape]) then
       -- local +Y turned by the yaw (setFromEuler, clockwise from above)
       local yaw = 2 * math.atan2(r[3], r[4])
       local yx, yy = math.sin(yaw), math.cos(yaw)
       if it.shape == WALK.bench then
         add('bench', p[1] - yx * WALK.seat, p[2] - yy * WALK.seat, p[3], -yx, -yy)
       else
-        -- the shelter stands past the sidewalk, lifted .25, its local +Y away from the road
-        add('stop', p[1] - yx * 1.1, p[2] - yy * 1.1, p[3] - .25, -yx, -yy)
+        -- the shelter stands past the sidewalk, lifted .25, its front (local -X) to the road
+        local fx, fy = -math.cos(yaw), math.sin(yaw)
+        add('stop', p[1] + fx * 1.1, p[2] + fy * 1.1, p[3] - .25, fx, fy)
       end
     end
     if index % 512 == 0 then pause() end
@@ -17910,8 +17926,10 @@ local function build(cells, i, j, options)
       local dx, dy = (rect[1] + rect[3]) / 2 - geo[1], (rect[2] + rect[4]) / 2 - geo[2]
       lat, lon = geo[4] + geo[7] * dx + geo[8] * dy, geo[3] + geo[5] * dx + geo[6] * dy
     end
-    SIGNS.style = SIGNS.styles.family(options.signCountry or options.country, look, lat, lon)
+    SIGNS.style, SIGNS.iso = SIGNS.styles.family(options.signCountry or options.country, look, lat, lon)
+    SIGNS.lon = lon
   end
+  BUS_STOP.now = BUS_STOP.pick(SIGNS.styles and SIGNS.iso or nil, look, SIGNS.styles and SIGNS.lon or nil)
   local postsoviet = look.block == 'postsoviet' or BLD.postsoviet[tostring(options.country or '')] or false
   local function lookOf(slot)
     local value = look[slot]
@@ -20891,7 +20909,7 @@ local function build(cells, i, j, options)
     for _, item in ipairs(collector.items) do total = total + (item.triangles or 0) end
     -- bio.dryWarm: this build's lawn has dry land's tufts (VEG.dryLawn); last, it may be nil
     -- with the zone's own trees and shrubs where the flora is in force (flora.lua)
-    local warm = VEG.warm(LAMP, BUS_STOP, bio.dryWarm,
+    local warm = VEG.warm(LAMP, BUS_STOP.now, bio.dryWarm,
       bio.flora and bio.zone(target[1], target[2]) and bio.flora.shapesOf(bio.zone(target[1], target[2])) or NONE)
     -- knock.lua's debris shapes: a shape's first TSStatic costs ~35 ms (p24b), so not at its first
     -- knock; listed here so stockFor loads their materials too
@@ -21975,8 +21993,7 @@ local function build(cells, i, j, options)
     if tune.seat ~= 0 then
       z = ROADS.VERGE.beside(ground(x, y), hit.z + lift + tune.cross(x, y) + (walk > 0 and ROADS.CURB.height or 0), 1.4)
     end
-    static('point_' .. tostring(point.id):gsub('[^%w_]', '_'), BUS_STOP, x, y, z,
-      math.atan2(fx, fy) + math.pi)
+    static('point_' .. tostring(point.id):gsub('[^%w_]', '_'), BUS_STOP.now, x, y, z, BUS_STOP.yaw(fx, fy))
     if options.experimentalDetail then
       -- 3.6 m along the road from the shelter, on its curb side, the plate facing the road
       local ux, uy = hit.dx / hit.len, hit.dy / hit.len

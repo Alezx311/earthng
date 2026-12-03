@@ -322,7 +322,7 @@ class PinRuntimeTests(PinScene):
         scene = self.build([{'roads': [STREET], 'points': [stop]}])
         shelters = [it for it in scene['items'].values() if 'point_tram' in str(it.name)]
         self.assertEqual(len(shelters), 1)
-        self.assertTrue(str(shelters[0].shape).endswith('s_busstop_jri.dae'))
+        self.assertTrue(str(shelters[0].shape).endswith('s_busstop_it.dae'))
         self.assertGreater(abs(shelters[0].pos[2] - 90), 4, 'beyond the kerb, off the carriageway')
 
     def test_a_named_hotel_exchange_or_parts_shop_signs_its_building_in_its_own_name(self):
