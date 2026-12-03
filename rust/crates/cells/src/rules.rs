@@ -70,6 +70,14 @@ fn within(v: Option<&str>, set: &HashSet<String>) -> bool {
     v.is_some_and(|v| set.contains(v))
 }
 
+/// fast_style.up: a way on a bridge or a layer over the ground (1 and up)
+fn up(t: &impl Get) -> bool {
+    if !none_or_no(t.get("bridge")) {
+        return true;
+    }
+    t.get("layer").unwrap_or("0").split(';').next().unwrap_or("0").trim().parse::<i64>().map(|l| l >= 1).unwrap_or(false)
+}
+
 /// `tags.get(k) in (None, 'no')`, osmium style
 fn none_or_no(v: Option<&str>) -> bool {
     matches!(v, None | Some("no"))
@@ -296,7 +304,8 @@ impl Rules {
         if is(t.get("natural"), "coastline") {
             return Some("coastline");
         }
-        if within(t.get("railway"), &self.rails)
+        // (a metro only up on a bridge or a layer over the ground: fast_style.RAILS_UP)
+        if (within(t.get("railway"), &self.rails) || (is(t.get("railway"), "subway") && up(t)))
             && none_or_no(t.get("tunnel"))
             && none_or_no(t.get("covered"))
             && t.get("area") != Some("yes")

@@ -23,9 +23,14 @@ class PackTests(unittest.TestCase):
             with self.subTest(railway=value):
                 self.assertEqual(style.line_kind({'railway': value}), 'rail')
         for tags in ({'railway': 'rail', 'tunnel': 'yes'}, {'railway': 'subway'}, {'railway': 'abandoned'},
-                     {'railway': 'tram', 'covered': 'yes'}, {'railway': 'level_crossing'}):
+                     {'railway': 'tram', 'covered': 'yes'}, {'railway': 'level_crossing'},
+                     {'railway': 'subway', 'layer': '-1'}, {'railway': 'subway', 'layer': '1', 'tunnel': 'yes'}):
             with self.subTest(tags=tags):
                 self.assertIsNone(style.line_kind(tags))
+        # a metro up on its guideway (issue #44)
+        for tags in ({'railway': 'subway', 'layer': '1'}, {'railway': 'subway', 'bridge': 'viaduct'}):
+            with self.subTest(tags=tags):
+                self.assertEqual(style.line_kind(tags), 'rail')
         # a platform: a line of its own when mapped as one, else its area on paved ground
         # (generator.lua SCATTER.platform; a closed way is the area only, Store.build_scene)
         self.assertEqual(style.line_kind({'railway': 'platform'}), 'platform')

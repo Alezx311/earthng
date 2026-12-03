@@ -629,10 +629,23 @@ UNPAVED = {'unpaved', 'dirt', 'ground', 'earth', 'grass', 'sand', 'gravel', 'fin
 
 # Railway tracks the generator lays (generator.lua RAIL): rails on a ballast bed, flush with the
 # carriageway where they cross or run along a road. A track in a tunnel stays off the map, and a
-# metro (railway=subway) runs in tunnels nearly everywhere.
-RAILS = ('rail', 'light_rail', 'tram', 'narrow_gauge')
+# metro (railway=subway) runs in tunnels nearly everywhere, often with no tunnel tag: only its
+# pieces up on a bridge or a layer over the ground are laid (a guideway, generator.lua
+# RAIL.ELEVATED; issue #44). A monorail is laid like a light rail.
+RAILS = ('rail', 'light_rail', 'tram', 'narrow_gauge', 'monorail')
+RAILS_UP = ('subway',)
 # the tags of a track the generator reads: the rest (names, operators, voltages) only grow the pack
-RAIL_TAGS = ('railway', 'gauge', 'usage', 'service', 'electrified', 'embedded', 'bridge', 'layer')
+RAIL_TAGS = ('railway', 'gauge', 'usage', 'service', 'electrified', 'embedded', 'bridge', 'layer', 'embankment')
+
+
+def up(tags):
+    """True for a way on a bridge or a layer over the ground (1 and up)."""
+    if tags.get('bridge') not in (None, 'no'):
+        return True
+    try:
+        return int(str(tags.get('layer') or '0').split(';')[0]) >= 1
+    except ValueError:
+        return False
 
 
 def rail_tags(tags):
@@ -647,8 +660,8 @@ def line_kind(tags):
     line, 'coastline' for the shore the exporter fixes the DEM with (never drawn), else None."""
     if tags.get('natural') == 'coastline':
         return 'coastline'
-    if (tags.get('railway') in RAILS and tags.get('tunnel') in (None, 'no') and tags.get('covered') in (None, 'no')
-            and tags.get('area') != 'yes'):
+    if ((tags.get('railway') in RAILS or tags.get('railway') in RAILS_UP and up(tags)) and tags.get('tunnel') in (None, 'no')
+            and tags.get('covered') in (None, 'no') and tags.get('area') != 'yes'):
         return 'rail'
     if tags.get('man_made') == 'gantry':
         return 'gantry'

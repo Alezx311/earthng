@@ -849,6 +849,9 @@ def _scene_fixture(path):
     # an outdoor pool and an indoor one (issue #46)
     ring(59, [(800, 1190), (850, 1190), (850, 1215), (800, 1215)], {'leisure': 'swimming_pool', 'location': 'outdoor'})
     ring(60, [(900, 1190), (950, 1190), (950, 1215), (900, 1215)], {'leisure': 'swimming_pool', 'location': 'indoor'})
+    # a metro up on its guideway and one under ground with no tunnel tag (issue #44)
+    ways.append(Way(id=61, nodes=[node(0, 1300), node(400, 1300)], tags={'railway': 'subway', 'layer': '1', 'embankment': 'no'}))
+    ways.append(Way(id=62, nodes=[node(0, 1350), node(400, 1350)], tags={'railway': 'subway', 'layer': '-2'}))
     with osmium.SimpleWriter(str(path)) as writer:
         for o in nodes:
             writer.add_node(o)
@@ -888,6 +891,8 @@ class NativeScenesTests(unittest.TestCase):
             self.assertEqual(by[116][0], 'pier')                           # the pier's area (2 x way 58)
             self.assertEqual(by[118][0], 'pool')
             self.assertNotIn(120, by)                                      # an indoor pool is no ground
+            self.assertEqual(by[-61][0], 'rail')                           # a metro on its guideway
+            self.assertNotIn(-62, by)                                      # and one under ground
             self.assertIn(41, fids)                                        # the relation's water
             pins = {fid: tags for fid, (kind, tags) in by.items() if kind == 'pin'}
             self.assertEqual(sorted(tags['e2r_cat'] for tags in pins.values()),
