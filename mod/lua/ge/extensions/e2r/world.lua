@@ -9105,6 +9105,8 @@ function M.tick(dt)
       -- climate the car is in
       LIMIT.turfPlace(p)
       if S.state == 'driving' then LIMIT.lodStep(vel and vel:length() or 0) end
+      -- (the landing: the block gathers and patches with a larger budget, turf.lua M.LANDING)
+      if detail.turf then detail.turf.landing = S.state ~= 'driving' end
       if detail.turf and not LIMIT.busy('turf') and detail.turf.step(p, S.now, S.appliedTune or TUNE_DEFAULT) then
         changed = true
         LIMIT.did('turf')

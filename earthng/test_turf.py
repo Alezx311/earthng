@@ -351,6 +351,35 @@ class GroundBlockTests(unittest.TestCase):
         self.assertIsNone(out.z(17, 30))
         self.assertLessEqual(out.base, 100 - self.turf.DEEP)
 
+    def test_the_block_has_room_for_lower_and_higher_land_to_come(self):
+        # (3.12: lower land coming in wrote the whole block again at its own place)
+        self.turf.takeGround('a', self.grid(40, 40, 40, 100.5))
+        out = self.gather()
+        room = self.turf.GROUND_SET.room
+        self.assertLessEqual(out.base, 100.5 - self.turf.DEEP - room)
+        keep = self.lua.eval('function(turf) local h, l, base, range = turf.gatherGround(0, 0); '
+                             'return {heights = h, base = base, range = range} end')(self.turf)
+        self.turf.takeGround('b', self.grid(0, 40, 40, 100.5 - room + 5))
+        self.turf.takeGround('c', self.grid(80, 40, 40, 100.5 + room - 5))
+        kept = self.lua.eval('function(turf, keep) return select(6, turf.gatherGround(0, 0, nil, keep)) end')(self.turf, keep)
+        self.assertTrue(kept)
+
+    def test_the_patch_left_is_put_nearest_the_car_again(self):
+        P = self.lua.eval('''function()
+          local chunks = {}
+          for i = 0, 9 do chunks[#chunks + 1] = {i * 16, 0, i * 16 + 16, 16, {}} end
+          return {chunks = chunks, i = 3}
+        end''')()
+        self.turf.resort(P, 0, 0, 300, 16)     # the car at chunk 9's end
+        order = [P.chunks[k][1] // 16 for k in range(1, 11)]
+        self.assertEqual(order[:2], [0, 1])    # done already: left where they are
+        self.assertEqual(order[2:], [9, 8, 7, 6, 5, 4, 3, 2])
+        P.j = 5                                # chunk 3 (now 9) half in: it stays the next
+        self.turf.resort(P, 0, 0, 0, 16)
+        order = [P.chunks[k][1] // 16 for k in range(1, 11)]
+        self.assertEqual(order[2], 9)
+        self.assertEqual(order[3:], [2, 3, 4, 5, 6, 7, 8])
+
     def test_the_relief_fades_out_only_where_the_ground_beside_is_not_held(self):
         # two tiles side by side, 20 cm of relief in every sample (10 units of 2 cm)
         self.turf.takeGround('a', self.grid(40, 40, 40, 100.2, relief=10))
@@ -373,6 +402,49 @@ class GroundBlockTests(unittest.TestCase):
         out = self.gather()
         self.assertIsNone(out.z(30, 30))
         self.assertIsNotNone(out.z(31, 30))
+
+    @staticmethod
+    def due(r):
+        return (r,) if isinstance(r, bool) else r
+
+    def test_the_block_moves_ahead_of_the_car_before_its_reach_leaves_it(self):
+        # (3.12: the move came once the car was out, and the grass grew again round it)
+        turf = self.turf
+        turf.N = 1024
+        x0 = turf.originFor(0, 0)[0]
+        self.assertEqual(x0, -1022)
+        move = lambda px, vx, vy=0: self.due(turf.moveFor(x0, x0, px, 0, vx, vy))
+        # standing 600 m from the middle: the near tiles are all inside
+        self.assertFalse(move(600, 0)[0])
+        # driving out at 50 km/h: due, and the new block stands ahead, the car well inside it
+        due, nx0, ny0 = move(600, 14)
+        self.assertTrue(due)
+        self.assertEqual((nx0, ny0), (-22, -1022))
+        # driving back in: not due
+        self.assertFalse(move(600, -14)[0])
+        # out already, standing: due all the same
+        self.assertEqual(move(800, 0), (True, -22, -1022))
+        # fast: due sooner, at most LEAD.most m ahead
+        self.assertEqual(move(400, 40), (True, -22, -1022))
+        self.assertFalse(move(250, 40)[0])
+
+    def test_the_lawns_block_moves_ahead_of_the_car_too(self):
+        turf = self.turf
+        turf.setGround(False)
+        self.assertEqual(turf.N, 512)
+        self.assertFalse(self.due(turf.moveFor(0, 0, 600, 511, 14, 0))[0])
+        due, x0, y0 = turf.moveFor(0, 0, 700, 511, 14, 0)
+        self.assertTrue(due)
+        self.assertEqual((x0, y0), (384, 0))
+        self.assertGreaterEqual(700 - x0, turf.EDGE)
+
+    def test_the_cars_velocity_is_tracked_and_a_jump_is_a_stop(self):
+        turf = self.turf
+        for k in range(40):
+            turf.track(self.lua.table_from({'x': 10.0 * k * .05 * 2, 'y': 0.0}), k * .05)
+        self.assertAlmostEqual(turf.vx, 20.0, delta=.5)
+        turf.track(self.lua.table_from({'x': 5000.0, 'y': 0.0}), 2.05)
+        self.assertEqual((turf.vx, turf.vy), (0, 0))
 
     def test_a_tile_not_wholly_in_the_block_is_left(self):
         self.turf.takeGround('a', self.grid(100, 40, 40, 100.0))     # reaches 140 m, the block 126
