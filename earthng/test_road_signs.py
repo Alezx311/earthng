@@ -100,6 +100,38 @@ class CountrySignTests(unittest.TestCase):
         self.assertTrue(self.tris(scene, 'glyphs_red'), 'YIELD')
         self.assertIsNone(report.signs.priority)
 
+    def test_poland_gives_way_on_a_yellow_triangle(self):
+        # issue #42: Poland's A-7 (and Sweden's, Finland's) has a yellow field
+        roads = [arm('w', [0, 250, 10], 'primary'), arm('e', [500, 250, 10], 'primary'), arm('s', [250, 0, 10], 'residential')]
+        report, scene, models = self.build(roads, country='poland')
+        self.assertNotIn('give_way', models, "not the game's white triangle")
+        self.assertEqual(report.signs.give_way, 1)
+        self.assertTrue(self.tris(scene, 'sign_yellow'))
+        self.assertTrue(self.tris(scene, 'paint_red'))
+        self.assertFalse(self.tris(scene, 'glyphs_red'), 'no word on it')
+        _, scene, models = self.build(roads, country='ukraine')
+        self.assertIn('give_way', models)
+
+    def test_the_pole_stands_behind_the_face(self):
+        # issue #41: a pole round y = 0 stood 4 cm before the face's back (y -0.02)
+        S = self.h.generator.SIGNS
+        back = S.own.back
+        draws = {
+            'warn': lambda m: S.drawWarn(m, 0, 0, 0, 0, 'curve_l', 'triangle'),
+            'diamond': lambda m: S.drawWarn(m, 0, 0, 0, 0, 'curve_l', 'diamond'),
+            'limit': lambda m: S.drawLimit(m, 0, 0, 0, 0, 20),
+            'yield': lambda m: S.drawAmerican(m, 0, 0, 0, 0, 'yield_yellow'),
+            'rail': lambda m: S.drawRail(m, 0, 0, 0, 0),
+        }
+        for name, draw in draws.items():
+            mesh = self.h.generator.collect(self.h.table([-10, -10, 10, 10]), 'pole_' + name)
+            draw(mesh)
+            mesh.finish()
+            nearest = min(p[1] for t in self.h.triangles(self.h.table({'items': mesh['items']}), 'e2rf_yard') for p in t)
+            face = min(p[1] for t in self.h.triangles(self.h.table({'items': mesh['items']})) for p in t)
+            self.assertGreaterEqual(nearest, back - 1e-6, name)
+            self.assertLess(face, back, name)
+
     def test_britain_says_its_limit_on_a_roundel_without_miles(self):
         _, scene, _ = self.build(*self.limit_road('30 mph'), country='united-kingdom')
         self.assertTrue(self.tris(scene, 'paint_red'), 'the red ring')

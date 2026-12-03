@@ -60,6 +60,7 @@ M.BOXES = {
 --     diamond, drawn); limit: 'disc' (the game's 30-100, the rest drawn), 'yellow' (a yellow disc),
 --     'uk' (a roundel without units, miles), 'us' (SPEED LIMIT board), 'ca' (MAXIMUM board);
 --   us: the MUTCD regulatory set (YIELD, DO NOT ENTER, ONE WAY, DO NOT PASS, no priority road);
+--   giveWay: 'yellow' (the give-way triangle's field yellow, drawn: Poland, Sweden, Finland);
 --   town and blade: board and letter colours (materials); exitBlue: a motorway's exits on blue
 --   boards (else green); allGreen: every road's guide signs green.
 local DEFAULT = {warn = 'triangle', limit = 'disc', town = {'sign_white', 'glyphs_dark'}, blade = {'plate', 'glyphs'},
@@ -79,10 +80,10 @@ M.FAMILIES = {
   MX = family({warn = 'diamond', exitBlue = false}),
   GB = family({limit = 'uk', blade = WHITE_BLADE}),
   IE = family({warn = 'diamond', blade = WHITE_BLADE}),
-  SE = family({warn = 'yellow', limit = 'yellow', blade = WHITE_BLADE}),
-  FI = family({warn = 'yellow', limit = 'yellow', blade = WHITE_BLADE, exitBlue = false}),
+  SE = family({warn = 'yellow', limit = 'yellow', giveWay = 'yellow', blade = WHITE_BLADE}),
+  FI = family({warn = 'yellow', limit = 'yellow', giveWay = 'yellow', blade = WHITE_BLADE, exitBlue = false}),
   IS = family({warn = 'yellow'}),
-  PL = family({warn = 'yellow'}),
+  PL = family({warn = 'yellow', giveWay = 'yellow'}),
   DE = family({town = {'sign_yellow', 'glyphs_dark'}, blade = WHITE_BLADE}),
   AT = family({blade = WHITE_BLADE, exitBlue = false}),
   CH = family({blade = WHITE_BLADE, exitBlue = false}),

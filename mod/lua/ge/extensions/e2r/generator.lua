@@ -5767,6 +5767,8 @@ SIGNS.american = {give_way = 'yield', noentry = 'noentry_us', oneway = 'oneway_u
 function SIGNS.faceOf(kind)
   local st = SIGNS.style
   if st.us and SIGNS.american[kind] ~= nil then return SIGNS.american[kind] end
+  -- a yellow give-way triangle (Poland's A-7, Sweden's and Finland's; issue #42): drawn
+  if kind == 'give_way' and st.giveWay == 'yellow' then return 'yield_yellow' end
   if SIGNS.warnings[kind] and st.warn ~= 'triangle' then return 'warn' end
   return 'model'
 end
@@ -13331,9 +13333,14 @@ function SIGNS.fit(text, size, least, width)
   local room = width / math.max(1, #chars) / BLD.PLATE.aspect
   return chars, math.max(least, math.min(size, room))
 end
-function SIGNS.pole(mesh, T, top)
+-- The pole stands behind the face: the faces are planes from y -0.02 (the metal back, SIGNS.own)
+-- to -0.045 (the letters), and a pole round y = 0 put its front 4 cm nearer the driver than the
+-- back, through the rim, the fill and the picture (issue #41). centred: round y = 0 (the street
+-- names' two-sided blades hang at the pole's middle).
+function SIGNS.pole(mesh, T, top, centred)
   local p = SIGNS.head.pole * .7
-  SOLID.box(mesh, 'yard', YARD.cell.metal, T, -p, -p, 0, p, p, top)
+  local y0 = centred and -p or SIGNS.own.back + .005
+  SOLID.box(mesh, 'yard', YARD.cell.metal, T, -p, y0, 0, p, y0 + 2 * p, top)
 end
 -- A limit the game has no model of: the white disc in its red ring, or the US board
 SIGNS.disc = {z = 2.55, r = .33, ring = .05, size = .3, board = {.6, .78}, sides = 16}
@@ -13425,7 +13432,7 @@ end
 function SIGNS.drawNames(mesh, x, y, z, yaw, own, cross)
   local B = SIGNS.blades
   local T = SOLID.frame(x, y, z, -yaw)
-  SIGNS.pole(mesh, T, B.z + B.gap + B.height)
+  SIGNS.pole(mesh, T, B.z + B.gap + B.height, true)
   SIGNS.blade(mesh, T, cross, B.z + B.gap)
   SIGNS.blade(mesh, SOLID.frame(x, y, z, -yaw + math.pi / 2), own, B.z)
 end
@@ -13617,7 +13624,8 @@ end
 function SIGNS.drawAmerican(mesh, x, y, z, yaw, face, ways)
   local O, T = SIGNS.own, SOLID.frame(x, y, z, -yaw)
   local cz = O.z
-  if face == 'yield' then
+  if face == 'yield' or face == 'yield_yellow' then
+    -- (yield_yellow: the Vienna Convention's give way with a yellow field, no word)
     local s = .9
     local h = s * math.sqrt(3) / 2
     local top, bottom = cz + h / 3, cz - h * 2 / 3
@@ -13626,8 +13634,9 @@ function SIGNS.drawAmerican(mesh, x, y, z, yaw, face, ways)
     SIGNS.flatBack(mesh, T, outer)
     SIGNS.flat(mesh, 'paint_red', T, outer, O.rim)
     local b = .11
-    SIGNS.flat(mesh, 'sign_white', T, {{-s / 2 + b * 1.73, top - b}, {0, bottom + 2 * b}, {s / 2 - b * 1.73, top - b}}, O.fill)
-    SIGNS.centred(mesh, 'glyphs_red', T, 'YIELD', .11, 0, cz + .02, .4)
+    SIGNS.flat(mesh, face == 'yield' and 'sign_white' or 'sign_yellow', T,
+      {{-s / 2 + b * 1.73, top - b}, {0, bottom + 2 * b}, {s / 2 - b * 1.73, top - b}}, O.fill)
+    if face == 'yield' then SIGNS.centred(mesh, 'glyphs_red', T, 'YIELD', .11, 0, cz + .02, .4) end
   elseif face == 'noentry_us' then
     local r = .38
     SIGNS.pole(mesh, T, cz)
@@ -23569,6 +23578,8 @@ M.limit = ROADS.limit
 M.liftDecks = ROADS.liftDecks
 -- the sign families (signstyle.lua) where require cannot reach them (the tests)
 function M.setSignStyles(styles) SIGNS.styles, SIGNS.style = styles, styles.DEFAULT end
+-- the signs' own faces, for their tests (test_road_signs.py)
+M.SIGNS = SIGNS
 M.YARD = YARD
 M.BRANDS = SOLID.BRANDS
 M.PIN = BLD.PIN
