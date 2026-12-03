@@ -190,6 +190,55 @@ class GeneratorTests(unittest.TestCase):
         self.assertTrue(piers)
         self.assertGreater(min(abs(p[1] - 90) for p in piers), 4 + 4 - .6)
 
+    LIGHT = {'railway': 'light_rail', 'gauge': '1435', 'layer': '1'}
+
+    def test_an_elevated_line_runs_over_the_street_on_piers(self):
+        # (issue #44: Vancouver's SkyTrain lay on the ground and across the streets; a station on
+        # the guideway is often no bridge, only its layer says it is up)
+        layers = self.build_with({'relief': False}, lines=[self.track([[200, 20], [200, 400]], dict(self.LIGHT))])
+        road = max(p[2] for p in self.corners(layers, 'e2rf_road'))
+        bed = self.corners(layers, 'e2rf_track')
+        self.assertTrue(bed)
+        self.assertEqual(len({round(p[2], 2) for p in bed}), 1)
+        self.assertAlmostEqual(bed[0][2], 5.5 + .2, delta=.15)
+        self.assertGreater(min(p[2] for p in bed if abs(p[1] - 90) < 5) - road, 5.4)
+        piers = [p for p in self.corners(layers, 'e2rf_rail_side') if p[2] < 1]
+        self.assertTrue(piers)
+        self.assertGreater(min(abs(p[1] - 90) for p in piers), 4 + 4 - .6)
+        # a second layer a step higher
+        high = self.build_with({'relief': False}, lines=[self.track([[200, 20], [200, 400]], {**self.LIGHT, 'layer': '2'})])
+        self.assertAlmostEqual(max(p[2] for p in self.corners(high, 'e2rf_track')) - bed[0][2], 3, delta=.1)
+        # an embankment is ground, a tram stays in the street
+        for tags in ({**self.LIGHT, 'embankment': 'yes'}, {'railway': 'tram', 'layer': '1'}):
+            with self.subTest(tags=tags):
+                low = self.build_with({'relief': False}, lines=[self.track([[200, 200], [200, 400]], tags)])
+                self.assertLess(max(p[2] for p in self.corners(low, 'e2rf_rail')), 2)
+
+    def test_an_elevated_line_comes_down_only_to_a_track_at_grade(self):
+        up = self.track([[50, 300], [300, 300]], dict(self.LIGHT), 'up')
+        grade = self.track([[300, 300], [450, 300]], {'railway': 'light_rail', 'gauge': '1435'}, 'grade')
+        layers = self.build_with({'relief': False}, lines=[up, grade])
+        bed = self.corners(layers, 'e2rf_track')
+
+        def at(x):
+            return max(p[2] for p in bed if abs(p[0] - x) < 6)
+        self.assertAlmostEqual(at(100), 5.7, delta=.15)
+        self.assertLess(at(300), 1)
+        self.assertTrue(at(100) > at(230) > at(280) > at(300))
+        # a piece cut at a cell's edge is no end: up all the way
+        alone = self.build_with({'relief': False}, lines=[up])
+        self.assertAlmostEqual(min(p[2] for p in self.corners(alone, 'e2rf_track')), 5.7, delta=.15)
+
+    def test_an_elevated_line_meets_itself_at_the_tiles_seam(self):
+        line = self.track([[300, 300], [555, 340], [700, 345]], dict(self.LIGHT))
+        left, right = (self.build_with({}, i, roads=[], lines=[line]) for i in (0, 1))
+
+        def edge(layers):
+            return sorted((round(p[1], 3), round(p[2], 3)) for p in self.corners(layers, 'e2rf_track') if abs(p[0] - 500) < 1e-6)
+        self.assertTrue(edge(left))
+        self.assertEqual(set(edge(left)), set(edge(right)))
+        self.assertGreater(min(z for _, z in edge(left)), 4)
+
     def build_with(self, options, i=0, **cell):
         cell.setdefault('roads', [STREET])
         return self.g.build(self.table([cell]), i, 0, self.table({"terrainStep": 100, "maxTrees": 0, "tune": {"lanes": 0}, **options}))[:2]

@@ -8356,7 +8356,72 @@ function RAIL.cover(area)
   return area.kind
 end
 
+-- An elevated line (issue #44, Vancouver's SkyTrain): a light rail, metro or monorail with layer
+-- >= 1, bridge or not (a station on the guideway is often no bridge; an embankment is ground),
+-- runs on a guideway ELEVATED.height m over the highest ground round it (+ step m a layer over the
+-- first; ground further off along the line counts less by `grade`, so a wide river sags only in
+-- its middle), at least span.over m over a road at grade or a deck of a lower layer under it, the
+-- climb to such a crossing no steeper than `grade`; a deck of its own layer or higher carries it
+-- as before. It comes down only where it meets a track at grade (a real end), within `ramp` m:
+-- no more than a cell's halo, so every tile sees the same ends, and a piece cut at a cell's edge
+-- is no end. Every height is a function of the place alone (RAIL.elevation), so two tiles agree
+-- at their seam.
+RAIL.ELEVATED = {kinds = {light_rail = true, subway = true, monorail = true}, height = 5.5, step = 3, most = 14,
+  ramp = 90, grade = .06, look = {15, 30, 60, 120}, flat = 30, join = .5}
+function RAIL.elevatedLine(tags)
+  return RAIL.ELEVATED.kinds[tags.railway] == true and (tonumber(tags.layer) or 0) >= 1 and not ROADS.tunnel(tags)
+    and (tags.embankment ~= 'yes' or ROADS.bridge(tags))
+end
+-- the ends where an elevated line meets a track at grade, for RAIL.elevation
+function RAIL.realEnds(lines)
+  local ends, grade = {}, {}
+  local J = RAIL.ELEVATED.join
+  local function key(p) return math.floor(p[1] / J + .5) * 1e6 + math.floor(p[2] / J + .5) end
+  for _, line in ipairs(lines) do
+    local pts, tags = line.points or NONE, line.tags or NONE
+    if line.kind == 'rail' and #pts >= 2 and not RAIL.elevatedLine(tags) and not ROADS.bridge(tags) then
+      grade[key(pts[1])], grade[key(pts[#pts])] = true, true
+    end
+  end
+  for _, line in ipairs(lines) do
+    local pts, tags = line.points or NONE, line.tags or NONE
+    if line.kind == 'rail' and #pts >= 2 and RAIL.elevatedLine(tags) then
+      for _, p in ipairs({pts[1], pts[#pts]}) do
+        if grade[key(p)] then ends[#ends + 1] = p end
+      end
+    end
+  end
+  return ends
+end
+-- The deck height of an elevated line at (x, y), its direction (tx, ty), the roads it crosses
+-- ({x, y, z}) and the real ends (RAIL.realEnds)
+function RAIL.elevation(ctx, tags, x, y, tx, ty, crossings, ends)
+  local E, S = RAIL.ELEVATED, RAIL.span
+  local h = math.min(E.most, E.height + E.step * math.max(0, (tonumber(tags.layer) or 1) - 1))
+  local high = ctx.ground(x, y)
+  for _, d in ipairs(E.look) do
+    local off = E.grade * math.max(0, d - E.flat)
+    high = math.max(high, ctx.ground(x + tx * d, y + ty * d) - off, ctx.ground(x - tx * d, y - ty * d) - off)
+  end
+  -- down to a real end: smoothly over the last `ramp` m
+  local f = 1
+  for _, e in ipairs(ends) do
+    local d = math.sqrt((e[1] - x) ^ 2 + (e[2] - y) ^ 2)
+    if d < E.ramp then
+      local t = d / E.ramp
+      f = math.min(f, t * t * (3 - 2 * t))
+    end
+  end
+  local z = high * f + ctx.ground(x, y) * (1 - f) + h * f + S.rise
+  for _, c in ipairs(crossings) do
+    local d = math.sqrt((c[1] - x) ^ 2 + (c[2] - y) ^ 2)
+    z = math.max(z, c[3] + S.over - E.grade * d)
+  end
+  return z
+end
+
 function RAIL.lay(ctx, lines)
+  ctx.railEnds = RAIL.realEnds(lines)
   for _, line in ipairs(lines) do
     local pts = line.points or NONE
     if line.kind == 'rail' and #pts >= 2 and BOX.touches(pts, ctx.rect, 4) then
@@ -8412,11 +8477,16 @@ function RAIL.knots(ctx, pts, hw, deck, sides, bed, level)
             local nx, ny = -d[2], d[1]
             if index == 1 then nx, ny = ax, ay elseif index == #ts then nx, ny = bx, by end
             local knot = {x = x, y = y, nx = nx, ny = ny, s = along + d[3] * t, vertex = index == #ts and k + 1 or nil}
-            local z = ctx.road(x, y, deck and .3 or R.inside, deck)
+            local z, layer = ctx.road(x, y, deck and .3 or R.inside, deck)
+            -- (a guideway: {at = its height at the place, layer}, RAIL.ELEVATED; it passes over a
+            -- deck of a lower layer)
+            local guide = type(level) == 'table' and level or nil
+            if z and guide and (layer or 0) < guide.layer then z = nil end
             if z then
               knot.z = z + R.flush
             elseif deck and level then
-              knot.zl, knot.zr, knot.h, knot.span = level, level, 0, true
+              local zd = guide and guide.at(x, y, d[1], d[2]) or level
+              knot.zl, knot.zr, knot.h, knot.span, knot.level = zd, zd, 0, true, zd
             elseif deck then
               knot.skip = true
             else
@@ -8448,10 +8518,27 @@ function RAIL.track(ctx, line)
   -- beds of tracks side by side or through a switch overlap: each its own few mm, no flicker
   local lift = R.lift + (hash(tostring(line.id or '')) % 5) * .004
   local station = tags.service == 'yard' or tags.service == 'siding' or tags.service == 'spur'
-  local bridge = ROADS.bridge(tags)
+  local elevated = ctx.bed and RAIL.elevatedLine(tags)
+  local bridge = ROADS.bridge(tags) or elevated
   -- a bridge of its own: level at the higher of its two ends' ground
   local level
-  if bridge and ctx.bed then
+  if elevated then
+    -- a guideway (RAIL.ELEVATED): over the ground round it and the roads it crosses
+    local crossings, pts, own = {}, line.points, tonumber(tags.layer) or 1
+    for k = 1, #pts - 1 do
+      local a, b = pts[k], pts[k + 1]
+      local n = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / R.span.probe))
+      for i = 0, n do
+        local x, y = a[1] + (b[1] - a[1]) * i / n, a[2] + (b[2] - a[2]) * i / n
+        local under = ctx.road(x, y, 0, false)
+        if under then crossings[#crossings + 1] = {x, y, under} end
+        local over, layer = ctx.road(x, y, 0, true)
+        if over and (layer or 0) < own then crossings[#crossings + 1] = {x, y, over} end
+      end
+    end
+    local ends = ctx.railEnds or NONE
+    level = {layer = own, at = function(x, y, tx, ty) return RAIL.elevation(ctx, tags, x, y, tx, ty, crossings, ends) end}
+  elseif bridge and ctx.bed then
     local first, last = line.points[1], line.points[#line.points]
     level = math.max(ctx.ground(first[1], first[2]), ctx.ground(last[1], last[2])) + R.span.rise
     -- and over a carriageway under it, span.over m above its surface (the girder and a lorry's
@@ -8539,7 +8626,7 @@ function RAIL.piers(ctx, knots, hw, level)
   for _, p in ipairs(knots) do
     if p.span and (not last or p.s - last >= S.pier) then
       local ground = math.min(ctx.ground(p.x - p.nx * hw, p.y - p.ny * hw), ctx.ground(p.x + p.nx * hw, p.y + p.ny * hw))
-      local under = level + RAIL.lift - S.girder
+      local under = (p.level or level) + RAIL.lift - S.girder
       -- (never on a carriageway or its kerb: the span goes on to the next knot past it)
       if under - ground >= S.clear and ctx.road(p.x, p.y, S.kerb, false) == nil then
         last = p.s
@@ -21921,7 +22008,8 @@ local function build(cells, i, j, options)
         if d < s.width / 2 + (reach or .3) and d < best and (not z or math.abs(sz - z) < 2) then
           local len = math.sqrt(s.len2)
           best = d
-          hit = {road = s.road, hw = s.width / 2, x = qx, y = qy, z = sz, nx = -s.dy / len, ny = s.dx / len}
+          hit = {road = s.road, hw = s.width / 2, x = qx, y = qy, z = sz, nx = -s.dy / len, ny = s.dx / len,
+            layer = s.tags and tonumber(s.tags.layer) or 0}
         end
       end
     end
@@ -22135,7 +22223,9 @@ local function build(cells, i, j, options)
         local hit = OFFROAD.nearestOn(x, y, nil, deck, nil, reach)
         -- a junction's plate or a mouth, past the centre lines' widths
         if not hit and not deck and reach < 0 and OFFROAD.onAsphalt(x, y) then hit = OFFROAD.nearestOn(x, y, nil, false, nil, 30) end
-        return hit and hit.z
+        -- (and its layer: an elevated line passes over a lower deck, RAIL.ELEVATED)
+        if hit then return hit.z, hit.layer end
+        return nil
       end}, lists.lines)
     if OFFROAD.railBed then
       OFFROAD.railBed.finish()
