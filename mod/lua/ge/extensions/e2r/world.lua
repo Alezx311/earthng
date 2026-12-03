@@ -5754,9 +5754,12 @@ local function beginArrival(job, early)
   if ui_apps_minimap_roads and ui_apps_minimap_roads.reset then ui_apps_minimap_roads.reset() end
   S.stream = {region = job.region, country = job.country, tile = job.tileSize, generator = job.generator}
   -- names in Latin letters for the English UI by the rule of the country landed in (translit.lua)
+  -- (the country by the pack's id, else by the landing's lat/lon: an area pack round Niš is Serbian)
   do
-    local c = tostring(job.country or '')
-    require('ge/extensions/e2r/translit').rule = (c:find('russia') or c:find('moscow') or c:find('fed%-district')) and 'ru' or nil
+    local translit = require('ge/extensions/e2r/translit')
+    local okStyles, styles = pcall(require, 'ge/extensions/e2r/signstyle')
+    local iso = okStyles and type(styles) == 'table' and styles.country and styles.country(job.country, job.lat, job.lon) or nil
+    translit.rule = translit.ruleFor and translit.ruleFor(job.country, iso) or nil
   end
   -- the level's TimeOfDay at the landing: the sun of the place (Kyiv's at Los Angeles was hours off)
   if job.lat and job.lon then
@@ -9509,12 +9512,35 @@ end
 -- Every setting the widget shows, as options: read from and applied to the same state the widget
 -- uses, so both views show the same value whichever changed it. Values keep their old places in
 -- settings/earthng.json (lang and tune by setLang/applyTune, locationOff by the registry).
+-- The uneven ground is on by default since 3.12 (the engine's ground, relief and landforms at 200 %).
+-- A file saved before carries the old defaults (the registry writes every option with a path when
+-- any one is set), which were never the player's choice: they move once, and a file written since
+-- says relief.rev = RELIEF_REV, so a value set afterwards stays.
+LIMIT.RELIEF_REV = 2
+function LIMIT.reliefMigrate(cfg)
+  local r = type(cfg) == 'table' and cfg.relief or nil
+  if type(r) ~= 'table' or (tonumber(r.rev) or 0) >= LIMIT.RELIEF_REV then return false end
+  if r.strength == 100 then r.strength = 200 end
+  if r.forms == 100 then r.forms = 200 end
+  if r.block == false then r.block = true end
+  r.rev = LIMIT.RELIEF_REV
+  return true
+end
+
 function M.optionsBind()
   local o = M.options
   if not o then return end
   o.storage = {
-    read = function() local ok, cfg = pcall(jsonReadFile, LANG_FILE); return ok and type(cfg) == 'table' and cfg or {} end,
-    write = function(cfg) pcall(jsonWriteFile, LANG_FILE, cfg, true) end}
+    read = function()
+      local ok, cfg = pcall(jsonReadFile, LANG_FILE)
+      cfg = ok and type(cfg) == 'table' and cfg or {}
+      if LIMIT.reliefMigrate(cfg) then pcall(jsonWriteFile, LANG_FILE, cfg, true) end
+      return cfg
+    end,
+    write = function(cfg)
+      if type(cfg.relief) == 'table' then cfg.relief.rev = LIMIT.RELIEF_REV end
+      pcall(jsonWriteFile, LANG_FILE, cfg, true)
+    end}
   local function driving() return S.state == 'driving' end
   local function tuneRead(key) return function() return (S.tune or TUNE_DEFAULT)[key] end end
   local function tuneApply(key)
@@ -9770,8 +9796,9 @@ function M.optionsBind()
       if not v then LIMIT.lodRestore() end
     end}
   -- The ground's relief (generator.lua RELIEF, RELIEF.long, VEG.fine; terrain.lua): how far the land
-  -- between the roads departs from the pack's elevation model. 100: as measured on real ground.
-  -- A change rebuilds the surroundings, as a density does (native.setRelief).
+  -- between the roads departs from the pack's elevation model. 100: as measured on real ground;
+  -- 200 by default since 3.12 (the user's choice, native.relief). A change rebuilds the
+  -- surroundings, as a density does (native.setRelief).
   for _, row in ipairs({
     {'reliefStrength', 'strength', 'Сила рельєфу, %', 'Relief strength, %',
       'Наскільки земля між дорогами нерівна: 0 — гладка, як у карті висот; 100 — як виміряно на справжній землі; '
@@ -9784,12 +9811,12 @@ function M.optionsBind()
       'Benches on slopes, dunes, field furrows, tussocks, pit and mound, rills and boulders. '
         .. "They act only with the engine's own ground; 0: none"},
   }) do
-    o.define{key = row[1], kind = 'int', min = 0, max = 300, step = 10, default = 100, group = 'relief', path = {'relief', row[2]},
+    o.define{key = row[1], kind = 'int', min = 0, max = 300, step = 10, default = 200, group = 'relief', path = {'relief', row[2]},
       label = {uk = row[3], en = row[4]}, hint = {uk = row[5], en = row[6]},
-      read = function() return math.floor(((native and native.relief or {})[row[2]] or 1) * 100 + .5) end,
+      read = function() return math.floor(((native and native.relief or {})[row[2]] or 2) * 100 + .5) end,
       apply = function(v)
         if not (native and native.setRelief) then return end
-        local r = native.relief or {strength = 1, forms = 1}
+        local r = native.relief or {strength = 2, forms = 2}
         if native.setRelief(row[2] == 'strength' and v / 100 or r.strength, row[2] == 'forms' and v / 100 or r.forms) then
           applyTune(true)
         end
@@ -9798,24 +9825,26 @@ function M.optionsBind()
   -- The land of the near world on the engine's own terrain block (turf.lua M.GROUND with its drawn
   -- layers, the block as the wheels' ground, the fine relief of terrain.lua). The switch is the
   -- player's wish (S.groundWanted); it comes into force at a landing's start (LIMIT.groundApply),
-  -- since the block and every near tile are made for one way or the other.
+  -- since the block and every near tile are made for one way or the other. On by default since
+  -- 3.12 (the user's choice): a file that has no word on it wants it.
+  if S.groundWanted == nil then S.groundWanted = true end
   function LIMIT.groundApply()
     local turf = detail.turf
     if not (turf and turf.setGround) or S.groundWanted == nil or (test and test.groundBlock) then return end
-    local on = S.groundWanted and turf.landReady() and true or false
+    local on = S.groundWanted and turf.landReady and turf.landReady() and true or false
     if on == (turf.GROUND and true or false) then return end
     turf.setGround(on, {physics = true, detail = true})
     S.turfSync = true
     applyTune(true)
   end
-  o.define{key = 'groundBlock', kind = 'bool', group = 'relief', default = false, path = {'relief', 'block'},
-    label = {uk = 'Земля рушія (експериментально)', en = "The engine's own ground (experimental)"},
+  o.define{key = 'groundBlock', kind = 'bool', group = 'relief', default = true, path = {'relief', 'block'},
+    label = {uk = 'Земля рушія', en = "The engine's own ground"},
     hint = {uk = 'Земля ближнього світу стає блоком рельєфу гри зі стоковими шарами: нерівності від 4 м, форми поверхні, '
-        .. 'трава, скеля, пісок і багно під колесами, як на стокових картах. Ближній світ тоді не далі 700 м, а перший '
-        .. 'блок кілька секунд готує текстури. Діє з наступної висадки',
+        .. 'трава, скеля, пісок і багно під колесами, як на стокових картах. Перший блок кілька секунд готує текстури. '
+        .. 'Діє з наступної висадки',
       en = "The near world's land becomes a terrain block of the game with its stock layers: unevenness from 4 m, "
-        .. 'landforms, grass, rock, sand and mud under the wheels as on the stock maps. The near world then reaches '
-        .. '700 m at most, and the first block takes a few seconds to prepare its textures. In force from the next landing'},
+        .. 'landforms, grass, rock, sand and mud under the wheels as on the stock maps. The first block takes a few '
+        .. 'seconds to prepare its textures. In force from the next landing'},
     available = function() return detail.turf ~= nil and detail.turf.setGround ~= nil end,
     read = function() return S.groundWanted == true end,
     apply = function(v) S.groundWanted = v and true or false end,
@@ -9826,7 +9855,7 @@ function M.optionsBind()
     note = function()
       local turf = detail.turf
       if not turf then return nil end
-      if S.groundWanted and S.state ~= 'pick' and not turf.landReady() then
+      if S.groundWanted and S.state ~= 'pick' and not (turf.landReady and turf.landReady()) then
         return {uk = 'У цій планеті немає матеріалів землі: потрібна новіша', en = 'This planet has no land materials: a newer one is needed'}
       end
       if (S.groundWanted and true or false) ~= (turf.GROUND and true or false) then

@@ -2995,8 +2995,9 @@ end
 -- The player's relief settings (world.lua options reliefStrength, reliefForms): factors of the
 -- ground's unevenness (generator.lua RELIEF and RELIEF.long on the lattice's nodes, VEG.fine on the
 -- block that is the land itself). 1: as measured. A change gives up what is prepared and built, as
--- a layer's does. Returns true when something changed.
-M.relief = {strength = 1, forms = 1}
+-- a layer's does. Returns true when something changed. 2 by default since 3.12: the user's choice,
+-- twice what was measured (world.lua RELIEF_REV moves the old defaults of a saved file once).
+M.relief = {strength = 2, forms = 2}
 M.setRelief = function(strength, forms)
   strength, forms = tonumber(strength) or M.relief.strength, tonumber(forms) or M.relief.forms
   strength, forms = math.max(0, math.min(3, strength)), math.max(0, math.min(3, forms))

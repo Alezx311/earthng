@@ -281,13 +281,13 @@ class WidgetSyncTests(unittest.TestCase):
         payload = to_py(lua.eval('o.payload()'))
         json.dumps(payload)
         self.assertEqual([g['key'] for g in payload['groups']], ['quality', 'layers', 'relief', 'traffic', 'view', 'advanced'])
-        # the ground's relief: two sliders in per cent, 100 as measured (native.setRelief)
+        # the ground's relief: two sliders in per cent, 100 as measured, 200 by default (native.setRelief, 3.12)
         ground = {d['key']: d for d in to_py(lua.eval('o.list()'))}['groundBlock']
-        self.assertEqual((ground['kind'], ground['value'], ground['group']), ('bool', False, 'relief'))
+        self.assertEqual((ground['kind'], ground['value'], ground['group']), ('bool', True, 'relief'))
         self.assertIn('hint', ground)
         for key in ('reliefStrength', 'reliefForms'):
             d = {d['key']: d for d in to_py(lua.eval('o.list()'))}[key]
-            self.assertEqual((d['kind'], d['min'], d['max'], d['step'], d['value'], d['group']), ('int', 0, 300, 10, 100, 'relief'))
+            self.assertEqual((d['kind'], d['min'], d['max'], d['step'], d['value'], d['group']), ('int', 0, 300, 10, 200, 'relief'))
             self.assertIn('hint', d)
         listed = {d['key']: d for d in to_py(lua.eval('o.list()'))}
         level = listed['level']
@@ -514,6 +514,22 @@ class WidgetSyncTests(unittest.TestCase):
         self.assertEqual(off.eval("o.get('walkers')"), 780)
         self.assertEqual(len(off.eval('fake.calls')), 0)
         self.assertTrue(off.eval('mod.knockGet()'))                          # no key: knockable, as before
+
+    def test_the_old_relief_defaults_move_once(self):
+        # 3.12: the uneven ground on by default; a file with the old defaults (written whole when any
+        # option was set) moves to them once (world.lua LIMIT.reliefMigrate), a choice made since stays
+        old = self.world("{lang='uk', relief={strength=100, forms=100, block=false}}")
+        disk = to_py(old.eval('disk'))
+        self.assertEqual(disk['relief'], {'strength': 200, 'forms': 200, 'block': True, 'rev': 2})
+        self.assertTrue(old.eval("o.get('groundBlock')"))
+        chosen = self.world("{relief={strength=100, forms=0, block=false, rev=2}}")
+        self.assertEqual(to_py(chosen.eval('disk'))['relief'], {'strength': 100, 'forms': 0, 'block': False, 'rev': 2})
+        self.assertFalse(chosen.eval("o.get('groundBlock')"))
+        # a fresh file: on, and what is saved says it was written after the change
+        fresh = self.world()
+        self.assertTrue(fresh.eval("o.get('groundBlock')"))
+        fresh.execute("o.set('walkers', 300)")                              # any save writes the lot
+        self.assertEqual(to_py(fresh.eval('disk'))['relief'], {'strength': 200, 'forms': 200, 'block': True, 'rev': 2})
 
     def test_traffic_wishes_persist_and_come_back_with_the_drive(self):
         fakes = '''

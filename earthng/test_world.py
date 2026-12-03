@@ -167,6 +167,10 @@ def main():
                    help="with --ground-block: the ground's fine relief on the block's squares (terrain.lua, terrainlab)")
     p.add_argument('--ground-block', action='store_true',
                    help="the land on the engine's terrain block (turf.lua M.GROUND, the prototype of 29.11); use with --near-m 250")
+    p.add_argument('--no-ground-block', action='store_true',
+                   help="the land as lattice meshes, as before 3.12 (the engine's ground is the player's default since then; A/B)")
+    p.add_argument('--relief', metavar='STRENGTH,FORMS',
+                   help="the relief settings in per cent (world.lua reliefStrength, reliefForms; the default is 200,200)")
     p.add_argument('--no-pool', action='store_true', help='no tile workers: every tile is built on the game thread, as before (A/B)')
     p.add_argument('--no-park', action='store_true', help="a worker builds a tile to its end, its grass at once, as until 24.11 (A/B)")
     p.add_argument('--workers', help='JSON of workers.lua fields for an A/B, e.g. \'{"ADAPT": {"on": false}}\'')
@@ -286,6 +290,14 @@ def main():
         except ValueError:
             earthng_settings = {}
     earthng_settings['lang'] = a.lang
+    # the uneven ground (on by default since 3.12, world.lua LIMIT.reliefMigrate): off or other per cents
+    relief = dict(earthng_settings.get('relief') or {}, rev=2)
+    if a.no_ground_block:
+        relief['block'] = False
+    if a.relief:
+        relief['strength'], relief['forms'] = (int(v) for v in a.relief.split(','))
+    if a.no_ground_block or a.relief:
+        earthng_settings['relief'] = relief
     (profile / 'settings/earthng.json').write_text(json.dumps(earthng_settings), encoding='utf8')
     if a.renderer and fresh_settings:
         (profile / 'settings/game-settings.json').write_text(json.dumps({'$pref': {'Video': {'displayDevice': a.renderer}}}),
