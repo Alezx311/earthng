@@ -37,6 +37,10 @@ class PackTests(unittest.TestCase):
         self.assertEqual(style.ground_kind({'man_made': 'pier', 'area': 'yes', 'highway': 'footway'}), 'pier')
         self.assertIsNone(style.ground_kind({'man_made': 'pier'}))
         self.assertIsNone(style.line_kind({'man_made': 'pier', 'area': 'yes', 'highway': 'footway'}))
+        # an outdoor swimming pool (issue #46), not one indoors
+        self.assertEqual(style.ground_kind({'leisure': 'swimming_pool', 'location': 'outdoor'}), 'pool')
+        self.assertEqual(style.ground_kind({'leisure': 'swimming_pool'}), 'pool')
+        self.assertIsNone(style.ground_kind({'leisure': 'swimming_pool', 'location': 'indoor'}))
         # a track on a bridge reaches the generator: it keeps the part over a road deck
         self.assertEqual(style.line_kind({'railway': 'rail', 'bridge': 'yes'}), 'rail')
 

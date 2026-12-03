@@ -16040,6 +16040,137 @@ function SCATTER.pierArea(ctx, area, seed)
   return count
 end
 
+-- A ring without its closing point, counter-clockwise
+function SCATTER.ccw(ring)
+  local pts = {}
+  for _, q in ipairs(ring or NONE) do
+    local last = pts[#pts]
+    if not last or math.abs(last[1] - q[1]) + math.abs(last[2] - q[2]) > EPS then pts[#pts + 1] = q end
+  end
+  local n = #pts
+  if n > 2 and math.abs(pts[1][1] - pts[n][1]) + math.abs(pts[1][2] - pts[n][2]) <= EPS then pts[n] = nil; n = n - 1 end
+  local twice = 0
+  for k = 1, n do
+    local a, b = pts[k], pts[k % n + 1]
+    twice = twice + a[1] * b[2] - b[1] * a[2]
+  end
+  if twice < 0 then
+    local flipped = {}
+    for k = n, 1, -1 do flipped[#flipped + 1] = pts[k] end
+    pts = flipped
+  end
+  return pts
+end
+
+-- The ring moved d m inward (a counter-clockwise ring from SCATTER.ccw), each corner on its two
+-- edges' mitre, no longer than twice d at a sharp one
+function SCATTER.inset(pts, d)
+  local n, out = #pts, {}
+  for k = 1, n do
+    local p, a, b = pts[k], pts[(k - 2) % n + 1], pts[k % n + 1]
+    local ax, ay = p[1] - a[1], p[2] - a[2]
+    local bx, by = b[1] - p[1], b[2] - p[2]
+    local la, lb = math.sqrt(ax * ax + ay * ay), math.sqrt(bx * bx + by * by)
+    if la < EPS then ax, ay, la = bx, by, lb end
+    if lb < EPS then bx, by, lb = ax, ay, la end
+    if la < EPS then out[k] = {p[1], p[2]} else
+      local n1x, n1y, n2x, n2y = -ay / la, ax / la, -by / lb, bx / lb
+      local mx, my = n1x + n2x, n1y + n2y
+      local ml = math.sqrt(mx * mx + my * my)
+      if ml < EPS then mx, my, ml = n2x, n2y, 1 end
+      mx, my = mx / ml, my / ml
+      local m = d / math.max(.5, mx * n2x + my * n2y)
+      out[k] = {p[1] + mx * m, p[2] + my * m}
+    end
+  end
+  return out
+end
+
+-- A band along a counter-clockwise ring from d0 to d1 m inside it, in yard colour `cell`, lift m
+-- over the ground (or at a flat z), in pieces of at most `piece` m so that it follows the land
+function SCATTER.band(ctx, pts, d0, d1, cell, lift, piece, z)
+  local inner, outer = SCATTER.inset(pts, d1), d0 > 0 and SCATTER.inset(pts, d0) or pts
+  local u, n, rect = (cell + .5) / 16, #pts, ctx.rect
+  local function at(x, y) return {x, y, z or ctx.ground(x, y) + lift, u, .5} end
+  local count = 0
+  for k = 1, n do
+    local a0, b0, a1, b1 = outer[k], outer[k % n + 1], inner[k], inner[k % n + 1]
+    local len = math.sqrt((b0[1] - a0[1]) ^ 2 + (b0[2] - a0[2]) ^ 2)
+    local lo, hi = math.min(a0[1], b0[1], a1[1], b1[1]), math.max(a0[1], b0[1], a1[1], b1[1])
+    local lo2, hi2 = math.min(a0[2], b0[2], a1[2], b1[2]), math.max(a0[2], b0[2], a1[2], b1[2])
+    if hi >= rect[1] and lo < rect[3] and hi2 >= rect[2] and lo2 < rect[4] then
+      local steps = math.max(1, math.ceil(len / piece))
+      for s = 0, steps - 1 do
+        local t0, t1 = s / steps, (s + 1) / steps
+        local function lerp(p, q, t) return p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t end
+        local x0, y0 = lerp(a0, b0, t0)
+        local x1, y1 = lerp(a0, b0, t1)
+        local x2, y2 = lerp(a1, b1, t1)
+        local x3, y3 = lerp(a1, b1, t0)
+        ctx.scene.polygon('yard', {at(x0, y0), at(x1, y1), at(x2, y2), at(x3, y3)}, true)
+        count = count + 1
+      end
+    end
+  end
+  return count
+end
+
+-- A running track (leisure=track, issue #46): its lanes along the outline, `lanes` x 1.22 m wide
+-- (its width tag, else 6 lanes), in the colour of its surface, a white line between two lanes.
+SCATTER.TRACK = {lane = 1.22, lanes = 6, most = 10, line = .05, lift = .02, lineLift = .03, piece = 4,
+  colours = {tartan = 'rubber', rubber = 'rubber', synthetic = 'rubber', acrylic = 'rubber', pu = 'rubber',
+    clay = 'sand', dirt = 'sand', cinder = 'sand', gravel = 'sand', fine_gravel = 'sand', ground = 'sand',
+    compacted = 'sand', asphalt = 'dark', concrete = 'concrete'}}
+function SCATTER.track(ctx, area)
+  local T, tags = SCATTER.TRACK, area.tags or NONE
+  local pts = SCATTER.ccw(area.rings[1])
+  if #pts < 3 then return 0 end
+  local lanes = math.max(1, math.min(T.most, math.floor(tonumber(tags.lanes) or 0)))
+  if not tonumber(tags.lanes) then
+    local w = tonumber(tostring(tags.width or ''):match('^[%d%.]+'))
+    lanes = w and math.max(1, math.min(T.most, math.floor(w / T.lane + .5))) or T.lanes
+  end
+  local surface = tags.surface or 'tartan'
+  local colour = T.colours[surface] or (surface ~= 'grass' and 'rubber') or nil
+  if colour then SCATTER.band(ctx, pts, 0, lanes * T.lane, YARD.cell[colour], T.lift, T.piece) end
+  for k = 0, lanes do
+    local d = k * T.lane
+    SCATTER.band(ctx, pts, math.max(0, d - T.line / 2), d + T.line / 2 + (k == 0 and T.line / 2 or 0), YARD.cell.white,
+      T.lineLift, T.piece)
+  end
+  ctx.pause()
+  return lanes
+end
+
+-- An outdoor swimming pool (leisure=swimming_pool, the pack's kind 'pool'; issue #46): level
+-- water a little over the highest ground of its outline, a concrete coping round it, its side
+-- down to the ground where the ground falls away.
+SCATTER.POOL = {water = .05, coping = .45, rim = .14}
+function SCATTER.pool(ctx, area)
+  local P = SCATTER.POOL
+  local pts = SCATTER.ccw(area.rings[1])
+  if #pts < 3 then return 0 end
+  local top = -math.huge
+  for _, p in ipairs(pts) do top = math.max(top, ctx.ground(p[1], p[2])) end
+  local z = top + P.water
+  local blue, concrete = (YARD.cell.blue + .5) / 16, (YARD.cell.concrete + .5) / 16
+  for _, tri in ipairs(triangulate(area.rings)) do
+    ctx.scene.polygon('yard', {{tri[1][1], tri[1][2], z, blue, .5}, {tri[2][1], tri[2][2], z, blue, .5},
+      {tri[3][1], tri[3][2], z, blue, .5}}, true)
+  end
+  SCATTER.band(ctx, pts, 0, P.coping, YARD.cell.concrete, 0, 50, z + P.rim)
+  local inner, n = SCATTER.inset(pts, P.coping), #pts
+  for k = 1, n do
+    local a, b, ia, ib = pts[k], pts[k % n + 1], inner[k], inner[k % n + 1]
+    -- the coping's face to the water, and its outer side down to the ground
+    ctx.scene.polygon('yard', {{ib[1], ib[2], z, concrete, .5}, {ia[1], ia[2], z, concrete, .5},
+      {ia[1], ia[2], z + P.rim, concrete, .5}, {ib[1], ib[2], z + P.rim, concrete, .5}}, false)
+    ctx.scene.polygon('yard', {{a[1], a[2], ctx.ground(a[1], a[2]) - .1, concrete, .5}, {b[1], b[2], ctx.ground(b[1], b[2]) - .1, concrete, .5},
+      {b[1], b[2], z + P.rim, concrete, .5}, {a[1], a[2], z + P.rim, concrete, .5}}, false)
+  end
+  return 1
+end
+
 -- The decks of a tile's piers (lines and areas) as {box, z, rings} or {box, z, points, half}, and
 -- the deck under (x, y), if any: what stands on a pier (its benches, lamps, bins: issue #45, all
 -- under the water) stands on its deck (OFFROAD.offCarriageway).
@@ -16288,6 +16419,8 @@ end
 SCATTER.rules = {
   areas = {
     {name = 'pier', how = 'pier', when = function(area, tags) return area.kind == 'pier' end},
+    {name = 'track', how = 'track', when = function(area, tags) return tags.leisure == 'track' end},
+    {name = 'pool', how = 'pool', when = function(area, tags) return area.kind == 'pool' end},
     {name = 'platform', how = 'platform', when = function(area, tags) return tags.railway == 'platform' end},
     {name = 'stands', how = 'stadium', when = function(area, tags) return tags.leisure == 'stadium' end},
     {name = 'pitch', how = 'pitch', when = function(area, tags) return tags.leisure == 'pitch' end},
@@ -16380,6 +16513,10 @@ function SCATTER.build(ctx)
             raised[tostring(area.id or index)] = true
             SCATTER.pierArea(ctx, area, seed)
             note(rule.name, 1)
+          elseif (rule.how == 'track' or rule.how == 'pool') and not raised[tostring(area.id or index)] then
+            -- (the same piece read from two cells is drawn once)
+            raised[tostring(area.id or index)] = true
+            if (rule.how == 'track' and SCATTER.track or SCATTER.pool)(ctx, area) > 0 then note(rule.name, 1) end
           elseif rule.how == 'platform' and not raised[tostring(area.id or index)] then
             -- (the same piece read from two cells is raised once)
             raised[tostring(area.id or index)] = true

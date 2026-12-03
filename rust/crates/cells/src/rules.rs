@@ -252,6 +252,13 @@ impl Rules {
         if is(t.get("man_made"), "pier") && is(t.get("area"), "yes") {
             return Some("pier");
         }
+        if leisure == Some("swimming_pool")
+            && !matches!(t.get("location"), Some("indoor" | "roof" | "rooftop" | "underground"))
+            && t.get("indoor") != Some("yes")
+            && t.get("covered") != Some("yes")
+        {
+            return Some("pool");
+        }
         if within(leisure, &self.fields) {
             return Some(if within(t.get("surface"), &self.hard_fields) { "paved" } else { "meadow" });
         }

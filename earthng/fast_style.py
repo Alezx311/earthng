@@ -592,7 +592,7 @@ SITES = {'school', 'kindergarten', 'college', 'university', 'hospital', 'clinic'
 def ground_kind(tags):
     """'island' (a raised traffic island: the generator shapes it on the road), 'paved', 'forest',
     'park', 'residential', 'pier' (a deck over the water, drawn by the generator; no ground of its
-    own) or None for an OSM area's tags."""
+    own), 'pool' (an outdoor swimming pool, the same) or None for an OSM area's tags."""
     if any(tags.get(k) == v for k, v in ISLANDS.items()) and tags.get('area') != 'no':
         return 'island'
     if tags.get('leisure') == 'playground':
@@ -601,6 +601,9 @@ def ground_kind(tags):
         return 'paved'                # its slab: generator.lua SCATTER.platform
     if tags.get('man_made') == 'pier' and tags.get('area') == 'yes':
         return 'pier'                 # its deck on piles: generator.lua SCATTER.pierArea (issue #45)
+    if (tags.get('leisure') == 'swimming_pool' and tags.get('location') not in ('indoor', 'roof', 'rooftop', 'underground')
+            and tags.get('indoor') != 'yes' and tags.get('covered') != 'yes'):
+        return 'pool'                 # its water and coping: generator.lua SCATTER.pool (issue #46)
     if tags.get('leisure') in FIELDS:
         return 'paved' if tags.get('surface') in HARD_FIELDS else 'meadow'     # generator.lua VEG.fields
     if tags.get('amenity') in SITES or tags.get('leisure') in ('sports_centre', 'stadium'):

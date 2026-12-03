@@ -846,6 +846,9 @@ def _scene_fixture(path):
     # a pier mapped as an area (its deck: generator.lua SCATTER.pierArea; issue #45)
     ring(58, [(600, 1190), (700, 1190), (700, 1200), (600, 1200)],
          {'man_made': 'pier', 'area': 'yes', 'highway': 'footway', 'height': '5'})
+    # an outdoor pool and an indoor one (issue #46)
+    ring(59, [(800, 1190), (850, 1190), (850, 1215), (800, 1215)], {'leisure': 'swimming_pool', 'location': 'outdoor'})
+    ring(60, [(900, 1190), (950, 1190), (950, 1215), (900, 1215)], {'leisure': 'swimming_pool', 'location': 'indoor'})
     with osmium.SimpleWriter(str(path)) as writer:
         for o in nodes:
             writer.add_node(o)
@@ -883,16 +886,18 @@ class NativeScenesTests(unittest.TestCase):
             self.assertEqual(by[22][1]['e2r_of'], '20')
             self.assertIn('grocery_site', kinds)
             self.assertEqual(by[116][0], 'pier')                           # the pier's area (2 x way 58)
+            self.assertEqual(by[118][0], 'pool')
+            self.assertNotIn(120, by)                                      # an indoor pool is no ground
             self.assertIn(41, fids)                                        # the relation's water
             pins = {fid: tags for fid, (kind, tags) in by.items() if kind == 'pin'}
             self.assertEqual(sorted(tags['e2r_cat'] for tags in pins.values()),
-                             ['atm', 'atm', 'atm', 'car_dealer', 'cross', 'food', 'hotel', 'kiosk', 'motel', 'parking', 'peak',
+                             ['atm', 'atm', 'atm', 'car_dealer', 'cross', 'food', 'hotel', 'kiosk', 'leisure_map', 'leisure_map', 'motel', 'parking', 'peak',
                               'picnic', 'rest_area', 'service_map', 'shop_map', 'shop_map', 'shop_map', 'station_map',
                               'viewpoint', 'water_vending'])
             atm = next(t for t in pins.values() if t.get('operator'))
             self.assertEqual(atm, {'operator': 'ПриватБанк', 'amenity': 'atm', 'e2r_cat': 'atm', 'e2r_brand': 'privatbank'})
             self.assertEqual(sorted(t['e2r_cat'] for t in pins.values() if t.get('e2r_in') == 'yes'),
-                             ['atm', 'kiosk', 'water_vending'])
+                             ['atm', 'kiosk', 'leisure_map', 'water_vending'])
             self.assertNotIn(-(5 * 10**12 + 100), fids)                    # the hotel's node stays, its area pin goes
             self.assertIn(-(5 * 10**12 + 102), fids)                       # the car park's pin
             self.assertIn(-(5 * 10**12 + 104), fids)                       # the picnic site (the viewpoint is another category)

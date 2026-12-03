@@ -258,6 +258,40 @@ class ScatterTests(unittest.TestCase):
         # the land's grass stays: the pier is no cover of its own
         self.assertFalse(list(self.g.triangles(scene, 'e2rf_pier')))
 
+    def test_a_running_track_has_its_lanes_and_their_lines(self):
+        # issue #46: leisure=track, sport=athletics, lanes=8, surface=tartan
+        track = {'id': 't1', 'kind': 'paved', 'rings': box(100, 100, 260, 190),
+                 'tags': {'leisure': 'track', 'sport': 'athletics', 'lanes': '8', 'surface': 'tartan'}}
+        scene, done = self.build({'areas': [track]})
+        self.assertEqual(done.get('track'), 1)
+        rubber = (11 + .5) / 16                           # YARD.cell.rubber
+        corners = list(self.g.uv_corners(scene, 'e2rf_yard'))
+        band = [c for c in corners if abs(c[3] - rubber) < 1e-6]
+        self.assertTrue(band)
+        # the band is 8 x 1.22 m wide inside the outline, the infield stays bare
+        self.assertTrue(all(c[0] <= 100 + 9.77 or c[0] >= 260 - 9.77 or c[1] <= 100 + 9.77 or c[1] >= 190 - 9.77 for c in band))
+        self.assertFalse([c for c in corners if 120 < c[0] < 240 and 120 < c[1] < 170])
+        white = (10 + .5) / 16
+        lines = {round(c[1] - 100, 2) for c in corners if abs(c[4] - .5) < 1e-6 and abs(c[3] - white) < 1e-6 and 150 < c[0] < 200 and c[1] < 140}
+        for k in range(9):                                # nine lines for eight lanes, on the near side
+            self.assertTrue(any(abs(v - k * 1.22) < .06 for v in lines), (k, sorted(lines)))
+        # a grass track: lines alone
+        track['tags'] = dict(track['tags'], surface='grass')
+        scene, _ = self.build({'areas': [track]})
+        self.assertFalse([c for c in self.g.uv_corners(scene, 'e2rf_yard') if abs(c[3] - rubber) < 1e-6])
+
+    def test_an_outdoor_pool_is_level_water_in_its_coping(self):
+        pool = {'id': 'sp', 'kind': 'pool', 'rings': box(300, 300, 325, 312), 'tags': {'leisure': 'swimming_pool'}}
+        scene, done = self.build({'areas': [pool]})
+        self.assertEqual(done.get('pool'), 1)
+        blue = (2 + .5) / 16
+        water = [c for c in self.g.uv_corners(scene, 'e2rf_yard') if abs(c[3] - blue) < 1e-6]
+        self.assertTrue(water)
+        self.assertTrue(all(abs(c[2] - (GROUND + .05)) < .001 for c in water))
+        concrete = (12 + .5) / 16
+        rim = [c for c in self.g.uv_corners(scene, 'e2rf_yard') if abs(c[3] - concrete) < 1e-6]
+        self.assertAlmostEqual(max(c[2] for c in rim), GROUND + .05 + .14, delta=.001)
+
     RAIL = {'id': 'r1', 'kind': 'rail', 'tags': {'railway': 'rail', 'gauge': '1520'}, 'points': [[50, 200.2, 0], [450, 200.2, 0]]}
 
     def test_a_platform_is_a_slab_with_its_edge_marked_where_it_faces_the_track(self):
