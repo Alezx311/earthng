@@ -843,6 +843,9 @@ def _scene_fixture(path):
     node(1850, 50, {'shop': 'car', 'name': 'Auto Plaza'})
     ring(54, [(2000, 0), (2100, 0), (2100, 100), (2000, 100)], {'highway': 'rest_area'})
     ring(55, [(2200, 0), (2300, 0), (2300, 100), (2200, 100)], {'building': 'yes', 'tourism': 'motel', 'name': 'Motel 7'})
+    # a pier mapped as an area (its deck: generator.lua SCATTER.pierArea; issue #45)
+    ring(58, [(600, 1190), (700, 1190), (700, 1200), (600, 1200)],
+         {'man_made': 'pier', 'area': 'yes', 'highway': 'footway', 'height': '5'})
     with osmium.SimpleWriter(str(path)) as writer:
         for o in nodes:
             writer.add_node(o)
@@ -879,6 +882,7 @@ class NativeScenesTests(unittest.TestCase):
             self.assertEqual(by[26][1].get('height'), '6.0')               # a part in the air
             self.assertEqual(by[22][1]['e2r_of'], '20')
             self.assertIn('grocery_site', kinds)
+            self.assertEqual(by[116][0], 'pier')                           # the pier's area (2 x way 58)
             self.assertIn(41, fids)                                        # the relation's water
             pins = {fid: tags for fid, (kind, tags) in by.items() if kind == 'pin'}
             self.assertEqual(sorted(tags['e2r_cat'] for tags in pins.values()),

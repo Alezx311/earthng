@@ -15909,6 +15909,30 @@ function SCATTER.along(ctx, line, rule, seed, budget)
   return count
 end
 
+-- A pier's deck height: the land end's ground (the higher end) and .25 m, carried level over the
+-- water; with a height tag (m over the water: Rocky Point Pier's 5, issue #45) at least that
+-- over the lowest ground under it. pts: the line's points or an outline's ring.
+SCATTER.DECK = {lift = .25, highest = 12, pile = 3, rail = 1.05, post = 2.2, grid = 6, edge = 4, board = .3, land = .6}
+function SCATTER.deckHeight(pts, ground, tags)
+  local hi, lo = -math.huge, math.huge
+  for _, p in ipairs(pts) do
+    local g = ground(p[1], p[2])
+    if g > hi then hi = g end
+    if g < lo then lo = g end
+  end
+  if hi == -math.huge then return nil end
+  local z = hi + SCATTER.DECK.lift
+  local h = tonumber(tostring((tags or NONE).height or ''):match('^[%d%.]+'))
+  if h then z = math.max(z, lo + math.min(SCATTER.DECK.highest, h)) end
+  return z
+end
+
+-- a pile from the deck at (x, y, z) down past the ground under it (the recipe is 3 m: scaled)
+function SCATTER.pileAt(mesh, x, y, z, ground, h)
+  local depth = math.max(SCATTER.DECK.pile, z - ground(x, y) + 1)
+  SCATTER.draw(mesh, SOLID.frame(x, y, z, 0), SCATTER.recipes.pile, h, 1, depth / SCATTER.DECK.pile)
+end
+
 -- A pier: a plank deck `width` wide along the line at its own height over the water, a pile
 -- pair every bay. The deck is one quad a bay with a board under it; it is solid (the tile's
 -- mesh), so a car drives onto it.
@@ -15917,10 +15941,8 @@ function SCATTER.pier(ctx, line, seed)
   local tags = line.tags or NONE
   local width = math.max(1.5, math.min(12, tonumber(tostring(tags.width or ''):match('^[%d%.]+')) or 3))
   local count = 0
-  -- the deck's height: the land end's ground (the higher end), carried level over the water
-  local z = -math.huge
-  for _, p in ipairs(points) do z = math.max(z, ctx.ground(p[1], p[2])) end
-  z = z + .25
+  local z = SCATTER.deckHeight(points, ctx.ground, tags)
+  if not z then return 0 end
   for k = 1, #points - 1 do
     local a, b = points[k], points[k + 1]
     local dx, dy = b[1] - a[1], b[2] - a[2]
@@ -15934,13 +15956,127 @@ function SCATTER.pier(ctx, line, seed)
       for n = 0, bays do
         for side = -1, 1, 2 do
           local o = T(length * n / bays, side * (width / 2 - .25), 0)
-          SCATTER.draw(ctx.scene, SOLID.frame(o[1], o[2], o[3], 0), SCATTER.recipes.pile, ihash(seed, k, n, side + 2))
+          SCATTER.pileAt(ctx.scene, o[1], o[2], o[3], ctx.ground, ihash(seed, k, n, side + 2))
         end
       end
       count = count + 1
     end
   end
   return count
+end
+
+-- A pier mapped as an area (man_made=pier with area=yes; the pack's kind 'pier', fast_style
+-- ground_kind): a plank deck over its outline at SCATTER.deckHeight, a board round its edge,
+-- piles along the edges every DECK.edge m and on a DECK.grid m lattice inside, and over the water
+-- (an edge whose ground lies DECK.land m under the deck) a railing. Solid, as the line's deck.
+function SCATTER.pierArea(ctx, area, seed)
+  local D, scene, rect = SCATTER.DECK, ctx.scene, ctx.rect
+  local rings = area.rings
+  local z = SCATTER.deckHeight(rings[1], ctx.ground, area.tags)
+  if not z then return 0 end
+  local wood = (YARD.cell.wood + .5) / 16
+  for _, tri in ipairs(triangulate(rings)) do
+    scene.polygon('yard', {{tri[1][1], tri[1][2], z, wood, .5}, {tri[2][1], tri[2][2], z, wood, .5},
+      {tri[3][1], tri[3][2], z, wood, .5}}, true)
+  end
+  local function inRect(x, y) return x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] end
+  local count = 0
+  for r, ring in ipairs(rings) do
+    local n = #ring
+    if n >= 3 and math.abs(ring[1][1] - ring[n][1]) + math.abs(ring[1][2] - ring[n][2]) <= EPS then n = n - 1 end
+    local twice = 0
+    for k = 1, n do
+      local a, b = ring[k], ring[k % n + 1]
+      twice = twice + a[1] * b[2] - b[1] * a[2]
+    end
+    -- the outline counter-clockwise, a hole clockwise: the deck lies on the left of each edge
+    local flip = (r == 1) == (twice < 0)
+    for k = 1, n do
+      local a, b = ring[k], ring[k % n + 1]
+      if flip then a, b = b, a end
+      local dx, dy = b[1] - a[1], b[2] - a[2]
+      local len = math.sqrt(dx * dx + dy * dy)
+      if len > EPS then
+        scene.polygon('yard', {{a[1], a[2], z - D.board, wood, .5}, {b[1], b[2], z - D.board, wood, .5},
+          {b[1], b[2], z, wood, .5}, {a[1], a[2], z, wood, .5}}, false)
+        local nx, ny = -dy / len, dx / len           -- inward
+        local T = SOLID.frame(a[1] + nx * .2, a[2] + ny * .2, z, math.atan2(dy, dx))
+        local steps = math.max(1, math.floor(len / D.edge + .5))
+        for s = 0, steps - 1 do
+          local o = T(len * s / steps, 0, 0)
+          if inRect(o[1], o[2]) then
+            SCATTER.pileAt(scene, o[1], o[2], z, ctx.ground, ihash(seed, r, k, s))
+            count = count + 1
+          end
+        end
+        -- a railing where the edge stands over the water, not where it meets the land
+        local mx, my = (a[1] + b[1]) / 2, (a[2] + b[2]) / 2
+        if z - ctx.ground(mx, my) > D.land then
+          local posts = math.max(1, math.floor(len / D.post + .5))
+          for s = 0, posts do
+            local o = T(len * s / posts, 0, 0)
+            if inRect(o[1], o[2]) then
+              SOLID.beam(scene, 'yard', YARD.cell.wood, SOLID.frame(o[1], o[2], z, 0), {0, 0, 0}, {0, 0, D.rail}, .08)
+            end
+          end
+          SOLID.beam(scene, 'yard', YARD.cell.wood, T, {0, 0, D.rail}, {len, 0, D.rail}, .07)
+          SOLID.beam(scene, 'yard', YARD.cell.wood, T, {0, 0, D.rail / 2}, {len, 0, D.rail / 2}, .05)
+        end
+      end
+    end
+  end
+  -- the piles inside, on a lattice fixed to the world
+  local box = ringBounds(rings)
+  for gx = math.ceil(math.max(box[1], rect[1]) / D.grid), math.floor(math.min(box[3], rect[3] - EPS) / D.grid) do
+    for gy = math.ceil(math.max(box[2], rect[2]) / D.grid), math.floor(math.min(box[4], rect[4] - EPS) / D.grid) do
+      local x, y = gx * D.grid, gy * D.grid
+      if inside(rings, x, y) then
+        SCATTER.pileAt(scene, x, y, z, ctx.ground, ihash(seed, gx, gy))
+        count = count + 1
+      end
+    end
+    ctx.pause()
+  end
+  return count
+end
+
+-- The decks of a tile's piers (lines and areas) as {box, z, rings} or {box, z, points, half}, and
+-- the deck under (x, y), if any: what stands on a pier (its benches, lamps, bins: issue #45, all
+-- under the water) stands on its deck (OFFROAD.offCarriageway).
+function SCATTER.decks(lists, ground, rect)
+  local out = {}
+  for _, area in ipairs(lists.areas or NONE) do
+    if area.kind == 'pier' and area.rings and area.rings[1] and ringsTouch(area.rings, {rect[1] - 20, rect[2] - 20, rect[3] + 20, rect[4] + 20}) then
+      local z = SCATTER.deckHeight(area.rings[1], ground, area.tags)
+      if z then out[#out + 1] = {box = ringBounds(area.rings), z = z, rings = area.rings} end
+    end
+  end
+  for _, line in ipairs(lists.lines or NONE) do
+    local tags = line.tags or NONE
+    if (line.kind == 'pier' or tags.man_made == 'pier') and #(line.points or NONE) >= 2 and BOX.touches(line.points, rect, 20) then
+      local half = math.max(1.5, math.min(12, tonumber(tostring(tags.width or ''):match('^[%d%.]+')) or 3)) / 2
+      local z = SCATTER.deckHeight(line.points, ground, tags)
+      local b = ringBounds({line.points})
+      if z then out[#out + 1] = {box = {b[1] - half, b[2] - half, b[3] + half, b[4] + half}, z = z, points = line.points, half = half} end
+    end
+  end
+  return out
+end
+function SCATTER.deckAt(decks, x, y)
+  for _, d in ipairs(decks) do
+    local b = d.box
+    if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] then
+      if d.rings then
+        if inside(d.rings, x, y) then return d.z end
+      else
+        local pts = d.points
+        for k = 1, #pts - 1 do
+          if segDistance(x, y, pts[k], pts[k + 1]) <= d.half then return d.z end
+        end
+      end
+    end
+  end
+  return nil
 end
 
 -- A railway platform (1.12): a slab over the ground its outline covers, `height` m (its own
@@ -16151,6 +16287,7 @@ end
 --   lines: when(line, tags) -> true; how = 'along' | 'pier' | 'platform'
 SCATTER.rules = {
   areas = {
+    {name = 'pier', how = 'pier', when = function(area, tags) return area.kind == 'pier' end},
     {name = 'platform', how = 'platform', when = function(area, tags) return tags.railway == 'platform' end},
     {name = 'stands', how = 'stadium', when = function(area, tags) return tags.leisure == 'stadium' end},
     {name = 'pitch', how = 'pitch', when = function(area, tags) return tags.leisure == 'pitch' end},
@@ -16239,6 +16376,10 @@ function SCATTER.build(ctx)
         if rule.when(area, tags, seed) then
           if rule.how == 'lattice' and left > 0 then
             note(rule.name, SCATTER.lattice(ctx, area, rule, seed, math.min(left, rule.most or left)), true)
+          elseif rule.how == 'pier' and not raised[tostring(area.id or index)] then
+            raised[tostring(area.id or index)] = true
+            SCATTER.pierArea(ctx, area, seed)
+            note(rule.name, 1)
           elseif rule.how == 'platform' and not raised[tostring(area.id or index)] then
             -- (the same piece read from two cells is raised once)
             raised[tostring(area.id or index)] = true
@@ -21675,8 +21816,16 @@ local function build(cells, i, j, options)
     end
     return walk
   end
+  -- the decks of the tile's piers: what is mapped on one stands on it (SCATTER.decks; a field of
+  -- OFFROAD, not a local: build() is at Lua's 200)
+  function OFFROAD.deckAt(x, y)
+    OFFROAD.decks = OFFROAD.decks or YARD.scatter.decks(lists, ground, rect)
+    return OFFROAD.decks[1] and YARD.scatter.deckAt(OFFROAD.decks, x, y) or nil
+  end
   function OFFROAD.offCarriageway(point, p)
     local x, y, z = p[1], p[2], ground(p[1], p[2])
+    local deck = OFFROAD.deckAt(x, y)
+    if deck and deck > z then return x, y, deck end
     -- a street tree in its pit by the curb stays: only one on the asphalt itself goes
     if point.kind ~= 'lamp' then
       if OFFROAD.onAsphalt(x, y) then return nil end

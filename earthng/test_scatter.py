@@ -236,6 +236,28 @@ class ScatterTests(unittest.TestCase):
         piles = [t for t in self.yard(scene) if min(p[2] for p in t) < GROUND - 2]
         self.assertGreater(len(piles), 2 * 15 * 6)                            # a pair every 4 m, six sides each
 
+    def test_a_pier_mapped_as_an_area_is_a_deck_at_its_height_with_its_benches_on_it(self):
+        # issue #45, Rocky Point Pier: area=yes, man_made=pier, height=5; its benches and lamps
+        # stood under the water (the pack had no pier at all)
+        pier = {'id': 'rp', 'kind': 'pier', 'rings': box(100, 240, 160, 252),
+                'tags': {'man_made': 'pier', 'area': 'yes', 'highway': 'footway', 'height': '5'}}
+        bench = {'id': 'b1', 'kind': 'bench', 'pos': [130, 246, 20], 'tags': {'amenity': 'bench'}}
+        scene, done = self.build({'areas': [pier], 'points': [bench]})
+        self.assertEqual(done.get('pier'), 1)
+        top = GROUND + 5
+        deck = self.yard(scene, lambda p: abs(p[2] - top) < .001)
+        xs = [p[0] for t in deck for p in t]
+        ys = [p[1] for t in deck for p in t]
+        self.assertEqual((round(min(xs)), round(max(xs)), round(min(ys)), round(max(ys))), (100, 160, 240, 252))
+        # piles down through the water to the bed, a railing a metre over the deck
+        self.assertTrue([t for t in self.yard(scene) if min(p[2] for p in t) < GROUND - .5])
+        self.assertTrue(self.yard(scene, lambda p: abs(p[2] - (top + 1.05)) < .1))
+        benches = [item for item in scene['items'].values() if str(item['name'] or '').endswith('point_b1')]
+        self.assertEqual(len(benches), 1)
+        self.assertAlmostEqual(benches[0]['pos'][3], top, delta=.01)
+        # the land's grass stays: the pier is no cover of its own
+        self.assertFalse(list(self.g.triangles(scene, 'e2rf_pier')))
+
     RAIL = {'id': 'r1', 'kind': 'rail', 'tags': {'railway': 'rail', 'gauge': '1520'}, 'points': [[50, 200.2, 0], [450, 200.2, 0]]}
 
     def test_a_platform_is_a_slab_with_its_edge_marked_where_it_faces_the_track(self):

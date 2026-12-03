@@ -249,6 +249,9 @@ impl Rules {
         if is(t.get("railway"), "platform") && t.get("area") != Some("no") {
             return Some("paved");
         }
+        if is(t.get("man_made"), "pier") && is(t.get("area"), "yes") {
+            return Some("pier");
+        }
         if within(leisure, &self.fields) {
             return Some(if within(t.get("surface"), &self.hard_fields) { "paved" } else { "meadow" });
         }

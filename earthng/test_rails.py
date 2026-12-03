@@ -32,6 +32,11 @@ class PackTests(unittest.TestCase):
         self.assertIsNone(style.line_kind({'railway': 'platform', 'area': 'yes'}))
         self.assertEqual(style.ground_kind({'railway': 'platform', 'public_transport': 'platform'}), 'paved')
         self.assertIsNone(style.ground_kind({'railway': 'platform', 'area': 'no'}))
+        # a pier mapped as an area is its own kind (generator.lua SCATTER.pierArea; issue #45),
+        # a pier way is a line
+        self.assertEqual(style.ground_kind({'man_made': 'pier', 'area': 'yes', 'highway': 'footway'}), 'pier')
+        self.assertIsNone(style.ground_kind({'man_made': 'pier'}))
+        self.assertIsNone(style.line_kind({'man_made': 'pier', 'area': 'yes', 'highway': 'footway'}))
         # a track on a bridge reaches the generator: it keeps the part over a road deck
         self.assertEqual(style.line_kind({'railway': 'rail', 'bridge': 'yes'}), 'rail')
 
