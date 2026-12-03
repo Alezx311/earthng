@@ -1621,16 +1621,38 @@ local function nearEdge(rings, x, y, d)
   return false
 end
 
+-- (4.12) a tag's value is parsed once: string.match is a C function, and a loop that calls one is not
+-- compiled in a vehicle VM (no trace stitching there: minstitch, abort 'trace too short'). The VM
+-- lives the whole drive, so the cache starts again past 65 536 values.
+local NUMBERS, NUMBERS_N = {}, 0
 local function number(value, default)
-  return tonumber(tostring(value or ''):match('^%s*([%d%.%-]+)')) or default
+  if type(value) ~= 'string' then return tonumber(tostring(value or ''):match('^%s*([%d%.%-]+)')) or default end
+  local n = NUMBERS[value]
+  if n == nil then
+    n = tonumber(value:match('^%s*([%d%.%-]+)')) or false
+    if NUMBERS_N >= 65536 then NUMBERS, NUMBERS_N = {}, 0 end
+    NUMBERS[value], NUMBERS_N = n, NUMBERS_N + 1
+  end
+  return n or default
 end
+
+-- (4.12) A highway class without its '_link', each class stripped once: string.gsub is a C function,
+-- and a loop that calls one is not compiled in a vehicle VM (no trace stitching: minstitch, abort
+-- 'trace too short'); roadGrade and the strips' kerbs, sidewalks and edges asked it for every way.
+local LINKLESS = setmetatable({}, {__index = function(t, k)
+  local v = tostring(k):gsub('_link$', '')
+  t[k] = v
+  return v
+end})
+-- (build() is at Lua's 60 upvalues: it reaches the table through DECAL)
+DECAL.linkless = LINKLESS
 
 -- 0 smooth asphalt, 1 worn asphalt, 2 gravel, 3 dirt, 4 broken, 5 overgrown.
 -- Explicit surface wins over the highway class. tracktype and a bad smoothness
 -- only make a minor road worse. Motorway–secondary ignore smoothness alone.
 local function roadGrade(tags)
   tags = tags or {}
-  local highway = (tags.highway or ''):gsub('_link$', '')
+  local highway = LINKLESS[tags.highway or '']
   local surface, grade = tags.surface, 0
   if surface == 'asphalt' or surface == 'concrete' or surface == 'paved' or surface == 'chipseal' then
     grade = 0
@@ -1678,6 +1700,11 @@ local PIECE_TRIS, MIXED_TRIS, MIXED_MATS = 2500, 4000, 4
 -- A mixed piece may have 4000 * 3 unique corners: 8192 aliases a normal with the next UV.
 -- All three indices remain below 16384 and the packed key remains exact in a Lua double.
 local CORNER_BASE = 16384
+-- (4.12, kept as it is) A corner's key is a small integer for {0, 0, u}, the table takes it into its
+-- array part, and LuaJIT then records no lookup of a big key (trace abort 'NYI: mixed sparse/dense
+-- table', worker profile out/night/n13-prof). Keys kept clear of the array part (+ 2^43) let the
+-- traces run on into vertexIndex and uvIndex, where they failed in the assembler instead (abort 34,
+-- 20 800 a drive) and the 'areas' stage took 21 -> 28 s (n19-aborts): the abort here is the cheaper.
 -- the bucket of a material's quiet pieces (collector hooks.quiet): one string a material, not one a triangle
 local QUIET_KEY = setmetatable({}, {__index = function(t, material)
   local key = material .. '\0q'
@@ -1986,7 +2013,7 @@ ROADS.FILLET = {seg = 6, least = .5,
   radius = {motorway = 14, trunk = 12, primary = 10, secondary = 8, tertiary = 7, unclassified = 6,
     residential = 6, living_street = 4, service = 3, road = 5, track = 2.5, raceway = 6}}
 function ROADS.FILLET.radiusOf(tags)
-  local class = ((tags or NONE).highway or ''):gsub('_link$', '')
+  local class = LINKLESS[(tags or NONE).highway or '']
   return ROADS.FILLET.radius[class] or 5
 end
 function ROADS.FILLET.of(list, rankOf)
@@ -1998,7 +2025,7 @@ function ROADS.FILLET.of(list, rankOf)
     elseif not second or r > second[1] then second = {r, tags} end
   end
   local tags = (second or best)[2]
-  local class = (tags.highway or ''):gsub('_link$', '')
+  local class = LINKLESS[tags.highway or '']
   return ROADS.FILLET.radius[class] or 5
 end
 -- The points strictly between a and b of the arc a -> b tangent to the edges meeting at p
@@ -2065,7 +2092,7 @@ function ROADS.pressOffsets(hw, left, right, gap)
 end
 function ROADS.rankOf(tags)
   local highway = tags.highway or ''
-  local base = highway:gsub('_link$', '')
+  local base = LINKLESS[highway]
   return (ROADS.rank[base] or 0) - (base ~= highway and .5 or 0)
 end
 function ROADS.ring(tags)
@@ -2299,11 +2326,26 @@ function ROADS.bore(strips)
   for _, v in ipairs(volumes) do
     x0, y0, x1, y1 = math.min(x0, v.x0), math.min(y0, v.y0), math.max(x1, v.x1), math.max(y1, v.y1)
   end
+  -- (4.12) the volumes by 25 m bins: within() is asked for every sample of the ground's grid, and a
+  -- tile with a long tunnel has its bounds over most of the tile and hundreds of volumes (Manhattan,
+  -- out/night/n14-jit: 5 % of a worker's samples). A volume is in every bin its bounds reach, so a
+  -- point's bin holds each volume whose bounds hold the point.
+  local BIN, bins = 25, {}
+  for index, v in ipairs(volumes) do
+    for bx = math.floor(v.x0 / BIN), math.floor(v.x1 / BIN) do
+      for by = math.floor(v.y0 / BIN), math.floor(v.y1 / BIN) do
+        local key = (bx + 32768) * 65536 + by + 32768
+        local bin = bins[key]
+        if not bin then bin = {}; bins[key] = bin end
+        bin[#bin + 1] = v
+      end
+    end
+  end
   -- within(x, y, z): is the land at (x, y), z high, in a tube or within `near` m over its roof
   -- (the lawn that grows on the land: its tufts stood in the tube where the ground had been)
   local function within(x, y, z)
     if x < x0 or x > x1 or y < y0 or y > y1 then return false end
-    for _, v in ipairs(volumes) do
+    for _, v in ipairs(bins[(math.floor(x / BIN) + 32768) * 65536 + math.floor(y / BIN) + 32768] or NONE) do
       if x >= v.x0 and x <= v.x1 and y >= v.y0 and y <= v.y1 then
         local inside = true
         for n = 3, #v.planes do
@@ -4543,7 +4585,7 @@ end
 -- is the default written out, and its centre line came and went with the tag along one street.
 ROADS.lanePaint = {minLanes = 3, wide = 6.2, min = 2.5}
 function ROADS.lanes(tags, width)
-  local class = (tags.highway or ''):gsub('_link$', '')
+  local class = LINKLESS[tags.highway or '']
   local oneway = ROADS.oneway(tags)
   local left, right = ROADS.shoulder(tags)
   if width - left - right < 3 then left, right = 0, 0 end
@@ -4780,7 +4822,7 @@ function ROADS.FALL.pre(S, road)
   if hit ~= nil then return hit end
   local F = ROADS.FALL
   local tags, points = road.tags or NONE, road.points or NONE
-  local most = F.max[((tags.highway or ''):gsub('_link$', ''))]
+  local most = F.max[(LINKLESS[tags.highway or ''])]
   local n = #points
   if not most or road.track or n < 2 or ROADS.bridge(tags) or ROADS.tunnel(tags) then
     S.pre[road] = false
@@ -4952,10 +4994,10 @@ function ROADS.YARD.paving(tags, town)
     Y.art = not FS or FS:fileExists('/e2r_stream/fast-art/v10/real/sidewalk_tile.color.dds') or false
   end
   if not Y.art then return 'sidewalk' end
-  return Y.main[((tags.highway or ''):gsub('_link$', ''))] and 'sidewalk_tile' or 'sidewalk_asphalt'
+  return Y.main[(LINKLESS[tags.highway or ''])] and 'sidewalk_tile' or 'sidewalk_asphalt'
 end
 function ROADS.YARD.kerbed(tags)
-  if not ROADS.YARD.kerbs[((tags.highway or ''):gsub('_link$', ''))] then return false end
+  if not ROADS.YARD.kerbs[(LINKLESS[tags.highway or ''])] then return false end
   return tags.service ~= 'parking_aisle' and tags.service ~= 'drive-through' and not ROADS.ring(tags)
 end
 -- the kerb sides of a segment with the stones added: walk = its sidewalk sides, kerb = its kerb
@@ -5390,14 +5432,14 @@ local function navNames(road)
   local dest = tags.destination
   if not dest and ROADS.oneway(tags) then dest = tags['destination:forward'] end
   if name or uk or en or ref or limit or link or dest or tunnel then
-    return {n = name, u = uk, e = en, r = ref, l = limit, m = limit and mph or nil, h = highway:gsub('_link$', ''),
+    return {n = name, u = uk, e = en, r = ref, l = limit, m = limit and mph or nil, h = LINKLESS[highway],
       k = link or nil, t = tunnel, d = dest, dr = tags['destination:ref'], j = tags['junction:ref']}
   end
 end
 ROADS.DEAD_MARGIN = 50     -- m round a tile its dead ends are known (nav.dead; the cells' padding is 100)
 local function navSegment(road, onLanes)
   local tags, points = road.tags or {}, road.points or {}
-  local highway = (tags.highway or 'residential'):gsub('_link$', '')
+  local highway = LINKLESS[tags.highway or 'residential']
   if not SPEED[highway] or tags.access == 'private' or tags.access == 'no' or tags.area == 'yes' or #points < 2 then return nil end
   local oneway, flip = ROADS.oneway(tags)
   -- the lanes the road is drawn with (ROADS.lanes): traffic keeps to the painted ones
@@ -5445,7 +5487,7 @@ local function navSegment(road, onLanes)
   -- own gap past the lanes; without this they step off a bridge that has no sidewalk.
   if ROADS.bridge(tags) or ROADS.tunnel(tags) then
     local v = tags.sidewalk
-    local highway = (tags.highway or 'residential'):gsub('_link$', '')
+    local highway = LINKLESS[tags.highway or 'residential']
     local city = highway == 'primary' or highway == 'secondary' or highway == 'tertiary'
       or highway == 'residential' or highway == 'living_street' or highway == 'unclassified'
     local bare = v == 'no' or v == 'none' or roadGrade(tags) >= 2 or not (v ~= nil or city)
@@ -5879,7 +5921,7 @@ end
 function SIGNS.stretch(road, dist, add)
   local tags, A = road.tags or NONE, SIGNS.along
   local length, id = dist[#dist], tostring(road.id)
-  local highway = tostring(tags.highway or ''):gsub('_link$', '')
+  local highway = LINKLESS[tags.highway or '']
   if ROADS.ring(tags) or length < 2 * A.ends or ROADS.rankOf(tags) < SIGNS.minor then return end
   local fwd, back = SIGNS.ways(tags)
   local function both(kind, s, key, model, value)
@@ -9257,7 +9299,7 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn)
   local C = ROADS.COVERS
   for n, strip in ipairs(strips) do
     local tags, points, dist = strip.tags, strip.points, strip.dist
-    local class = (tags.highway or ''):gsub('_link$', '')
+    local class = LINKLESS[tags.highway or '']
     local yard = worn and class == 'service' and tags.service ~= 'parking_aisle'
     local wear = worn and worn.maps and C.wear[class]
     if strip.surface and strip.grade <= 1 and #points >= 2 and not (strip.road and strip.road.track)
@@ -11623,7 +11665,7 @@ local function collect(cells, pause)
   local lines = {}
   for _, line in ipairs(lists.lines) do
     local tags = line.tags or {}
-    local highway = (tags.highway or ''):gsub('_link$', '')
+    local highway = LINKLESS[tags.highway or '']
     if line.kind == 'path' and highway == 'track' and not ROADS.bridge(tags) and not ROADS.tunnel(tags) and tags.area ~= 'yes' then
       local grade = roadGrade(tags)
       lists.roads[#lists.roads + 1] = {id = 'track:' .. tostring(line.id), points = line.points,
@@ -16944,7 +16986,7 @@ YARD.GLOW = {half = .26, z0 = 7.05, z1 = 7.6, material = 'lens_yellow',
 function YARD.lit(tags)
   if not tags or tags.lit == 'no' or ROADS.tunnel(tags) then return false end
   if tags.lit ~= nil and tags.lit ~= 'no' and tags.lit ~= 'disused' then return true end
-  local class = tostring(tags.highway or ''):gsub('_link$', '')
+  local class = LINKLESS[tags.highway or '']
   return YARD.GLOW.FAR.classes[class] == true and class ~= 'motorway'
 end
 local function nightJoin(scene, mesh)
@@ -17817,7 +17859,7 @@ function ROADS.smoothRoads(roads, pause)
   local gentle, spike = math.cos(math.rad(S.minTurn)), math.cos(math.rad(S.spike))
   local function radiusOf(road)
     local highway = tostring((road.tags or NONE).highway or '')
-    local base = highway:gsub('_link$', '')
+    local base = LINKLESS[highway]
     local r = (S.radius[base] or 6) * (base ~= highway and .6 or 1)
     return max(r, (road.width or 7) / 2 + 2)
   end
@@ -20607,7 +20649,7 @@ local function build(cells, i, j, options)
     -- no grass creeping onto the asphalt where the verge is desert, dry grass, turf or snow
     local first = strip.points[1]
     if bio.on and first and surfaceKind(first[1], first[2], 'ground') ~= 'ground' then return 'edge_dirt' end
-    return DECAL.dirtRoads[((strip.tags.highway or ''):gsub('_link$', ''))] and 'edge_dirt' or 'edge_grass'
+    return DECAL.dirtRoads[(DECAL.linkless[strip.tags.highway or ''])] and 'edge_dirt' or 'edge_grass'
   end
   -- The decal lies edgeLift over the road and over the verge as drawn: a point `metres` past
   -- the road's edge (negative: over the asphalt) on the line from the verge's inner corner a to

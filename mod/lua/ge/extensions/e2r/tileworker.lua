@@ -24,6 +24,18 @@
 -- older than the last command it sent.
 local M = {}
 local clock = os.clock   -- a vehicle VM has no hptimer; os.clock is the wall clock on Windows
+-- (4.12) The JIT's room in this VM, for an A/B (GC_TUNE.jit, a list for jit.opt.start; none: the
+-- game's). Every vehicle's Lua starts with maxtrace=2000 and maxmcode=4000 KB (lua/vehicle/main.lua),
+-- and a worker running the generator filled that 83 times in a 150 s drive at 69 m/s
+-- (out/night/n13-prof, PROF.flushes), each time throwing all its machine code away. With 8000 and
+-- 32 MB (n14-jit) it never did and the JIT compiler's share fell 6.2 -> 1.9 %, but the collector's rose
+-- 4.9 -> 18.9 % (the live traces' IR and snapshots are in this VM's heap, and every cycle walks them)
+-- and fewer tiles were done (350 -> 229): the flush is what bounds them. Fewer aborted traces instead.
+M.JIT = nil
+local function jitRoom(list)
+  if jit and jit.opt and type(list) == 'table' and #list > 0 then pcall(jit.opt.start, unpack(list)) end
+end
+jitRoom(M.JIT)
 
 -- A vehicle VM has a fifth of GE Lua's trace cache (maxtrace 2000, maxmcode 4000: the game's
 -- lua/vehicle/main.lua). That is enough for the generator: a Kyiv tile takes the same 850-910 ms
@@ -295,6 +307,60 @@ local function gcStep(ms, where)
   if GC.stop then collectgarbage('stop') end
   return ended
 end
+-- (4.12) This VM's own profile, on test_world.py --workers '{"GC_TUNE": {"profile": 1}}': the traces
+-- the JIT gave up, by place and reason number (lj_traceerr.h of LuaJIT 2.1: 1 a C function with no
+-- stitching, 5 blacklisted, 7 NYI bytecode, 8/9 leaving/inner loop, 20 mixed sparse/dense table,
+-- 30 spill slots, 34 register coalescing; the game's jit.vmdef does not load), and the flushes of
+-- all its machine code, said with each job's "done" (workers.lua stats.prof). "profile": 2 adds
+-- jit.profile's samples by the VM's state (N compiled, I interpreted, C a C function, G the
+-- collector, J the JIT compiler) and by function; its timer thread in eight vehicle VMs crashed the
+-- game at the pool's start in 4 runs of 6 (n15-n17), so for a run that can be lost. Offline the
+-- JIT compiles what the game's does not (an index into an FFI array, AGENTS.md).
+local PROF = {on = false, states = {}, funcs = {}, aborts = {}, flushes = 0}
+local function profStart(level)
+  if PROF.on then return end
+  PROF.on = true
+  local okP, profile = pcall(require, 'jit.profile')
+  if (tonumber(level) or 1) < 2 then okP = false end
+  if okP and type(profile) == 'table' then
+    profile.start('fi1', function(thread, samples, vmstate)
+      -- (one a call: more than one is the time this VM stood between two ticks, which would go to
+      -- the first function after it)
+      PROF.states[vmstate] = (PROF.states[vmstate] or 0) + 1
+      local f = profile.dumpstack(thread, 'F', 1)
+      PROF.funcs[f] = (PROF.funcs[f] or 0) + 1
+    end)
+  else
+    PROF.states.none = 1
+  end
+  local okU, util = pcall(require, 'jit.util')
+  pcall(jit.attach, function(what, tr, func, pc, otr)
+    if what == 'abort' then
+      local info = okU and type(func) == 'function' and util.funcinfo(func, pc) or {}
+      local key = tostring(info.loc or info.source or '?') .. '#' .. tostring(otr)
+      PROF.aborts[key] = (PROF.aborts[key] or 0) + 1
+    elseif what == 'flush' then
+      PROF.flushes = PROF.flushes + 1
+    end
+  end, 'trace')
+end
+-- what was counted since the last "done", as a Lua table constructor (the top of each list)
+local function profDump()
+  if not PROF.on then return 'nil' end
+  local function top(t, n)
+    local list = {}
+    for k, v in pairs(t) do list[#list + 1] = {k, v} end
+    table.sort(list, function(a, b) return a[2] > b[2] end)
+    local out = {}
+    for k = 1, math.min(n, #list) do out[#out + 1] = string.format('[%q] = %d', tostring(list[k][1]), list[k][2]) end
+    return '{' .. table.concat(out, ', ') .. '}'
+  end
+  local text = string.format('{states = %s, funcs = %s, aborts = %s, flushes = %d}', top(PROF.states, 8), top(PROF.funcs, 60),
+    top(PROF.aborts, 30), PROF.flushes)
+  PROF.states, PROF.funcs, PROF.aborts, PROF.flushes = {}, {}, {}, 0
+  return text
+end
+
 -- the held array and the nudge (above), once a VM (and again for a new held size, tuneGC)
 local function gcArm()
   if GC.held ~= nil then return end
@@ -524,12 +590,12 @@ local function run(job, pause)
   local h = job.ticks
   -- (the VM's timeline since its last report: TL above)
   local s, f = TL.start, TL.finish
-  say(job, '"done", %q, %d, %.1f, {ms = %.1f, packMs = %.1f, shapes = %d, cells = %d, heapMB = %.0f, slices = %d, longest = %.1f, longestAt = %q, encodeMs = %.1f, over50 = %q, gcMs = %.1f, askedMs = %.1f, ticks = {%d, %d, %d, %d}, tlStart = {%d, %d, %d, %d, %d, %d}, tlEnd = {%d, %d, %d, %d, %d, %d}, outsideKb = %.0f, outsideN = %d, bigN = %d, maxDropKb = %.0f, big = %q, gcCycles = %d, floorMB = %.0f, gcWorst = %.1f, gcWorstAt = %q, finalMs = %.1f, finalParts = %q, writeMs = %.1f, writeAt = %q, mem = %q}',
+  say(job, '"done", %q, %d, %.1f, {ms = %.1f, packMs = %.1f, shapes = %d, cells = %d, heapMB = %.0f, slices = %d, longest = %.1f, longestAt = %q, encodeMs = %.1f, over50 = %q, gcMs = %.1f, askedMs = %.1f, ticks = {%d, %d, %d, %d}, tlStart = {%d, %d, %d, %d, %d, %d}, tlEnd = {%d, %d, %d, %d, %d, %d}, outsideKb = %.0f, outsideN = %d, bigN = %d, maxDropKb = %.0f, big = %q, gcCycles = %d, floorMB = %.0f, gcWorst = %.1f, gcWorstAt = %q, finalMs = %.1f, finalParts = %q, writeMs = %.1f, writeAt = %q, mem = %q, prof = %s}',
     table.concat(stages, ' '), bytesOut, (clock() - t0) * 1000, job.busyMs, packMs, shapeCount, cellCount,
     collectgarbage('count') / 1024, job.slices, job.longest, tostring(job.longestAt), job.encodeMs or 0, table.concat(job.over, ' '),
     job.gcMs, job.askedMs, h[1], h[2], h[3], h[4], s[1], s[2], s[3], s[4], s[5], s[6], f[1], f[2], f[3], f[4], f[5], f[6],
     TL.outsideKb, TL.outsideN, TL.bigN, TL.maxDropKb, table.concat(TL.big, ' '), GC.cycles, (GC.floor or 0) / 1024, GC.worst * 1000, GC.worstAt, job.finalMs or 0,
-    job.finalParts or '', writeMs, writeAt, mem)
+    job.finalParts or '', writeMs, writeAt, mem, profDump())
   GC.worst, GC.worstAt = 0, ''
   for k = 1, 6 do s[k], f[k] = 0, 0 end
   TL.outsideKb, TL.outsideN, TL.bigN, TL.maxDropKb, TL.big = 0, 0, 0, 0, {}
@@ -625,6 +691,8 @@ function M.tuneGC(t)
   for k, v in pairs(type(t) == 'table' and t or {}) do
     if k == 'heldMB' and v ~= GC.heldMB then GC.held = nil end
     if k == 'stepmul' and tonumber(v) then collectgarbage('setstepmul', v) end
+    if k == 'profile' and v then profStart(v) end
+    if k == 'jit' then jitRoom(v) end
     GC[k] = v
   end
 end

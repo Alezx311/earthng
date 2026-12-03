@@ -388,8 +388,7 @@ function M.cell(data, first, last, ox, oy, rect, pause, keep, grid)
   end
   local function seek(p) pos = p end
   local function tell() return pos end
-  local function u()
-    local value, mul = 0, 1
+  local function rest(value, mul)
     while true do
       if pos > last or mul > 2 ^ 49 then error('truncated source cell') end
       local b = byte(data, pos)
@@ -397,6 +396,22 @@ function M.cell(data, first, last, ox, oy, rect, pause, keep, grid)
       if b < 128 then return value + b * mul end
       value, mul = value + (b - 128) * mul, mul * 128
     end
+  end
+  -- (4.12) a varint's first three bytes without a loop (up to 2^21; a cell's coordinates in cm are
+  -- under it): a loop here was an inner loop of every loop that reads a number, and LuaJIT records
+  -- none of those (trace abort 'inner loop in root trace'); a longer one goes on in rest()
+  local function u()
+    if pos > last then error('truncated source cell') end
+    local b = byte(data, pos)
+    if b < 128 then pos = pos + 1; return b end
+    if pos + 1 > last then error('truncated source cell') end
+    local c = byte(data, pos + 1)
+    if c < 128 then pos = pos + 2; return b - 128 + c * 128 end
+    if pos + 2 > last then error('truncated source cell') end
+    local d = byte(data, pos + 2)
+    if d < 128 then pos = pos + 3; return b - 128 + (c - 128) * 128 + d * 16384 end
+    pos = pos + 3
+    return rest(b - 128 + (c - 128) * 128 + (d - 128) * 16384, 2097152)
   end
   local function s()
     local v = u()

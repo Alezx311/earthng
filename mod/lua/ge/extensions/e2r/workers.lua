@@ -454,6 +454,15 @@ function M.update(landing, need, noTick)
               end
             end
             stats.encodeMax = math.max(stats.encodeMax or 0, d.encodeMs or 0)
+            -- the VMs' own profile (tileworker.lua PROF, GC_TUNE.profile): summed, M.stats sorts it
+            if type(d.prof) == 'table' then
+              local P = stats.profSums or {states = {}, funcs = {}, aborts = {}, flushes = 0}
+              stats.profSums = P
+              for _, name in ipairs({'states', 'funcs', 'aborts'}) do
+                for k, v in pairs(type(d.prof[name]) == 'table' and d.prof[name] or {}) do P[name][k] = (P[name][k] or 0) + v end
+              end
+              P.flushes = P.flushes + (tonumber(d.prof.flushes) or 0)
+            end
             -- the longest work after a build (its parts, tileworker.lua) and the longest file write
             if (d.finalMs or 0) > (stats.finalMax or 0) then stats.finalMax, stats.finalAt = d.finalMs, d.finalParts end
             if (d.writeMs or 0) > (stats.writeMax or 0) then stats.writeMax, stats.writeAt = d.writeMs, d.writeAt end
@@ -570,6 +579,26 @@ function M.stats()
   out.parkedNow = 0
   for _, w in pairs(pool) do out.parkedNow = out.parkedNow + (w.parked or 0) end
   for k, v in pairs(stats) do out[k] = v end
+  -- (the VMs' profile as lists: 'share% name' by samples, aborts 'count place#reason')
+  local P = stats.profSums
+  if P then
+    out.profSums = nil
+    local samples = 0
+    for _, n in pairs(P.states) do samples = samples + n end
+    local function sorted(t, n, share)
+      local list = {}
+      for k, v in pairs(t) do list[#list + 1] = {k, v} end
+      table.sort(list, function(a, b) return a[2] > b[2] end)
+      local lines = {}
+      for k = 1, math.min(n, #list) do
+        lines[k] = share and string.format('%.1f%% %s', 100 * list[k][2] / math.max(1, samples), list[k][1])
+          or string.format('%d %s', list[k][2], list[k][1])
+      end
+      return lines
+    end
+    out.prof = {samples = samples, states = sorted(P.states, 8, true), funcs = sorted(P.funcs, 60, true),
+      aborts = sorted(P.aborts, 40, false), flushes = P.flushes}
+  end
   return out
 end
 

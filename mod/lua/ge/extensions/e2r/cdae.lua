@@ -224,6 +224,9 @@ end
 -- and one over CORNER vertices, whose corners were keyed by a string each, several times that:
 -- the scene's packing was where a worker ran 50-155 ms past its slice, drive-b2).
 local CORNER = 16384
+-- (4.12) added to a corner's key (as generator.lua CORNER_KEY): small keys went into the table's array
+-- part and LuaJIT then records no lookup of a big one (abort 'NYI: mixed sparse/dense table')
+local CORNER_KEY = 2 ^ 43
 local PAUSE = 4096
 function Object:add(mesh, dx, dy, dz, pause)
   dx, dy, dz = dx or 0, dy or 0, dz or 0
@@ -255,9 +258,9 @@ function Object:add(mesh, dx, dy, dz, pause)
     if wide then
       set = seen[vi]
       if not set then set = {}; seen[vi] = set end
-      key = ni * 4194304 + ui
+      key = ni * 4194304 + ui + CORNER_KEY
     else
-      key = (vi * CORNER + ni) * CORNER + ui
+      key = (vi * CORNER + ni) * CORNER + ui + CORNER_KEY
     end
     local index = set[key]
     if not index then
