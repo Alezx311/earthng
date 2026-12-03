@@ -346,8 +346,8 @@ pub fn build(task: &SceneTask, areas: Vec<Area>) -> Result<Outcome> {
                 let raw = Raw(&pairs);
                 if let Some(kind) = rules.line_kind(&raw) {
                     let refs: Vec<i64> = w.refs().collect();
-                    // a closed platform is its area (ground_kind), as fast_sources skips it
-                    if !(kind == "platform" && refs.len() > 2 && refs.first() == refs.last()) {
+                    // a closed platform or runway is its area (ground_kind), as fast_sources skips it
+                    if !((kind == "platform" || kind == "aeroway") && refs.len() > 2 && refs.first() == refs.last()) {
                         let tags = if kind == "rail" { rules.rail_tags(&raw) } else { Tags::dict(&pairs) };
                         pending.push((w.id(), kind, tags, refs));
                     }

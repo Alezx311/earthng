@@ -852,6 +852,13 @@ def _scene_fixture(path):
     # a metro up on its guideway and one under ground with no tunnel tag (issue #44)
     ways.append(Way(id=61, nodes=[node(0, 1300), node(400, 1300)], tags={'railway': 'subway', 'layer': '1', 'embankment': 'no'}))
     ways.append(Way(id=62, nodes=[node(0, 1350), node(400, 1350)], tags={'railway': 'subway', 'layer': '-2'}))
+    # an airfield (issue #43): a runway way, a runway mapped as a closed way (its area), an apron,
+    # a grass apron (the land's own)
+    ways.append(Way(id=63, nodes=[node(0, 1400), node(800, 1400)],
+                    tags={'aeroway': 'runway', 'ref': '08R/26L', 'width': '30', 'surface': 'asphalt'}))
+    ring(64, [(0, 1450), (300, 1450), (300, 1480), (0, 1480)], {'aeroway': 'runway'})
+    ring(65, [(400, 1450), (600, 1450), (600, 1550), (400, 1550)], {'aeroway': 'apron', 'surface': 'concrete'})
+    ring(66, [(700, 1450), (800, 1450), (800, 1550), (700, 1550)], {'aeroway': 'apron', 'surface': 'grass'})
     with osmium.SimpleWriter(str(path)) as writer:
         for o in nodes:
             writer.add_node(o)
@@ -893,6 +900,11 @@ class NativeScenesTests(unittest.TestCase):
             self.assertNotIn(120, by)                                      # an indoor pool is no ground
             self.assertEqual(by[-61][0], 'rail')                           # a metro on its guideway
             self.assertNotIn(-62, by)                                      # and one under ground
+            self.assertEqual(by[-63][0], 'aeroway')                        # a runway way
+            self.assertEqual(by[-63][1]['ref'], '08R/26L')
+            self.assertNotIn(-64, by)                                      # a closed runway: its area
+            self.assertEqual((by[128][0], by[130][0]), ('paved', 'paved'))
+            self.assertNotIn(132, by)                                      # a grass apron
             self.assertIn(41, fids)                                        # the relation's water
             pins = {fid: tags for fid, (kind, tags) in by.items() if kind == 'pin'}
             self.assertEqual(sorted(tags['e2r_cat'] for tags in pins.values()),

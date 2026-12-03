@@ -592,7 +592,8 @@ SITES = {'school', 'kindergarten', 'college', 'university', 'hospital', 'clinic'
 def ground_kind(tags):
     """'island' (a raised traffic island: the generator shapes it on the road), 'paved', 'forest',
     'park', 'residential', 'pier' (a deck over the water, drawn by the generator; no ground of its
-    own), 'pool' (an outdoor swimming pool, the same) or None for an OSM area's tags."""
+    own), 'pool' (an outdoor swimming pool, the same) or None for an OSM area's tags. An airfield's
+    paved apron, helipad or runway outline is 'paved'."""
     if any(tags.get(k) == v for k, v in ISLANDS.items()) and tags.get('area') != 'no':
         return 'island'
     if tags.get('leisure') == 'playground':
@@ -604,6 +605,8 @@ def ground_kind(tags):
     if (tags.get('leisure') == 'swimming_pool' and tags.get('location') not in ('indoor', 'roof', 'rooftop', 'underground')
             and tags.get('indoor') != 'yes' and tags.get('covered') != 'yes'):
         return 'pool'                 # its water and coping: generator.lua SCATTER.pool (issue #46)
+    if tags.get('aeroway') in AERO_AREAS and tags.get('surface') not in UNPAVED:
+        return 'paved'                # an apron, a helipad, a runway mapped as an area (issue #43)
     if tags.get('leisure') in FIELDS:
         return 'paved' if tags.get('surface') in HARD_FIELDS else 'meadow'     # generator.lua VEG.fields
     if tags.get('amenity') in SITES or tags.get('leisure') in ('sports_centre', 'stadium'):
@@ -634,6 +637,10 @@ UNPAVED = {'unpaved', 'dirt', 'ground', 'earth', 'grass', 'sand', 'gravel', 'fin
 # RAIL.ELEVATED; issue #44). A monorail is laid like a light rail.
 RAILS = ('rail', 'light_rail', 'tram', 'narrow_gauge', 'monorail')
 RAILS_UP = ('subway',)
+# An airfield (issue #43): a runway or a taxiway way is a line the generator paves and marks
+# (generator.lua AERO; a closed one is its area, Store.build_scene), these areas are paved ground
+AEROWAYS = ('runway', 'taxiway')
+AERO_AREAS = ('apron', 'runway', 'taxiway', 'helipad')
 # the tags of a track the generator reads: the rest (names, operators, voltages) only grow the pack
 RAIL_TAGS = ('railway', 'gauge', 'usage', 'service', 'electrified', 'embedded', 'bridge', 'layer', 'embankment')
 
@@ -655,14 +662,17 @@ def rail_tags(tags):
 
 def line_kind(tags):
     """'path', 'fence', 'guard_rail', 'hedge', 'gantry' (an overhead sign frame across a road), 'tree_row',
-    'rail' (a railway or tram track), 'pier', 'platform' (a railway platform mapped as a line; a closed
-    one is an area, Store.build_scene) or 'power' (a street's own wires) for an OSM way drawn as a
+    'rail' (a railway or tram track), 'aeroway' (a runway or taxiway), 'pier', 'platform' (a railway
+    platform mapped as a line; a closed one, like a closed aeroway, is an area, Store.build_scene) or
+    'power' (a street's own wires) for an OSM way drawn as a
     line, 'coastline' for the shore the exporter fixes the DEM with (never drawn), else None."""
     if tags.get('natural') == 'coastline':
         return 'coastline'
     if ((tags.get('railway') in RAILS or tags.get('railway') in RAILS_UP and up(tags)) and tags.get('tunnel') in (None, 'no')
             and tags.get('covered') in (None, 'no') and tags.get('area') != 'yes'):
         return 'rail'
+    if tags.get('aeroway') in AEROWAYS and tags.get('area') != 'yes':
+        return 'aeroway'
     if tags.get('man_made') == 'gantry':
         return 'gantry'
     h = tags.get('highway')

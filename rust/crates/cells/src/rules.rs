@@ -107,6 +107,8 @@ pub struct Rules {
     pub paths: HashSet<String>,
     pub rails: HashSet<String>,
     pub rail_tags: Vec<String>,
+    #[serde(default)]
+    pub unpaved: HashSet<String>,
     pub unmarked: HashSet<String>,
     pub entrances: HashSet<String>,
     pub pois: bool,
@@ -267,6 +269,10 @@ impl Rules {
         {
             return Some("pool");
         }
+        // an airfield's apron, helipad or runway outline (fast_style.AERO_AREAS; issue #43)
+        if matches!(t.get("aeroway"), Some("apron" | "runway" | "taxiway" | "helipad")) && !within(t.get("surface"), &self.unpaved) {
+            return Some("paved");
+        }
         if within(leisure, &self.fields) {
             return Some(if within(t.get("surface"), &self.hard_fields) { "paved" } else { "meadow" });
         }
@@ -311,6 +317,10 @@ impl Rules {
             && t.get("area") != Some("yes")
         {
             return Some("rail");
+        }
+        // a runway or a taxiway (fast_style.AEROWAYS): the generator paves and marks it
+        if matches!(t.get("aeroway"), Some("runway" | "taxiway")) && t.get("area") != Some("yes") {
+            return Some("aeroway");
         }
         if is(t.get("man_made"), "gantry") {
             return Some("gantry");

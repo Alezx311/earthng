@@ -8660,6 +8660,192 @@ function RAIL.piers(ctx, knots, hw, level)
   end
 end
 
+-- --- airfields (issue #43) --------------------------------------------------------------------
+-- A runway or a taxiway (aeroway=runway / taxiway ways: pack line kind 'aeroway') is paving and
+-- its markings. The paving: one paved area per piece of the way (AERO.areas, in collect), `width`
+-- m wide by its tag, else AERO.width by kind; an inner joint runs on by half the width, so a bend
+-- has no notch. A grass or earth strip has none. The markings (ICAO Annex 14, AERO.lay): a
+-- runway's white edge lines, its centre line in `dash` m dashes `gap` m apart (their phase by
+-- where they are, so every tile and every cell's cut agrees) and the threshold's piano keys at
+-- each end; a taxiway's yellow centre line. A way's end is its own only within `known` m of the
+-- tile: the pack cuts a line 100 m past its cell, and every marking that hangs on an end lies
+-- within `known` m of it. RELIEF stays off the paving, an apron's too, fading in over `calm` m
+-- (AERO.near).
+local AERO = {kinds = {runway = true, taxiway = true}, width = {runway = 45, taxiway = 18}, least = 5, most = 120,
+  known = 90, lift = .03, calm = 16, piece = 8,
+  unpaved = {grass = true, dirt = true, ground = true, earth = true, gravel = true, fine_gravel = true, sand = true,
+    unpaved = true, compacted = true, mud = true, snow = true, ice = true, salt = true},
+  mark = {edge = .9, centre = .9, narrow = .45, dash = 30, gap = 20, keysFrom = 6, keys = 30, after = 66, taxi = .3,
+    side = 3}}
+-- a paved runway or taxiway line, and its half width
+function AERO.paved(line)
+  local tags = line.tags or NONE
+  if line.kind ~= 'aeroway' or not AERO.kinds[tags.aeroway] or AERO.unpaved[tags.surface or ''] then return nil end
+  local w = tonumber(tostring(tags.width or ''):match('^%s*([%d%.]+)'))
+  if not w or w < AERO.least or w > AERO.most then w = AERO.width[tags.aeroway] end
+  return w / 2
+end
+-- the paving of every runway and taxiway: lists.areas gets its pieces (collect)
+function AERO.areas(lists)
+  for _, line in ipairs(lists.lines) do
+    local hw, pts = AERO.paved(line), line.points or NONE
+    if hw and #pts >= 2 then
+      for k = 1, #pts - 1 do
+        local a, b = pts[k], pts[k + 1]
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        local l = math.sqrt(dx * dx + dy * dy)
+        if l > EPS then
+          local ux, uy = dx / l, dy / l
+          local nx, ny = -uy * hw, ux * hw
+          local ea, eb = k > 1 and hw or 0, k + 1 < #pts and hw or 0
+          local ax, ay, bx, by = a[1] - ux * ea, a[2] - uy * ea, b[1] + ux * eb, b[2] + uy * eb
+          lists.areas[#lists.areas + 1] = {id = 'aero:' .. tostring(line.id) .. ':' .. k, kind = 'paved',
+            tags = {aeroway = line.tags.aeroway, surface = line.tags.surface, e2r_aero = 'yes'},
+            rings = {{{ax - nx, ay - ny, 0}, {bx - nx, by - ny, 0}, {bx + nx, by + ny, 0}, {ax + nx, ay + ny, 0}}}}
+        end
+      end
+    end
+  end
+end
+-- The paving RELIEF leaves (AERO.near): the aeroway areas round the tile, binned by 50 m
+function AERO.calmFor(areas, rect)
+  local bins, pad = {}, AERO.calm
+  for _, area in ipairs(areas) do
+    local tags = area.tags or NONE
+    if tags.aeroway and area.kind == 'paved' and area.rings and area.rings[1] then
+      local b = ringBounds(area.rings)
+      if boundsTouch(b, rect, pad + 60) then
+        local entry = {rings = area.rings, box = {b[1] - pad, b[2] - pad, b[3] + pad, b[4] + pad}}
+        for gx = floor(entry.box[1] / 50), floor(entry.box[3] / 50) do
+          for gy = floor(entry.box[2] / 50), floor(entry.box[4] / 50) do
+            local k = (gx + 32768) * 65536 + gy + 32768
+            local bin = bins[k] or {}
+            bins[k] = bin
+            bin[#bin + 1] = entry
+          end
+        end
+      end
+    end
+  end
+  return next(bins) and bins or nil
+end
+-- near (a lattice node's distance to a road's edge, RELIEF), or less: its distance to paving
+function AERO.near(bins, x, y, near)
+  local list = bins and bins[(floor(x / 50) + 32768) * 65536 + floor(y / 50) + 32768]
+  if not list then return near end
+  for _, e in ipairs(list) do
+    local b = e.box
+    if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] then
+      if inside(e.rings, x, y) then return 0 end
+      for _, ring in ipairs(e.rings) do
+        for k = 1, #ring do
+          local p, q = ring[k], ring[k % #ring + 1]
+          local dx, dy = q[1] - p[1], q[2] - p[2]
+          local l2 = dx * dx + dy * dy
+          local t = l2 > EPS and math.max(0, math.min(1, ((x - p[1]) * dx + (y - p[2]) * dy) / l2)) or 0
+          local d = math.sqrt((x - p[1] - dx * t) ^ 2 + (y - p[2] - dy * t) ^ 2)
+          if d < near then near = d end
+        end
+      end
+    end
+  end
+  return near
+end
+-- a way's end is its own (not where the pack cut it) when it lies within `known` m of the tile
+function AERO.own(p, rect)
+  local dx = math.max(rect[1] - p[1], 0, p[1] - rect[3])
+  local dy = math.max(rect[2] - p[2], 0, p[2] - rect[4])
+  return dx * dx + dy * dy <= AERO.known ^ 2
+end
+-- One marking: from s0 to s1 m along segment {a, ux, uy} (a's own s), o0 to o1 m to its left,
+-- in pieces of `piece` m over the ground; a piece is the tile's whose middle lies in it.
+function AERO.stripe(ctx, seg, s0, s1, o0, o1, material)
+  local rect, ground, lift = ctx.rect, ctx.ground, AERO.lift
+  local a, ux, uy = seg.a, seg.ux, seg.uy
+  local nx, ny = -uy, ux
+  local n = math.max(1, math.ceil((s1 - s0) / AERO.piece))
+  local function at(s, o)
+    local x, y = a[1] + ux * s + nx * o, a[2] + uy * s + ny * o
+    return {x, y, ground(x, y) + lift}
+  end
+  local drawn = 0
+  for i = 0, n - 1 do
+    local p0, p1 = s0 + (s1 - s0) * i / n, s0 + (s1 - s0) * (i + 1) / n
+    local mx, my = a[1] + ux * (p0 + p1) / 2 + nx * (o0 + o1) / 2, a[2] + uy * (p0 + p1) / 2 + ny * (o0 + o1) / 2
+    if mx >= rect[1] and mx < rect[3] and my >= rect[2] and my < rect[4] then
+      ctx.polygon(material, {at(p0, o0), at(p1, o0), at(p1, o1), at(p0, o1)}, true)
+      drawn = drawn + 1
+    end
+  end
+  return drawn
+end
+-- The markings of every runway and taxiway that reaches the tile. ctx: rect, ground, polygon,
+-- pause. Returns the pieces drawn.
+function AERO.lay(ctx, lines)
+  local M, rect, drawn = AERO.mark, ctx.rect, 0
+  for _, line in ipairs(lines) do
+    local hw, pts = AERO.paved(line), line.points or NONE
+    if hw and #pts >= 2 and BOX.touches(pts, rect, 2 * hw + AERO.known) then
+      local runway = line.tags.aeroway == 'runway'
+      -- the way's pieces and their s along it; its own ends
+      local segs, total = {}, 0
+      for k = 1, #pts - 1 do
+        local a, b = pts[k], pts[k + 1]
+        local l = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+        if l > EPS then
+          segs[#segs + 1] = {a = a, ux = (b[1] - a[1]) / l, uy = (b[2] - a[2]) / l, l = l, s = total}
+          total = total + l
+        end
+      end
+      local first, last = AERO.own(pts[1], rect), AERO.own(pts[#pts], rect)
+      for _, seg in ipairs(segs) do
+        local s0, s1 = seg.s, seg.s + seg.l
+        if not runway then
+          -- a taxiway: its yellow centre line, whole
+          drawn = drawn + AERO.stripe(ctx, seg, 0, seg.l, -M.taxi / 2, M.taxi / 2, 'mark_yellow')
+        else
+          local w = 2 * hw
+          -- edge lines: their outer edge at the paving's
+          local e = math.min(M.edge, w * .02)
+          drawn = drawn + AERO.stripe(ctx, seg, 0, seg.l, hw - e, hw, 'mark')
+          drawn = drawn + AERO.stripe(ctx, seg, 0, seg.l, -hw, -hw + e, 'mark')
+          -- the centre line: dashes by where they are (the projection on the piece's direction)
+          local c = (w >= 30 and M.centre or M.narrow) / 2
+          local period = M.dash + M.gap
+          local lo = first and M.after or -math.huge
+          local hi = last and total - M.after or math.huge
+          local pa = seg.a[1] * seg.ux + seg.a[2] * seg.uy
+          for k = math.floor(pa / period), math.floor((pa + seg.l) / period) do
+            local d0, d1 = k * period - pa, k * period + M.dash - pa
+            d0, d1 = math.max(d0, 0, lo - s0), math.min(d1, seg.l, hi - s0)
+            if d1 > d0 + .5 then drawn = drawn + AERO.stripe(ctx, seg, d0, d1, -c, c, 'mark') end
+          end
+          -- the piano keys at each own end: `keys` m long from `keysFrom` m in, side m off the edges
+          local n = w < 20 and 4 or w < 26 and 6 or w < 35 and 8 or w < 50 and 12 or 16
+          local span = w - 2 * M.side
+          local slot = span / (2 * n - 1)
+          local ends = {}
+          if first then ends[#ends + 1] = 0 end
+          if last then ends[#ends + 1] = total end
+          for _, at in ipairs(ends) do
+            -- (the end's own piece: the first for s 0, the last for the far end)
+            local from = at == 0 and M.keysFrom or at - M.keysFrom - M.keys
+            local d0, d1 = math.max(from, s0) - s0, math.min(from + M.keys, s1) - s0
+            if d1 > d0 + .5 then
+              for i = 0, n - 1 do
+                local o = -span / 2 + 2 * slot * i
+                drawn = drawn + AERO.stripe(ctx, seg, d0, d1, o, o + slot, 'mark')
+              end
+            end
+          end
+        end
+      end
+      ctx.pause()
+    end
+  end
+  return drawn
+end
+
 -- A stop's name on its own pole beside the shelter (options.experimentalDetail): the real
 -- `name` of the stop node, white on the plate's blue, over the line a -> b (the plate faces
 -- the right of it); letters shrink to keep the plate within `maxWidth`. Returns true when drawn.
@@ -11449,6 +11635,7 @@ local function collect(cells, pause)
   lists.lines = lines
   BLD.clearRoads(lists, pause)
   BLD.pinLots(lists)
+  AERO.areas(lists)
   for _, list in pairs(lists) do
     local ids = {}
     for _, feature in ipairs(list) do ids[feature] = tostring(feature.id or '') end
@@ -18760,12 +18947,15 @@ local function build(cells, i, j, options)
   -- the ground's own unevenness (RELIEF) on the lattice's nodes; nothing has read them yet
   if options.relief ~= false and not options.vista then
     local seaLevel = type(options.seaLevel) == 'number' and options.seaLevel or nil
+    -- (and the paving of an airfield: AERO.near)
+    AERO.now = AERO.calmFor(lists.areas, rect)
     for gy = n0y - 1, n0y + count + 3 do
       for gx = n0x - 1, n0x + count + 3 do
         local key = nodeKey(gx, gy)
         local z, near = nodes[key], nodes.near[key]
         if z and near and near >= 0 then
           local x, y = gx * step, gy * step
+          near = AERO.near(AERO.now, x, y, near)
           -- (options.reliefStrength: the player's setting, 1 as measured; the long octaves of
           -- terrain.lua with it, where the planet has the module)
           local base, lift = demAt(x, y) or z, 0
@@ -22244,6 +22434,8 @@ local function build(cells, i, j, options)
         if hit then return hit.z, hit.layer end
         return nil
       end}, lists.lines)
+    -- an airfield's runway and taxiway markings (AERO)
+    AERO.lay({rect = rect, ground = ground, polygon = scene.polygon, pause = pause}, lists.lines)
     if OFFROAD.railBed then
       OFFROAD.railBed.finish()
       for _, item in ipairs(OFFROAD.railBed.items) do
@@ -23973,6 +24165,7 @@ M.liftDecks = ROADS.liftDecks
 function M.setSignStyles(styles) SIGNS.styles, SIGNS.style = styles, styles.DEFAULT end
 -- the signs' own faces, for their tests (test_road_signs.py)
 M.SIGNS = SIGNS
+M.AERO = AERO
 M.YARD = YARD
 M.BRANDS = SOLID.BRANDS
 M.PIN = BLD.PIN

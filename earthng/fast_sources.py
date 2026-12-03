@@ -1276,8 +1276,8 @@ class Store:
                 # footpaths, fences, tree rows: lines, not areas (an area id is 2 x way id,
                 # so a line keys as -way id to stay apart)
                 kind=fast_style.line_kind(w.tags)
-                if kind=='platform' and len(w.nodes)>2 and w.nodes[0].ref==w.nodes[-1].ref:
-                    kind=None       # a closed platform is its area (ground_kind)
+                if kind in ('platform','aeroway') and len(w.nodes)>2 and w.nodes[0].ref==w.nodes[-1].ref:
+                    kind=None       # a closed platform or runway is its area (ground_kind)
                 if kind and -w.id not in lines:
                     try:
                         coords=[(n.lon,n.lat) for n in w.nodes]

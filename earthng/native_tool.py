@@ -487,7 +487,7 @@ def proj_library():
 # The Python sources rust/crates/cells (rules.rs, scenebuild.rs) mirrors: when one of them
 # changes, rules_fingerprint() no longer equals RULES and every scene is read in Python again
 # until the Rust side follows (test_native_tool says so).
-RULES = '2f5eb33798c71aaf'
+RULES = '7a317eab72cd4f20'
 
 
 def rules_fingerprint():
@@ -526,7 +526,7 @@ def scene_rules():
         'point_keys': list(fs.point_keys()), 'islands': list(fs.ISLANDS.items()), 'fields': sorted(fs.FIELDS),
         'hard_fields': sorted(fs.HARD_FIELDS), 'sites': sorted(fs.SITES), 'paved': sorted(fs.PAVED),
         'woods': sorted(fs.WOODS), 'parks': sorted(fs.PARKS), 'paths': sorted(fs.PATHS), 'rails': list(fs.RAILS),
-        'rail_tags': list(fs.RAIL_TAGS), 'unmarked': list(fs.UNMARKED), 'entrances': list(fs.ENTRANCES),
+        'rail_tags': list(fs.RAIL_TAGS), 'unpaved': sorted(fs.UNPAVED), 'unmarked': list(fs.UNMARKED), 'entrances': list(fs.ENTRANCES),
         'pois': fs.POIS, 'poi_amenity': sorted(fs.POI_AMENITY), 'poi_not': list(fs.POI_NOT), 'doors': list(fs.DOORS),
         'pin_rules': [list(rule) for rule in fs.PIN_RULES], 'pin_tags': list(fs.PIN_TAGS), 'pin_money': list(fs.PIN_MONEY),
         'pin_sites': list(fs.PIN_SITES),
