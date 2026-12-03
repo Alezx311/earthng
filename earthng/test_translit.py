@@ -47,6 +47,57 @@ class TranslitTest(unittest.TestCase):
         self.assertEqual(self.latin('Мытищи'), 'Mytishchi')
         self.assertEqual(self.latin('Ельня, Подъём'), 'Yelnya, Podyom')
 
+    def test_serbian_gaj_latin(self):
+        # issue #48 (Niš): the Ukrainian rule wrote 'Trh kraља Aleksandra ujedynиteља'
+        self.assertEqual(self.latin('Трг краља Александра Ујединитеља'), 'Trg kralja Aleksandra Ujedinitelja')
+        self.assertEqual(self.latin('Ђорђа Станојевића'), 'Đorđa Stanojevića')
+        self.assertEqual(self.latin('Џорџа Вашингтона'), 'Džordža Vašingtona')
+        self.assertEqual(self.latin('ЉУБЉАНСКА'), 'LJUBLJANSKA')
+        self.assertEqual(self.latin('Њујорк'), 'Njujork')
+        # no Serbian-only letter: the country's rule (world.lua by signstyle.country)
+        self.assertEqual(self.latin('Палилула', 'sr'), 'Palilula')
+        self.assertEqual(self.latin('Ниш', 'sr'), 'Niš')
+        try:
+            self.T.rule = 'sr'
+            self.assertEqual(self.latin('Палилула'), 'Palilula')
+            self.assertEqual(self.latin('Булевар Немањића'), 'Bulevar Nemanjića')
+            self.assertEqual(self.latin('Тверская улица'), 'Tverskaya ulitsa')     # not Serbian: я, й
+        finally:
+            self.T.rule = None
+
+    def test_macedonian_and_bulgarian(self):
+        self.assertEqual(self.latin('Ѓорче Петров'), 'Gjorche Petrov')
+        self.assertEqual(self.latin('Ќерамидница', 'mk'), 'Kjeramidnica')
+        self.assertEqual(self.latin('Скопје', 'mk'), 'Skopje')
+        self.assertEqual(self.latin('София', 'bg'), 'Sofia')
+        self.assertEqual(self.latin('Щип', 'bg'), 'Shtip')
+        self.assertEqual(self.latin('Търново', 'bg'), 'Tarnovo')
+        self.assertEqual(self.latin('България', 'bg'), 'Balgaria')            # the system's, not the exonym
+        try:
+            self.T.rule = 'mk'
+            self.assertEqual(self.latin('Кюстендил'), 'Kyustendil')                # a neighbour's: Bulgarian
+        finally:
+            self.T.rule = None
+
+    def test_no_cyrillic_is_left(self):
+        for name in ('Қарағанды', 'Өлгий', 'Улаанбаатар', 'Ўзбекистон', 'Һ'):
+            out = self.latin(name)
+            self.assertFalse(any('Ѐ' <= ch <= 'ԯ' for ch in out), (name, out))
+        self.assertEqual(self.latin('Қарағанды', 'ru'), 'Qaraghandy')
+
+    def test_the_rule_of_a_country(self):
+        self.assertEqual(self.T.ruleFor('serbia'), 'sr')
+        self.assertEqual(self.T.ruleFor('user-area-7', 'RS'), 'sr')
+        self.assertEqual(self.T.ruleFor('bulgaria'), 'bg')
+        self.assertEqual(self.T.ruleFor('central-fed-district'), 'ru')
+        self.assertIsNone(self.T.ruleFor('ukraine', 'UA'))
+        styles = lj.LuaRuntime().execute((SRC.parent / 'signstyle.lua').read_text(encoding='utf8'))
+        self.assertEqual(styles.country('area-nis', 43.321, 21.896), 'RS')    # Niš
+        self.assertEqual(styles.country('area', 43.99, 22.88), 'BG')          # Vidin
+        self.assertEqual(styles.country('area', 43.15, 22.58), 'RS')          # Pirot
+        self.assertEqual(styles.country('area', 41.996, 21.43), 'MK')         # Skopje
+        self.assertEqual(styles.country('area', 43.2, 27.9), 'BG')            # Varna, not Russia
+
     def test_show_prefers_the_english_name(self):
         self.assertEqual(self.T.show('Київ', 'Kyiv', 'en'), 'Kyiv')
         self.assertEqual(self.T.show('Боярка', '', 'en'), 'Boiarka')

@@ -17,6 +17,8 @@ M.IDS = {
   IT = 'italy', ES = 'spain', PT = 'portugal', GR = 'greece', CZ = 'czech-republic', SK = 'slovakia',
   UA = 'ukraine kyiv kyiv-oblast crimea', RU = 'russia moscow moscow-oblast central-fed-district', BY = 'belarus',
   EE = 'estonia', LV = 'latvia', LT = 'lithuania', RO = 'romania', AL = 'albania',
+  RS = 'serbia', ME = 'montenegro', BA = 'bosnia-herzegovina bosnia', MK = 'macedonia north-macedonia',
+  BG = 'bulgaria', XK = 'kosovo', KZ = 'kazakhstan', KG = 'kyrgyzstan',
   AU = 'australia australia-oceania', NZ = 'new-zealand', JP = 'japan',
   BR = 'brazil sudeste sul nordeste norte centro-oeste', MX = 'mexico', AR = 'argentina', CL = 'chile',
   ZA = 'south-africa', TZ = 'tanzania zanzibar',
@@ -40,6 +42,10 @@ M.BOXES = {
   {'CZ', 12.1, 48.55, 18.9, 51.06}, {'PL', 14.1, 49.0, 24.15, 54.9}, {'DE', 5.85, 47.27, 15.05, 55.1},
   {'PT', -9.6, 36.9, -6.2, 42.2}, {'ES', -9.4, 36.0, 3.4, 43.8}, {'FR', -5.2, 41.3, 9.6, 51.1},
   {'IT', 6.6, 36.6, 18.6, 47.1}, {'GR', 19.3, 34.8, 28.3, 41.8},
+  -- the Balkans' Cyrillic countries (translit.lua takes their rule from here): Macedonia before
+  -- Bulgaria, Bulgaria from 22.6 E before Serbia (Vidin and Kyustendil Bulgarian, Pirot Serbian)
+  {'ME', 18.43, 41.85, 20.36, 43.56}, {'MK', 20.45, 40.85, 23.04, 42.37}, {'BG', 22.6, 41.23, 28.61, 44.22},
+  {'RS', 18.8, 42.23, 23.0, 46.19}, {'BA', 15.72, 42.55, 19.62, 45.28},
   {'SE', 11.0, 55.3, 24.2, 69.1}, {'FI', 20.0, 59.7, 31.6, 70.1}, {'NO', 4.5, 57.9, 31.1, 71.2},
   {'EE', 21.7, 57.5, 28.2, 59.7}, {'UA', 22.1, 44.3, 40.3, 52.4}, {'RU', 27.0, 41.0, 180, 82},
   {'US', -125, 24.5, -66.9, 49.4}, {'US', -170, 51, -129, 71.5}, {'US', -161, 18.8, -154.7, 22.3},
