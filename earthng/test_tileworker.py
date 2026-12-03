@@ -132,6 +132,24 @@ class PoolTests(unittest.TestCase):
           assert(table.concat(log, ' ') == '0_0:road 0_0:scene 0_0:grass')
         ''')
 
+    def test_a_tile_goes_to_the_worker_that_read_its_cells(self):
+        # (3.12) each VM keeps the cells it read and their feature index (cellformat.lua)
+        lua = self.make(2)
+        lua.execute('''
+          local function cellJob(i, cells) return workers.submit({manifest = 'm', i = i, j = 0, size = 500, options = {},
+            roadEarly = true, sceneEarly = true, cells = cells}) end
+          local a = cellJob(0, {'r:0_0', 'r:-1_0'})
+          local b = cellJob(4, {'r:2_0', 'r:1_0'})
+          settle()
+          -- the next tile reads cell 1_0: the worker that built tile 4 has it
+          local c = cellJob(3, {'r:1_0', 'r:2_0'})
+          local stats = workers.stats()
+          assert(stats.cellAsks == 6 and stats.cellHits == 2, 'hits ' .. tostring(stats.cellHits))
+          settle()
+          -- a tile no worker read: the one with the fewest parked jobs, as before
+          assert(cellJob(9, {'r:9_9'}) ~= nil)
+        ''')
+
     def test_a_message_in_pieces_is_written_whole_with_pauses_between_them(self):
         # (out/perf p49-long-a: a write that waits on the disk ends the slice, the rest goes after)
         lua = self.make(1)

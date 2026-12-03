@@ -155,20 +155,56 @@ function M.count()
   return ready, free
 end
 
--- an idle worker: the one that holds the fewest parked jobs
-function M.free()
-  local best
+-- an idle worker: the one that read most of `cells` (optional: the source cells the tile reads)
+-- lately, then the one that holds the fewest parked jobs. (3.12) Each VM keeps the cells it read
+-- and an index of their features (cellformat.lua): a tile whose cells it holds decodes ~2.7 ms a
+-- cell instead of ~25 in Manhattan.
+M.CELLS_KEPT = 16
+function M.free(cells)
+  local best, bestScore
   for k, w in pairs(pool) do
-    if w.state == 'idle' and (not best or w.parked < pool[best].parked) then best = k end
+    if w.state == 'idle' then
+      local score = 0
+      if cells and w.cells then
+        for _, c in ipairs(cells) do if w.cells[c] then score = score + 1 end end
+      end
+      if not best or score > bestScore or (score == bestScore and w.parked < pool[best].parked) then
+        best, bestScore = k, score
+      end
+    end
   end
   return best
+end
+-- the cells a worker read, the latest M.CELLS_KEPT
+local function readCells(w, cells)
+  if not cells then return end
+  w.cells, w.cellList = w.cells or {}, w.cellList or {}
+  for _, c in ipairs(cells) do
+    if w.cells[c] then
+      for k, v in ipairs(w.cellList) do if v == c then table.remove(w.cellList, k); break end end
+    end
+    w.cells[c] = true
+    w.cellList[#w.cellList + 1] = c
+  end
+  while #w.cellList > M.CELLS_KEPT do w.cells[table.remove(w.cellList, 1)] = nil end
 end
 
 -- Hand a tile to a free worker. args: what tileworker.job takes, without id, worker, notify and
 -- out. Returns the job's id, or nil when no worker is free.
 function M.submit(args)
-  local k = M.free()
+  local cells = args.cells
+  args.cells = nil
+  local k = M.free(cells)
   if not k then return nil end
+  -- (the report's pool.cellAsks / cellHits: the cells asked and those the chosen worker held)
+  if cells then
+    local held = pool[k].cells
+    for _, c in ipairs(cells) do
+      stats.cellAsks = (stats.cellAsks or 0) + 1
+      if held and held[c] then stats.cellHits = (stats.cellHits or 0) + 1 end
+    end
+  end
+  readCells(pool[k], cells)
   nextJob = nextJob + 1
   local id = nextJob
   args.id, args.worker, args.notify = id, k, NOTIFY

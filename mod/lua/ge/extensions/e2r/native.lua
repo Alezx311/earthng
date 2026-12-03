@@ -1582,7 +1582,21 @@ function REMOTE.send(key, wanted, options, size)
   local pose = active.pose
   local speed = pose and math.sqrt((pose.vx or 0) ^ 2 + (pose.vy or 0) ^ 2) or 0
   local parkRoad = park and REMOTE.roadStop ~= false and speed >= REMOTE.roadStopFrom
+  -- the source cells the tile reads (its own and those its 40 m pad reaches, tileworker.lua): the
+  -- pool gives it to a worker that read them lately (workers.lua M.free, the cells' feature index)
+  local cells
+  local d = active.region.data
+  local s = d and d.cellSize
+  if s and s > 0 and size then
+    local x0, y0, pad = wanted.i * size, wanted.j * size, 40
+    local tag = tostring(active.region.id or active.region.descriptor.manifest or '') .. ':'
+    cells = {}
+    for ci = math.floor((x0 - pad) / s), math.ceil((x0 + size + pad) / s) - 1 do
+      for cj = math.floor((y0 - pad) / s), math.ceil((y0 + size + pad) / s) - 1 do cells[#cells + 1] = tag .. ci .. '_' .. cj end
+    end
+  end
   local id = REMOTE.workers.submit({manifest = active.region.descriptor.manifest, i = wanted.i, j = wanted.j,
+    cells = cells,
     size = size, options = data, roadEarly = options.roadReady ~= nil, sceneEarly = options.sceneReady ~= nil,
     -- the job stops after its scene until it is told to go on (REMOTE.receive)
     park = park or nil,

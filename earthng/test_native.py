@@ -908,6 +908,56 @@ class NativeV2Tests(NativeTests.__base__):
         with self.assertRaises(Exception):
             lua.execute('cellformat.block(blockData)')
 
+    def test_a_cells_feature_index_reads_only_what_a_tiles_keep_reaches(self):
+        # (3.12) four tiles and their pads read a 1 km cell: the first read records where each
+        # feature starts and its bounds, the later ones read only what keep reaches; the same tables
+        def road(i, x0, y0, x1, y1):
+            return dict(id=f'r{i}', nodes=[f'{i}a', f'{i}b'], width=6, tags={'highway': 'residential'},
+                        points=[[x0, y0, 100], [x1, y1, 101]])
+        def house(i, x, y):
+            return dict(id=f'b{i}', kind='building', height=9, minHeight=0, tags={'building': 'house'},
+                        rings=[[[x, y, 100], [x + 12, y, 100], [x + 12, y + 9, 100]]])
+        cell = dict(roads=[road(k, 1000 + 90 * k, 40 + 70 * k, 1100 + 90 * k, 60 + 70 * k) for k in range(10)],
+                    junctions=[dict(id='j', height=100, rings=[[[1490, 490, 1], [1510, 490, 1], [1500, 510, 1]]])],
+                    buildings=[house(k, 1020 + 97 * k, 30 + 95 * k) for k in range(10)],
+                    areas=[dict(id='a', kind='grass', tags={'landuse': 'grass'}, rings=[[[1700, 700, 0], [1900, 700, 0], [1900, 900, 0]]])],
+                    lines=[dict(id='l', kind='fence', tags={'barrier': 'fence'}, points=[[1300, 300, 1], [1320, 320, 1]])],
+                    points=[dict(id='p', kind='crossing', tags={'highway': 'crossing'}, pos=[1520, 250, 100]),
+                            dict(id='q', kind='bench', tags={'amenity': 'bench'}, pos=[1510, 260, 100])],
+                    terrain=dict(rect=[1000, 0, 2000, 1000], nx=2, ny=2, heights=[100, 101, 102, 103]))
+        data, _ = binary.encode_block({binary.slot(1, 0): binary.encode_cell(cell, (1000, 0))}, False)
+        lua, _, _ = self.make()
+        lua.globals().blockData = data
+        run = lua.eval('''function(keeps)
+          local r = cellformat.block(blockData)[1]
+          local grid, out = {}, {}
+          for k, keep in ipairs(keeps) do
+            local plain = cellformat.cell(blockData, r[1], r[2], 1000, 0, {1000, 0, 2000, 1000}, nil, keep)
+            local shared = cellformat.cell(blockData, r[1], r[2], 1000, 0, {1000, 0, 2000, 1000}, nil, keep, grid)
+            local ids = {}
+            for _, set in ipairs({plain, shared}) do
+              local list = {}
+              for _, kind in ipairs(cellformat.KINDS) do
+                for _, f in ipairs(set[kind]) do list[#list + 1] = kind .. ':' .. f.id end
+              end
+              ids[#ids + 1] = table.concat(list, ' ')
+            end
+            out[k] = {ids[1], ids[2], grid.index and grid.index.ready or false}
+          end
+          return out
+        end''')
+        keeps = [[1000, 0, 1500, 500], [1500, 0, 2000, 500], [1000, 500, 1500, 1000], [1500, 500, 2000, 1000],
+                 [500, 0, 1000, 500], [1530, 230, 1560, 240], [3000, 3000, 3500, 3500]]
+        out = self.plain(run(lua.table_from([lua.table_from(k) for k in keeps])))
+        for plain, shared, ready in out:
+            self.assertEqual(shared, plain)
+            self.assertTrue(ready)
+        # the first quarter's roads and houses, the crossing 10 m past a keep's edge (a detail: 30 m)
+        self.assertIn('roads:r0', out[0][0])
+        self.assertIn('points:p', out[5][0])
+        self.assertNotIn('points:q', out[5][0])
+        self.assertEqual(out[6][0], '')
+
     def egb3_cell(self):
         """A cell whose numbers need the escape: a road reaching 60 km out, 4.4 km mountains."""
         return dict(roads=[dict(id='far', nodes=['1', '2'], width=12.5, tags={'highway': 'motorway'},

@@ -112,7 +112,7 @@ M.DETAILS = {crossing = true, give_way = true, stop_sign = true, mini_roundabout
 -- reader mid-cell, or one function fed both readers, kept LuaJIT's traces of these loops on the
 -- first reader, and EGB3 decoded 7 % faster instead of 4.3 times (four central Kyiv blocks under
 -- lupa, 2145 -> 500 ms). It has no upvalues, so string.dump can copy it.
-local function features(M, cell, u, s, strings, ocx, ocy, pause, keep)
+local function features(M, cell, u, s, strings, ocx, ocy, pause, keep, index, seek, tell)
   local KINDS = M.KINDS
   local function ref()
     local v = strings[u() + 1]
@@ -175,80 +175,115 @@ local function features(M, cell, u, s, strings, ocx, ocy, pause, keep)
     for k = 1, #counts do out[k] = points(at, counts[k]); at = at + 3 * counts[k] end
     return out
   end
+  -- One feature of `kind` at the reader's place: its table, or nil where keep does not reach it.
+  -- (a feature's fields are set in the order the tables always had: pairs() order is unchanged)
+  local function one(kind)
+    local id = ref()
+    start()
+    local f
+    if kind == 'roads' then
+      local width = u() / 100
+      local nt = readTags()
+      local nn = u()
+      for n = 1, nn do nodeBuf[n] = ref() end
+      local n = read(2)
+      if wanted(M.ROAD_MARGIN) then
+        f = {id = id}
+        f.width = width; f.tags = tags(nt)
+        local nodes = {}
+        for k = 1, nn do nodes[k] = nodeBuf[k] end
+        f.nodes = nodes
+        f.points = points(0, n)
+      end
+    elseif kind == 'junctions' then
+      local height = s() / 100
+      local counts = rings()
+      if wanted(M.MARGIN) then
+        f = {id = id}
+        f.height = height
+        f.rings = ringTables(counts)
+      end
+    elseif kind == 'buildings' then
+      local bkind, height, minHeight = ref(), u() / 100, u() / 100
+      local nt = readTags()
+      local counts = rings()
+      if wanted(M.MARGIN) then
+        f = {id = id}
+        f.kind = bkind; f.height = height; f.minHeight = minHeight
+        f.tags = tags(nt)
+        f.rings = ringTables(counts)
+      end
+    elseif kind == 'areas' then
+      local akind = ref()
+      local nt = readTags()
+      local counts = rings()
+      if wanted(M.MARGIN) then
+        f = {id = id}
+        f.kind = akind; f.tags = tags(nt)
+        f.rings = ringTables(counts)
+      end
+    elseif kind == 'lines' then
+      local lkind = ref()
+      local nt = readTags()
+      local n = read(2)
+      if wanted(M.MARGIN) then
+        f = {id = id}
+        f.kind = lkind; f.tags = tags(nt)
+        f.points = points(0, n)
+      end
+    else
+      local pkind = ref()
+      local nt = readTags()
+      read(1)
+      if wanted(M.DETAILS[pkind] and M.DETAIL_MARGIN or M.MARGIN) then
+        f = {id = id}
+        f.kind = pkind; f.tags = tags(nt)
+        f.pos = points(0, 1)[1]
+      end
+    end
+    return f
+  end
+  -- (3.12) index (optional): where each feature starts and its bounds, five numbers a feature in
+  -- index[kind]; recorded by a decode that reads the cell through, and with it (index.ready) a
+  -- later decode with keep reads only the features keep reaches. A tile needs a quarter of a 1 km
+  -- cell but read every byte of up to four (its own and those its 40 m pad reaches), ~30 ms a cell
+  -- in Manhattan with keep and 36 ms without (cell_bench, w0750-n400 3_2).
   local done = 0
-  -- a feature's fields are set in the order the tables always had (pairs() order is unchanged)
+  local indexed = index and index.ready and keep and seek
   for _, kind in ipairs(KINDS) do
     local list = {}
-    for _ = 1, u() do
-      local id = ref()
-      start()
-      local f
-      if kind == 'roads' then
-        local width = u() / 100
-        local nt = readTags()
-        local nn = u()
-        for n = 1, nn do nodeBuf[n] = ref() end
-        local n = read(2)
-        if wanted(M.ROAD_MARGIN) then
-          f = {id = id}
-          f.width = width; f.tags = tags(nt)
-          local nodes = {}
-          for k = 1, nn do nodes[k] = nodeBuf[k] end
-          f.nodes = nodes
-          f.points = points(0, n)
-        end
-      elseif kind == 'junctions' then
-        local height = s() / 100
-        local counts = rings()
-        if wanted(M.MARGIN) then
-          f = {id = id}
-          f.height = height
-          f.rings = ringTables(counts)
-        end
-      elseif kind == 'buildings' then
-        local bkind, height, minHeight = ref(), u() / 100, u() / 100
-        local nt = readTags()
-        local counts = rings()
-        if wanted(M.MARGIN) then
-          f = {id = id}
-          f.kind = bkind; f.height = height; f.minHeight = minHeight
-          f.tags = tags(nt)
-          f.rings = ringTables(counts)
-        end
-      elseif kind == 'areas' then
-        local akind = ref()
-        local nt = readTags()
-        local counts = rings()
-        if wanted(M.MARGIN) then
-          f = {id = id}
-          f.kind = akind; f.tags = tags(nt)
-          f.rings = ringTables(counts)
-        end
-      elseif kind == 'lines' then
-        local lkind = ref()
-        local nt = readTags()
-        local n = read(2)
-        if wanted(M.MARGIN) then
-          f = {id = id}
-          f.kind = lkind; f.tags = tags(nt)
-          f.points = points(0, n)
-        end
-      else
-        local pkind = ref()
-        local nt = readTags()
-        read(1)
-        if wanted(M.DETAILS[pkind] and M.DETAIL_MARGIN or M.MARGIN) then
-          f = {id = id}
-          f.kind = pkind; f.tags = tags(nt)
-          f.pos = points(0, 1)[1]
+    if indexed then
+      local e = index[kind]
+      local m = kind == 'roads' and M.ROAD_MARGIN or (kind == 'points' and math.max(M.DETAIL_MARGIN, M.MARGIN) or M.MARGIN)
+      local x0, y0, x1, y1 = keep[1] - m, keep[2] - m, keep[3] + m, keep[4] + m
+      for k = 1, #e, 5 do
+        if e[k + 1] <= x1 and e[k + 3] >= x0 and e[k + 2] <= y1 and e[k + 4] >= y0 then
+          seek(e[k])
+          local f = one(kind)
+          if f then list[#list + 1] = f end
+          done = done + 1
+          if done % 128 == 0 then pause() end
         end
       end
-      if f then list[#list + 1] = f end
-      done = done + 1
-      if done % 128 == 0 then pause() end
+    else
+      local rec = index and tell and {} or nil
+      for _ = 1, u() do
+        local at = rec and tell()
+        local f = one(kind)
+        if rec then
+          local n = #rec
+          rec[n + 1], rec[n + 2], rec[n + 3], rec[n + 4], rec[n + 5] = at, bx0, by0, bx1, by1
+        end
+        if f then list[#list + 1] = f end
+        done = done + 1
+        if done % 128 == 0 then pause() end
+      end
+      if rec then index[kind] = rec end
     end
     cell[kind] = list
   end
+  if indexed then seek(index.after)
+  elseif index and tell then index.after, index.ready = tell(), true end
   return cell
 end
 
@@ -338,7 +373,21 @@ end
 function M.cell(data, first, last, ox, oy, rect, pause, keep, grid)
   pause = pause or function() end
   if fixed(data) then return fixedCell(data, first, last, ox, oy, rect, pause, keep, grid) end
-  local strings, pos = stringTable(data, first, last)
+  -- (the string table and the feature index go into the shared grid too: read by every tile of it)
+  local strings, pos
+  if grid and grid.strings and grid.stringsFirst == first then
+    strings, pos = grid.strings, grid.stringsEnd
+  else
+    strings, pos = stringTable(data, first, last)
+    if grid then grid.strings, grid.stringsEnd, grid.stringsFirst = strings, pos, first end
+  end
+  local index = grid and grid.index
+  if grid and not (index and index.ready and index.first == first) then
+    index = {first = first}
+    grid.index = index
+  end
+  local function seek(p) pos = p end
+  local function tell() return pos end
   local function u()
     local value, mul = 0, 1
     while true do
@@ -369,7 +418,7 @@ function M.cell(data, first, last, ox, oy, rect, pause, keep, grid)
     if grid then grid.nx, grid.ny, grid.heights, grid.after = nx, ny, heights, pos end
   end
   local cell = features(M, {terrain = {rect = rect, nx = nx, ny = ny, heights = heights}}, u, s, strings,
-    floor(ox * 100 + .5), floor(oy * 100 + .5), pause, keep)
+    floor(ox * 100 + .5), floor(oy * 100 + .5), pause, keep, index, seek, tell)
   if pos ~= last + 1 then error('trailing bytes after source cell') end
   return cell
 end
