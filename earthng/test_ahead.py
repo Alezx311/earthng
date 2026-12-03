@@ -139,7 +139,8 @@ class FarCardTests(Tile):
             self.assertEqual(bool(item.quiet), marks == {True})
             (drawn if marks == {True} else met).update(item.mats.values())
         self.assertTrue(any(m.startswith(('e2rf_wall_', 'e2rf_hw_', 'e2rf_kw_', 'e2rf_clad_')) for m in drawn), drawn)
-        self.assertTrue(any(m.startswith('e2rf_fence') for m in drawn), drawn)
+        # a far tile draws no fences at all (30.11: a line of pixels, and materials of their own)
+        self.assertFalse([m for m in drawn | met if m.startswith('e2rf_fence')])
         self.assertTrue(any(m.startswith('e2rf_roof') for m in drawn), drawn)
         # the ground and the far road stay what the car stands on
         self.assertTrue(any(m.startswith('e2rf_road') for m in met), met)
@@ -183,7 +184,8 @@ class TurfSetTests(unittest.TestCase):
         self.turf.readyState = True
 
     def test_every_set_grows_every_layer_at_speed(self):
-        layers = set(self.turf.LAYERS.values()) - {'e2rTurfNone'}
+        # (nothing grows on the bare layers: the bare ground and the two rock slopes)
+        layers = set(self.turf.LAYERS.values()) - set(self.turf.BARE.keys())
         self.assertEqual(len(list(self.turf.SETS.keys())), 10)
         for name, defs in self.turf.SETS.items():
             rows = list(defs.values())

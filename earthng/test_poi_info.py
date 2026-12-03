@@ -281,6 +281,28 @@ class PoiCardTests(unittest.TestCase):
             self.assertIn((line, 'fact'), lines)
         self.assertFalse([line for line, _ in lines if '+380' in line], 'nothing personal on the card')
 
+    def test_wikidatas_facts_join_the_card_in_the_players_language(self):
+        church = self.record('w3', 0, 0, 'Андріївська церква', e2r_cat='castle')
+        env = self.table({'lang': 'uk'})
+        details = [['heritage', '1'], ['height', '50'], ['wd:about', 'церква в Києві'], ['wd:about:en', 'church in Kyiv'],
+                   ['wd:inception', '1754'], ['wd:architect', 'Бартоломео Растреллі'],
+                   ['wd:architect:en', 'Francesco Bartolomeo Rastrelli'], ['wd:style', 'бароко'], ['wd:style:en', 'Baroque'],
+                   ['wd:heritage', "пам'ятка архітектури національного значення"], ['wd:height', '60']]
+        env.details = lambda rec: self.table(details)
+        lines = self.text(self.card.step(self.card.new(), 5, 0, 0, self.tiles(church), env))
+        self.assertIn(('церква в Києві', 'kind'), lines)
+        for line in ('Рік: 1754', 'Висота споруди: 50 м', 'Архітектор: Бартоломео Растреллі', 'Стиль: бароко',
+                     "Пам'ятка спадщини: пам'ятка архітектури національного значення"):
+            self.assertIn((line, 'fact'), lines)
+        self.assertFalse([line for line, _ in lines if '60 м' in line], "OSM's own height is kept")
+        env.lang = 'en'
+        english = self.text(self.card.step(self.card.new(), 5, 0, 0, self.tiles(church), env))
+        self.assertIn(('church in Kyiv', 'kind'), english)
+        for line in ('Year: 1754', 'Architect: Francesco Bartolomeo Rastrelli', 'Style: Baroque', 'Heritage: yes'):
+            self.assertIn((line, 'fact'), english)
+        self.assertFalse([line for line, role in english if role != 'title' and any(ord(ch) > 0x3ff for ch in line)],
+                         'no Cyrillic in English (the title is translit.lua\'s, not loaded here)')
+
     def test_wrap_counts_characters_not_bytes(self):
         lines = list(self.card.wrap('Найвища точка гори або пагорба над рівнем моря', 20).values())
         self.assertEqual(lines, ['Найвища точка гори', 'або пагорба над', 'рівнем моря'])

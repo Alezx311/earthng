@@ -345,8 +345,12 @@ pub fn build(task: &SceneTask, areas: Vec<Area>) -> Result<Outcome> {
                 let pairs: Vec<(&str, &str)> = w.raw_tags().map(|(k, v)| (table[k as usize], table[v as usize])).collect();
                 let raw = Raw(&pairs);
                 if let Some(kind) = rules.line_kind(&raw) {
-                    let tags = if kind == "rail" { rules.rail_tags(&raw) } else { Tags::dict(&pairs) };
-                    pending.push((w.id(), kind, tags, w.refs().collect()));
+                    let refs: Vec<i64> = w.refs().collect();
+                    // a closed platform is its area (ground_kind), as fast_sources skips it
+                    if !(kind == "platform" && refs.len() > 2 && refs.first() == refs.last()) {
+                        let tags = if kind == "rail" { rules.rail_tags(&raw) } else { Tags::dict(&pairs) };
+                        pending.push((w.id(), kind, tags, refs));
+                    }
                 }
                 if ring_ways.contains(&w.id()) {
                     let tags = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();

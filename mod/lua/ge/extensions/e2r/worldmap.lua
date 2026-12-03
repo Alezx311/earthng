@@ -72,11 +72,16 @@ local DETAIL = {
   drive_through = {'Drive-through', 'Drive-through'}, takeaway = {'З собою', 'Takeaway'}, delivery = {'Доставка', 'Delivery'},
   outdoor_seating = {'Тераса', 'Outdoor seating'}, toilets = {'Туалет', 'Toilets'},
   compressed_air = {'Підкачка шин', 'Tyre air'}, car_wash = {'Мийка', 'Car wash'}, iata = {'IATA', 'IATA'}, icao = {'ICAO', 'ICAO'},
+  -- what Wikidata says of it (wikidata_facts.py, added at pack build)
+  ['wd:about'] = {'Що це', 'What it is'}, ['wd:inception'] = {'Збудовано', 'Built'},
+  ['wd:architect'] = {'Архітектор', 'Architect'}, ['wd:style'] = {'Стиль', 'Style'},
+  ['wd:heritage'] = {'Охорона', 'Protected as'}, ['wd:height'] = {'Висота споруди, м', 'Height, m'},
 }
 local YES = {yes = {'так', 'yes'}, no = {'ні', 'no'}, limited = {'частково', 'limited'}, only = {'лише', 'only'},
   designated = {'так', 'yes'}, wlan = {'Wi-Fi', 'Wi-Fi'}, wifi = {'Wi-Fi', 'Wi-Fi'}}
 -- the keys whose values are sentences, not names (worldmap card in English)
-local PROSE = {description = true, inscription = true, note = true}
+local PROSE = {description = true, inscription = true, note = true, ['wd:about'] = true, ['wd:heritage'] = true,
+  ['wd:style'] = true}
 local FUEL = {{'fuel:diesel', 'дизель', 'diesel'}, {'fuel:octane_95', 'А-95', '95'}, {'fuel:lpg', 'газ', 'LPG'}}
 local KIND_KEYS = {'amenity', 'shop', 'tourism', 'leisure', 'historic', 'natural', 'railway', 'aeroway', 'man_made',
   'office', 'craft', 'healthcare', 'sport'}
@@ -441,6 +446,7 @@ function M.card(api, p)
     if #fuels > 0 then line(L('Пальне: ', 'Fuel: ') .. table.concat(fuels, ', ')) end
     for _, kv in ipairs(details) do
       local d = DETAIL[kv[1]]
+      if kv[1] == 'wd:height' and tags.height then d = nil end   -- OSM's own height is shown
       if d then
         local v = kv[2]
         local y = YES[v]
@@ -859,6 +865,17 @@ local function drawPick(api, view)
   if api.canNavigate() and im.Button(L('Вести сюди', 'Navigate here') .. '##wnav', im.ImVec2(150, 0)) then
     if api.navigate(lat, lon) then api.close() else S.navFailed = p end
   end
+  -- with a route in hand the point can be one more on it: the destination becomes a stop on the way
+  if api.canNavigate() and api.addStop and api.route and api.route() then
+    im.SameLine()
+    if im.Button(L('Додати зупинку', 'Add as a stop') .. '##wstop', im.ImVec2(150, 0)) then
+      local added = api.addStop(lat, lon)
+      if added == true then api.close()
+      elseif added == 'full' then S.stopsFull = p
+      else S.navFailed = p end
+    end
+    if S.stopsFull == p then im.TextColored(theme.warn, L('На маршруті вже найбільше зупинок', 'The route has its most stops already')) end
+  end
   if S.navFailed == p then im.TextColored(theme.warn, L('Маршрут лише в межах поточного пакета', 'Routes stay within the current pack')) end
   local country = api.canLand(lat, lon)
   if country then
@@ -901,6 +918,19 @@ local function drawPanel(api, view, width, height)
     if route[2] then im.TextWrapped(route[2]) end
     if im.Button(L('Скасувати маршрут', 'Cancel the route') .. '##wroute') then api.clearRoute() end
     im.Separator()
+  end
+  -- what a route keeps away from (the same switch as the setting of the pause menu)
+  if api.avoidMotorways and api.canNavigate() then
+    S.avoidPtr = S.avoidPtr or im.BoolPtr(false)
+    S.avoidPtr[0] = api.avoidMotorways() and true or false
+    if im.Checkbox(L('Маршрут без автомагістралей', 'Routes avoid motorways') .. '##wavoid', S.avoidPtr) then
+      api.setAvoidMotorways(S.avoidPtr[0])
+    end
+  end
+  -- the roads driven so far (driven.lua)
+  local driven = api.driven and api.driven()
+  if driven and driven.edges > 0 then
+    im.TextColored(theme.muted, string.format(L('Проїхано доріг: %.1f км', 'Roads driven: %.1f km'), driven.metres / 1000))
   end
   tab('places', L('Місця', 'Places'))
   if S.pick then

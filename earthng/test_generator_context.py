@@ -89,7 +89,7 @@ class GeneratorContextTests(unittest.TestCase):
         # coroutine-owned state. With sceneReady, the fifth result is the actual grass layer.
         scenarios = [
             ('fence', False, fence_pause, False, cell(lines=fences), cell()),
-            ('fence', True, fence_pause, False, cell(lines=fences), cell()),
+            # (no far case: a far tile draws no fences since 30.11 and has no pause inside its boxes)
             ('building', False, walls_pause, True, cell(buildings=[many_walled_building()]), cell(buildings=[tiny])),
             ('road', False, -1, False, cell(lines=fences), cell()),
             ('scene', False, -1, False, cell(lines=fences), cell()),

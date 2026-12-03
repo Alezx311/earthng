@@ -1476,6 +1476,18 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(once[0].triangles, twice[0].triangles)
         self.assertEqual(len(twice[3].segments), 1)
 
+    def test_navigation_names_the_dead_ends_it_knows(self):
+        def road(rid, a, b, x0, y0, x1, y1, **tags):
+            return {'id': rid, 'nodes': [a, b], 'width': 7, 'points': [[x0, y0, 10], [x1, y1, 10]],
+                    'tags': {'highway': 'residential', **tags}}
+        roads = [road('main', 'w', 'j', -300, 250, 250, 250),     # runs on west out of the tile (w at -300)
+                 road('on', 'j', 'e', 250, 250, 900, 250),        # and east past it (e at 900)
+                 road('stub', 'j', 'cul', 250, 250, 250, 400),     # a cul-de-sac inside the tile
+                 road('lane', 'cul', 'yard', 250, 400, 280, 430, access='private'),   # (no car drives on)
+                 road('edge', 'j', 'near', 250, 250, 250, 540)]    # ends 40 m past the tile: still known
+        nav = self.build([{'roads': roads}])[3]
+        self.assertEqual(sorted(nav.dead.values()), ['cul', 'near'])
+
     def test_navigation_reverses_negative_oneway_and_converts_mph(self):
         road = {'id': 'way', 'nodes': ['first', 'last'], 'width': 7,
                 'points': [[0, 250, 5], [500, 250, 15]],
@@ -3444,6 +3456,22 @@ class GeneratorTests(unittest.TestCase):
         names = [it.name for it in early + later]
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(set(names), expected)
+
+    def test_the_lawn_reaches_both_edges_of_a_tile_off_its_8_m_cells(self):
+        # tile 1_0 starts at 500 m, not a multiple of the lawn's 8 m cells: its first 4 m were bare
+        cell = {'terrain': {'rect': [0, 0, 1000, 500], 'nx': 2, 'ny': 2, 'heights': [40] * 4}}
+        xs = set()
+        for i in (0, 1):
+            scene = self.build([cell], i=i, maxTrees=0, maxRocks=0)[1]
+            for it in scene['items'].values():
+                p = it.grassPatch
+                if p:
+                    s = list(p.samples.values())
+                    for k in range(0, len(s), 4):
+                        x = p.x + (int(s[k]) % 16 % 4) * 2 + 1
+                        self.assertTrue(i * 500 < x < i * 500 + 500, (i, x))
+                        xs.add(x)
+        self.assertTrue({495, 497, 499, 501, 503, 505} <= xs)
 
     def test_far_ground_refines_a_sharp_hill_without_changing_its_shared_edge(self):
         n = 41

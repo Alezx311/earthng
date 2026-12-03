@@ -1,0 +1,99 @@
+{
+ "levels": {
+  "iowa_crop": {
+   "level": "iowa_crop",
+   "square": 1.0,
+   "km2": 3.444736,
+   "wavelengths": [
+    2,
+    4,
+    8,
+    16,
+    32,
+    64,
+    128,
+    256
+   ],
+   "classes": [
+    {
+     "group": "grass",
+     "slope": 0,
+     "zone": "open",
+     "m2": 3383614.0,
+     "rms_cm": [
+      0.47,
+      0.96,
+      3.01,
+      6.23,
+      10.71,
+      11.93,
+      18.99,
+      34.17
+     ],
+     "abs_cm": [
+      0.37,
+      0.57,
+      1.42,
+      2.81,
+      5.23,
+      8.26,
+      14.68,
+      27.14
+     ]
+    },
+    {
+     "group": "grass",
+     "slope": 3,
+     "zone": "open",
+     "m2": 60867.0,
+     "rms_cm": [
+      0.56,
+      1.79,
+      7.3,
+      17.72,
+      33.05,
+      26.27,
+      29.33,
+      37.39
+     ],
+     "abs_cm": [
+      0.44,
+      1.29,
+      5.56,
+      14.33,
+      26.73,
+      19.43,
+      23.25,
+      29.93
+     ]
+    }
+   ]
+  }
+ },
+ "groups": [
+  "grass",
+  "forest",
+  "dirt",
+  "rocky",
+  "rock",
+  "sand",
+  "mud",
+  "asphalt",
+  "other"
+ ],
+ "slopes": [
+  0,
+  3,
+  8,
+  15,
+  25,
+  40
+ ],
+ "zones": [
+  "road",
+  "verge",
+  "near",
+  "open"
+ ],
+ "note": "amplitudes of octave bands of real ground (USGS 3DEP 1 m), cm"
+}

@@ -291,3 +291,163 @@ class TurfTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# generator.lua VEG.GRID.codes: a grid's layer byte is the index of its flag here
+CODES = [0, 16, 32, 64, 128, 384, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144]
+
+
+@unittest.skipIf(LuaRuntime is None, 'needs lupa.luajit21')
+class GroundBlockTests(unittest.TestCase):
+    """The block that is the land itself, from the near tiles' grids (turf.lua GROUND v2, 2.12)."""
+
+    def setUp(self):
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.turf = self.lua.execute((LUA / 'turf.lua').read_text(encoding='utf8'))
+        self.turf.readyState = True
+        self.turf.setGround(True)
+        # a small block for the tests: 64 samples, 126 m
+        self.turf.N = 64
+
+    def grid(self, x0, y0, size, z, code=1, relief=0, hole=None):
+        """A tile's grid as generator.lua VEG.groundGrid makes it: every sample at z (m, its relief
+        `relief` units of 2 cm included), layer `code`."""
+        n = size // 2 + 1
+        base, rng = int(z) - 1, 64
+        q = round((z - base) * 65535 / rng)
+        layers = bytearray([code] * (n * n))
+        if hole is not None:
+            layers[hole[1] * n + hole[0]] = 255
+        return self.lua.table_from({'x0': x0, 'y0': y0, 'n': n, 'step': 2, 'size': size, 'base': base, 'range': rng,
+                                    'heights': struct.pack('<%dH' % (n * n), *([q] * (n * n))),
+                                    'layers': bytes(layers), 'relief8': bytes([relief & 255] * (n * n)),
+                                    'codes': self.lua.table_from(CODES), 'hole': 255, 'relief': .02})
+
+    def gather(self, x0=0, y0=0):
+        read = self.lua.eval('''function(turf, x0, y0)
+          local heights, layers, base, range, squares, kept, held = turf.gatherGround(x0, y0)
+          if not heights then return nil end
+          local N, keys = turf.N, {}
+          for key in pairs(held) do keys[#keys + 1] = key end
+          table.sort(keys)
+          return {squares = squares, held = keys, base = base,
+            z = function(cx, cy) local q = heights[cy * N + cx]; return q > 0 and base + q * range / 65535 or nil end,
+            l = function(cx, cy) return layers[cy * N + cx] end}
+        end''')
+        return read(self.turf, x0, y0)
+
+    def test_a_tiles_grid_becomes_the_blocks_samples(self):
+        self.assertTrue(self.turf.takeGround('a', self.grid(40, 40, 40, 100.5, code=1)))
+        out = self.gather()
+        self.assertEqual(list(out.held.values()), ['a'])
+        self.assertEqual(out.squares, 21 * 21)
+        sink = self.turf.SINK
+        # the tile's corner at (40, 40) is the block's sample (20, 20); its layer the flag's (16: lush)
+        self.assertAlmostEqual(out.z(30, 30), 100.5 - sink, delta=.003)
+        self.assertEqual(out.l(30, 30), self.turf.layerOf(16))
+        # the row past an edge with no tile beside it lies SKIRT m under the edge; farther the floor
+        self.assertAlmostEqual(out.z(19, 30), 100.5 - sink - self.turf.SKIRT, delta=.003)
+        self.assertAlmostEqual(out.z(30, 41), 100.5 - sink - self.turf.SKIRT, delta=.003)
+        self.assertIsNone(out.z(17, 30))
+        self.assertLessEqual(out.base, 100 - self.turf.DEEP)
+
+    def test_the_relief_fades_out_only_where_the_ground_beside_is_not_held(self):
+        # two tiles side by side, 20 cm of relief in every sample (10 units of 2 cm)
+        self.turf.takeGround('a', self.grid(40, 40, 40, 100.2, relief=10))
+        self.turf.takeGround('b', self.grid(80, 40, 40, 100.2, relief=10))
+        out = self.gather()
+        self.assertEqual(list(out.held.values()), ['a', 'b'])
+        sink, row = self.turf.SINK, 30     # the tiles' middle row: 20 m from their south and north edges
+        # the outer edges meet the lattice land: no relief there, all of it FADE m in
+        self.assertAlmostEqual(out.z(20, row), 100 - sink, delta=.003)
+        self.assertAlmostEqual(out.z(60, row), 100 - sink, delta=.003)
+        self.assertAlmostEqual(out.z(26, row), 100.2 - sink, delta=.003)
+        self.assertAlmostEqual(out.z(23, row), 100.1 - sink, delta=.003)
+        # where the two meet, both are held: the relief stays
+        self.assertAlmostEqual(out.z(40, row), 100.2 - sink, delta=.003)
+        # the south edge is open for both: faded there too
+        self.assertAlmostEqual(out.z(40, 20), 100 - sink, delta=.003)
+
+    def test_a_tunnel_mouth_is_no_ground(self):
+        self.turf.takeGround('a', self.grid(40, 40, 40, 100.0, hole=(10, 10)))
+        out = self.gather()
+        self.assertIsNone(out.z(30, 30))
+        self.assertIsNotNone(out.z(31, 30))
+
+    def test_a_tile_not_wholly_in_the_block_is_left(self):
+        self.turf.takeGround('a', self.grid(100, 40, 40, 100.0))     # reaches 140 m, the block 126
+        self.assertIsNone(self.gather())
+        self.turf.takeGround('b', self.grid(40, 40, 40, 100.0))
+        self.assertEqual(list(self.gather().held.values()), ['b'])
+
+    def test_grids_come_and_go_and_only_the_land_block_takes_them(self):
+        good = self.grid(40, 40, 40, 100.0)
+        self.assertFalse(self.turf.takeGround('a', self.lua.table_from({'step': 2})))
+        coarse = self.grid(40, 40, 40, 100.0)
+        coarse.step = 4
+        self.assertFalse(self.turf.takeGround('a', coarse))
+        self.assertTrue(self.turf.takeGround('a', good))
+        self.assertEqual(self.turf.groundCount(), 1)
+        # nothing is held before the block is in the game
+        self.assertFalse(self.turf.holds('a'))
+        rev = self.turf.heldRevision
+        self.turf.removeGround('a')
+        self.assertEqual(self.turf.groundCount(), 0)
+        self.assertGreater(self.turf.heldRevision, rev)
+        self.assertIsNone(self.gather())
+        self.turf.setGround(False)
+        self.assertFalse(self.turf.takeGround('a', good))
+
+
+class LandFamilyTests(unittest.TestCase):
+    """The drawn family of the layers (turf_art.LAND, turf.lua M.landReady): the block that is the
+    land itself is written in its names, the hidden block in the flat ones."""
+
+    STOCK = {'materials': {source: {'internalName': source, 'class': 'TerrainMaterial', 'groundmodelName': 'X',
+                                    'baseColorDetailTex': f'/assets/{source}_b.png', 'baseColorBaseTex': '/stock/base.png',
+                                    'detailDistances': [0, 0, 25, 50], 'annotation': 'NATURE'}
+                           for source, _ in turf_art.LAND.values()},
+             'set': {'detailTexSize': [1024, 1024], 'macroTexSize': [2048, 2048]}}
+
+    def test_every_layer_has_a_drawn_twin_with_the_stock_maps_and_its_own_base(self):
+        self.assertEqual(set(turf_art.LAND), {name[len('e2rTurf'):] for name, _ in turf_art.LAYERS})
+        files = turf_art.level_files('e2r_world', self.STOCK)
+        defs = json.loads(files['levels/e2r_world/art/terrains/main.materials.json'])
+        for name, ground in turf_art.LAYERS:
+            flat, drawn = defs[name], defs[turf_art.land_name(name)]
+            self.assertEqual(drawn['groundmodelName'], ground)
+            self.assertEqual(drawn['internalName'], turf_art.land_name(name))
+            self.assertTrue(drawn['baseColorDetailTex'].startswith('/assets/'))
+            self.assertIn(drawn['baseColorBaseTex'].lstrip('/'), files)
+            self.assertNotIn('annotation', drawn)
+            # the hidden block's family is as it was: flat maps of the planet's own
+            self.assertTrue(flat['baseColorDetailTex'].startswith('/levels/e2r_world/'))
+        self.assertEqual(defs[turf_art.LAND_SET]['detailTexSize'], [1024, 1024])
+        self.assertEqual(defs[turf_art.LAND_SET]['macroTexSize'], [2048, 2048])
+        self.assertEqual(defs[turf_art.TEXTURE_SET]['detailTexSize'], [turf_art.SIZE, turf_art.SIZE])
+        # without the game the planet is the old one
+        plain = json.loads(turf_art.level_files('e2r_world')['levels/e2r_world/art/terrains/main.materials.json'])
+        self.assertFalse([k for k in plain if k.startswith('e2rLand')])
+
+    @unittest.skipUnless(LuaRuntime, 'lupa is not installed')
+    def test_the_land_is_written_in_the_drawn_names_and_the_hidden_block_in_the_flat_ones(self):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        turf = lua.execute((LUA / 'turf.lua').read_text(encoding='utf8'))
+        self.assertEqual(turf.layerName('e2rTurfGrass'), 'e2rTurfGrass')
+        self.assertEqual(turf.textureSet(), 'e2rTurfTextureSet')
+        turf.landState = True
+        self.assertEqual(turf.layerName('e2rTurfGrass'), 'e2rTurfGrass')     # the land is not on
+        turf.setGround(True, lua.table_from({'physics': True, 'detail': True}))
+        self.assertEqual(turf.layerName('e2rTurfGrass'), 'e2rLandGrass')
+        self.assertEqual(turf.layerName('e2rTurfRocky'), 'e2rLandRocky')
+        self.assertEqual(turf.textureSet(), 'e2rLandTextureSet')
+        self.assertFalse(turf.PHYSICS_FREE)
+        self.assertEqual((turf.layerOf(8192), turf.layerOf(262144), turf.layerOf(1024)), (8, 13, 6))
+        turf.setGround(False)
+        self.assertEqual(turf.layerName('e2rTurfGrass'), 'e2rTurfGrass')
+        self.assertEqual(turf.textureSet(), 'e2rTurfTextureSet')
+        self.assertTrue(turf.PHYSICS_FREE)
+        # a planet without the drawn family: the land keeps the flat names (and is not offered)
+        turf.landState = None
+        turf.setGround(True, lua.table_from({'physics': True}))
+        self.assertEqual(turf.layerName('e2rTurfGrass'), 'e2rTurfGrass')

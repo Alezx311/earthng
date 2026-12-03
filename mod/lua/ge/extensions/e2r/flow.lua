@@ -16,6 +16,12 @@
 --   - The player's car (and the game's AI cars) are obstacles on the lane they are on.
 --   - Cars keep to the graph round the focus: a car whose link has gone, that left the graph or
 --     drove out of KEEP_R is taken away, and a new one starts at least HIDE_R from the focus.
+--   - A car turns round only at a real dead end (F.dead: the nodes the tiles know have one road,
+--     generator nav.dead); a road that runs on out of the loaded graph takes its cars away at its
+--     end instead (1.12: they turned round there and came back on the wrong lane of the eye).
+--   - Through a junction a car follows an arc from ARC m before the node to ARC m past it, not
+--     the corner of the two lane lines (M.carPose).
+--   F.stats counts what the probe asks (spawned, removed, edge, uturn, hairpin, gaveUp).
 -- Pure Lua apart from M.view (the scene side), so earthng/test_flow.py runs it in lupa.
 local M = {}
 
@@ -38,6 +44,8 @@ local LIGHT_NODE_R = 14     -- m: a light this near a junction is its light
 local LIGHT_APPROACH = 45   -- m: a light on the last of a road into a junction is that junction's
 local LIGHT_SIDE = 12       -- m off the road's line a light of it may stand
 local CLUSTER = 40          -- m: lit junctions this near each other are one crossing
+local ARC = 9               -- m before and past a junction a car's line is an arc
+local ARC_TURN = 2.6        -- rad: a turn sharper than this (a turn round) keeps the lane lines
 
 M.LEN = LEN
 -- the shapes' paints (earthng/flow_art.py PAINTS) and their shares among the cars
@@ -49,15 +57,8 @@ M.BODY_SHARE = {40, 30, 22, 8}
 -- their sRGB, for the real cars that take a flow car's place (handoff.lua)
 M.PAINT_RGB = {{.86, .86, .84}, {.05, .05, .06}, {.62, .63, .65}, {.33, .34, .36}, {.10, .17, .35}, {.55, .07, .06},
   {.70, .64, .52}, {.12, .24, .16}}
--- countries (pack ids) that drive on the left
-local LEFT = {'^uk$', '^uk%-', '^united%-kingdom', 'ireland', 'zanzibar', 'tanzania', 'kenya', 'uganda',
-  'south%-africa', 'malta', 'cyprus', 'japan', 'australia', 'new%-zealand', 'india', 'thailand', 'indonesia',
-  'malaysia', 'singapore', 'hong%-kong', 'sri%-lanka', 'bangladesh', 'pakistan', 'jamaica'}
-function M.leftHand(country)
-  country = tostring(country or ''):lower()
-  for _, pattern in ipairs(LEFT) do if country:find(pattern) then return true end end
-  return false
-end
+-- Which side the cars keep to is the caller's word (M.new{leftHand = ...}): world.lua asks the
+-- generator's ROADS.keepsLeft, the one list the navgraph and the signs are built by.
 
 -- the colour of an approach of axis 0/1 at a crossing with this offset (s), now
 function M.colour(offset, axis, now)
@@ -89,7 +90,9 @@ function M.new(opts)
     -- busy: the links that hold a car, the only ones a step walks (a city's graph is thousands of
     -- links for a hundred cars); asking: the junctions with a car waiting for its turn
     busy = {}, asking = {},
-    grid = {}, gridCell = 30, stats = {spawned = 0, removed = 0, gaveUp = 0}}
+    grid = {}, gridCell = 30, stats = {spawned = 0, removed = 0, gaveUp = 0, edge = 0, uturn = 0, hairpin = 0},
+    -- dead[node id]: a real dead end (nil: every lone end is one, as before 1.12)
+    dead = opts.dead}
 end
 
 -- a car came onto link / left it: F.busy lists the links with cars
@@ -242,10 +245,21 @@ local function pickNext(F, link)
     end
   end
   -- Keep sharp hairpins and unusual one-way layouts connected when they are the only way out.
-  if #options == 0 and #reverse > 0 then options, total = reverse, reverseTotal end
+  if #options == 0 and #reverse > 0 then
+    options, total = reverse, reverseTotal
+    F.stats.hairpin = F.stats.hairpin + 1
+  end
   if #options == 0 then
-    -- a dead end turns round on its own road; the end of the graph has no way on
-    for _, out in ipairs(n.out) do if out.sid == link.sid and n.segs == 1 and #n.inn == 1 then return out end end
+    -- a dead end turns round on its own road; the end of the graph has no way on (the car is
+    -- taken away at its end: cross)
+    if n.segs == 1 and #n.inn == 1 and (not F.dead or F.dead[n.id]) then
+      for _, out in ipairs(n.out) do
+        if out.sid == link.sid then
+          F.stats.uturn = F.stats.uturn + 1
+          return out
+        end
+      end
+    end
     return
   end
   local r = F.random() * total
@@ -535,6 +549,49 @@ function M.pose(F, link, s, lane, hint)
   local r = laneOffset(F, link, lane)
   return pts[j] + dx * f + uy * r, pts[j + 1] + dy * f - ux * r, pts[j + 2] + dz * f,
     math.atan2(dy, dx), h > 0 and math.atan2(dz, h) or 0, k
+end
+
+-- A car's position, heading and pitch, on an arc through a junction: from ARC m before the end of
+-- its link to ARC m into the next (a quadratic curve between the two lane lines, its middle point
+-- halfway between where they end and begin), else on its lane line (M.pose). The arc is the same
+-- either side of the node: its length R is the shorter of ARC and half of each link.
+local function arcPose(F, a, aLane, b, bLane, u, R)
+  local x0, y0, z0, _, pitch = M.pose(F, a, a.len - R, aLane)
+  local x2, y2, z2 = M.pose(F, b, R, bLane)
+  local xa, ya = M.pose(F, a, a.len, aLane)
+  local xb, yb = M.pose(F, b, 0, bLane)
+  local x1, y1 = (xa + xb) / 2, (ya + yb) / 2
+  local t = math.max(0, math.min(1, u / (2 * R)))
+  local m = 1 - t
+  local x = m * m * x0 + 2 * m * t * x1 + t * t * x2
+  local y = m * m * y0 + 2 * m * t * y1 + t * t * y2
+  local dx, dy = 2 * m * (x1 - x0) + 2 * t * (x2 - x1), 2 * m * (y1 - y0) + 2 * t * (y2 - y1)
+  return x, y, z0 + (z2 - z0) * t, math.atan2(dy, dx), pitch
+end
+local function arcLength(a, b)
+  return math.min(ARC, a.len / 2, b.len / 2)
+end
+M.ARC = ARC
+
+function M.carPose(F, car, hint)
+  local link, s = car.link, car.s
+  local next = car.next
+  if next and link.len - s < ARC then
+    local R = arcLength(link, next)
+    if link.len - s < R and (car.turn or turn(link, next)) < ARC_TURN then
+      local x, y, z, yaw, pitch = arcPose(F, link, car.lane, next, car.nextLane or 1, s - (link.len - R), R)
+      return x, y, z, yaw, pitch, hint
+    end
+  end
+  local from = car.from
+  if from and s < ARC and F.links[from.id] == from then
+    local R = arcLength(from, link)
+    if s < R and turn(from, link) < ARC_TURN then
+      local x, y, z, yaw, pitch = arcPose(F, from, car.fromLane or 1, link, car.lane, R + s, R)
+      return x, y, z, yaw, pitch, hint
+    end
+  end
+  return M.pose(F, link, s, car.lane, hint)
 end
 
 local function insertCar(list, car)
@@ -929,7 +986,7 @@ end
 local function cross(F, car)
   while car.s >= car.link.len and not car.dead do
     local link, next = car.link, car.next
-    if not next then removeCar(F, car); return end
+    if not next then removeCar(F, car, 'edge'); return end
     -- two links into one lane: the one that would land on another car waits at its end
     local first = next.cars[car.nextLane][1]
     if first and first.s - (car.s - link.len) < LEN then
@@ -939,6 +996,7 @@ local function cross(F, car)
     local list = link.cars[car.lane]
     for i = #list, 1, -1 do if list[i] == car then table.remove(list, i); carOut(F, link); break end end
     car.s = car.s - link.len
+    car.from, car.fromLane = link, car.lane
     car.link, car.lane, car.granted, car.hint, car.turn = next, car.nextLane, nil, nil, nil
     insertCar(next.cars[car.lane], car)
     carIn(F, next)
@@ -1126,7 +1184,7 @@ local function batchView(F, V, shapes, batches)
   -- a car's copy; none yet while its model's batch is not made (shapebatch.lua: one a frame, and
   -- after its primer), M.draw then asks again
   V.place = function(car, close)
-    local x, y, z, yaw, pitch = M.pose(F, car.link, car.s, car.lane)
+    local x, y, z, yaw, pitch = M.carPose(F, car)
     local models = kinds[car.body or 1] or kinds[1]
     -- its model by its number, unless it came back from the hand-off as the model it left as
     if not (car.variant and models[car.variant]) then car.variant = (car.id - 1) % #models + 1 end
@@ -1178,7 +1236,7 @@ function M.view(F, shapes, group, batches)
     obj:setField('decalType', 0, 'None')
     obj.useInstanceRenderData = true
     obj.canSave = false
-    local x, y, z, yaw, pitch = M.pose(F, car.link, car.s, car.lane)
+    local x, y, z, yaw, pitch = M.carPose(F, car)
     local qx, qy, qz, qw = M.quat(yaw, pitch)
     obj:setPosRot(x, y, z, qx, qy, qz, qw)
     car.drawnYaw, car.drawnPitch, car.drawnX, car.drawnY = yaw, pitch, x, y
@@ -1234,7 +1292,7 @@ function M.draw(F, V, fx, fy, ground)
       end
       -- (a car that stood before the focus came near is put on the ground once)
       if (went and (near or (id + V.frame) % FAR_EVERY == 0)) or (onGround and not car.gs) then
-        local x, y, z, yaw, pitch, hint = M.pose(F, car.link, car.s, car.lane, car.hint)
+        local x, y, z, yaw, pitch, hint = M.carPose(F, car, car.hint)
         car.hint = hint
         if onGround then
           if not car.gs or car.gl ~= car.link or math.abs(car.s - car.gs) > GROUND_EVERY then

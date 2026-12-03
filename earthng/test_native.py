@@ -133,6 +133,10 @@ class NativeTests(unittest.TestCase):
             local nav={segments={{'segment'}}}
             -- the road goes out before the scene, as generator.lua does
             if options.roadReady then options.roadReady(road, nav) end
+            -- and the land's grid right after it (nil without the engine's block)
+            if options.roadReady and options.groundReady then
+              options.groundReady(options.groundBlock and {n=251, key=i..'_'..j} or nil)
+            end
             for n=1,5 do options.pause() end
             local far=options.far and {items=fakeFarTriangles>0 and {{triangles=fakeFarTriangles,meshes={}}} or {},mats={}} or nil
             -- and the scene before its grass

@@ -40,8 +40,11 @@ LUA = ROOT / 'mod/lua/ge/extensions/e2r'
 RES = .25          # m per raster pixel
 EDGE = .3          # footprint inset: rounding at the very edge is not a defect
 STEP = .05         # m: a jump inside the asphalt between neighbouring pixels
+# the lane sheets (fast_style.LANES: a carriageway with tune.lanes on, the game's default) and setts are carriageway
+# too: without them a deck drawn in lanes read as a hole in road_audit and the deck checks
 CARRIAGEWAY = {'e2rf_road', 'e2rf_road_major', 'e2rf_road_worn', 'e2rf_road_gravel',
-               'e2rf_road_dirt', 'e2rf_road_broken', 'e2rf_road_track'}
+               'e2rf_road_dirt', 'e2rf_road_broken', 'e2rf_road_track', 'e2rf_road_sett',
+               'e2rf_road_lane', 'e2rf_road_major_lane', 'e2rf_road_worn_lane'}
 WALK = {'e2rf_sidewalk', 'e2rf_curb'}
 GROUND = {'e2rf_ground'} | {'e2rf_' + k for k in nature.NATURAL}
 # ground cover from the scene layer: it lies on the ground and shows through the asphalt as well

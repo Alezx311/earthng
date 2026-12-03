@@ -288,6 +288,21 @@ def _batches(items, size):
         yield batch
 
 
+def wikidata(directory, index, emit=print):
+    """The points' Wikidata facts (wikidata_facts.py) added to poi_tags.tsv; index['wikidata'] says
+    how many got them. Without an answer from Wikidata the key stays out and the next build asks
+    again. EARTHNG_WIKIDATA=0 leaves them out."""
+    if os.environ.get('EARTHNG_WIKIDATA', '1') == '0':
+        return index
+    import wikidata_facts
+    got = wikidata_facts.enrich(directory, emit=emit)
+    if got is not None:
+        index['wikidata'] = got
+        if got:
+            index['wikidataLicense'] = 'CC0-1.0'
+    return index
+
+
 def build(pbf, out, emit=print):
     pbf, out = Path(pbf), Path(out)
     stamp = [GENERATION, pbf.name, pbf.stat().st_size, pbf.stat().st_mtime_ns]
@@ -296,6 +311,9 @@ def build(pbf, out, emit=print):
         index = json.loads(marker.read_text(encoding='utf8'))
         if 'raster' not in index:
             encode(marker, raster_overviews(out, index))
+        if 'wikidata' not in index:
+            # a map built before its facts, or offline: they are added in place
+            encode(marker, wikidata(out, index, emit))
         return out
     # A source change must use a new output directory; never leave mixed generations.
     if out.exists():
@@ -351,6 +369,7 @@ def build(pbf, out, emit=print):
         index = {'version': VERSION, 'sourceStamp': stamp, 'source': 'OpenStreetMap contributors',
                  'license': 'ODbL-1.0', 'places': len(places), 'pois': len(pois), 'poiTags': len(pois),
                  'roads': road_count, 'tiles': tiles}
+        wikidata(root, index, emit)
         encode(root / 'index.json', raster_overviews(root, index))
         root.replace(out)
     emit(f'Map: {len(places)} settlements, {len(pois)} points, {road_count} roads, {len(tiles)} overview tiles')

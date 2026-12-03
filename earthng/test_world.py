@@ -115,6 +115,9 @@ def main():
     p.add_argument('--display', default='Window', choices=('Window', 'Borderless', 'Fullscreen'))
     p.add_argument('--manual', action='store_true', help='land, then hand the car to the player; runs until the game is closed')
     p.add_argument('--probe', action='store_true', help='add the e2rprobe mod (earthng/probe.py runs Lua in the game)')
+    p.add_argument('--dev', action='store_true',
+                   help="the developer's loop (earthng/dev/dev.py): --out is a profile that stays, the repository's "
+                        'mod/lua and mod/ui go in as an unpacked mod over the planet, with --manual and --probe')
     p.add_argument('--mcp', action='store_true', help="the game's own MCP server (-enablemcp, http://127.0.0.1:29292/mcp)")
     p.add_argument('--sound', action='store_true', help='keep the master volume (manual play; tests run muted)')
     p.add_argument('--seed-editor-objects', type=Path,
@@ -158,6 +161,10 @@ def main():
                    help="the test profile's language, the game's UI and EarthNG's (English: the user's rule of 30.11.2026)")
     p.add_argument('--turf-warm', action='store_true',
                    help="make the grass's terrain block before the landing (turf.lua M.warm): its textures are built then")
+    p.add_argument('--ground-physics', action='store_true',
+                   help="with --ground-block: the block is the ground the wheels stand on, the lattice's proxy a net under it")
+    p.add_argument('--terrain-detail', action='store_true',
+                   help="with --ground-block: the ground's fine relief on the block's squares (terrain.lua, terrainlab)")
     p.add_argument('--ground-block', action='store_true',
                    help="the land on the engine's terrain block (turf.lua M.GROUND, the prototype of 29.11); use with --near-m 250")
     p.add_argument('--no-pool', action='store_true', help='no tile workers: every tile is built on the game thread, as before (A/B)')
@@ -202,22 +209,46 @@ def main():
     out = a.out.resolve()
     if a.knock:
         a.probe = True   # the row test runs through the probe
-    if out.exists():
+    if a.dev:
+        a.manual = a.probe = True
+    if out.exists() and not a.dev:
         raise SystemExit(f'{out} exists')
     user = out / 'user'
     profile = user / 'current'
-    (profile / 'mods').mkdir(parents=True)
-    shutil.copy2(a.planet or build_mod.build(out / 'mod'), profile / 'mods' / build_mod.ZIP)
+    (profile / 'mods').mkdir(parents=True, exist_ok=a.dev)
+    planet, installed = a.planet or build_mod.build(out / 'mod'), profile / 'mods' / build_mod.ZIP
+    # (a profile that stays keeps its planet while it is the same file: half a gigabyte a start)
+    same = installed.exists() and (installed.stat().st_size, installed.stat().st_mtime_ns) == (
+        Path(planet).stat().st_size, Path(planet).stat().st_mtime_ns)
+    if not same:
+        build_mod.install(planet, installed)
     if a.probe:
         # the development probe (earthng/probe.py): Lua commands into the running game
-        shutil.copytree(HERE / 'probe', profile / 'mods' / 'unpacked' / 'e2rprobe')
+        shutil.copytree(HERE / 'probe', profile / 'mods' / 'unpacked' / 'e2rprobe', dirs_exist_ok=a.dev)
+    if a.dev:
+        # the repository's Lua and UI over the planet's, and the developer's extension (mirror.py)
+        sys.path.insert(0, str(HERE / 'dev'))
+        import mirror
+        mirror.sync(user)
+        # what the start before this one left: its result reads as a landing, its commands would run
+        for stale in ('e2r-world-result.json', 'e2r_probe/cmd.txt', 'e2r_probe/out.txt'):
+            (profile / stale).unlink(missing_ok=True)
     for extra in a.mod:
+        placed = profile / 'mods' / extra.name
+        if a.dev and placed.exists():
+            # the session's pack stays while it is the same file; a pack built again since takes
+            # its place (1.12: a rebuilt proving ground was not seen in the game, the session kept
+            # the one it had started with)
+            was, now = placed.stat(), extra.stat()
+            if (was.st_size, was.st_mtime_ns) == (now.st_size, now.st_mtime_ns):
+                continue
+            placed.unlink()
         try:
             # big country packs: a hard link on the same drive, not gigabytes of copies
             os.link(extra, profile / 'mods' / extra.name)
         except OSError:
             shutil.copy2(extra, profile / 'mods' / extra.name)
-    (profile / 'settings').mkdir()
+    (profile / 'settings').mkdir(exist_ok=a.dev)
     # A second isolated test run can replay the first run's saved objects.  The
     # game's first-start cleanup may remove unknown settings, so restore a
     # missing seed until landing, just like e2r-world-test.json below.
@@ -235,17 +266,28 @@ def main():
 
     ensure_editor_seed()
     width, height = (int(v) for v in a.resolution.lower().split('x'))
-    (profile / 'settings/settings.json').write_text(json.dumps({
+    # (a profile that stays keeps the game's settings as they were left)
+    fresh_settings = not (a.dev and (profile / 'settings/settings.json').exists())
+    game_settings = {
         'GraphicDisplayResolutions': f'{width} {height}', 'GraphicDisplayModes': a.display,
         'GraphicFullscreen': a.display == 'Fullscreen', 'GraphicOverallQuality': a.graphics,
         **({} if a.sound else {'AudioMasterVol': 0}), 'fpsLimitBackgroundEnabled': False, 'onlineFeatures': 'disable', 'telemetry': 'disable', 'PostFXMotionBlurEnabled': False,
         # the first-run "Input Changes" page pauses the simulation (fast-game-02 never moved under it)
         'showedInputLayoutPopupV37': True,
         # the game's own UI: a new profile takes the OS language otherwise (ru-RU on this machine)
-        'userLanguage': GAME_LANG[a.lang]}), encoding='utf8')
+        'userLanguage': GAME_LANG[a.lang]}
+    if fresh_settings:
+        (profile / 'settings/settings.json').write_text(json.dumps(game_settings), encoding='utf8')
     # EarthNG's UI language, whatever the planet was built with (world.lua loadLang)
-    (profile / 'settings/earthng.json').write_text(json.dumps({'lang': a.lang}), encoding='utf8')
-    if a.renderer:
+    earthng_settings = {}
+    if a.dev and (profile / 'settings/earthng.json').exists():
+        try:
+            earthng_settings = json.loads((profile / 'settings/earthng.json').read_text(encoding='utf8'))
+        except ValueError:
+            earthng_settings = {}
+    earthng_settings['lang'] = a.lang
+    (profile / 'settings/earthng.json').write_text(json.dumps(earthng_settings), encoding='utf8')
+    if a.renderer and fresh_settings:
         (profile / 'settings/game-settings.json').write_text(json.dumps({'$pref': {'Video': {'displayDevice': a.renderer}}}),
                                                             encoding='utf8')
     test = {'lat': a.lat, 'lon': a.lon, 'driveSeconds': a.drive_seconds, 'skipMap': True, 'minDistance': a.min_distance}
@@ -363,6 +405,10 @@ def main():
         test['dynamic'] = False
     if a.ground_block:
         test['groundBlock'] = True
+    if a.ground_physics:
+        test['groundBlock'] = test['groundPhysics'] = True
+    if a.terrain_detail:
+        test['groundBlock'] = test['terrainDetail'] = True
     if a.turf_warm:
         test['turfWarm'] = True
     if a.no_park:
@@ -396,9 +442,10 @@ def main():
     if a.manual:
         test['manual'] = True
         a.timeout = 10**9
-    if a.stream_cache:
+    if a.stream_cache and not (a.dev and (profile / 'e2r_stream').exists()):
         shutil.copytree(a.stream_cache, profile / 'e2r_stream')
-    if a.shader_cache:
+    if a.shader_cache and not (a.dev and (profile / 'temp' / 'shaders').exists()):
+        # (a profile that stays has its own shaders from its first start on)
         shutil.copytree(a.shader_cache, profile / 'temp' / 'shaders', dirs_exist_ok=True)
     if a.forest_kinds:
         # (and the tile shapes' materials it has met, mats: world.lua matWarmShape)

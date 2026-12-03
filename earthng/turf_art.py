@@ -10,7 +10,10 @@ cost about a second at every material update (BeamNG.Earth's finding, terrain.lu
 """
 import io
 import json
+import os
 import uuid
+import zipfile
+from pathlib import Path
 
 from PIL import Image
 
@@ -23,8 +26,35 @@ LAYERS = (('e2rTurfNone', 'DIRT'), ('e2rTurfGrass', 'GRASS'), ('e2rTurfLush', 'G
           # a wood's floor under broadleaves and under conifers (generator.lua lawnCarpet)
           ('e2rTurfForest', 'DIRT'), ('e2rTurfPine', 'DIRT'),
           # the roadside: the squares within 3 m of a road (generator.lua VEG.verge)
-          ('e2rTurfVerge', 'GRASS'))
+          ('e2rTurfVerge', 'GRASS'),
+          # bare slopes of the block that is the land itself (generator.lua VEG.fine)
+          ('e2rTurfRock', 'ROCK'), ('e2rTurfRocky', 'ROCKYDIRT'),
+          # and its other bare grounds: sand, mud, scree, the worn patches of a meadow
+          ('e2rTurfSand', 'SAND'), ('e2rTurfMud', 'MUD'), ('e2rTurfScree', 'GRAVEL'), ('e2rTurfWorn', 'DIRT'))
 MAPS = {'b': (96, 104, 70), 'nm': (128, 128, 255), 'r': (236, 236, 236), 'ao': (255, 255, 255), 'h': (128, 128, 128)}
+# The block as the drawn land (turf.lua M.GROUND, the player's 'groundBlock' option): a second
+# family of the same layers, e2rLand<...>, that can be looked at, with a texture set of its own.
+# Each borrows the detail and macro maps of a stock East Coast USA terrain material by path (the
+# game's own files in the player's install: nothing of them is in the planet) and has a flat base
+# colour of its own. A second family, not the first one made real: the engine cooks a block's real
+# maps into the profile's cache at the block's first file (8 s with these), and the hidden block of
+# the grass is every player's; the land's is theirs who switch it on.
+# The colours are a temperate meadow's and wood's seen from above: grass three ways, two wood
+# floors, and the bare grounds apart in hue as well as in value.
+LAND_SET = 'e2rLandTextureSet'
+LAND_LEVEL = 'east_coast_usa'
+LAND = {
+    'None': ('Dirt', (104, 90, 70)), 'Grass': ('Grass', (82, 96, 54)), 'Lush': ('Grass2', (66, 92, 46)),
+    'Dry': ('dirt_grass', (114, 112, 70)), 'Crop': ('dirt_grass', (148, 132, 84)),
+    'Forest': ('forest_floor', (76, 66, 48)), 'Pine': ('forest_floor', (90, 72, 50)), 'Verge': ('Grass', (92, 98, 60)),
+    'Rock': ('ROCK', (120, 118, 114)), 'Rocky': ('RockyDirt', (112, 100, 84)), 'Sand': ('Dirt', (192, 174, 134)),
+    'Mud': ('Mud', (78, 66, 52)), 'Scree': ('rocks_large', (128, 124, 116)), 'Worn': ('dirt_grass', (118, 104, 74)),
+}
+GAME_CANDIDATES = (
+    r'C:\Program Files (x86)\Steam\steamapps\common\BeamNG.drive',
+    r'D:\SteamLibrary\steamapps\common\BeamNG.drive',
+    r'E:\SteamLibrary\steamapps\common\BeamNG.drive',
+)
 _SLOTS = (('baseColor', 'b'), ('normal', 'nm'), ('roughness', 'r'), ('ao', 'ao'), ('height', 'h'))
 
 
@@ -53,13 +83,72 @@ def material(root, name, ground):
     return m
 
 
-def level_files(level):
-    """{path in the planet ZIP: bytes or text} of the turf's terrain assets for a level."""
+def land_name(name):
+    """The drawn family's name of a layer: e2rTurfGrass -> e2rLandGrass."""
+    return 'e2rLand' + name[len('e2rTurf'):]
+
+
+def find_game(given=None):
+    """The installed game's folder, or None: --game, BEAMNG_GAME, the usual Steam places."""
+    for candidate in (given, os.environ.get('BEAMNG_GAME'), *GAME_CANDIDATES):
+        if candidate and (Path(candidate) / 'content' / 'levels' / f'{LAND_LEVEL}.zip').is_file():
+            return Path(candidate)
+    return None
+
+
+def stock_materials(game=None):
+    """{'materials': {internalName: definition}, 'set': the level's texture set} of the stock level the
+    land's layers borrow from, read from the installed game; None without the game."""
+    game = find_game(game)
+    if not game:
+        return None
+    with zipfile.ZipFile(game / 'content' / 'levels' / f'{LAND_LEVEL}.zip') as archive:
+        defs = json.loads(archive.read(f'levels/{LAND_LEVEL}/art/terrains/main.materials.json'))
+    materials = {v.get('internalName'): v for v in defs.values() if isinstance(v, dict) and v.get('class') == 'TerrainMaterial'}
+    sets = [v for v in defs.values() if isinstance(v, dict) and v.get('class') == 'TerrainMaterialTextureSet']
+    if not sets or any(source not in materials for source, _ in LAND.values()):
+        return None
+    return {'materials': materials, 'set': sets[0]}
+
+
+def land_files(root, stock):
+    """(definitions, {path: bytes}) of the drawn family for a level, from stock_materials()."""
+    defs, files = {}, {}
+    for name, ground in LAYERS:
+        suffix = name[len('e2rTurf'):]
+        source, colour = LAND[suffix]
+        src = stock['materials'][source]
+        own = land_name(name)
+        m = {'name': own, 'internalName': own, 'class': 'TerrainMaterial', 'persistentId': _id(own), 'groundmodelName': ground}
+        for key, value in src.items():
+            # the base maps span the whole block: flat ones of our own
+            if key in m or key == 'annotation' or 'Base' in key:
+                continue
+            m[key] = value
+        base = f'{root}/art/terrains/land_b_{suffix.lower()}.png'
+        files[base] = _png(colour)
+        m['baseColorBaseTex'], m['baseColorBaseTexSize'] = '/' + base, SIZE
+        for slot, short in _SLOTS[1:]:
+            m[f'{slot}BaseTex'], m[f'{slot}BaseTexSize'] = f'/{root}/art/terrains/turf_{short}.png', SIZE
+        defs[own] = m
+    detail, macro = stock['set'].get('detailTexSize') or [1024, 1024], stock['set'].get('macroTexSize') or [1024, 1024]
+    defs[LAND_SET] = {'name': LAND_SET, 'class': 'TerrainMaterialTextureSet', 'persistentId': _id(LAND_SET),
+                      'baseTexSize': [SIZE, SIZE], 'detailTexSize': list(detail), 'macroTexSize': list(macro)}
+    return defs, files
+
+
+def level_files(level, stock=None):
+    """{path in the planet ZIP: bytes or text} of the turf's terrain assets for a level. stock
+    (stock_materials()): with it the planet also has the drawn family of the layers (LAND)."""
     root = f'levels/{level}'
     defs = {name: material(root, name, ground) for name, ground in LAYERS}
     defs[TEXTURE_SET] = {'name': TEXTURE_SET, 'class': 'TerrainMaterialTextureSet', 'persistentId': _id(TEXTURE_SET),
                          'baseTexSize': [SIZE, SIZE], 'detailTexSize': [SIZE, SIZE], 'macroTexSize': [SIZE, SIZE]}
-    files = {f'{root}/art/terrains/main.materials.json': json.dumps(defs, indent=1)}
+    files = {}
+    if stock:
+        land, files = land_files(root, stock)
+        defs.update(land)
+    files[f'{root}/art/terrains/main.materials.json'] = json.dumps(defs, indent=1)
     for suffix, rgb in MAPS.items():
         files[f'{root}/art/terrains/turf_{suffix}.png'] = _png(rgb)
     return files

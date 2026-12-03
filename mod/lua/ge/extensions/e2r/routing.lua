@@ -143,6 +143,8 @@ function M.graph(regions, pause)
   g.first, g.to, g.cost, g.len = first, ffi.new('int32_t[?]', arcs), ffi.new('float[?]', arcs), ffi.new('float[?]', arcs)
   g.region, g.edge, g.back = ffi.new('uint16_t[?]', arcs), ffi.new('int32_t[?]', arcs), ffi.new('uint8_t[?]', arcs)
   g.from = ffi.new('int32_t[?]', arcs)
+  -- an arc's road class, 1..8 (CLASSES): what a search may be asked to keep away from
+  g.cls, g.mult = ffi.new('uint8_t[?]', arcs), ffi.new('float[?]', #CLASSES + 1)
   local used = ffi.new('int32_t[?]', n + 1)
   local function add(from, to, ri, k, back, r)
     local length = r.len[k]
@@ -154,7 +156,7 @@ function M.graph(regions, pause)
     local cls = bit.band(r.flags[k], 7) + 1
     local speed = r.speed[k] > 0 and r.speed[k] or SPEED[cls]
     g.to[q], g.from[q], g.len[q], g.cost[q] = to, from, length, length / (speed / 3.6)
-    g.region[q], g.edge[q], g.back[q] = ri, k, back and 1 or 0
+    g.region[q], g.edge[q], g.back[q], g.cls[q] = ri, k, back and 1 or 0, cls
   end
   for ri, r in ipairs(regions) do
     local map = canon[ri]
@@ -188,11 +190,22 @@ end
 
 -- --- search -------------------------------------------------------------------------------------
 -- A* on travel time. pause() is the caller's coroutine budget (native.lua active.pause).
-function M.search(g, from, to, pause)
+-- avoid: {motorway = true} counts a second on a motorway (and its slip roads) as AVOID seconds:
+-- the route keeps off it wherever another way is at most AVOID times longer, and still takes it
+-- where there is no other. The time returned is then the weighted one (M.route gives the real).
+M.AVOID = 12
+function M.search(g, from, to, pause, avoid)
   pause = pause or noPause
   g.search = g.search + 1
   local stamp, search, dist, via, done = g.stamp, g.search, g.dist, g.via, g.done
   local first, used, target, cost = g.first, g.used, g.to, g.cost
+  local cls, mult = g.cls, g.mult
+  for c = 0, #CLASSES do mult[c] = 1 end
+  if type(avoid) == 'table' then
+    for c, name in ipairs(CLASSES) do
+      if avoid[name] then mult[c] = M.AVOID end
+    end
+  end
   local tx, ty, gx, gy = g.x[to], g.y[to], g.x, g.y
   local heapF, heapN, size = g.heapF, g.heapN, 0
   local function push(f, node)
@@ -244,7 +257,7 @@ function M.search(g, from, to, pause)
       local d = dist[node]
       for q = first[node], first[node] + used[node] - 1 do
         local next = target[q]
-        local nd = d + cost[q]
+        local nd = d + cost[q] * mult[cls[q]]
         if stamp[next] ~= search then
           stamp[next], dist[next], via[next], done[next] = search, nd, q, 0
           push(nd + h(next), next)
@@ -308,14 +321,16 @@ local function heading(ax, ay, bx, by) return atan2(by - ay, bx - ax) end
 -- A step is a junction where the way turns (> TURN degrees) or the name changes:
 -- {at = m from the start, turn = degrees (+ left), name = .., ref = .., ring = bool}.
 local TURN = 35
-function M.route(g, from, to, lang, pause)
-  local time = M.search(g, from, to, pause)
+function M.route(g, from, to, lang, pause, avoid)
+  local time = M.search(g, from, to, pause, avoid)
   if not time then return nil end
   local arcs = {}
   local node = to
+  time = 0     -- the drive's own seconds: a search that kept off a class weighed its arcs
   while node ~= from do
     local q = g.via[node]
     arcs[#arcs + 1] = q
+    time = time + g.cost[q]
     node = g.from[q]
     if #arcs > g.n then error('routing: broken path') end
   end

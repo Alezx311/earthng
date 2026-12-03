@@ -69,22 +69,56 @@ end
 -- The regions whose graphs the route needs: those round the car and the destination, MARGIN
 -- degrees out (a detour leaves the straight line), the driven one alone without lat/lon.
 local MARGIN = .15
-local function graphsFor(source, fromX, fromY, dest)
+local function graphsFor(source, fromX, fromY, stops)
   local lat0, lon0
   if source.toGeo then lat0, lon0 = source.toGeo(fromX, fromY) end
-  if source.routingRegions and lat0 and dest.lat then
-    local list = source.routingRegions(math.min(lat0, dest.lat) - MARGIN, math.min(lon0, dest.lon) - MARGIN,
-      math.max(lat0, dest.lat) + MARGIN, math.max(lon0, dest.lon) + MARGIN)
-    if #list > 0 then return list end
+  if source.routingRegions and lat0 then
+    local s, w, n, e = lat0, lon0, lat0, lon0
+    local known = true
+    for _, stop in ipairs(stops) do
+      if stop.lat and stop.lon then
+        s, w, n, e = math.min(s, stop.lat), math.min(w, stop.lon), math.max(n, stop.lat), math.max(e, stop.lon)
+      else
+        known = false
+      end
+    end
+    if known then
+      local list = source.routingRegions(s - MARGIN, w - MARGIN, n + MARGIN, e + MARGIN)
+      if #list > 0 then return list end
+    end
   end
   local path, key = source.routing()
   return path and {{path = path, key = key}} or {}
 end
 
+-- The legs of a route through its stops as one route: the line, the junction ids and the steps
+-- run on, a step {stop = k} marks each stop on the way, stopsAt[k] is the metres to stop k.
+local function join(legs)
+  local out = {ids = {}, at = {}, points = {}, length = 0, time = 0, steps = {}, stopsAt = {}}
+  for k, leg in ipairs(legs) do
+    local skip = k > 1 and 1 or 0     -- a leg starts at the node the one before it ended at
+    for i = 1 + skip, #leg.ids do
+      out.ids[#out.ids + 1], out.at[#out.at + 1] = leg.ids[i], leg.at[i] + out.length
+    end
+    for i = 1 + 2 * skip, #leg.points do out.points[#out.points + 1] = leg.points[i] end
+    for _, s in ipairs(leg.steps) do
+      s.at = s.at + out.length
+      out.steps[#out.steps + 1] = s
+    end
+    out.length, out.time = out.length + leg.length, out.time + leg.time
+    out.stopsAt[k] = out.length
+    if k < #legs then out.steps[#out.steps + 1] = {at = out.length, turn = 0, stop = k} end
+  end
+  return out
+end
+M.join = join
+
 local function startJob(fromX, fromY)
-  local dest, lang, source = nav.dest, nav.lang, M.source
+  local lang, source, avoid = nav.lang, M.source, M.avoid
+  local stops = {}
+  for k, stop in ipairs(nav.stops or {nav.dest}) do stops[k] = stop end
   nav.job = coroutine.create(function(pause)
-    local list = graphsFor(source, fromX, fromY, dest)
+    local list = graphsFor(source, fromX, fromY, stops)
     if #list == 0 then return 'nograph' end
     local keys = {}
     for k, item in ipairs(list) do keys[k] = item.key end
@@ -98,14 +132,23 @@ local function startJob(fromX, fromY)
       cache.graph, cache.key = routing.graph(regions, pause), key
     end
     local g = cache.graph
-    local from = routing.nearest(g, fromX, fromY)
-    pause()
-    local to, gap = routing.nearest(g, dest.x, dest.y)
-    if not from or not to then return 'noroad' end
-    if gap > FAR_M then return 'far' end
-    pause()
-    local route = routing.route(g, from, to, lang, pause)
-    if not route then return 'noroute' end
+    local at = routing.nearest(g, fromX, fromY)
+    if not at then return 'noroad' end
+    -- a leg to each stop in turn, the last being the destination
+    local legs = {}
+    for k, stop in ipairs(stops) do
+      pause()
+      local to, gap = routing.nearest(g, stop.x, stop.y)
+      if not to then return 'noroad' end
+      if gap > FAR_M then return 'far' end
+      pause()
+      local leg = routing.route(g, at, to, lang, pause, avoid)
+      if not leg then return 'noroute' end
+      legs[k], at = leg, to
+    end
+    local route = #legs == 1 and legs[1] or join(legs)
+    route.stopsAt = route.stopsAt or {route.length}
+    route.stops = stops
     return 'ok', route
   end)
   nav.state = nav.route and 'rerouting' or 'searching'
@@ -138,6 +181,7 @@ local function install(route)
   end
   nav.route, nav.seg, nav.along, nav.offSince, nav.markersSig, nav.markersAlong = route, 1, 0, nil, nil, nil
   nav.state, nav.textAt = 'route', nil
+  nav.reached = 0     -- stops of this route passed
 end
 
 -- --- following ----------------------------------------------------------------------------------
@@ -162,6 +206,17 @@ local function follow(x, y, now)
     clearRoute()
     nav.state, nav.arrivedAt, nav.textAt = 'arrived', now, nil
     return
+  end
+  -- A stop on the way is reached within ARRIVE_M along the line: it leaves the list, so a new
+  -- route from the car (off the line, a stop added) goes on to the ones left.
+  local at = route.stopsAt
+  if at and #at > 1 then
+    local edge = nav.along * route.length / math.max(1, cum[n])    -- line metres -> edge metres
+    while (nav.reached or 0) < #at - 1 and edge >= at[(nav.reached or 0) + 1] - ARRIVE_M do
+      nav.reached = (nav.reached or 0) + 1
+      if nav.stops and #nav.stops > 1 then table.remove(nav.stops, 1) end
+      nav.textAt = nil
+    end
   end
   if nav.off > OFF_M then
     nav.offSince = nav.offSince or now
@@ -211,9 +266,41 @@ end
 -- a destination at world x, y (lat, lon for the pin); the route starts at the car
 function M.setDestination(x, y, lat, lon, car, lang)
   clearRoute()
-  nav = {state = 'none', dest = {x = x, y = y, lat = lat, lon = lon}, lang = lang}
+  local dest = {x = x, y = y, lat = lat, lon = lon}
+  nav = {state = 'none', dest = dest, stops = {dest}, lang = lang}
   if not (M.source and M.source.routing) then nav.state = 'nograph'; return end
   startJob(car.x, car.y)
+end
+
+-- One more point after the destination in hand: that one becomes a stop on the way and the new
+-- point the destination (STOPS_MOST points at most). Without a route it is a destination.
+-- Returns false when the list is full.
+M.STOPS_MOST = 8
+function M.addStop(x, y, lat, lon, car, lang)
+  local stops = nav.stops
+  if not (stops and #stops > 0) or nav.state == 'none' or nav.state == 'arrived' or not nav.dest then
+    M.setDestination(x, y, lat, lon, car, lang)
+    return true
+  end
+  if #stops >= M.STOPS_MOST then return false end
+  local dest = {x = x, y = y, lat = lat, lon = lon}
+  stops[#stops + 1] = dest
+  nav.dest, nav.lang = dest, lang or nav.lang
+  if not (M.source and M.source.routing) then nav.state = 'nograph'; return true end
+  startJob(car.x, car.y)      -- the route in hand stays on the road until the new one is found
+  return true
+end
+
+-- the points still ahead, the destination last: {{x, y, lat, lon}, ...} (the navigator's own list)
+function M.stops() return nav.stops or {} end
+
+-- What a route keeps away from ({motorway = true}; nil or {}: nothing). A route in hand is
+-- found again from the car at the next step.
+M.avoid = M.avoid or nil
+function M.setAvoid(avoid)
+  local was, now = M.avoid and M.avoid.motorway or false, type(avoid) == 'table' and avoid.motorway or false
+  M.avoid = now and {motorway = true} or nil
+  if was ~= now and (nav.route or nav.job) then nav.again = true end
 end
 
 -- one frame: focus() gives the car; now in seconds
@@ -235,6 +322,11 @@ function M.step(focus, now, lang)
       if result == 'ok' then install(route) else clearRoute(); nav.state = result end
     end
     nav.textAt = nil
+  end
+  if nav.again and not nav.job and nav.state ~= 'arrived' then
+    -- (what the route keeps away from changed: again from the car)
+    local p = focus()
+    if p then nav.again = nil; startJob(p.x, p.y) end
   end
   if nav.route then
     local p = focus()
@@ -285,12 +377,22 @@ function M.lines(L)
     main = string.format(L('До цілі %s, ~%d хв', '%s to go, ~%d min'), distance(left, L),
       math.max(1, math.floor(route.time * left / math.max(1, total) / 60 + .5)))
     local scale = total / math.max(1, route.length)
+    -- stops still on the way: how far the next one is, and how many
+    local at, reached = route.stopsAt, nav.reached or 0
+    if at and #at - reached > 1 then
+      main = string.format(L('До зупинки %s (ще %d) · ', '%s to the stop (%d left) · '),
+        distance(math.max(0, at[reached + 1] * scale - nav.along), L), #at - reached - 1) .. main
+    end
     for _, s in ipairs(route.steps) do
       local d = s.at * scale - nav.along
       if d > 5 then
-        local what = turnText(s, L)
-        local name = s.name or s.ref
-        nextLine = string.format(L('Через %s %s', 'In %s, %s'), distance(d, L), what) .. (name and (': ' .. name) or '')
+        if s.stop then
+          nextLine = string.format(L('Через %s зупинка', 'In %s, the stop'), distance(d, L))
+        else
+          local what = turnText(s, L)
+          local name = s.name or s.ref
+          nextLine = string.format(L('Через %s %s', 'In %s, %s'), distance(d, L), what) .. (name and (': ' .. name) or '')
+        end
         break
       end
     end
@@ -303,6 +405,9 @@ function M.active() return nav.state ~= 'none' end
 -- the route's line (flat x, y world metres) while one is followed: world.lua predicts along it
 function M.routePoints() return nav.route and nav.route.points or nil end
 function M.destination() return nav.dest end
+-- the route in hand for api.lua: the state, the route's own table (not to be changed), the metres
+-- driven along it, the destination
+function M.info() return nav.state, nav.route, nav.along, nav.dest, nav.stops end
 
 -- The line on a map at the whole zoom level z: merc(lat, lon, z) -> pixels, stretched by f (the
 -- view's zoom is a real number, mapmotion.lua; nil: 1); ox, oy shift them to the screen.
@@ -340,6 +445,17 @@ function M.draw(im, dl, z, ox, oy, merc, col, north, west, south, east, f)
     end
   end
   local d = nav.dest
+  -- the stops on the way: a white dot with a blue middle each
+  if nav.state ~= 'arrived' then
+    for _, stop in ipairs(nav.stops or {}) do
+      if stop ~= d and stop.lat then
+        local x, y = merc(stop.lat, stop.lon, z)
+        x, y = x * f + ox, y * f + oy
+        im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y), 7, col(1, 1, 1, .95))
+        im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y), 4.5, col(.2, .45, .95))
+      end
+    end
+  end
   if d and d.lat and nav.state ~= 'arrived' then
     local x, y = merc(d.lat, d.lon, z)
     x, y = x * f + ox, y * f + oy

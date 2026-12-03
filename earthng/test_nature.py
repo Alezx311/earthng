@@ -61,6 +61,28 @@ class Sources(unittest.TestCase):
                 self.assertLess(a.intersection(b).area, .001)
         self.assertEqual(output, nature.partition([lake, forest, field]))
 
+    def test_a_pitch_keeps_its_ground_inside_a_running_track_mapped_as_an_area(self):
+        # a stadium: the track a filled oval of tartan (paved, the first of the kinds), the grass
+        # pitch inside it. The pitch stays whole and the track gets a hole for it.
+        track = patch('paved', (50, 50, 310, 200), {'leisure': 'track', 'sport': 'running'}, 'track')
+        pitch = patch('meadow', (90, 80, 270, 170), {'leisure': 'pitch', 'sport': 'soccer'}, 'pitch')
+        lawn = patch('meadow', (0, 0, 400, 300), {'landuse': 'grass'}, 'lawn')
+        output = nature.partition([lawn, track, pitch])
+        by = {f['id']: f for f in output}
+        self.assertEqual(by['pitch']['rings'], pitch['rings'])               # untouched: its own id and ring
+        geoms = {f['id']: Polygon(f['rings'][0], f['rings'][1:]) for f in output}
+        self.assertAlmostEqual(geoms['pitch'].area, 180 * 90)
+        ring = [g for name, g in geoms.items() if name.startswith('track')]
+        self.assertAlmostEqual(sum(g.area for g in ring), 260 * 150 - 180 * 90)
+        self.assertAlmostEqual(sum(g.area for g in geoms.values()), 400 * 300)
+        for a in geoms.values():
+            for b in geoms.values():
+                if a is not b:
+                    self.assertLess(a.intersection(b).area, .001)
+        # the order the areas come in does not matter, and a pitch on its own is as it was
+        self.assertEqual(output, nature.partition([pitch, track, lawn]))
+        self.assertEqual(nature.partition([pitch]), [pitch])
+
     def test_pack_switches_reference_existing_pixel_surfaces_and_real_normals(self):
         import fast_art
         import fast_pixel

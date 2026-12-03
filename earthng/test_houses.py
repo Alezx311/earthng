@@ -221,7 +221,10 @@ class HouseStyleTests(unittest.TestCase):
     def test_a_far_box_keeps_the_near_house_wall(self):
         near = self.materials(self.build(village(40), look={'block': 'nordic'}, country='sweden'))
         far = self.materials(self.build(village(40), look={'block': 'nordic'}, country='sweden', far=True))
-        self.assertEqual({m for m in near if m.startswith('e2rf_hw_')}, {m for m in far if m.startswith('e2rf_hw_')})
+        near = {m for m in near if m.startswith('e2rf_hw_')}
+        far = {m for m in far if m.startswith('e2rf_hw_')}
+        # the same walls; a far box leaves out the plinth (30.11: under a metre, a pixel that far)
+        self.assertTrue(far and far <= near, (near, far))
 
     def test_a_named_material_is_kept(self):
         mats = self.materials(self.build(village(30, **{'building:material': 'brick'}), look={'block': 'british'}, country='great-britain'))

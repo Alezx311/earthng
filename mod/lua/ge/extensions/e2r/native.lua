@@ -146,6 +146,8 @@ local REMOTE = {on = false, jobs = {}, bad = {}, sent = 0, done = 0, fell = 0,
   farShare = 3, spare = 2, farShareFast = 5,
   -- a near tile's job stops after its road from this speed on, m/s (REMOTE.send): 20 is 72 km/h
   roadStops = {}, roadStopFrom = 45,
+  -- parts of a build parked after its road, taken early for its land (REMOTE.groundPoll): [job] = {parts}
+  stash = {},
   -- A near tile's job stops in its worker once the scene is out (tileworker.lua, args.park) and
   -- goes on to the grass when the scheduler below gives the grass its turn (parkedGrass), the
   -- worker building other tiles meanwhile. Its turn comes when its worker has nothing else to
@@ -1229,8 +1231,10 @@ local function priorities()
           -- two shape files; the churn this guarded against was a tile built again each time the
           -- speed crossed the line.)
           local skin = PATH.skin and REMOTE.live()
-          out[key] = {i = i, j = j, far = true, decor = extreme or skin or speed <= st.farFast,
-            trees = extreme or skin or speed <= PATH.treesFast,
+          -- (the player's layer farDecor off: a far tile is its ground and roads alone)
+          local dressed = not (M.layers and M.layers.farDecor == false)
+          out[key] = {i = i, j = j, far = true, decor = dressed and (extreme or skin or speed <= st.farFast),
+            trees = dressed and (extreme or skin or speed <= PATH.treesFast),
             priority = 1e6 + farD * (1 - ws) + order * ws, size = t}
         end
       end
@@ -1601,7 +1605,7 @@ function REMOTE.drop(key)
   local id = REMOTE.jobs[key]
   if id then
     REMOTE.workers.cancel(id)
-    REMOTE.jobs[key], REMOTE.parking[id], REMOTE.roadStops[id] = nil, nil, nil
+    REMOTE.jobs[key], REMOTE.parking[id], REMOTE.roadStops[id], REMOTE.stash[id] = nil, nil, nil, nil
   end
   if active and active.waiting then active.waiting[key] = nil end
 end
@@ -1616,6 +1620,41 @@ function REMOTE.held(key, eta)
   return eta > REMOTE.goSoon
 end
 
+-- The land of a near tile for the engine's terrain block (generator.lua VEG.groundGrid, turf.lua
+-- GROUND v2): in its road's manifest, for the world's next look at the road, and to the world now
+-- (M.onGround) if it has the road already.
+function REMOTE.ground(key, grid)
+  if type(grid) ~= 'table' or not active then return end
+  local entry = active.tiles[key]
+  if entry and type(entry.road) == 'table' then entry.road.ground = grid end
+  if M.onGround then M.onGround(key, grid) end
+end
+
+-- Every frame: a build parked after its road (AHEAD) reads no parts until its scene's turn, and
+-- the land that came right after the road would wait for it (at speed it never comes). Its parts
+-- are taken here: the land goes out, the rest waits in REMOTE.stash for REMOTE.receive, in order.
+function REMOTE.groundPoll()
+  if not (active and active.parked and REMOTE.workers) then return end
+  for key in pairs(active.parked) do
+    local id = REMOTE.jobs[key]
+    if id and REMOTE.workers.news(id) then
+      local parts = REMOTE.workers.parts(id)
+      for _, part in ipairs(parts or NONE_LIST) do
+        if part.kind == 'ground' then
+          local bytes = readBytes(part.a)
+          REMOTE.workers.forget(part.a)
+          local value = REMOTE.codec.decode(bytes, nil, nil)
+          REMOTE.ground(key, value and value.ground)
+        else
+          local list = REMOTE.stash[id] or {}
+          REMOTE.stash[id] = list
+          list[#list + 1] = part
+        end
+      end
+    end
+  end
+end
+
 -- Wait for the worker's parts and deliver them as the generator would here: the road through
 -- roadReady, the scene through sceneReady (each parks this build as it does a local one), then
 -- what is left. Returns generator.build's five manifests; nil when the worker failed before
@@ -1628,11 +1667,13 @@ function REMOTE.receive(key, job, roadReady, sceneReady)
     return REMOTE.codec.decode(bytes, nil, active.pause)
   end
   while not final do
-    local parts = REMOTE.workers.parts(job)
+    -- (what REMOTE.groundPoll took while the build was parked comes first)
+    local parts = REMOTE.stash[job]
+    if parts then REMOTE.stash[job] = nil else parts = REMOTE.workers.parts(job) end
     if parts == nil then error('e2r worker: the job is gone: ' .. key, 0) end
-    for _, part in ipairs(parts) do
+    for index, part in ipairs(parts) do
       if part.kind == 'error' then
-        REMOTE.bad[key], REMOTE.jobs[key], REMOTE.parking[job] = true, nil, nil
+        REMOTE.bad[key], REMOTE.jobs[key], REMOTE.parking[job], REMOTE.stash[job] = true, nil, nil, nil
         REMOTE.fell, REMOTE.lastError = REMOTE.fell + 1, tostring(part.a)
         if type(log) == 'function' then log('E', 'e2r_pool', 'tile ' .. key .. ': ' .. tostring(part.a)) end
         if road or scene then error('e2r worker: ' .. tostring(part.a), 0) end
@@ -1640,9 +1681,20 @@ function REMOTE.receive(key, job, roadReady, sceneReady)
       elseif part.kind == 'road' then
         local value = open(part.a)
         road, nav = value.road, value.nav
+        -- the land right behind it goes with it: roadReady parks this build until the scene's turn
+        for later = index + 1, #parts do
+          local after = parts[later]
+          if after.kind == 'ground' then
+            road.ground = open(after.a).ground
+            after.kind = 'taken'
+            break
+          end
+        end
         if roadReady then roadReady(road, nav) end
         -- (roadReady parked this build until its scene's turn: a job stopped after its road goes on)
         if REMOTE.roadStops[job] then REMOTE.workers.go(job, 1) end
+      elseif part.kind == 'ground' then
+        REMOTE.ground(key, open(part.a).ground)
       elseif part.kind == 'scene' then
         scene = open(part.a).scene
         if sceneReady then sceneReady(scene) end
@@ -1654,7 +1706,7 @@ function REMOTE.receive(key, job, roadReady, sceneReady)
     end
     if not final then coroutine.yield(WAIT) end
   end
-  REMOTE.jobs[key], REMOTE.parking[job], REMOTE.roadStops[job] = nil, nil, nil
+  REMOTE.jobs[key], REMOTE.parking[job], REMOTE.roadStops[job], REMOTE.stash[job] = nil, nil, nil, nil
   REMOTE.done = REMOTE.done + 1
   for cellKey, low in pairs(final.lows or NONE_LIST) do
     if active.lows[cellKey] == nil then active.lows[cellKey] = low end
@@ -1759,6 +1811,15 @@ local function buildTile(key, wanted)
     if was[name] ~= nil then return was[name] end
     return tune[name]
   end
+  -- the player's layers (M.setLayers): under the lab's knobs, over the pack's and the mode's word
+  local layers = M.layers or NONE_LIST
+  local facades, roadDetail = layers.facades ~= false, layers.roadDetail ~= false
+  local kitFirst, yardFirst, houseDetail = nil, nil, density('detail')
+  if not facades then
+    kitFirst = false
+    if knob.detail == nil then houseDetail = 0 end
+  end
+  if layers.props == false then yardFirst = false end
   local function stamp(road, nav)
     if road.spawn and not finite(road.spawn.yaw) and vector(road.spawn.dir, 3) then
       road.spawn.yaw = math.atan2(-road.spawn.dir[1], road.spawn.dir[2])
@@ -1770,6 +1831,7 @@ local function buildTile(key, wanted)
     road.navSignals = type(nav) == 'table' and nav.signals or nil
     road.navNames = type(nav) == 'table' and nav.names or nil
     road.navWalks = type(nav) == 'table' and nav.walks or nil
+    road.navDead = type(nav) == 'table' and nav.dead or nil
   end
   -- While driving a near tile's road goes out as soon as it is built (AHEAD), and the build
   -- yields AHEAD to update(), which parks it until the scene's turn. The landing builds whole.
@@ -1835,7 +1897,7 @@ local function buildTile(key, wanted)
       latitude = r.data.geo and r.data.geo[4], geo = r.data.geo, nature = r.data.nature,
       look = lab and lab.lookOf(baseLook, labScope) or baseLook,
       country = r.country and r.country.id, realStyle = realStyle,
-      tune = labTune, kit = switch(knob.kit, nil),
+      tune = labTune, kit = switch(knob.kit, kitFirst), yard = yardFirst,
       climate = climate, swap = universe and universes.swapper(universe) or nil,
       floraZone = knob.floraZone ~= 'auto' and knob.floraZone or (universe and universe.flora) or nil,
       feel = switch(knob.feel, universe and universe.feel or nil) or nil,
@@ -1850,7 +1912,9 @@ local function buildTile(key, wanted)
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),
       groundTrees = tune.groundTrees, parkedCars = tune.parkedCars, propSpacing = density('propSpacing'),
-      detail = density('detail'), roadReady = roadReady or nil, sceneReady = sceneReady or nil,
+      detail = houseDetail, roadReady = roadReady or nil, sceneReady = sceneReady or nil,
+      -- the land for the engine's block after the road (generator.lua VEG.groundGrid; a worker has its own)
+      groundReady = roadReady and function(grid) REMOTE.ground(key, grid) end or nil,
       -- a wood's floor is the engine's grass alone (turf.lua): no squares for it where that is off
       woodFloor = realStyle ~= false and package.loaded['ge/extensions/e2r/turf'] ~= nil
         and package.loaded['ge/extensions/e2r/turf'].active() or false,
@@ -1865,6 +1929,13 @@ local function buildTile(key, wanted)
       -- the land on the engine's terrain block (turf.lua M.GROUND, the prototype of 29.11)
       groundBlock = realStyle ~= false and package.loaded['ge/extensions/e2r/turf'] ~= nil
         and package.loaded['ge/extensions/e2r/turf'].active() and package.loaded['ge/extensions/e2r/turf'].GROUND or nil,
+      -- the block as the wheels' ground and the ground's fine relief (turf.lua GROUND_SET, terrain.lua)
+      groundPhysics = package.loaded['ge/extensions/e2r/turf'] ~= nil and package.loaded['ge/extensions/e2r/turf'].GROUND
+        and package.loaded['ge/extensions/e2r/turf'].GROUND_SET.physics or nil,
+      terrainDetail = package.loaded['ge/extensions/e2r/turf'] ~= nil and package.loaded['ge/extensions/e2r/turf'].GROUND
+        and package.loaded['ge/extensions/e2r/turf'].GROUND_SET.detail or nil,
+      -- the player's relief settings (M.setRelief)
+      reliefStrength = M.relief.strength, reliefForms = M.relief.forms,
       grassFocus = function() return active and active.pose end, grassChunk = sceneReady and function(items, stock)
         local entry = active.tiles[key]
         if entry and entry.grassChunks then
@@ -1894,13 +1965,13 @@ local function buildTile(key, wanted)
       end or nil,
       -- the storefront experiment: only a pack whose data asks for it (docs/BILYCHI_EXPERIMENT.md)
       experimentalShopfront = switch(knob.experimentalShopfront,
-        type(r.data.experiments) == 'table' and r.data.experiments.shopfront == true or nil) or nil,
+        facades and type(r.data.experiments) == 'table' and r.data.experiments.shopfront == true or nil) or nil,
       experimentalDetail = switch(knob.experimentalDetail,
-        type(r.data.experiments) == 'table' and r.data.experiments.detail == true or nil) or nil,
+        facades and type(r.data.experiments) == 'table' and r.data.experiments.detail == true or nil) or nil,
       -- The real pack at full detail (generator.lua options.hyper): road signs, traffic lights and
       -- lane arrows in every pack, not only where a pack's experiment asks. The one mode there is
       -- yet: detail by the car's speed (full under 60 km/h, the road alone over 250) comes later.
-      hyper = switch(knob.hyper, realStyle or nil) or nil,
+      hyper = switch(knob.hyper, roadDetail and realStyle or nil) or nil,
       -- info stands, plaques and blade signs at the points of interest (BLD.poiInfo); M.poiInfo
       -- false: the player's switch
       poiInfo = M.poiInfo,
@@ -2063,6 +2134,8 @@ local function update(dt, budgetMs, farBudgetMs, now)
   active.parkedGrass = active.parkedGrass or {}
   -- builds waiting for their workers: [key] = {co, scene, grass} (the layer the build was at)
   active.waiting = active.waiting or {}
+  -- the land of the builds parked after their road (turf.lua GROUND v2)
+  REMOTE.groundPoll()
   -- neighbour cells left unlooked-at last frame (FOREIGN_NEW): the wanted set again
   active.foreignNew = 0
   if active.foreignShort then active.foreignShort, active.prioritiesDirty = false, true end
@@ -2914,6 +2987,51 @@ local function setTune(tune)
   return out
 end
 
+-- The layers the player keeps drawn (quality.lua M.LAYERS; world.lua's switches). Trees, grass
+-- and street furniture reach the generator as counts of the tune; the others are options of a
+-- build: facades (the facade kit, city details, a house's parts), roadDetail (signs, signals,
+-- lane arrows), props (the yards too), farDecor (a far tile's buildings and trees). Returns
+-- true when a layer changed: what is prepared and built is given up, as for a density.
+-- The player's relief settings (world.lua options reliefStrength, reliefForms): factors of the
+-- ground's unevenness (generator.lua RELIEF and RELIEF.long on the lattice's nodes, VEG.fine on the
+-- block that is the land itself). 1: as measured. A change gives up what is prepared and built, as
+-- a layer's does. Returns true when something changed.
+M.relief = {strength = 1, forms = 1}
+M.setRelief = function(strength, forms)
+  strength, forms = tonumber(strength) or M.relief.strength, tonumber(forms) or M.relief.forms
+  strength, forms = math.max(0, math.min(3, strength)), math.max(0, math.min(3, forms))
+  if strength == M.relief.strength and forms == M.relief.forms then return false end
+  M.relief = {strength = strength, forms = forms}
+  if active then
+    active.prioritiesDirty = true
+    if active.work and not active.workHorizon then active.work, active.workKey, state.stream.building = nil, nil, 0 end
+    local keys = {}
+    for tile in pairs(active.tiles) do keys[#keys + 1] = tile end
+    for _, tile in ipairs(keys) do unload(tile); unload(tile, 'far') end
+  end
+  return true
+end
+local layerState = ''
+M.layers = nil
+M.setLayers = function(layers)
+  layers = type(layers) == 'table' and layers or {}
+  local key = ''
+  for _, name in ipairs(quality.LAYERS) do key = key .. (layers[name] == false and '0' or '1') end
+  M.layers = layers
+  if key == layerState then return false end
+  local first = layerState == ''
+  layerState = key
+  if first and not key:find('0', 1, true) then return false end   -- everything drawn: as before the switches
+  if active then
+    active.prioritiesDirty = true
+    if active.work and not active.workHorizon then active.work, active.workKey, state.stream.building = nil, nil, 0 end
+    local keys = {}
+    for tile in pairs(active.tiles) do keys[#keys + 1] = tile end
+    for _, tile in ipairs(keys) do unload(tile); unload(tile, 'far') end
+  end
+  return true
+end
+
 M.unload = unload
 M.setTune = setTune
 -- The generator's mode (MODE above): 'auto', 'extreme' or 'screenshot'; the wanted set is read
@@ -2975,9 +3093,56 @@ M.rebuild = function(key)
   end
   local n = 0
   for _, k in ipairs(keys) do
+    -- (a worker's job for the tile goes too: it was built with the values of before, and its
+    -- parts would come in as the new tile's; until 30.11 only a build of this thread was dropped)
+    REMOTE.drop(k)
     local a, b = unload(k), unload(k, 'far')
     if a or b then n = n + 1 end
   end
+  if not key then
+    -- (and the jobs of tiles not built yet)
+    local sent = {}
+    for k in pairs(REMOTE.jobs) do sent[#sent + 1] = k end
+    for _, k in ipairs(sent) do REMOTE.drop(k) end
+  end
+  active.prioritiesDirty = true
+  return n
+end
+-- The developer's loop (earthng/dev): every build in flight is given up, here and in the workers,
+-- and what is built stays. A build is a coroutine of the code it began with: after a module took
+-- its file anew (hotswap.lua) it would go on half old, half new. The scheduler starts what is
+-- still wanted again, a tile that had its road for its scene or its grass alone. Returns how many.
+M.cancelBuilds = function()
+  if not active then return 0 end
+  local n = 0
+  local function lost(key, slot)
+    n = n + 1
+    if slot.far or slot.horizon then REMOTE.drop(key)
+    elseif slot.grass then loseGrass(key)
+    elseif slot.scene then loseScene(key)
+    else REMOTE.drop(key) end
+  end
+  if active.work then
+    lost(active.workKey, {far = active.workFar, horizon = active.workHorizon, scene = active.workScene, grass = active.workGrass})
+    active.work, active.workKey, state.stream.building = nil, nil, 0
+  end
+  local function each(set, slotOf)
+    local keys = {}
+    for key in pairs(set or NONE_LIST) do keys[#keys + 1] = key end
+    for _, key in ipairs(keys) do
+      local slot = slotOf(set[key])
+      set[key] = nil
+      lost(key, slot)
+    end
+  end
+  each(active.waiting, function(slot) return slot end)
+  each(active.parkedFar, function(slot) return {far = slot.far or not slot.horizon, horizon = slot.horizon} end)
+  -- (loseScene and loseGrass count a parked build they find: these are given up, not lost)
+  each(active.parked, function() return {scene = true} end)
+  each(active.parkedGrass, function() return {grass = true} end)
+  local sent = {}
+  for key in pairs(REMOTE.jobs) do sent[#sent + 1] = key end
+  for _, key in ipairs(sent) do REMOTE.drop(key); n = n + 1 end
   active.prioritiesDirty = true
   return n
 end

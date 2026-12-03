@@ -406,6 +406,28 @@ class LuaWriter(unittest.TestCase):
                                  'e2rs_0_0_far_solid_decor:solid:decor:4 e2rs_0_0_far_quiet:quiet:2 '
                                  'e2rs_h_horizon_quiet:quiet:2')
 
+    def test_a_near_tiles_lattice_land_is_shapes_of_its_own(self):
+        # world.lua hides them while the engine's block holds the tile (turf.lua GROUND v2)
+        result = self.build(self.QUAD + '''
+          local writer, shapes, write = ...
+          shapes.CELLS = {}
+          local function item(material, extra)
+            local it = {kind = 'proc', pos = {0, 0, 0}, meshes = {quad(material, 0)}, triangles = 2, layer = 'road'}
+            for k, v in pairs(extra or {}) do it[k] = v end
+            return it
+          end
+          local road = {key = '0_0', items = {item('e2rf_road_asphalt'), item('e2rf_mark'),
+            item('e2rf_ground', {land = true}), item('e2rf_grass', {land = true, decor = true}), item('e2rf_curb', {decor = true})}}
+          shapes.pack(road, 'road', function(name) return 'l_' .. name .. '.cdae' end, write)
+          local out = {}
+          for _, it in ipairs(road.items) do
+            out[#out + 1] = it.name .. (it.land and ':land' or '') .. (it.decor and ':decor' or '')
+          end
+          return table.concat(out, ' ')
+        ''')
+        self.assertEqual(result, 'e2rs_0_0_road_solid e2rs_0_0_road_quiet e2rs_0_0_road_quiet_land:land '
+                                 'e2rs_0_0_road_quiet_landdecor:land:decor e2rs_0_0_road_solid_decor:decor')
+
     def test_a_material_of_few_triangles_stays_meshes_in_bins(self):
         # a ProceduralMesh costs the game ~2.6 us a triangle and no RenderShadows, a new file 1.25 ms
         # a material and ~15 ms of RenderShadows (out/perf probe-procview, 29.11)

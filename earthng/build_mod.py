@@ -162,8 +162,9 @@ def level_files(lang='uk'):
         **ped_body.vehicle_files(),
         # the bodiless vehicle a tile worker lives in (workers.lua)
         **worker_vehicle.vehicle_files(),
-        # the hidden terrain block's layers, for the engine's grass (turf.lua)
-        **turf_art.level_files(LEVEL),
+        # the hidden terrain block's layers, for the engine's grass (turf.lua), and their drawn
+        # family for the land on the block where the game is installed here (turf_art.LAND)
+        **turf_art.level_files(LEVEL, turf_art.stock_materials()),
     }
 
 

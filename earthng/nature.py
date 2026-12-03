@@ -23,7 +23,16 @@ def partition(areas):
     import shapely
     rank = {kind: n for n, kind in enumerate(PRIORITY)}
     claimed, result = [], []
-    for feature in sorted(areas, key=lambda f: (rank.get(f['kind'], 100), f['id'])):
+
+    def first(f):
+        # A pitch claims its ground before everything else: a running track mapped as a filled
+        # oval (paved, the first of the kinds) took the grass pitch inside it whole, and a stadium
+        # was one slab of tartan.
+        # A railway platform likewise: a slab cut round the station's paved yard keeps its outline
+        # (generator.lua SCATTER.platform raises it whole).
+        tags = f.get('tags') or {}
+        return 0 if tags.get('leisure') == 'pitch' or tags.get('railway') == 'platform' else 1
+    for feature in sorted(areas, key=lambda f: (first(f), rank.get(f['kind'], 100), f['id'])):
         if feature['kind'] not in rank:
             result.append(feature)
             continue

@@ -1,5 +1,6 @@
 """Street furniture where it stands, low-voltage lines, building parts and domes."""
 import unittest
+import math
 from pathlib import Path
 
 from lupa.luajit21 import LuaRuntime
@@ -270,6 +271,55 @@ class GeneratorTests(unittest.TestCase):
         foot = max(p[0] for p in gold if abs(p[2] - low) < .01)
         self.assertGreater(max(p[0] for p in gold), foot + .5)     # wider above its foot
         self.assertLess(max(p[0] for p in gold if p[2] == max(q[2] for q in gold)), 110.01)
+
+    ROOFS = ('e2rf_roof_metal', 'e2rf_roof_tile', 'e2rf_roof_sheet', 'e2rf_roof_mtile_red', 'e2rf_roof_mtile_brown',
+             'e2rf_roof_mtile_green', 'e2rf_roof_slate', 'e2rf_roof_shingle')
+
+    def roof_corners(self, scene):
+        names = {m.material for i in scene['items'].values() for m in (i.meshes or self.lua.table()).values()}
+        return [p for mesh in names if mesh.startswith('e2rf_roof_') for p in self.corners(scene, mesh)]
+
+    def test_a_cone_comes_to_a_point(self):
+        ring = [[110 + 6 * math.cos(a / 8 * math.pi), 210 + 6 * math.sin(a / 8 * math.pi)] for a in range(16)]
+        scene = self.build(buildings=[self.building(ring=ring, height=12, **{'roof:shape': 'cone'})])
+        roof = self.roof_corners(scene)
+        self.assertTrue(roof)
+        apex = max(p[2] for p in roof)
+        self.assertAlmostEqual(apex - min(p[2] for p in roof), 6 * 1.6, delta=.5)
+        tip = [p for p in roof if p[2] > apex - .01]
+        self.assertTrue(all(math.dist(p[:2], (110, 210)) < .2 for p in tip))
+        # straight sides: the radius falls with the height in proportion
+        foot = min(p[2] for p in roof)
+        for p in roof:
+            r = math.dist(p[:2], (110, 210))
+            self.assertAlmostEqual(r, 5.85 * (1 - (p[2] - foot) / (apex - foot)), delta=.3)
+
+    def test_a_gambrel_breaks_its_long_slopes_and_a_mansard_every_side(self):
+        # 20 m along x, 10 m across: walls to 12 m
+        ring = [[100, 200], [120, 200], [120, 210], [100, 210]]
+        for shape, levels in (('gambrel', 3), ('mansard', 3)):
+            scene = self.build(buildings=[self.building(ring=ring, height=12, **{'roof:shape': shape, 'roof:height': '4'})])
+            roof = self.roof_corners(scene)
+            self.assertTrue(roof, shape)
+            tops = sorted({round(p[2], 2) for p in roof if p[2] > 12.2})
+            ridge = max(tops)
+            self.assertAlmostEqual(ridge, 16, delta=.15, msg=shape)
+            # the break: a level between the walls' top and the ridge where the slope turns
+            breaks = [z for z in tops if 12.5 < z < ridge - .2]
+            self.assertTrue(breaks, (shape, tops))
+            if shape == 'gambrel':
+                # its ridge runs end to end (past the walls by the eaves); the gables are walls
+                along = [p[0] for p in roof if p[2] > ridge - .01]
+                self.assertLess(min(along), 100.01)
+                self.assertGreater(max(along), 119.99)
+            else:
+                # hipped: the ridge stops short of both ends
+                along = [p[0] for p in roof if p[2] > ridge - .01]
+                self.assertGreater(min(along), 103)
+                self.assertLess(max(along), 117)
+                # and its steep sides reach the break on the short ends too
+                ends = [p for p in roof if abs(p[2] - breaks[0]) < .01]
+                self.assertTrue(min(p[0] for p in ends) > 100.5 and max(p[0] for p in ends) < 119.5)
 
     def test_a_low_part_without_a_roof_of_its_own_stays_flat(self):
         scene = self.build(buildings=[self.building(height=6, e2r_part='1')])

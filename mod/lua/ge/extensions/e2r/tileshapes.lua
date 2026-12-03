@@ -17,7 +17,9 @@
 -- material's meshes together), a new file when one is full.
 -- A horizon block is never met by a car: it is quiet whole. A far tile's tree cards and a layer's
 -- decor are shapes of their own, with the item's mark (world.lua keeps each in its own group: the
--- cards outlive the far ground until the near tile's crowns are planted).
+-- cards outlive the far ground until the near tile's crowns are planted). A near tile's lattice land
+-- under the engine's terrain block (item.land, generator.lua options.groundBlock) is shapes of its
+-- own too, 'land' and 'landdecor': world.lua hides them while the block holds the tile.
 -- Left as they are: the invisible collision proxies of a near tile (each its own cell, shown only
 -- for a rebuild round the car) and a mesh something addresses by itself (a traffic light's lens).
 local M = {}
@@ -176,14 +178,16 @@ function M.pack(manifest, layer, file, write, pause)
     if meshes then
       for k = 1, #meshes do if meshes[k].lens then lens = true end end
     end
-    if not meshes or it.proxy or lens or it.lens or type(it.pos) ~= 'table' then
+    -- (a mesh the world shows at night only, YARD.glow: an object of its own to hide by day)
+    if not meshes or it.proxy or lens or it.lens or it.night or type(it.pos) ~= 'table' then
       kept[#kept + 1] = it
       if meshes then stats.left = stats.left + 1 end
     else
       -- (a far tile: its ground and roads are met, its cards and what stands on it are drawn)
       local class = (layer == 'horizon' or (distant and collision.drawn(it, meshes)) or (not distant and not it.forceCollision
         and collision.quiet(meshes, it.layer or layer))) and 'quiet' or 'solid'
-      local variant = it.cards and 'cards' or (it.decor and 'decor' or '')
+      local variant = it.cards and 'cards' or (it.land and (it.decor and 'landdecor' or 'land'))
+        or (it.decor and 'decor' or '')
       origin = origin or it.pos
       -- (met through the cells' proxies, drawn with the quiet ones: M.CELLS)
       if cells and class == 'solid' then
@@ -291,7 +295,8 @@ function M.pack(manifest, layer, file, write, pause)
   for _, b in ipairs(binOrder) do
     kept[#kept + 1] = {kind = 'proc', name = string.format('e2rp_%s_%s_%s%d', manifest.key or '', layer, b.g.name, b.n),
       pos = origin, meshes = b.meshes, triangles = b.triangles, mats = b.mats, layer = layer,
-      cards = b.g.variant == 'cards' or nil, decor = b.g.variant == 'decor' or nil}
+      cards = b.g.variant == 'cards' or nil, decor = (b.g.variant == 'decor' or b.g.variant == 'landdecor') or nil,
+      land = (b.g.variant == 'land' or b.g.variant == 'landdecor') or nil}
     stats.procs, stats.procTriangles = (stats.procs or 0) + 1, (stats.procTriangles or 0) + b.triangles
   end
   if cells then
@@ -342,7 +347,8 @@ function M.pack(manifest, layer, file, write, pause)
       kept[#kept + 1] = {kind = 'shape', name = 'e2rs_' .. (manifest.key or '') .. '_' .. layer .. '_' .. b.name,
         file = path, pos = origin, solid = b.class == 'solid', triangles = b.triangles, mats = b.mats, layer = layer,
         matTris = b.class == 'solid' and b.matTris or nil,
-        cards = b.variant == 'cards' or nil, decor = b.variant == 'decor' or nil}
+        cards = b.variant == 'cards' or nil, decor = (b.variant == 'decor' or b.variant == 'landdecor') or nil,
+        land = (b.variant == 'land' or b.variant == 'landdecor') or nil}
       stats.shapes, stats.triangles, stats.bytes = stats.shapes + 1, stats.triangles + b.triangles, stats.bytes + size
     end
     if pause then pause() end

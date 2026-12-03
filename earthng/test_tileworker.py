@@ -49,6 +49,8 @@ package.loaded['ge/extensions/e2r/generator'] = {
     end
     work('road', 3)
     if options.roadReady then options.roadReady({items = {}}, {}) end
+    -- (generator.lua: the land's grid follows every early road, nil without the engine's block)
+    if options.roadReady and options.groundReady then options.groundReady(options.groundBlock and {n = 251} or nil) end
     work('scene', 3)
     if options.sceneReady then options.sceneReady({items = {}}) end
     work('grass', 3)
@@ -173,6 +175,28 @@ class PoolTests(unittest.TestCase):
           assert(resumes >= 2, resumes)
         ''')
 
+    def test_the_land_goes_out_after_the_road_before_a_fast_cars_park(self):
+        # (turf.lua GROUND v2: at speed the scene's turn may never come, and the land waited for it)
+        lua = self.make(1)
+        lua.execute('''
+          local function fast(i, ground)
+            return workers.submit({manifest = 'm', i = i, j = 0, size = 500, options = {groundBlock = ground},
+              roadEarly = true, sceneEarly = true, park = true, parkRoad = true})
+          end
+          local id = fast(0, true)
+          settle()
+          assert(kinds(id) == 'road ground', kinds(id))
+          assert(workers.parked(id) and steps['0_0:scene'] == nil)
+          assert(workers.go(id, 1))
+          settle()
+          assert(kinds(id) == 'scene', kinds(id))
+          -- without the block nothing more goes out, and the job parks after its road as before
+          local plain = fast(1, nil)
+          settle()
+          assert(kinds(plain) == 'road', kinds(plain))
+          assert(workers.parked(plain) and steps['1_0:scene'] == nil)
+        ''')
+
     def test_a_new_job_goes_before_a_parked_one_told_to_go(self):
         lua = self.make(1)
         lua.execute('''
@@ -256,6 +280,39 @@ class PoolTests(unittest.TestCase):
           table.sort(per)
           assert(per[1] == 1 and per[2] == 2, per[1] .. ' ' .. per[2])
           assert(workers.stats().parkedNow == 3)
+        ''')
+
+    def test_the_workers_take_a_modules_file_anew_and_stay_free(self):
+        # the developer's loop (earthng/dev): workers.reload -> tileworker.reload -> hotswap.lua
+        lua = self.make(2)
+        lua.globals().hotswapSource = (ROOT / 'hotswap.lua').read_text(encoding='utf8')
+        lua.execute('''
+          package.loaded['ge/extensions/e2r/hotswap'] = assert(load(hotswapSource, '@hotswap.lua'))()
+          local toy = {value = function() return 1 end, kept = 'state'}
+          package.loaded['ge/extensions/e2r/toy'] = toy
+          local holder = toy   -- another file's local, as tileworker.lua holds the generator
+          sources = {['/lua/ge/extensions/e2r/toy.lua'] = 'local M = {}\\nfunction M.value() return 2 end\\nreturn M'}
+          readFile = function(path) return sources[path] end
+          local r = workers.reload({{name = 'toy', carry = {'kept'}}, {name = 'never_loaded'}})
+          assert(r.sent == 2 and r.answered == 0)
+          settle()
+          r = workers.reloaded()
+          assert(r.answered == 2 and r.failed == 0, r.answered .. ' ' .. r.failed)
+          assert(r.said[1] == 'never_loaded=absent toy=swapped', r.said[1])
+          assert(holder.value() == 2 and holder.kept == 'state', 'the same table, the new function')
+          local ready, free = workers.count()
+          assert(ready == 2 and free == 2 and workers.stats().broken == nil, 'a reload is not a broken worker')
+          -- a file that does not compile leaves the module as it was and says so
+          sources['/lua/ge/extensions/e2r/toy.lua'] = 'local M = {}\\nfunction M.value( return 3 end\\nreturn M'
+          workers.reload({{name = 'toy'}})
+          settle()
+          r = workers.reloaded()
+          assert(r.answered == 2 and r.failed == 2 and r.said[1]:find('toy=ERROR', 1, true), r.said[1])
+          assert(holder.value() == 2)
+          -- and the pool goes on building
+          local id = job(0, 0)
+          settle()
+          assert(kinds(id) == 'road scene final done', 'parts')
         ''')
 
 

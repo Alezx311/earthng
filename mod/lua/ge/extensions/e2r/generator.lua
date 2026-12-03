@@ -2514,6 +2514,25 @@ local function smooth01(t)
   t = t < 0 and 0 or (t > 1 and 1 or t)
   return t * t * (3 - 2 * t)
 end
+-- The measured part of a node's lift (terrain.lua M.long, terrainlab 1.12): the 32 and 64 m
+-- octaves of the kind of ground the climate grows there, at the amplitude real ground of that
+-- slope has and a 25-30 m DEM loses, under the same fades as RELIEF.lift. The kind is the
+-- climate's alone (grass, or dry ground), not the cover's: a far tile and a near one know the
+-- same climate at a node, and must agree on its height. slope: of the DEM, deg.
+function RELIEF.long(T, x, y, near, built, base, seaLevel, slope, climate)
+  local R = RELIEF
+  local f = smooth01((near - R.road[1]) / (R.road[2] - R.road[1])) * (1 - smooth01((built - R.town[1]) / (R.town[2] - R.town[1])))
+  if seaLevel then f = f * smooth01((base - seaLevel) / R.sea) end
+  if f <= 0 then return 0 end
+  local lift = T.long(x, y, slope, T.groupOf('ground', climate) or 'grass') * f
+  if lift < 0 then
+    for _, water in ipairs(ROADS.waters or NONE) do
+      local b, s = water.bounds, R.shore
+      if x >= b[1] - s and x <= b[3] + s and y >= b[2] - s and y <= b[4] + s then return 0 end
+    end
+  end
+  return lift
+end
 -- the lift of a node: near is the distance to the nearest road's edge (math.huge: none within
 -- reach), built the built-up share there, base the DEM, seaLevel nil inland
 function RELIEF.lift(x, y, near, built, base, seaLevel, fine)
@@ -2982,7 +3001,8 @@ function ROADS.deckDepths(strip, ground, lift)
   local deep, base = ROADS.deck.deep, ROADS.deckDepth(strip.tags)
   local pts, dist, n = strip.points, strip.dist, #strip.points
   local out, h = {}, {}
-  if not ground or ROADS.foot(strip.tags) then
+  -- a structure (ROADS.structures) carries its deck: no viaduct's girder under it
+  if not ground or ROADS.foot(strip.tags) or ROADS.structureKind(strip.tags) then
     for k = 1, n do out[k] = base end
   else
     for k = 1, n do h[k] = (pts[k][3] or 0) + (lift or 0) - (ground(pts[k][1], pts[k][2]) or 0) end
@@ -3574,7 +3594,7 @@ end
 -- end that is no other bridge's end, and guard rails on the first rail.approach metres of a
 -- main road's plain approach to a bridge, both sides (none on a way tagged e2r:rails=register:
 -- the road register's rails are its own barrier=guard_rail ways). ctx: strips, rect, ground(x, y), face,
--- pause, sidewalk (m).
+-- whole (face unclipped: a pier is drawn whole by the tile its centre stands in), pause, sidewalk (m).
 function ROADS.substructure(ctx)
   local deck, pier, rail, rect, ground, face = ROADS.deck, ROADS.deck.pier, ROADS.rail, ctx.rect, ctx.ground, ctx.face
   local function owns(x, y) return x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] end
@@ -3643,14 +3663,14 @@ function ROADS.substructure(ctx)
         end)
         for i = 1, count - 1 do
           local x, y, z, tx, ty, k = at(first + length * i / count)
-          if owns(x, y) then
+          if owns(x, y) and not (ctx.free and ctx.free(x, y)) then
             local across = wide(k) * pier.across
             local zg = ground(x, y)
             local clear = z - zg >= pier.gap
             for _, f in ipairs({-1, -.5, 0, .5, 1}) do
               if clear and roadUnder(x - ty * across * f, y + tx * across * f) then clear = false end
             end
-            if clear then ROADS.pier(face, x, y, tx, ty, wide(k), zg, z, ctx) end
+            if clear then ROADS.pier(ctx.whole or face, x, y, tx, ty, wide(k), zg, z, ctx) end
           end
         end
       end
@@ -3660,7 +3680,8 @@ function ROADS.substructure(ctx)
           local x, y, z, tx, ty, k = at(e == 1 and first + pier.thick / 2 or dist[n] - pier.thick / 2)
           local zg = ground(x, y)
           if owns(x, y) and z - zg > .1 then
-            ROADS.box(face, 'fence_wall', x, y, tx, ty, wide(k) + deck.thick, pier.thick / 2, zg - pier.sink, z + .05, deck.repeatU, ctx)
+            ROADS.box(ctx.whole or face, 'fence_wall', x, y, tx, ty, wide(k) + deck.thick, pier.thick / 2, zg - pier.sink, z + .05,
+              deck.repeatU, ctx)
           end
         end
       end
@@ -3692,6 +3713,515 @@ function ROADS.substructure(ctx)
             -- away from the road.
             local behind = sign * step
             if #path >= 2 then ROADS.guardRail({rect = rect, face = face, behind = behind, section = ctx.section}, path) end
+          end
+        end
+      end
+    end
+    if ctx.pause then ctx.pause() end
+  end
+end
+-- Bridge structures. OSM tags the way of a span with bridge:structure (Kyiv: 34 beams, 8 arches,
+-- 4 trusses, 3 cable-stayed among its 462 bridge ways), and every one of them was drawn as a slab
+-- on piers: the Metro bridge's arches and the Pivdennyi bridge's pylon as well. A structure is
+-- built from its own way: a tile holds every way within 120 m of itself whole
+-- (cellformat.ROAD_MARGIN), so every tile that draws a piece of it reads the same way, its same
+-- heights (ROADS.liftDecks agrees between tiles) and the same decks beside it; every tile draws
+-- the members that reach into it, clipped to itself like the decks' faces (scene.polygon), so a
+-- member across a seam is two halves that meet. Its spans come from the way alone: arches and
+-- trusses in a row along all of it, a cable-stayed or a suspension main span round the way's crest
+-- (the middle of its highest stretch: over a river, the channel). OSM gives no span; the shares
+-- are Kyiv's (the Metro bridge's arches, the Pivdennyi and Pivnichnyi bridges' pylons).
+-- Decks running beside it at its height (a dual carriageway's second bridge) are inside it: its
+-- planes stand `gap` m outside the outermost deck's edge, and of two ways tagged alike the one
+-- with the lower id draws it. The proportions (an arch's rise, a tower's height over its main
+-- span, the side spans of a suspension bridge) follow BeamNG.Earth's server/bridgetypes.py (MIT,
+-- THIRD_PARTY_NOTICES.md); the code is this project's own.
+ROADS.STRUCT = {
+  kinds = {arch = 'arch', truss = 'truss', ['cable-stayed'] = 'stayed', suspension = 'suspension',
+    ['simple-suspension'] = 'suspension'},
+  steel = 'bridge_steel', cable = 'bridge_cable', concrete = 'fence_wall',
+  gap = .8, beside = 30, parallel = .94, stacked = 3,
+  every = 10,                 -- m between hangers, stays and truss panels at most
+  least = 16,                 -- a shorter way keeps its plain slab
+  level = 2,                  -- m: a way whose crest stands this little over its ends is level
+  -- arches: concrete arches of at most `archSpan` m in a row under the deck (Kyiv's Metro bridge:
+  -- arches of 60-117 m, its deck 20 m over the Dnipro), the intrados `archRise` of a span under
+  -- the soffit at its springings, a pier under each springing; up to `solid` m the spandrels are
+  -- walls (masonry), over it the ring stands free with a column every `post` m up to the deck. A
+  -- level way of one span, `deckArch` m or more, is a tied arch over its deck instead, its crown
+  -- `archTop` of the span over it.
+  archSpan = 130, archRise = 1 / 8, riseMin = 2, riseMax = 15, solid = 40, post = 6,
+  deckArch = 60, archTop = 1 / 6.5, topMin = 7, topMax = 75,
+  -- a truss over each span of at most `trussSpan` m, `trussDepth` of it deep; under `pony` m a
+  -- pony truss, low and open on top
+  pony = 35, trussSpan = 130, trussDepth = 1 / 8, depthMin = 6, depthMax = 14, ponyDepth = 2.2,
+  headroom = 5.6,             -- m over the deck: a cross beam lower than this stands in the traffic
+  -- cable-stayed: the main span `stayedMain` of the way (the Pivdennyi bridge: 271 m of 1256, the
+  -- Pivnichnyi: 300 of ~790), centred on the crest, a pylon at its end: stays over `reach` of the
+  -- main span ahead of it and `backArm` of it behind, its top `stayedTop` of the main span over
+  -- the deck (the Pivdennyi's 135 m pylon: ~110 m over its deck). Over `stayedTwo` m two pylons,
+  -- the main span between them and a side arm of `side` of it outside each.
+  stayedMain = .3, mainMin = 60, mainMax = 600, reach = .95, backArm = .55, stayedTop = .38,
+  stayedTwo = 450, side = .45, pylonMin = 20, pylonMax = 200,
+  -- suspension: as much of the way as `longest` round its crest, side spans `suspSide` of the
+  -- main span, towers `suspTop` of it over the deck, the cable `suspLow` m over the deck at mid span
+  longest = 2400, suspSide = .35, suspTop = 1 / 9, suspLow = 3, towerMin = 15, towerMax = 230,
+  sink = 1,
+}
+function ROADS.structureKind(tags)
+  if not ROADS.bridge(tags or NONE) then return nil end
+  return ROADS.STRUCT.kinds[(tags or NONE)['bridge:structure'] or '']
+end
+-- A prism round the line a-b: `w` m either side across (level, square to the line; along (sx, sy)
+-- for an upright member) and `h` m either side in the plane of the line and the vertical.
+function ROADS.beam(face, material, a, b, w, h, sx, sy)
+  local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+  local l = math.sqrt(dx * dx + dy * dy + dz * dz)
+  if l < 1e-3 then return end
+  dx, dy, dz = dx / l, dy / l, dz / l
+  local px, py = -dy, dx
+  local pl = math.sqrt(px * px + py * py)
+  if pl < 1e-3 then px, py, pl = -(sy or 0), sx or 1, math.sqrt((sx or 1) ^ 2 + (sy or 0) ^ 2) end
+  px, py = px / pl, py / pl
+  -- up: across x along
+  local ux, uy, uz = py * dz, -px * dz, px * dy - py * dx
+  local R = ROADS.deck.repeatU
+  local function c(p, s, t, u, v) return {p[1] + px * w * s + ux * h * t, p[2] + py * w * s + uy * h * t, p[3] + uz * h * t, u, v} end
+  local u1 = l / R
+  for _, side in ipairs({1, -1}) do
+    face({c(a, side, 1, 0, 0), c(b, side, 1, u1, 0), c(b, side, -1, u1, 2 * h / R), c(a, side, -1, 0, 2 * h / R)},
+      px * side, py * side, 0, material)
+    face({c(a, 1, side, 0, 0), c(b, 1, side, u1, 0), c(b, -1, side, u1, 2 * w / R), c(a, -1, side, 0, 2 * w / R)},
+      ux * side, uy * side, uz * side, material)
+  end
+end
+-- a way's centre line at its drawn heights: at(s) -> x, y, z; frame(s) -> x, y, z, tx, ty (the
+-- direction over 6 m, smooth through a bend's vertex)
+function ROADS.lineOf(road, lift)
+  local pts, S = {}, {0}
+  for _, p in ipairs(road.points or NONE) do
+    local q = pts[#pts]
+    if not q or math.abs(q[1] - p[1]) + math.abs(q[2] - p[2]) > 1e-3 then pts[#pts + 1] = {p[1], p[2], (p[3] or 0) + (lift or 0)} end
+  end
+  local n = #pts
+  for k = 2, n do S[k] = S[k - 1] + math.sqrt((pts[k][1] - pts[k - 1][1]) ^ 2 + (pts[k][2] - pts[k - 1][2]) ^ 2) end
+  local L = S[n] or 0
+  local function at(s)
+    local lo, hi = 1, n - 1
+    while lo < hi do
+      local mid = floor((lo + hi + 1) / 2)
+      if S[mid] <= s then lo = mid else hi = mid - 1 end
+    end
+    local a, b = pts[lo], pts[lo + 1]
+    local t = math.max(0, math.min(1, (s - S[lo]) / math.max(EPS, S[lo + 1] - S[lo])))
+    return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t
+  end
+  local function frame(s)
+    local x, y, z = at(s)
+    local ax, ay = at(math.max(0, s - 3))
+    local bx, by = at(math.min(L, s + 3))
+    local tx, ty = bx - ax, by - ay
+    local l = math.max(EPS, math.sqrt(tx * tx + ty * ty))
+    return x, y, z, tx / l, ty / l
+  end
+  return {points = pts, S = S, length = L, at = n >= 2 and at or nil, frame = frame}
+end
+-- What a structure-tagged way is drawn as (nil: a plain slab, or another way draws it):
+-- {kind, line, s0, s1 (the structure along the way), left, right (its planes off the centre
+-- line), free = {{a, b}, ...} (stretches where it stands its own piers: no slab's pier), and per
+-- kind: tied, top (a tied arch), arches {{a, b, rise}}, springs {s} (its piers), spans
+-- {{a, b, depth}} (a truss), towers {s}, arms {{tower s, to s}}, main (the main span)}.
+function ROADS.structurePlan(road, roads, sidewalk, lift)
+  local C = ROADS.STRUCT
+  local kind = ROADS.structureKind(road.tags)
+  if not kind or #(road.points or NONE) < 2 then return nil end
+  local line = ROADS.lineOf(road, lift)
+  local L = line.length
+  if L < C.least then return nil end
+  local function half(r)
+    local sides = ROADS.walkSides(r.tags or NONE)
+    local hw = math.max(.5, math.min(80, r.width or 7)) / 2
+    return hw + (sides[1] and sidewalk or 0) + ROADS.deck.thick, hw + (sides[-1] and sidewalk or 0) + ROADS.deck.thick
+  end
+  local left, right = half(road)
+  local mx, my, mz, mtx, mty = line.frame(L / 2)
+  local nx, ny, id = -mty, mtx, tostring(road.id)
+  for _, other in ipairs(roads or NONE) do
+    local ps = other.points or NONE
+    if other ~= road and #ps >= 2 and ROADS.bridge(other.tags or NONE) then
+      local best, bq, bt
+      for k = 1, #ps - 1 do
+        local a, b = ps[k], ps[k + 1]
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        local l2 = dx * dx + dy * dy
+        if l2 > EPS then
+          local t = math.max(0, math.min(1, ((mx - a[1]) * dx + (my - a[2]) * dy) / l2))
+          local qx, qy = a[1] + dx * t, a[2] + dy * t
+          local d = (qx - mx) ^ 2 + (qy - my) ^ 2
+          if not best or d < best then
+            local l = math.sqrt(l2)
+            best, bq, bt = d, {qx, qy, (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t + (lift or 0)}, {dx / l, dy / l}
+          end
+        end
+      end
+      if best and best <= C.beside ^ 2 and math.abs(bt[1] * mtx + bt[2] * mty) >= C.parallel and math.abs(bq[3] - mz) < C.stacked then
+        if ROADS.structureKind(other.tags) == kind and tostring(other.id) < id then return nil end
+        local off = (bq[1] - mx) * nx + (bq[2] - my) * ny
+        local l2_, r2_ = half(other)
+        local reach = math.max(l2_, r2_)
+        left, right = math.max(left, off + reach), math.max(right, reach - off)
+      end
+    end
+  end
+  -- the crest: the middle of the way's highest stretch (of a level way, its middle)
+  local top, first, last = -math.huge, 0, 0
+  for k, q in ipairs(line.points) do
+    if q[3] > top + .05 then top, first, last = q[3], line.S[k], line.S[k]
+    elseif q[3] >= top - .05 then last = line.S[k] end
+  end
+  local crest = (first + last) / 2
+  local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+  local plan = {kind = kind, line = line, s0 = 0, s1 = L, left = left + C.gap, right = right + C.gap,
+    depth = ROADS.deckDepth(road.tags), road = road, free = {{0, L}}}
+  if kind == 'arch' then
+    local n = math.max(1, math.ceil(L / C.archSpan - 1e-9))
+    local ends = math.max(line.points[1][3], line.points[#line.points][3])
+    if n == 1 and L >= C.deckArch and top - ends < C.level then
+      plan.tied, plan.top = true, clamp(L * C.archTop, C.topMin, C.topMax)
+    else
+      plan.arches, plan.springs = {}, {}
+      for k = 1, n do
+        local a, b = L * (k - 1) / n, L * k / n
+        plan.arches[k] = {a, b, clamp((b - a) * C.archRise, C.riseMin, C.riseMax)}
+      end
+      -- a pier under each springing between two arches, and at an end another bridge's way goes
+      -- on from (an end no other bridge's has its abutment: ROADS.substructure)
+      local ids, joined = {}, {}
+      for e = 1, 2 do ids[e] = (road.nodes or NONE)[e] ~= nil and tostring(road.nodes[e]) end
+      for _, other in ipairs(roads or NONE) do
+        if other ~= road and ROADS.bridge(other.tags or NONE) then
+          for e = 1, 2 do
+            local id = (other.nodes or NONE)[e] ~= nil and tostring(other.nodes[e])
+            if id and id == ids[1] then joined[1] = true end
+            if id and id == ids[2] then joined[2] = true end
+          end
+        end
+      end
+      for k = 0, n do
+        if (k > 0 and k < n) or (k == 0 and joined[1]) or (k == n and joined[2]) then plan.springs[#plan.springs + 1] = L * k / n end
+      end
+    end
+  elseif kind == 'truss' then
+    local count = math.max(1, math.ceil(L / C.trussSpan - 1e-9))
+    plan.spans = {}
+    for k = 1, count do
+      local a, b = L * (k - 1) / count, L * k / count
+      local depth = b - a < C.pony and C.ponyDepth or math.max(C.depthMin, math.min(C.depthMax, (b - a) * C.trussDepth))
+      plan.spans[k] = {a, b, depth}
+    end
+  elseif kind == 'stayed' then
+    local main = math.min(clamp(L * C.stayedMain, C.mainMin, C.mainMax), L / (C.reach + C.backArm))
+    if main > C.stayedTwo and main * (1 + 2 * C.side) <= L then
+      local side = C.side * main
+      local c = clamp(crest, main / 2 + side, L - main / 2 - side)
+      local t1, t2 = c - main / 2, c + main / 2
+      plan.towers = {t1, t2}
+      plan.arms = {{t1, t1 - side}, {t1, c}, {t2, c}, {t2, t2 + side}}
+      plan.s0, plan.s1 = t1 - side, t2 + side
+    else
+      -- the back arm on the longer side of the crest
+      local back, dir = C.backArm * main, crest < L / 2 and -1 or 1
+      local lo, hi
+      if dir > 0 then lo, hi = back, L - C.reach * main else lo, hi = C.reach * main, L - back end
+      local t = clamp(crest - dir * main / 2, lo, hi)
+      local ahead, behind = t + dir * C.reach * main, t - dir * back
+      plan.towers = {t}
+      plan.arms = {{t, ahead}, {t, behind}}
+      plan.s0, plan.s1 = math.min(ahead, behind), math.max(ahead, behind)
+    end
+    plan.main = main
+    plan.top = clamp(main * C.stayedTop, C.pylonMin, C.pylonMax)
+    plan.free[1] = {plan.s0, plan.s1}
+  else
+    local W = math.min(L, C.longest)
+    local s0 = clamp(crest - W / 2, 0, L - W)
+    local a = C.suspSide / (1 + 2 * C.suspSide)
+    plan.s0, plan.s1 = s0, s0 + W
+    plan.towers = {s0 + a * W, s0 + (1 - a) * W}
+    plan.main = (1 - 2 * a) * W
+    plan.top = clamp(plan.main * C.suspTop, C.towerMin, C.towerMax)
+    plan.free[1] = {s0, s0 + W}
+  end
+  return plan
+end
+-- The plans of the structure-tagged bridges among roads, and free(x, y): whether a pier at (x, y)
+-- would stand inside one of their free stretches (an arch's or a stayed span's open water)
+function ROADS.structurePlans(roads, sidewalk, lift)
+  local plans = {}
+  for _, road in ipairs(roads or NONE) do
+    if ROADS.structureKind(road.tags) then
+      local plan = ROADS.structurePlan(road, roads, sidewalk, lift)
+      if plan then plans[#plans + 1] = plan end
+    end
+  end
+  local function free(x, y)
+    for _, plan in ipairs(plans) do
+      local pts, S = plan.line.points, plan.line.S
+      for k = 1, #pts - 1 do
+        local a, b = pts[k], pts[k + 1]
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        local l2 = dx * dx + dy * dy
+        if l2 > EPS then
+          local t = ((x - a[1]) * dx + (y - a[2]) * dy) / l2
+          if t >= 0 and t <= 1 then
+            local side = ((x - a[1]) * -dy + (y - a[2]) * dx) / math.sqrt(l2)
+            if side <= plan.left + 1 and -side <= plan.right + 1 then
+              local s = S[k] + t * (S[k + 1] - S[k])
+              -- the structure stands its own piers there (a truss's joints, an arch's springings)
+              for _, span in ipairs(plan.free) do
+                if s > span[1] and s < span[2] then return true end
+              end
+            end
+          end
+        end
+      end
+    end
+    return false
+  end
+  return plans, free
+end
+-- The members of the plans' structures that reach into this tile, its part of them: ctx.face
+-- clips to the tile (ctx: rect, face, ground, far, pause).
+function ROADS.structures(plans, ctx)
+  local C, rect, face = ROADS.STRUCT, ctx.rect, ctx.face
+  -- whether the points' box, `pad` m wider, reaches into the tile
+  local function touches(pad, ...)
+    local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+    for k = 1, select('#', ...) do
+      local q = select(k, ...)
+      x0, y0, x1, y1 = math.min(x0, q[1]), math.min(y0, q[2]), math.max(x1, q[1]), math.max(y1, q[2])
+    end
+    return x1 + pad >= rect[1] and x0 - pad <= rect[3] and y1 + pad >= rect[2] and y0 - pad <= rect[4]
+  end
+  for _, plan in ipairs(plans or NONE) do
+    local line, kind = plan.line, plan.kind
+    -- a point at s along the way, off m left of its centre line, dz over its deck
+    local function p(s, off, dz)
+      local x, y, z, tx, ty = line.frame(s)
+      return {x - ty * off, y + tx * off, z + dz}
+    end
+    local function member(a, b, w, h, material)
+      if touches(math.max(w, h), a, b) then ROADS.beam(face, material, a, b, w, h) end
+    end
+    local planes = {plan.left, -plan.right}
+    local s0, s1 = plan.s0, plan.s1
+    local W = s1 - s0
+    if kind == 'arch' and not plan.tied then
+      -- each arch: its ring from the springings `rise` under the soffit up to its crown 0.3 m under
+      -- it, the ring's underside between the deck's faces; spandrel walls on those faces over a
+      -- short arch, the ring's sides, top and a column every `post` m up to the deck over a longer one
+      local inner = {plan.left - C.gap, -(plan.right - C.gap)}
+      local soffit = -plan.depth + .05
+      for _, arch in ipairs(plan.arches) do
+        local a, b, rise = arch[1], arch[2], arch[3]
+        local span = b - a
+        local ring, solid = math.max(.6, math.min(2.2, span / 50)), span <= C.solid
+        local function intrados(s)
+          local u = (s - a) / span
+          return -(plan.depth + .3) - rise * (1 - 4 * u * (1 - u))
+        end
+        local n = math.max(6, math.min(40, math.ceil(span / 3)))
+        for i = 0, n - 1 do
+          local sa, sb = a + span * i / n, a + span * (i + 1) / n
+          local a0, a1 = intrados(sa), intrados(sb)
+          if touches(1, p(sa, inner[1], 0), p(sb, inner[1], 0), p(sa, inner[2], 0), p(sb, inner[2], 0)) then
+            local _, _, _, tx, ty = line.frame((sa + sb) / 2)
+            local b0, b1 = solid and soffit or math.min(a0 + ring, soffit), solid and soffit or math.min(a1 + ring, soffit)
+            for k, off in ipairs(inner) do
+              local sign = k == 1 and 1 or -1
+              face({p(sa, off, b0), p(sb, off, b1), p(sb, off, a1), p(sa, off, a0)}, -ty * sign, tx * sign, 0, C.concrete)
+            end
+            face({p(sa, inner[1], a0), p(sb, inner[1], a1), p(sb, inner[2], a1), p(sa, inner[2], a0)}, 0, 0, -1, C.concrete)
+            if not solid and (b0 < soffit or b1 < soffit) then
+              face({p(sa, inner[1], b0), p(sb, inner[1], b1), p(sb, inner[2], b1), p(sa, inner[2], b0)}, 0, 0, 1, C.concrete)
+            end
+          end
+        end
+        if not solid then
+          local count = math.max(2, math.floor(span / C.post + .5))
+          local w = math.max(.3, math.min(.8, ring * .4))
+          for j = 1, count - 1 do
+            local s = a + span * j / count
+            local zb = intrados(s) + ring
+            if soffit - zb > .5 then
+              local _, _, z, tx, ty = line.frame(s)
+              for k, off in ipairs(inner) do
+                -- its outer face on the deck's face
+                local q = p(s, off - (k == 1 and 1 or -1) * w, 0)
+                if touches(w * 1.5, q) then ROADS.box(face, C.concrete, q[1], q[2], tx, ty, w, w, z + zb, z + soffit, ROADS.deck.repeatU) end
+              end
+            end
+          end
+        end
+      end
+      if ctx.ground then
+        local wide = (plan.left + plan.right) / 2 - C.gap
+        for _, s in ipairs(plan.springs) do
+          local x, y, z, tx, ty = line.frame(s)
+          if touches(wide * ROADS.deck.pier.across + 1, {x, y}) then
+            -- up to the lower springing of the arches meeting there
+            local rise = 0
+            for _, arch in ipairs(plan.arches) do
+              if math.abs(arch[1] - s) < 1e-6 or math.abs(arch[2] - s) < 1e-6 then rise = math.max(rise, arch[3]) end
+            end
+            local zt, zg = z - plan.depth - .3 - rise, ctx.ground(x, y)
+            if zt - zg > ROADS.deck.pier.gap then ROADS.pier(face, x, y, tx, ty, wide, zg, zt, ctx) end
+          end
+        end
+      end
+    elseif kind == 'arch' then
+      -- a tied arch: a rib over each plane from the deck at one end of the span to the other,
+      -- hangers down to the tie, wind bracing between the ribs where it clears the traffic
+      local n = math.max(8, math.min(80, math.ceil(W / 6)))
+      local w, h = math.max(.5, math.min(1.5, W / 250)), math.max(.8, math.min(4, W / 70))
+      local function rise(u) return plan.top * 4 * u * (1 - u) end
+      -- a rib's inner face on its plane: a rib `w` either side of the plane would stand in the
+      -- outer lane of a wide one
+      local ribs = {plan.left + w, -(plan.right + w)}
+      for _, off in ipairs(ribs) do
+        for i = 0, n - 1 do
+          local u0, u1 = i / n, (i + 1) / n
+          member(p(s0 + W * u0, off, rise(u0)), p(s0 + W * u1, off, rise(u1)), w, h, C.steel)
+          -- the tie in the rib's panels: each piece with the tile it lies in
+          member(p(s0 + W * u0, off, -.2), p(s0 + W * u1, off, -.2), .35, .6, C.steel)
+        end
+      end
+      local hangers = math.max(2, math.ceil(W / C.every))
+      for j = 1, hangers - 1 do
+        local u = j / hangers
+        local r = rise(u)
+        if r > h + 1 then
+          for _, off in ipairs(ribs) do
+            if not ctx.far then member(p(s0 + W * u, off, .3), p(s0 + W * u, off, r - h), .05, .05, C.cable) end
+          end
+          if r - h >= C.headroom then
+            member(p(s0 + W * u, ribs[1], r), p(s0 + W * u, ribs[2], r), .25, .4, C.steel)
+            if not ctx.far and j < hangers - 1 and rise((j + 1) / hangers) - h >= C.headroom then
+              local u1 = (j + 1) / hangers
+              member(p(s0 + W * u, ribs[1], r), p(s0 + W * u1, ribs[2], rise(u1)), .12, .12, C.steel)
+            end
+          end
+        end
+      end
+    elseif kind == 'truss' then
+      for _, span in ipairs(plan.spans) do
+        local a, b, depth = span[1], span[2], span[3]
+        local pony = depth < C.headroom
+        local panels = math.max(2, math.floor((b - a) / math.min(C.every, math.max(4, depth)) + .5))
+        local chord, post = pony and .18 or .35, pony and .14 or .25
+        local function at(i, off, up) return p(a + (b - a) * i / panels, off, up and depth or 0) end
+        for _, off in ipairs(planes) do
+          -- the chords panel by panel: each piece with the tile it lies in
+          for i = 0, panels - 1 do
+            member(at(i, off, false), at(i + 1, off, false), chord, chord * 1.4, C.steel)
+            if i >= 1 and i < panels - 1 then member(at(i, off, true), at(i + 1, off, true), chord, chord * 1.4, C.steel) end
+          end
+          member(at(0, off, false), at(1, off, true), chord, chord, C.steel)
+          member(at(panels - 1, off, true), at(panels, off, false), chord, chord, C.steel)
+          for i = 1, panels - 1 do
+            member(at(i, off, false), at(i, off, true), post, post, C.steel)
+            if i < panels - 1 then
+              if i % 2 == 1 then member(at(i, off, true), at(i + 1, off, false), post * .8, post * .8, C.steel)
+              else member(at(i, off, false), at(i + 1, off, true), post * .8, post * .8, C.steel) end
+            end
+          end
+        end
+        if not pony then
+          for i = 1, panels - 1 do
+            member(at(i, planes[1], true), at(i, planes[2], true), .2, .3, C.steel)
+            if not ctx.far and i < panels - 1 then
+              member(at(i, planes[1], true), at(i + 1, planes[2], true), .1, .1, C.steel)
+            end
+          end
+        end
+        -- a pier under each joint between two trusses
+        if a > 1 and ctx.ground then
+          local x, y, z, tx, ty = line.frame(a)
+          if touches((plan.left + plan.right) / 2 * ROADS.deck.pier.across + 1, {x, y}) then
+            local zg = ctx.ground(x, y)
+            if z - plan.depth - zg > ROADS.deck.pier.gap then
+              ROADS.pier(face, x, y, tx, ty, (plan.left + plan.right) / 2, zg, z - plan.depth, ctx)
+            end
+          end
+        end
+      end
+    else
+      -- the towers: a leg outside each plane from the ground to the top, beams across them under
+      -- the deck, at the top and (a tall one) between
+      -- a leg 1/28 of its height across (the Pivdennyi bridge's: ~5 m at 135 m), 1.4 times that along
+      local legW = math.max(.8, math.min(5, plan.top / 28))
+      for _, st in ipairs(plan.towers) do
+        local x, y, z, tx, ty = line.frame(st)
+        local zg = ctx.ground and ctx.ground(x, y)
+        local base = math.min(z - plan.depth - 2, zg or (z - plan.depth - 12)) - C.sink
+        for _, off in ipairs(planes) do
+          local sign = off > 0 and 1 or -1
+          local q = p(st, off + sign * legW, 0)
+          if touches(legW * 1.5, q) then ROADS.box(face, C.concrete, q[1], q[2], tx, ty, legW, legW * 1.4, base, z + plan.top, ROADS.deck.repeatU) end
+        end
+        local beams = {-(plan.depth + 1.2), plan.top - legW}
+        if plan.top > 60 then beams[3] = plan.top * .6 end
+        for _, dz in ipairs(beams) do
+          member(p(st, planes[1] + legW, dz), p(st, planes[2] - legW, dz), legW * .6, legW * .8, C.concrete)
+        end
+      end
+      if kind == 'stayed' then
+        -- semi-fan stays from the pylon's upper third to the deck's edges, every `every` m of each arm
+        for _, arm in ipairs(plan.arms) do
+          local from, to = arm[1], arm[2]
+          local length = math.abs(to - from)
+          local d0 = math.max(C.every, plan.top * .15)
+          local count = math.max(0, math.floor((length - d0) / C.every) + 1)
+          local dir = to > from and 1 or -1
+          for k = 1, count do
+            if not ctx.far or k % 2 == 0 then
+              local s = from + dir * (d0 + (k - 1) * C.every)
+              local zt = plan.top * (.62 + .33 * (count > 1 and (k - 1) / (count - 1) or 1))
+              for _, off in ipairs(planes) do
+                member(p(from + dir * legW, off, zt), p(s, off, .4), .12, .12, C.cable)
+              end
+            end
+          end
+        end
+      else
+        -- the main cables over the towers' tops: a parabola down to `suspLow` over the deck at mid
+        -- span, and on to the deck at the ends of the side spans; a hanger at every station
+        local t0, t1 = plan.towers[1], plan.towers[2]
+        local cable = math.max(.3, math.min(1, plan.main / 600))
+        local function sag(s)
+          if s <= t0 then
+            local v = (s - s0) / math.max(EPS, t0 - s0)
+            return .5 + (plan.top - .5) * v - plan.top * .06 * 4 * v * (1 - v)
+          elseif s >= t1 then
+            local v = (s1 - s) / math.max(EPS, s1 - t1)
+            return .5 + (plan.top - .5) * v - plan.top * .06 * 4 * v * (1 - v)
+          end
+          local u = (s - t0) / math.max(EPS, t1 - t0)
+          return C.suspLow + (plan.top - C.suspLow) * (2 * u - 1) ^ 2
+        end
+        local stations = {s0}
+        for _, stretch in ipairs({{s0, t0}, {t0, t1}, {t1, s1}}) do
+          local n = math.max(1, math.ceil((stretch[2] - stretch[1]) / C.every))
+          for k = 1, n do stations[#stations + 1] = stretch[1] + (stretch[2] - stretch[1]) * k / n end
+        end
+        for _, off in ipairs(planes) do
+          for k = 1, #stations - 1 do
+            local sa, sb = stations[k], stations[k + 1]
+            member(p(sa, off, sag(sa)), p(sb, off, sag(sb)), cable, cable, C.cable)
+            local z = sag(sb)
+            if not ctx.far and k < #stations - 1 and z > 1.5 and math.abs(sb - t0) > 1 and math.abs(sb - t1) > 1 then
+              member(p(sb, off, .3), p(sb, off, z - cable), .05, .05, C.cable)
+            end
           end
         end
       end
@@ -3891,10 +4421,10 @@ function ROADS.unitedDecks(ctx)
           local x = sample.x + sample.nx * mid
           local y = sample.y + sample.ny * mid
           local z = sample.z + lift - sample.depth
-          if owns(x, y) then
+          if owns(x, y) and not (ctx.free and ctx.free(x, y)) then
             local zg = ctx.ground(x, y)
             local clear = z - zg >= pier.gap and not blocked(x, y, sample.tx, sample.ty, across)
-            if clear then ROADS.pier(ctx.face, x, y, sample.tx, sample.ty, (sample.left - sample.right) / 2, zg, z, ctx) end
+            if clear then ROADS.pier(ctx.whole or ctx.face, x, y, sample.tx, sample.ty, (sample.left - sample.right) / 2, zg, z, ctx) end
           end
         end
       end
@@ -3910,7 +4440,8 @@ function ROADS.unitedDecks(ctx)
           local z = sample.z + lift - sample.depth
           local zg = ctx.ground(x, y)
           if owns(x, y) and z - zg > .1 then
-            ROADS.box(ctx.face, 'fence_wall', x, y, sample.tx, sample.ty, across, pier.thick / 2, zg - pier.sink, z + .05, deck.repeatU, ctx)
+            ROADS.box(ctx.whole or ctx.face, 'fence_wall', x, y, sample.tx, sample.ty, across, pier.thick / 2, zg - pier.sink, z + .05,
+              deck.repeatU, ctx)
           end
         end
       end
@@ -4768,36 +5299,87 @@ local DRIVE = {motorway = 1, trunk = 1, primary = 1, secondary = 1, tertiary = .
   unclassified = .7, residential = .7, living_street = .4}
 local NAV_MIN = .5     -- m: the shortest navgraph edge
 -- Who drives on the left, by the words of a pack's id; a British look does too. A build sets
--- ROADS.leftHand from it: lanes of the navgraph, signs, stop lines.
-ROADS.LEFT = {'united-kingdom', 'great-britain', 'england', 'scotland', 'wales', 'ireland', 'isle-of-man', 'guernsey',
+-- ROADS.leftHand from it: lanes of the navgraph, signs, stop lines; the flow of cars and the
+-- game's own traffic rules ask the same function (world.lua), so the two cannot disagree.
+-- A word is whole parts of the id between hyphens: 'india' is not 'indiana', and New Jersey
+-- (NOT_LEFT) is not the island.
+ROADS.LEFT = {'uk', 'united-kingdom', 'great-britain', 'england', 'scotland', 'wales', 'ireland', 'isle-of-man', 'guernsey',
   'jersey', 'malta', 'cyprus', 'japan', 'australia', 'new-zealand', 'south-africa', 'india', 'pakistan', 'bangladesh',
   'sri-lanka', 'nepal', 'bhutan', 'thailand', 'malaysia', 'singapore', 'indonesia', 'hong-kong', 'macau', 'brunei',
   'kenya', 'tanzania', 'zanzibar', 'uganda', 'zambia', 'zimbabwe', 'mozambique', 'namibia', 'botswana', 'lesotho',
-  'eswatini', 'swaziland', 'malawi', 'mauritius', 'seychelles', 'jamaica', 'barbados', 'trinidad', 'bahamas', 'fiji'}
+  'eswatini', 'swaziland', 'malawi', 'mauritius', 'seychelles', 'jamaica', 'barbados', 'trinidad', 'bahamas', 'fiji',
+  'papua-new-guinea'}
+ROADS.NOT_LEFT = {'new-jersey'}
 function ROADS.keepsLeft(country, look)
   if type(look) == 'table' and look.block == 'british' then return true end
-  country = tostring(country or '')
-  for _, word in ipairs(ROADS.LEFT) do
-    if country:find(word, 1, true) then return true end
+  local keys = ROADS.leftKeys
+  if not keys then
+    keys = {left = {}, right = {}}
+    for k, word in ipairs(ROADS.LEFT) do keys.left[k] = '-' .. word .. '-' end
+    for k, word in ipairs(ROADS.NOT_LEFT) do keys.right[k] = '-' .. word .. '-' end
+    ROADS.leftKeys = keys
+  end
+  country = '-' .. tostring(country or ''):lower() .. '-'
+  for _, key in ipairs(keys.right) do
+    if country:find(key, 1, true) then return false end
+  end
+  for _, key in ipairs(keys.left) do
+    if country:find(key, 1, true) then return true end
   end
   return false
 end
+-- A limit written as a zone ('RU:urban', 'GB:nsl_single'): km/h, {mph}, or 0 for none. A country
+-- that is not here takes the general rule of the word after its code.
+ROADS.ZONE = {urban = 50, rural = 90, trunk = 110, motorway = 130, living_street = 20, walk = 7, zone20 = 20, zone30 = 30,
+  ['ru:urban'] = 60, ['ru:motorway'] = 110, ['by:urban'] = 60, ['by:motorway'] = 110,
+  ['de:rural'] = 100, ['at:rural'] = 100, ['cz:motorway'] = 130, ['pl:motorway'] = 140, ['bg:motorway'] = 140,
+  ['de:motorway'] = 0, ['fr:rural'] = 80, ['nl:rural'] = 80, ['ch:rural'] = 80, ['ch:motorway'] = 120, ['dk:rural'] = 80, ['no:rural'] = 80,
+  ['no:motorway'] = 110, ['se:rural'] = 70, ['se:motorway'] = 110, ['fi:rural'] = 80, ['fi:motorway'] = 120,
+  ['es:motorway'] = 120, ['pt:motorway'] = 120, ['be:motorway'] = 120, ['ee:motorway'] = 110, ['ee:rural'] = 90,
+  ['gb:nsl_restricted'] = {30}, ['gb:nsl_single'] = {60}, ['gb:nsl_dual'] = {70}, ['gb:motorway'] = {70},
+  ['uk:nsl_restricted'] = {30}, ['uk:nsl_single'] = {60}, ['uk:nsl_dual'] = {70}, ['uk:motorway'] = {70}}
+-- What a road's maxspeed says: km/h, then the number a sign there shows and whether that number
+-- is miles an hour. One value alone ('none': no limit, driven at 130) has no sign; nil: no tag,
+-- or one that says nothing.
+function ROADS.limit(tags)
+  -- of several values ('50;30') the first
+  local text = tostring(tags and tags.maxspeed or ''):lower():match('^%s*([^;|]-)%s*$') or ''
+  if text == '' then text = tostring(tags and tags.maxspeed or ''):lower():match('^%s*([^;|]-)%s*[;|]') or '' end
+  if text == '' then return nil end
+  local n, unit = text:match('^(%d+%.?%d*)%s*([%a/]*)$')
+  if n then
+    n = tonumber(n)
+    if not n or n <= 0 then return nil end
+    if unit == 'mph' then return n * 1.609, n, true end
+    if unit == '' or unit == 'km/h' or unit == 'kmh' or unit == 'kph' then return n, n, false end
+    return nil
+  end
+  local zone = ROADS.ZONE[text] or ROADS.ZONE[text:match(':([%w_]+)$') or '']
+  if text == 'none' or zone == 0 then return 130 end
+  if type(zone) == 'table' then return zone[1] * 1.609, zone[1], true end
+  if zone then return zone, zone, false end
+  return nil
+end
 -- a street's names and limit for the line of where the car is (location.lua): nil when it has none.
--- h: its class without _link, k: a slip road; d, dr, j: where a slip road goes (destination,
--- destination:ref) and its junction number, for the exit strip
+-- l: the number on its limit sign (a zone's too: 'RU:urban' is 60), m: that number is miles an
+-- hour; h: its class without _link, k: a slip road; t: in a tunnel; d, dr, j: where a slip road
+-- goes (destination, destination:ref) and its junction number, for the exit strip
 local function navNames(road)
   local tags = road.tags or {}
-  local limit = tostring(tags.maxspeed or ''):match('^%d+')
+  local _, shown, mph = ROADS.limit(tags)
+  local limit = shown and string.format('%d', math.floor(shown + .5)) or nil
+  local tunnel = ROADS.tunnel(tags) and true or nil
   local name, uk, en, ref = tags.name, tags['name:uk'], tags['name:en'], tags.ref
   local highway = tostring(tags.highway or '')
   local link = highway:find('_link$') ~= nil
   local dest = tags.destination
   if not dest and ROADS.oneway(tags) then dest = tags['destination:forward'] end
-  if name or uk or en or ref or limit or link or dest then
-    return {n = name, u = uk, e = en, r = ref, l = limit, h = highway:gsub('_link$', ''), k = link or nil,
-      d = dest, dr = tags['destination:ref'], j = tags['junction:ref']}
+  if name or uk or en or ref or limit or link or dest or tunnel then
+    return {n = name, u = uk, e = en, r = ref, l = limit, m = limit and mph or nil, h = highway:gsub('_link$', ''),
+      k = link or nil, t = tunnel, d = dest, dr = tags['destination:ref'], j = tags['junction:ref']}
   end
 end
+ROADS.DEAD_MARGIN = 50     -- m round a tile its dead ends are known (nav.dead; the cells' padding is 100)
 local function navSegment(road, onLanes)
   local tags, points = road.tags or {}, road.points or {}
   local highway = (tags.highway or 'residential'):gsub('_link$', '')
@@ -4815,12 +5397,7 @@ local function navSegment(road, onLanes)
     lanes = string.rep('-', math.min(4, back)) .. string.rep('+', math.min(4, forward))
     if ROADS.leftHand then lanes = lanes:reverse() end
   end
-  local speedText = tostring(tags.maxspeed or ''):lower()
-  local speed = number(speedText, SPEED[highway])
-  if speedText:find('mph', 1, true) then speed = speed * 1.609 end
-  if speedText == 'none' then speed = 130 end
-  if speedText:find('urban', 1, true) then speed = 50 end
-  if speedText:find('rural', 1, true) then speed = 90 end
+  local speed = ROADS.limit(tags) or SPEED[highway]
   local nodes = road.nodes or {tostring(road.id) .. ':a', tostring(road.id) .. ':b'}
   -- ERI (navLanes): the AI splits 2 x radius into the lanes, so the radius is the painted carriageway's
   local radius = (onLanes or 0) > 0 and L.carriage / 2 or (road.width or 7) / 2
@@ -7749,8 +8326,20 @@ end
 -- ctx: rect, ground(x, y), polygon(kind, poly, up),
 -- road(x, y, reach, deck) -> the carriageway's (or a deck's) surface z within reach m of its
 -- edge (negative: that far inside it) or nil, postsoviet, pause.
+-- (1.12) An open track lies on a bank of ballast `bed` m high, its sides falling 1 in `slope`:
+-- half as high within ramp[1] m of a carriageway and flat within ramp[2] m, so a level crossing
+-- stays level; a station's tracks keep the flat bed of the yard's ballast. The bank and a
+-- bridge's deck are met by a car (ctx.bed, a collector of their own); the rails are not.
+-- An electrified line (electrified=contact_line, or a tram) has its overhead line: a mast every
+-- wire.step m beside the track with an arm over it, the contact wire `rail` or `tram` m over
+-- the rails and, on a railway, a messenger wire sagging over it. A track on a bridge with no
+-- road deck under it has a deck of its own: level at the higher bank, a plate girder under
+-- the bed, a pier every span.pier m where it is span.clear m over the ground.
 local RAIL = {step = 8, fine = 1, seen = 30, inside = -.15, shoulder = 1.25, lift = .05, height = .15, head = .072,
-  flush = .012, sleepers = 4 * .545}
+  flush = .012, sleepers = 4 * .545, bed = .3, slope = 1.5, ramp = {7, 3}, foot = .06,
+  wire = {rail = 5.75, tram = 5.3, mast = 7.4, step = 50, tramStep = 36, off = 1.1, messenger = 1.15, sag = .014,
+    thick = .03, parts = 4},
+  span = {girder = .9, pier = 24, clear = 3.5, rise = .2, over = 5.5, probe = 4, kerb = 4}}
 function RAIL.gauge(tags, postsoviet)
   local mm = tonumber(tostring(tags.gauge or ''):match('^%s*(%d+)'))
   if mm and mm >= 500 and mm <= 2000 then return mm / 1000 end
@@ -7778,7 +8367,9 @@ end
 -- The knots of one track: {x, y, nx, ny (the mitred normal), s (m along), z (flush) or zl, zr
 -- (the drawn ground at the bed's edges), skip (on a bridge over no deck), near (a road within
 -- `seen` m, when `sides` asks)}, only the OSM segments that reach the tile
-function RAIL.knots(ctx, pts, hw, deck, sides)
+-- bed: the bank's height off the roads (0: a station's flat bed); level: a bridge's own deck
+-- height where no road deck carries the track (nil: such a knot is skipped, as before 1.12)
+function RAIL.knots(ctx, pts, hw, deck, sides, bed, level)
   local R, rect, out = RAIL, ctx.rect, {}
   local dirs = {}
   for k = 1, #pts - 1 do
@@ -7822,11 +8413,19 @@ function RAIL.knots(ctx, pts, hw, deck, sides)
             local z = ctx.road(x, y, deck and .3 or R.inside, deck)
             if z then
               knot.z = z + R.flush
+            elseif deck and level then
+              knot.zl, knot.zr, knot.h, knot.span = level, level, 0, true
             elseif deck then
               knot.skip = true
             else
               knot.zl, knot.zr = ctx.ground(x - nx * hw, y - ny * hw), ctx.ground(x + nx * hw, y + ny * hw)
               knot.near = sides == 'near' and ctx.road(x, y, R.seen, false) ~= nil
+              knot.h = 0
+              if (bed or 0) > 0 then
+                if ctx.road(x, y, R.ramp[2], false) == nil then
+                  knot.h = ctx.road(x, y, R.ramp[1], false) == nil and bed or bed / 2
+                end
+              end
             end
             out[#out + 1] = knot
           end
@@ -7847,12 +8446,33 @@ function RAIL.track(ctx, line)
   -- beds of tracks side by side or through a switch overlap: each its own few mm, no flicker
   local lift = R.lift + (hash(tostring(line.id or '')) % 5) * .004
   local station = tags.service == 'yard' or tags.service == 'siding' or tags.service == 'spur'
-  local knots = RAIL.knots(ctx, line.points, hw, ROADS.bridge(tags), station and 'near')
+  local bridge = ROADS.bridge(tags)
+  -- a bridge of its own: level at the higher of its two ends' ground
+  local level
+  if bridge and ctx.bed then
+    local first, last = line.points[1], line.points[#line.points]
+    level = math.max(ctx.ground(first[1], first[2]), ctx.ground(last[1], last[2])) + R.span.rise
+    -- and over a carriageway under it, span.over m above its surface (the girder and a lorry's
+    -- clearance): the DEM rarely holds an underpass's banks whole, and a deck at the low ends'
+    -- height lay across the road below
+    local pts = line.points
+    for k = 1, #pts - 1 do
+      local a, b = pts[k], pts[k + 1]
+      local n = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / R.span.probe))
+      for i = 0, n do
+        local x, y = a[1] + (b[1] - a[1]) * i / n, a[2] + (b[2] - a[2]) * i / n
+        local under = ctx.road(x, y, 0, false)
+        if under then level = math.max(level, under + R.span.over) end
+      end
+    end
+  end
+  local knots = RAIL.knots(ctx, line.points, hw, bridge, station and 'near', (station or not ctx.bed) and 0 or R.bed, level)
   local polygon = ctx.polygon
+  local solid = ctx.bed or polygon
   -- the top of the rail at side s (-1 / 1) of knot p, and its foot
   local function top(p, s)
     if p.z then return p.z, p.z - .02 end
-    local z = (p.zl + p.zr) / 2 + (p.zr - p.zl) / 2 * s * o / hw + lift
+    local z = (p.zl + p.zr) / 2 + (p.zr - p.zl) / 2 * s * o / hw + lift + (p.h or 0)
     return z + R.height, z
   end
   local function at(p, s, off, z, u, v)
@@ -7863,8 +8483,32 @@ function RAIL.track(ctx, line)
     if not (a.gap or b.gap or a.skip or b.skip) then
       if not (a.z or b.z) then
         local va, vb = a.s / R.sleepers, b.s / R.sleepers
-        polygon('track', {{a.x - a.nx * hw, a.y - a.ny * hw, a.zl + lift, 0, va}, {b.x - b.nx * hw, b.y - b.ny * hw, b.zl + lift, 0, vb},
-          {b.x + b.nx * hw, b.y + b.ny * hw, b.zr + lift, 1, vb}, {a.x + a.nx * hw, a.y + a.ny * hw, a.zr + lift, 1, va}}, true)
+        local ha, hb = a.h or 0, b.h or 0
+        local raised = ha > R.foot or hb > R.foot or a.span or b.span
+        local draw = raised and solid or polygon
+        draw('track', {{a.x - a.nx * hw, a.y - a.ny * hw, a.zl + lift + ha, 0, va}, {b.x - b.nx * hw, b.y - b.ny * hw, b.zl + lift + hb, 0, vb},
+          {b.x + b.nx * hw, b.y + b.ny * hw, b.zr + lift + hb, 1, vb}, {a.x + a.nx * hw, a.y + a.ny * hw, a.zr + lift + ha, 1, va}}, true)
+        if a.span and b.span then
+          -- the plate girders under the bed's two edges and the soffit between them
+          local g = R.span.girder
+          for _, side in ipairs({-1, 1}) do
+            local ax, ay, bx, by = a.x + a.nx * side * hw, a.y + a.ny * side * hw, b.x + b.nx * side * hw, b.y + b.ny * side * hw
+            local q = {{ax, ay, a.zl + lift - g}, {bx, by, b.zl + lift - g}, {bx, by, b.zl + lift}, {ax, ay, a.zl + lift}}
+            if side > 0 then q = {q[2], q[1], q[4], q[3]} end
+            solid('rail_side', q, false)
+          end
+          solid('rail_side', {{a.x + a.nx * hw, a.y + a.ny * hw, a.zr + lift - g}, {b.x + b.nx * hw, b.y + b.ny * hw, b.zr + lift - g},
+            {b.x - b.nx * hw, b.y - b.ny * hw, b.zl + lift - g}, {a.x - a.nx * hw, a.y - a.ny * hw, a.zl + lift - g}}, false)
+        elseif ha > R.foot or hb > R.foot then
+          -- the bank's two sides, down to the ground 1 in `slope` out
+          for _, side in ipairs({-1, 1}) do
+            local fa, fb = hw + ha * R.slope, hw + hb * R.slope
+            local za, zb = (side < 0 and a.zl or a.zr) + lift + ha, (side < 0 and b.zl or b.zr) + lift + hb
+            local gax, gay, gbx, gby = a.x + a.nx * side * fa, a.y + a.ny * side * fa, b.x + b.nx * side * fb, b.y + b.ny * side * fb
+            solid('ballast', {{a.x + a.nx * side * hw, a.y + a.ny * side * hw, za}, {b.x + b.nx * side * hw, b.y + b.ny * side * hw, zb},
+              {gbx, gby, ctx.ground(gbx, gby) - .03}, {gax, gay, ctx.ground(gax, gay) - .03}}, true)
+          end
+        end
       end
       for _, s in ipairs({-1, 1}) do
         local ta, fa = top(a, s)
@@ -7873,6 +8517,39 @@ function RAIL.track(ctx, line)
         if not (a.z and b.z) and (not station or a.near or b.near or a.z or b.z) then
           polygon('rail_side', {at(b, s, head, fb), at(a, s, head, fa), at(a, s, head, ta), at(b, s, head, tb)}, false)
           polygon('rail_side', {at(a, s, -head, fa), at(b, s, -head, fb), at(b, s, -head, tb), at(a, s, -head, ta)}, false)
+        end
+      end
+    end
+  end
+  if level and ctx.bed then RAIL.piers(ctx, knots, hw, level) end
+  local W = R.wire
+  local tram = tags.railway == 'tram'
+  local electric = tags.electrified == 'contact_line' or tags.electrified == 'yes' or (tram and tags.electrified ~= 'no')
+  if electric and not station and ctx.bed then
+    RAIL.overhead(ctx, knots, hw, top, tram and W.tramStep or W.step, tram and W.tram or W.rail, not tram)
+  end
+end
+
+-- the piers of a track's own bridge: a slab across under the girders where the deck is high
+function RAIL.piers(ctx, knots, hw, level)
+  local S, solid = RAIL.span, ctx.bed
+  local last
+  for _, p in ipairs(knots) do
+    if p.span and (not last or p.s - last >= S.pier) then
+      local ground = math.min(ctx.ground(p.x - p.nx * hw, p.y - p.ny * hw), ctx.ground(p.x + p.nx * hw, p.y + p.ny * hw))
+      local under = level + RAIL.lift - S.girder
+      -- (never on a carriageway or its kerb: the span goes on to the next knot past it)
+      if under - ground >= S.clear and ctx.road(p.x, p.y, S.kerb, false) == nil then
+        last = p.s
+        local tx, ty = p.ny, -p.nx     -- along the track
+        local l = math.sqrt(tx * tx + ty * ty)
+        tx, ty = tx / l * .5, ty / l * .5
+        local w = hw * .9
+        local c = {{p.x - p.nx * w - tx, p.y - p.ny * w - ty}, {p.x + p.nx * w - tx, p.y + p.ny * w - ty},
+          {p.x + p.nx * w + tx, p.y + p.ny * w + ty}, {p.x - p.nx * w + tx, p.y - p.ny * w + ty}}
+        for k = 1, 4 do
+          local a, b = c[k], c[k % 4 + 1]
+          solid('rail_side', {{a[1], a[2], ground - .5}, {b[1], b[2], ground - .5}, {b[1], b[2], under}, {a[1], a[2], under}}, false)
         end
       end
     end
@@ -8910,7 +9587,9 @@ end
 -- Domes and onions: a surface of revolution over the ring's middle, `rise` tall by roof:height or
 -- by the radius (BLD.domes: rise per radius, and the profile's radius at each step up).
 BLD.domes = {dome = {rise = 1, profile = {1, .97, .87, .71, .5, .26, 0}},
-  onion = {rise = 2.2, profile = {1, 1.2, 1.16, .84, .42, .14, 0}}}
+  onion = {rise = 2.2, profile = {1, 1.2, 1.16, .84, .42, .14, 0}},
+  -- a tower's spire or a round turret's roof (1.12)
+  cone = {rise = 1.6, profile = {1, .8, .6, .4, .2, 0}}}
 BLD.domeGold = {gold = true, golden = true, yellow = true, ['#ffd700'] = true, ['#ffc107'] = true}
 BLD.DOME = {sides = 12}
 
@@ -9389,6 +10068,54 @@ function BLD.skillionWall(scene, kind, a, b, top, along, length, base, scale)
   scene.polygon(kind, poly, false)
 end
 
+-- Roofs whose slopes break (1.12): a gambrel's two long sides steep up to `at` of the width and
+-- gentle to the ridge, its gable ends five-sided boards of the facade; a mansard steep on every
+-- side up to an inset of `at` of the shorter side, a low hipped cap over that. `up`: the share
+-- of the rise at the break. c: the frame and the numbers pitchedRoof works with.
+BLD.BROKEN = {gambrel = {at = .22, up = .62}, mansard = {at = .18, up = .72}}
+function BLD.brokenRoof(scene, c)
+  local B, f, P, m = BLD.BROKEN[c.shape], c.frame, c.point, c.material
+  local top, mid = c.top, c.mid
+  local ridge, zb = top + c.rise, top + c.rise * B.up
+  local function q(u, v, z) return P(u, v, z, u - f.u0, math.abs(v - mid)) end
+  if c.shape == 'gambrel' then
+    local vb0, vb1 = f.v0 + c.width * B.at, f.v1 - c.width * B.at
+    -- the eaves go on down the steep slope past the walls
+    local low = top - c.eave * (zb - top) / math.max(EPS, vb0 - f.v0)
+    local e0, e1, U0, U1 = f.v0 - c.eave, f.v1 + c.eave, f.u0 - c.eave, f.u1 + c.eave
+    scene.polygon(m, {q(U0, e0, low), q(U1, e0, low), q(U1, vb0, zb), q(U0, vb0, zb)}, true)
+    scene.polygon(m, {q(U0, vb0, zb), q(U1, vb0, zb), q(U1, mid, ridge), q(U0, mid, ridge)}, true)
+    scene.polygon(m, {q(U1, e1, low), q(U0, e1, low), q(U0, vb1, zb), q(U1, vb1, zb)}, true)
+    scene.polygon(m, {q(U1, vb1, zb), q(U0, vb1, zb), q(U0, mid, ridge), q(U1, mid, ridge)}, true)
+    local gs = facadeScale(c.gable)
+    local function g(u, v, z)
+      local x = P(u, v, z, 0, 0)
+      return {x[1], x[2], z, (v - f.v0) / gs, (z - c.base) / gs}
+    end
+    scene.polygon(c.gable, {g(f.u1, f.v0, top), g(f.u1, f.v1, top), g(f.u1, vb1, zb), g(f.u1, mid, ridge), g(f.u1, vb0, zb)}, false)
+    scene.polygon(c.gable, {g(f.u0, f.v1, top), g(f.u0, f.v0, top), g(f.u0, vb0, zb), g(f.u0, mid, ridge), g(f.u0, vb1, zb)}, false)
+    return true
+  end
+  local d = math.min(c.width, c.length) * B.at
+  local low = top - c.eave * (zb - top) / math.max(EPS, d)
+  local e0, e1, U0, U1 = f.v0 - c.eave, f.v1 + c.eave, f.u0 - c.eave, f.u1 + c.eave
+  local E = {q(U0, e0, low), q(U1, e0, low), q(U1, e1, low), q(U0, e1, low)}
+  local iu0, iu1, iv0, iv1 = f.u0 + d, f.u1 - d, f.v0 + d, f.v1 - d
+  local I = {q(iu0, iv0, zb), q(iu1, iv0, zb), q(iu1, iv1, zb), q(iu0, iv1, zb)}
+  for k = 1, 4 do
+    local n = k % 4 + 1
+    scene.polygon(m, {E[k], E[n], I[n], I[k]}, true)
+  end
+  -- the cap: hipped over the inset, its ridge along the longer side
+  local inset = math.min(iv1 - iv0, iu1 - iu0) / 2
+  local r0, r1 = q(iu0 + inset, mid, ridge), q(iu1 - inset, mid, ridge)
+  scene.polygon(m, {I[1], I[2], r1, r0}, true)
+  scene.polygon(m, {I[3], I[4], r0, r1}, true)
+  scene.polygon(m, {I[2], I[3], r1}, true)
+  scene.polygon(m, {I[4], I[1], r0}, true)
+  return true
+end
+
 local function pitchedRoof(scene, rings, tags, top, base, kind, height, material, guess)
   if #rings ~= 1 then return false end -- Courtyards always keep their open flat-roof footprint.
   local ring = cleanRing(rings[1])
@@ -9400,7 +10127,8 @@ local function pitchedRoof(scene, rings, tags, top, base, kind, height, material
   local frame = footprintFrame(ring)
   local length, width = frame.u1 - frame.u0, frame.v1 - frame.v0
   local explicit, house = tags['roof:shape'], tags.building == 'house' or tags.building == 'detached' or tags.building == 'bungalow'
-  if explicit and explicit ~= 'gabled' and explicit ~= 'hipped' and explicit ~= 'pyramidal' and explicit ~= 'half-hipped' then return false end
+  if explicit and explicit ~= 'gabled' and explicit ~= 'hipped' and explicit ~= 'pyramidal' and explicit ~= 'half-hipped'
+      and not BLD.BROKEN[explicit] then return false end
   if not explicit and not (house or (height < 8 and frame.area < 260)) then return false end
   if width < 3 or length < 3 or frame.area / math.max(EPS, length * width) < .82 then return false end
   if not explicit and width > 18 then return false end
@@ -9425,6 +10153,13 @@ local function pitchedRoof(scene, rings, tags, top, base, kind, height, material
   end
   local inset = (shape == 'hipped' or shape == 'half-hipped' or shape == 'pyramidal') and math.min(width / 2, length / 2) or 0
   if shape == 'pyramidal' then inset = length / 2 end
+  if BLD.BROKEN[shape] then
+    -- (steeper than a pitched roof: the break makes room for a storey under it)
+    local broken = math.max(1.5, math.min(10, number(tags['roof:height'], math.min(6, math.max(2.5, width * .38)))))
+    return BLD.brokenRoof(scene, {frame = frame, point = point, shape = shape, top = top, base = base, rise = broken,
+      eave = eave, mid = mid, width = width, length = length, material = material,
+      gable = guess.gable or (kind:find('wall_', 1, true) == 1 and 'gable' or kind)})
+  end
   -- the two long slopes
   local a, b = point(u0, v0, low, 0, mid - v0), point(u1, v0, low, u1 - u0, mid - v0)
   local c, d = point(u1, v1, low, u1 - u0, v1 - mid), point(u0, v1, low, 0, v1 - mid)
@@ -11934,6 +12669,112 @@ VEG.paving = {under = .05, crown = .08, drop = .25, corners = {{-1, -1}, {1, -1}
 -- within `pad` m of the drawn asphalt, `slope` the steepest a square's plane is given. `drawn`:
 -- the covers that are still draped as meshes (the rest is the block's layers).
 VEG.groundBlock = {flag = 4096, paved = .06, pad = 1.5, slope = 1.5, drawn = {paved = true, ballast = true, water = true}}
+-- The ground's fine relief (options.terrainDetail; terrain.lua, terrainlab 1.12). The lattice's
+-- step is 12.5 m and a pack's DEM 25-30 m: nothing shorter than 25 m is in the ground. The block
+-- that is the land itself (options.groundBlock) has a square every 2 m, and each takes the
+-- texture of its kind of ground on top of ground(): octaves from `least` to `most` m at the
+-- amplitudes measured on real 1 m ground. None within road[1] m of the drawn asphalt, half to
+-- road[2] (what is laid there lies on the lattice's ground), none in a town (town[1] .. town[2] of
+-- built-up share: yards and walls stand on the ground as it was) and none in water. A track or a
+-- path is a ribbon on the lattice's ground: none within track[1] m of its edge, all from track[2]
+-- (on Hoverla the block stood 1.5 m over the path the car landed on).
+-- A slope too steep for a lawn is bare in the block's own layers: rocky ground from `rocky` deg
+-- (flag 16384), rock from `rock` deg (flag 8192), under a wood from the second of each (trees hold
+-- soil where a meadow does not); `jitter` of the surface normal's z moves the border square by
+-- square, so it is not a contour line.
+-- options.groundPhysics: the block is what the wheels stand on (turf.lua GROUND_SET.physics), and
+-- the lattice's collision proxy lies `net` m and the texture's reach under it: a net that is met
+-- only where the block has no ground yet.
+VEG.terrain = (function()
+  local ok, module = pcall(require, 'ge/extensions/e2r/terrain')
+  return ok and type(module) == 'table' and module.ready and module.ready() and module or nil
+end)()
+VEG.fine = {least = 4, most = 16, road = {2.5, 7}, track = {1, 6}, town = {.01, .08}, net = .4, rocky = {30, 35},
+  rock = {38, 42}, jitter = .05, flags = {rock = 8192, rocky = 16384, dry = 32, sand = 32768, mud = 65536, scree = 131072,
+    worn = 262144},
+  -- the block's layer for a square of open land that is no lawn: by the surface drawn there.
+  -- Where the climate grows no lawn (above the tree line) any other natural ground is the dry grass.
+  open = {scree = 131072, bare_rock = 8192, snow = 4096, snow_edge = 4096, glacier = 4096, dune = 32768, beach = 32768,
+    sand = 32768, desert = 32768, bare_ground = 4096, mud = 65536, wetland = 65536, marsh = 65536},
+  -- Variety: a meadow has worn patches (`worn`: the share of a 9 m noise that is one, where a 60 m
+  -- noise says the place is trodden at all), bare ground is worn ground in patches of 14 m, and
+  -- rocky ground is scree where a 17 m noise is over `scree`.
+  worn = {.8, .45}, wornBare = .5, scree = .55, green = .5,
+  -- the climate's own open grounds that are grass (biome.lua's kinds, where no cover is mapped): the
+  -- dry grass layer with its green patches, wherever they lie (Hoverla's summit, with no meadow
+  -- drawn on it in OSM, was bare soil)
+  grassy = {alpine = true, tundra = true, dry_grass = true, steppe = true}}
+-- o (tune.fine, a build's own): ground (the lattice's), step, coverAt, groupAt (the climate's group),
+-- builtAt, waterAt, nearAsphalt (once the asphalt is laid). The slope (deg) of the lattice's ground
+-- at a point.
+function VEG.fine.slope(o, x, y)
+  local s = o.step
+  local zx, zy = (o.ground(x + s, y) - o.ground(x - s, y)) / (2 * s), (o.ground(x, y + s) - o.ground(x, y - s)) / (2 * s)
+  return math.deg(math.atan(math.sqrt(zx * zx + zy * zy)))
+end
+-- the texture at a point, m either way; nz: the surface normal's z there, where the caller has it
+function VEG.fine.at(o, x, y, nz, z)
+  local F, T = VEG.fine, VEG.terrain
+  local group = T.groupOf(o.coverAt(x, y), o.groupAt(x, y))
+  if not group then return 0 end
+  local f = 1
+  if o.nearAsphalt then
+    if o.nearAsphalt(x, y, F.road[1]) then return 0 end
+    if o.nearAsphalt(x, y, F.road[2]) then f = .5 end
+  end
+  f = f * (1 - smooth01((o.builtAt(x, y) - F.town[1]) / (F.town[2] - F.town[1])))
+  if f > 0 and o.trackOff then f = f * smooth01((o.trackOff(x, y) - F.track[1]) / (F.track[2] - F.track[1])) end
+  if f <= 0 or (o.waterAt and o.waterAt(x, y)) then return 0 end
+  local slope = nz and math.deg(math.acos(math.max(-1, math.min(1, nz)))) or F.slope(o, x, y)
+  local h = T.texture(x, y, slope, group, F.least, F.most) * (o.strength or 1)
+  -- the forms of this kind of ground (terrain.lua M.forms), by the player's own setting
+  if (o.forms or 1) > 0 then
+    h = h + T.forms(x, y, z or o.ground(x, y), slope, group, o.coverAt(x, y), o.fall) * (o.forms or 1)
+  end
+  return h * f
+end
+-- how far under the lattice's ground the collision net lies at a point
+function VEG.fine.netAt(o, x, y)
+  local F, T = VEG.fine, VEG.terrain
+  local group = T.groupOf(o.coverAt(x, y), o.groupAt(x, y))
+  -- (a quarter more: between two nodes the ground may be steeper, and its texture larger, than at either)
+  if not group then return F.net end
+  return F.net + (T.reach(F.slope(o, x, y), group, F.least, F.most) * (o.strength or 1)
+    + T.formReach(group, o.coverAt(x, y)) * (o.forms or 1)) * 1.25
+end
+-- the least normal's z of a lawn's square at a point (wood: under trees), and the flag of a
+-- square that is no lawn: rock, rocky ground or the plain bare ground (VEG.groundBlock.flag)
+function VEG.fine.lawnNz(x, y, wood)
+  local F = VEG.fine
+  return math.cos(math.rad(F.rocky[wood and 2 or 1])) + (ihash(5507, floor(x), floor(y)) % 1024 / 1024 - .5) * F.jitter
+end
+function VEG.fine.bare(o, x, y, nz)
+  local F = VEG.fine
+  local kind = o.coverAt(x, y)
+  local wood = kind == 'forest' or kind == 'wood'
+  local j = (ihash(5507, floor(x), floor(y)) % 1024 / 1024 - .5) * F.jitter
+  if nz < math.cos(math.rad(F.rock[wood and 2 or 1])) + j then return F.flags.rock end
+  if nz < math.cos(math.rad(F.rocky[wood and 2 or 1])) + j then
+    return VEG.terrain.valueNoise(x, y, 17, 5511) > F.scree and F.flags.scree or F.flags.rocky
+  end
+  return VEG.groundBlock.flag
+end
+-- a worn patch of a meadow at a point (no lawn there: the trodden, dry ground between the grass)
+function VEG.fine.wornAt(x, y)
+  local F, T = VEG.fine, VEG.terrain
+  return T.valueNoise(x, y, 9, 5521) > F.worn[1] and T.valueNoise(x, y, 60, 5523) > F.worn[2]
+end
+-- what stands on open ground stands on the textured ground: every static item of the scene once
+function VEG.fine.settle(o, items, pause)
+  o.settled = o.settled or {}
+  for n, item in ipairs(items) do
+    if item.kind == 'static' and item.pos and not item.grassPatch and not o.settled[item] then
+      o.settled[item] = true
+      item.pos[3] = item.pos[3] + VEG.fine.at(o, item.pos[1], item.pos[2], nil, item.pos[3])
+    end
+    if pause and n % 200 == 0 then pause() end
+  end
+end
 -- metres the square's worst corner on the asphalt stands over the line it must keep under (0: none)
 function VEG.overPaving(onAsphalt, pavedZ, ground, x, y, z, gx, gy)
   if not onAsphalt then return 0 end
@@ -11948,6 +12789,383 @@ function VEG.overPaving(onAsphalt, pavedZ, ground, x, y, z, gx, gy)
     end
   end
   return over
+end
+-- The drawn asphalt at grade at (x, y): addAsphalt's convex pieces, by ABIN m bin (OFFROAD.onAsphalt;
+-- here for the ground's grid as well, which is made before OFFROAD is)
+function ROADS.onAsphaltIn(bins, x, y)
+  for _, entry in ipairs(bins[(floor(x / ABIN) + 32768) * 65536 + floor(y / ABIN) + 32768] or NONE) do
+    local b = entry.bounds
+    if not entry.deck and x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] then
+      local poly, inside = entry.poly, true
+      for k = 1, #poly do
+        local p, q = poly[k], poly[k % #poly + 1]
+        local cross = (q[1] - p[1]) * (y - p[2]) - (q[2] - p[2]) * (x - p[1])
+        if (entry.ccw and cross < 0) or (not entry.ccw and cross > 0) then inside = false; break end
+      end
+      if inside then return true end
+    end
+  end
+  return false
+end
+-- The ground of a near tile on the engine's terrain block (options.groundBlock, turf.lua GROUND v2,
+-- 2.12): the tile's samples every `step` m from its south-west corner to its north-east one, both
+-- edges (the tile beside it has the same samples there). The block's land rode the lawn's patches
+-- in the grass layer, the last of a tile's three, which a fast car never waits for (tileworker
+-- park): tiles had their roads and no land, and the far ground over them was gone at the road (the
+-- "transparent ground"). Now the grid is the first thing after the road (options.groundReady), and
+-- the lattice's own land stands until the block holds the tile (roads.land, item.land).
+-- A sample is the lattice's ground, the seated verge by a road, the fine relief (VEG.fine) and the
+-- layer of its kind of ground, as the patches had them (lawnCarpet's makePatch), without the
+-- scene's own blockers (its furniture and walls).
+-- o: ground, height (nil off the DEM), step (the lattice's), coverAt, bio, options, surfaceKind,
+-- natural, tube, onAsphalt, segments, edges (VEG.roadEdges), fine (tune.fine), seat, sea.
+-- Returns {x0, y0, n, step, size, base, range, heights, layers, relief8, codes, hole, relief}: heights
+-- a u16 string (base + q * range / 65535 m, row 0 south, little-endian as the .ter is), layers a u8
+-- string (the index of the sample's flag in `codes`, turf.lua layerOf; `hole`: no ground there, a
+-- tunnel's mouth), relief8 an i8 string (the fine relief in the height, `relief` m units: turf.lua
+-- fades it out where the block meets ground it does not hold).
+VEG.GRID = {step = 2, hole = 255, relief = .02, margin = 6, far = 1e9,
+  codes = {0, 16, 32, 64, 128, 384, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144},
+  -- lawnCarpet's: the kinds that are a lawn, a field's crop that stands, the bare grounds of the dry lands
+  lawn = {ground = true, park = true, meadow = true, residential = true},
+  crop = {farmland_wheat = 64, farmland_wheat_y = 64, farmland_rows = 128, farmland_rows_y = 384},
+  bare = {scree = true, bare_rock = true, snow = true, snow_edge = true, glacier = true},
+  -- m past a road's edge the raster of roads knows (the lawn's 1.5 m, makePatch) and past a track's
+  -- (VEG.fine.track[2])
+  roadReach = 2, trackReach = 7}
+-- lawnCarpet's lawnAt and climate, with makePatch's rules for the dry lands: the sample's flag (a
+-- number: a crop, a wood's floor), true or 'land' (a lawn), or false; and whether the climate grows
+-- a lawn there at all. o.cover / o.place: coverAt and bio.at of the sample (VEG.groundGrid's).
+function VEG.groundLawn(o, x, y)
+  local bio, options, g = o.bio, o.options, nil
+  local p = bio.on and o.place(x, y)
+  if p then
+    g = p.group
+    local dry = g == 'steppe' or g == 'savanna' or g == 'desert'
+    if g ~= 'temperate' and g ~= 'boreal' and g ~= 'rainforest'
+        and not (options.realStyle ~= false and (g == 'mediterranean' or (dry and options.aridLawn))) then return false, false end
+    if o.raw(x, y) - bio.sea >= bio.treeline(p) - 80 then return false, false end
+  end
+  local kind, where = o.cover(x, y)
+  local wild = false
+  if kind == 'farmland' then
+    wild = VEG.GRID.crop[FIELD.of(where, kind)] or false
+  elseif kind == 'forest' and options.woodFloor ~= false then
+    local e = o.raw(x, y) - bio.sea
+    if e < o.treeline then
+      local tags = where and where.tags or NONE
+      local stand = bio.standAt(x, y, e, tags, kind)
+      local leaf = tags.leaf_type or tags.wood
+      if stand then wild = stand.conifer and 1024 or 512
+      else wild = (leaf == 'needleleaved' or leaf == 'coniferous') and 1024 or 512 end
+    end
+  elseif VEG.GRID.lawn[kind] and not (where and VEG.fields[(where.tags or NONE).leisure]) then
+    wild = VEG.land.kinds[kind] and 'land' or true
+  end
+  if wild and (g == 'mediterranean' or g == 'steppe' or g == 'savanna' or g == 'desert') then
+    if type(wild) == 'number' then
+      if not options.aridLawn then wild = false end
+    elseif kind ~= 'park' and not (kind == 'residential' and g == 'mediterranean') then
+      local surface = options.aridLawn and o.surfaceKind(x, y, kind)
+      wild = surface and not VEG.GRID.bare[surface] and surface ~= 'dune' and 32 or false
+    end
+  end
+  return wild, true
+end
+-- One sample: its height, its layer's code and the relief in the height. k: its index in the
+-- rasters (VEG.groundGrid): R.z the lattice's ground (false off the DEM), R.asphalt m to the drawn
+-- asphalt, R.road m past the edge of a road or path at grade, R.track m past a track's.
+function VEG.groundGridSample(o, R, x, y, k)
+  local G, V, F, GR = VEG.groundBlock, VEG.verge, VEG.fine, VEG.GRID
+  local z = o.ground(x, y)
+  if o.tube and o.tube(x, y, o.raw(x, y)) then return z, GR.hole, 0 end
+  -- the lattice's normal (groundNormal's: across its own step, ~6 samples; one-sided off the DEM)
+  local w, m = R.w, R.reach
+  local xp, xm, yp, ym = R.z[k + m], R.z[k - m], R.z[k + m * w], R.z[k - m * w]
+  local hz, span = R.hz, R.span
+  local zx = (hz[k + m] == 1 and hz[k - m] == 1 and (xp - xm) / (2 * span)) or (hz[k + m] == 1 and (xp - z) / span)
+    or (hz[k - m] == 1 and (z - xm) / span) or 0
+  local zy = (hz[k + m * w] == 1 and hz[k - m * w] == 1 and (yp - ym) / (2 * span)) or (hz[k + m * w] == 1 and (yp - z) / span)
+    or (hz[k - m * w] == 1 and (z - ym) / span) or 0
+  local nz = 1 / math.sqrt(zx * zx + zy * zy + 1)
+  local asphalt, road = R.asphalt[k], R.road[k]
+  local wild, allowed = VEG.groundLawn(o, x, y)
+  local flag
+  if wild then
+    flag = type(wild) == 'number' and wild or 0
+    -- the land under a lawn (VEG.land, VEG.lawnLand): none on bare loam, thin on dry ground, tall in
+    -- the lush hollows, each sample's thresholds shifted by its own hash (VEG.lawnDither)
+    if wild == 'land' and not o.bio.landOff then
+      local lm, lb = o.bio.landNear(x, y)
+      local j, T = (ihash(5501, x, y) % 1024 / 1024 - .5) * VEG.lawnDither, VEG.lawnLand
+      if lb + j >= T.none then flag = nil
+      elseif lm - j <= -T.dry or lb + j >= T.thin then flag = 32
+      elseif lm + j >= T.lush and lb < T.bare then flag = 16 end
+    end
+  end
+  -- the seated verge (its surface from the paving's edge down to the ground) is the ground's shape
+  -- by a road, under a lawn or bare ground alike: a bare sample there without it was a step
+  local side, ex, ey, ez
+  if o.edges and asphalt < V.reach + 6 then
+    side, ex, ey, ez = VEG.roadside(o.edges, x, y, V.reach)
+    if flag and side and side < V.pad then flag = nil end
+  end
+  if side and asphalt > G.pad then
+    if o.seat then
+      local delta = z - ez
+      local reach = math.max(ROADS.VERGE.least, math.min(ROADS.VERGE.most, math.abs(delta) * ROADS.VERGE.run))
+      if side < reach then z = ez + delta * math.max(0, side) / reach end
+    end
+    if side < V.ramp then
+      local e = math.abs(ex) + math.abs(ey)
+      z = z - V.hide / (math.max(0, side) + e + V.into) * e
+    end
+  end
+  if flag and o.fine and flag == 0 and not side and asphalt > 3 and F.wornAt(x, y) then flag = nil end
+  if flag and not (nz >= (o.fine and F.lawnNz(x, y, flag >= 512) or .72) and (not o.sea or z > o.sea)
+      and road >= (side and V.pad or 1.5)) then
+    flag = nil
+  end
+  if flag and asphalt <= 0 then flag = nil end
+  local rel = 0
+  if flag then
+    if side and side < V.band and (flag == 0 or flag == 16) then flag = V.flag end
+    if o.fine then rel = F.at(o.fine, x, y, nz, z) end
+    return z + rel, GR.index[flag] or 0, rel
+  end
+  local bare = G.flag
+  if asphalt <= G.pad then
+    z = z - G.paved
+  elseif o.fine then
+    rel, bare = F.at(o.fine, x, y, nz, z), F.bare(o.fine, x, y, nz)
+    -- where the climate grows no lawn (above the tree line) open land is still land: the layer of
+    -- the surface drawn there (VEG.fine.open)
+    if bare == G.flag and road >= 1.5 then
+      local kind = o.surfaceKind(x, y)
+      bare = F.open[kind] or (F.grassy[kind] and F.flags.dry) or (not allowed and o.natural[kind] and F.flags.dry) or G.flag
+      if bare == F.flags.dry and VEG.terrain.valueNoise(x, y, 38, 5527) > F.green then bare = 0 end
+      if bare == G.flag and o.natural[kind] and VEG.terrain.valueNoise(x, y, 14, 5525) > F.wornBare then bare = F.flags.worn end
+    end
+  end
+  return z + rel, GR.index[bare] or GR.index[G.flag], rel
+end
+-- The rasters of a grid: n samples a side and `margin` more round them, every `step` m from (x0, y0)
+-- less the margin. Pure but for o's functions.
+function VEG.groundRasters(o, x0, y0, n, step, pause)
+  local GR, ffi = VEG.GRID, VEG.GRID.ffi
+  local M = GR.margin
+  local w = n + 2 * M
+  local count = w * w
+  local function new(ct, fill)
+    local a = ffi and ffi.new(ct, count) or {}
+    for k = 0, count - 1 do a[k] = fill end
+    return a
+  end
+  local R = {w = w, margin = M, z = new('double[?]', 0), hz = new('uint8_t[?]', 0), asphalt = new('float[?]', GR.far),
+    road = new('float[?]', GR.far), track = new('float[?]', GR.far)}
+  -- the lattice's slope is taken across its own step: as many samples as come nearest it
+  R.reach = math.max(1, math.min(M, floor(o.step / step + .5)))
+  R.span = R.reach * step
+  local height = o.height or o.ground
+  for r = 0, w - 1 do
+    local y = y0 + (r - M) * step
+    for c = 0, w - 1 do
+      local x = x0 + (c - M) * step
+      local z = height(x, y)
+      local k = r * w + c
+      if z then R.z[k], R.hz[k] = z, 1 end
+      -- (on the drawn asphalt: 0, the distance transform below fills the rest)
+      if o.onAsphalt(x, y) then R.asphalt[k] = 0 end
+    end
+    if pause then pause() end
+  end
+  -- m to the nearest asphalt sample: a chamfer transform (steps 1 and 1.4 samples), two passes
+  local A, d1, d2 = R.asphalt, step, step * 1.4142
+  for r = 0, w - 1 do
+    for c = 0, w - 1 do
+      local k = r * w + c
+      local v = A[k]
+      if c > 0 and A[k - 1] + d1 < v then v = A[k - 1] + d1 end
+      if r > 0 then
+        if A[k - w] + d1 < v then v = A[k - w] + d1 end
+        if c > 0 and A[k - w - 1] + d2 < v then v = A[k - w - 1] + d2 end
+        if c < w - 1 and A[k - w + 1] + d2 < v then v = A[k - w + 1] + d2 end
+      end
+      A[k] = v
+    end
+  end
+  for r = w - 1, 0, -1 do
+    for c = w - 1, 0, -1 do
+      local k = r * w + c
+      local v = A[k]
+      if c < w - 1 and A[k + 1] + d1 < v then v = A[k + 1] + d1 end
+      if r < w - 1 then
+        if A[k + w] + d1 < v then v = A[k + w] + d1 end
+        if c < w - 1 and A[k + w + 1] + d2 < v then v = A[k + w + 1] + d2 end
+        if c > 0 and A[k + w - 1] + d2 < v then v = A[k + w - 1] + d2 end
+      end
+      A[k] = v
+    end
+  end
+  if pause then pause() end
+  -- m past the edge of each road or path at grade, and of each track: each segment stamped on the
+  -- samples of its box
+  local xa, ya = x0 - M * step, y0 - M * step
+  local xb, yb = xa + (w - 1) * step, ya + (w - 1) * step
+  for index, s in ipairs(o.segments or NONE) do
+    if s.surface and s.len2 and s.len2 > 0 then
+      local a, b, hw = s.a, s.b, s.width / 2
+      local track = s.road and s.road.track
+      local reach = hw + (track and GR.trackReach or GR.roadReach)
+      local bx0, bx1 = math.min(a[1], b[1]) - reach, math.max(a[1], b[1]) + reach
+      local by0, by1 = math.min(a[2], b[2]) - reach, math.max(a[2], b[2]) + reach
+      if bx1 >= xa and bx0 <= xb and by1 >= ya and by0 <= yb then
+        local c0, c1 = math.max(0, math.ceil((bx0 - xa) / step)), math.min(w - 1, floor((bx1 - xa) / step))
+        local r0, r1 = math.max(0, math.ceil((by0 - ya) / step)), math.min(w - 1, floor((by1 - ya) / step))
+        for r = r0, r1 do
+          local y = ya + r * step
+          for c = c0, c1 do
+            local x = xa + c * step
+            local t = ((x - a[1]) * s.dx + (y - a[2]) * s.dy) / s.len2
+            t = t < 0 and 0 or (t > 1 and 1 or t)
+            local px, py = x - a[1] - t * s.dx, y - a[2] - t * s.dy
+            local d = math.sqrt(px * px + py * py) - hw
+            local k = r * w + c
+            if d < R.road[k] then R.road[k] = d end
+            if track and d < R.track[k] then R.track[k] = d end
+          end
+        end
+      end
+    end
+    if pause and index % 64 == 0 then pause() end
+  end
+  return R
+end
+function VEG.groundGrid(o, rect, pause)
+  local GR = VEG.GRID
+  if GR.ffi == nil then
+    local ok, lib = pcall(require, 'ffi')
+    GR.ffi = ok and type(lib) == 'table' and lib or false
+  end
+  local ffi = GR.ffi
+  if not GR.index then
+    GR.index = {}
+    for k, flag in ipairs(GR.codes) do GR.index[flag] = k - 1 end
+  end
+  local step = GR.step
+  local n = floor((rect[3] - rect[1]) / step + .5) + 1
+  local R = VEG.groundRasters(o, rect[1], rect[2], n, step, pause)
+  local w, M = R.w, R.margin
+  -- coverAt of every sample: taken every second sample each way, and between two taken ones only
+  -- where they differ (a cover narrower than 2 steps between them is missed; a quarter of the calls)
+  local count = n * n
+  local covers, ids = {}, {}
+  local cov = ffi and ffi.new('uint16_t[?]', count) or {}
+  local function take(k, x, y)
+    local kind, where = o.coverAt(x, y)
+    local key = where or kind
+    local id = ids[key]
+    if not id then id = #covers + 1; covers[id], ids[key] = {kind, where}, id end
+    cov[k] = id
+  end
+  for pass = 1, 2 do
+    for iy = 0, n - 1 do
+      local y, oddY = rect[2] + iy * step, iy % 2 == 1
+      for ix = 0, n - 1 do
+        local oddX, k = ix % 2 == 1, iy * n + ix
+        if pass == 1 and not oddX and not oddY then
+          take(k, rect[1] + ix * step, y)
+        elseif pass == 2 and (oddX or oddY) then
+          local a, b
+          if oddX and oddY then
+            if ix < n - 1 and iy < n - 1 then
+              a = cov[k - n - 1]
+              if cov[k - n + 1] ~= a or cov[k + n - 1] ~= a or cov[k + n + 1] ~= a then a = nil end
+              b = a
+            end
+          elseif oddX then
+            if ix < n - 1 then a, b = cov[k - 1], cov[k + 1] end
+          elseif iy < n - 1 then
+            a, b = cov[k - n], cov[k + n]
+          end
+          if a and a == b then cov[k] = a else take(k, rect[1] + ix * step, y) end
+        end
+      end
+      if pause and iy % 32 == 31 then pause() end
+    end
+  end
+  -- coverAt and bio.at of the sample at hand, once: the lawn, the relief and the bare ground each ask
+  local here, hx, hy = 0, nil, nil
+  o.cover = function(x, y)
+    if x == hx and y == hy then
+      local c = covers[cov[here]]
+      return c[1], c[2]
+    end
+    return o.coverAt(x, y)
+  end
+  local px, py, pp = nil, nil, nil
+  o.place = function(x, y)
+    if x ~= px or y ~= py then px, py, pp = x, y, o.bio.at(x, y) end
+    return pp
+  end
+  local config = type(o.options.nature) == 'table' and o.options.nature or NONE
+  local latitude = math.abs(tonumber(o.options.latitude) or 48)
+  o.treeline = tonumber(config.treeLine) or (latitude > 65 and 800 or latitude > 55 and 1500 or latitude > 35 and 2200 or 3600)
+  -- the relief's own view of the sample: the same cover, and the rasters for its asphalt and tracks
+  local at = 0
+  if o.fine then
+    o.fine = setmetatable({coverAt = o.cover,
+      groupAt = function(x, y)
+        local p = o.bio.on and o.place(x, y)
+        return p and p.group or nil
+      end,
+      -- (VEG.fine.at asks for road[1] m, then road[2] m; the sample at hand is `at`)
+      nearAsphalt = function(_, _, pad) return R.asphalt[at] <= pad end,
+      trackOff = function() return R.track[at] end}, {__index = o.fine})
+  end
+  local zs = ffi and ffi.new('double[?]', count) or {}
+  local codes = ffi and ffi.new('uint8_t[?]', count) or {}
+  local rels = ffi and ffi.new('int8_t[?]', count) or {}
+  local low, high = math.huge, -math.huge
+  for iy = 0, n - 1 do
+    local y = rect[2] + iy * step
+    for ix = 0, n - 1 do
+      local x = rect[1] + ix * step
+      at = (iy + M) * w + ix + M
+      local k = iy * n + ix
+      here, hx, hy = k, x, y
+      local z, code, rel = VEG.groundGridSample(o, R, x, y, at)
+      local r = floor(rel / GR.relief + .5)
+      zs[k], codes[k], rels[k] = z, code, r < -127 and -127 or (r > 127 and 127 or r)
+      if z < low then low = z end
+      if z > high then high = z end
+      if pause and ix % 64 == 63 then pause() end
+    end
+    if pause then pause() end
+  end
+  -- the 16 bits over the tile's own heights: a power of two of metres, so most tiles share one
+  local base = floor(low) - 1
+  local range = 64
+  while range < high - base + 1 do range = range * 2 end
+  local scale = 65535 / range
+  local grid = {x0 = rect[1], y0 = rect[2], n = n, step = step, size = rect[3] - rect[1], base = base, range = range,
+    codes = GR.codes, hole = GR.hole, relief = GR.relief}
+  if ffi then
+    local heights = ffi.new('uint16_t[?]', count)
+    for k = 0, count - 1 do heights[k] = floor((zs[k] - base) * scale + .5) end
+    grid.heights, grid.layers, grid.relief8 = ffi.string(heights, count * 2), ffi.string(codes, count), ffi.string(rels, count)
+  else
+    local h, l, r = {}, {}, {}
+    local char = string.char
+    for k = 0, count - 1 do
+      local q = floor((zs[k] - base) * scale + .5)
+      h[#h + 1] = char(q % 256, floor(q / 256))
+      l[#l + 1] = char(codes[k])
+      r[#r + 1] = char(rels[k] % 256)
+    end
+    grid.heights, grid.layers, grid.relief8 = table.concat(h), table.concat(l), table.concat(r)
+  end
+  return grid
 end
 -- The outer edges of a tile's paving by 10 m bin: {ax, ay, az, dx, dy, dz, len2, nx, ny}, the
 -- unit vector (nx, ny) away from the road.
@@ -14326,6 +15544,884 @@ function YARD.build(ctx)
   return reserved, count
 end
 
+-- SCATTER: mapped places furnished by rule (30.11). The yard above lays one kind of place out by
+-- hand; here a place is a row of SCATTER.rules: which areas or lines it takes, a set of things,
+-- and how they are put (along a line, at the ends of a pitch, on a lattice inside a polygon).
+-- A thing is a stock shape of the game or a recipe: a list of primitives in the thing's own frame
+-- (SCATTER.recipes), drawn into the tile's mesh by SCATTER.draw. Every choice comes from a hash
+-- of the place's OSM id and the thing's place in it, on a lattice fixed to the world, so the same
+-- cemetery is the same graves in every tile that holds a part of it and in every session, and no
+-- two cemeteries, pitches or fields are furnished alike.
+--
+-- A recipe's primitives (x along the thing, y across, z up; metres; `cell` a colour of the yard
+-- atlas by name, or a list of names of which the thing's hash takes one for the whole thing):
+--   {'box', cell, x0, y0, z0, x1, y1, z1}
+--   {'beam', cell, {x, y, z}, {x, y, z}, w}                 a square bar w thick
+--   {'prism', cell, n, z0, z1, r0, r1, at = {x, y}, under = cell}   an n-sided frustum (r1 0: a cone)
+--   {'roll', cell, n, r, y0, y1, z = centre height}         an n-sided roll lying along y
+--   {'ring', cell, n, r, z, w, at = {x, y}}                 a hoop of n bars, flat
+--   {'face', cell, {{x, y, z}, ...}, up}
+-- A recipe's own fields: r (the radius it keeps clear), sx, sy, sz (the sizes it may be scaled by).
+do
+local SCATTER = {MOST = {600, 2200, 4000}, LINE_STEP = 5, MARGIN = 2.5}
+SCATTER.recipes = {
+  -- a football goal: the mouth looks to +x, 7.32 m wide and 2.44 m high at scale 1
+  goal = {r = 4,
+    {'beam', 'white', {0, -3.66, 0}, {0, -3.66, 2.44}, .12}, {'beam', 'white', {0, 3.66, 0}, {0, 3.66, 2.44}, .12},
+    {'beam', 'white', {0, -3.66, 2.44}, {0, 3.66, 2.44}, .12},
+    {'beam', 'light', {0, -3.66, 2.44}, {-1.6, -3.66, 0}, .06}, {'beam', 'light', {0, 3.66, 2.44}, {-1.6, 3.66, 0}, .06},
+    {'beam', 'light', {-1.6, -3.66, 0}, {-1.6, 3.66, 0}, .06}},
+  -- a basketball stand: the board over the baseline at x = 0, the pole behind it
+  hoop = {r = 1.6,
+    {'beam', {'blue', 'metal', 'dark'}, {-1.3, 0, 0}, {-1.3, 0, 3.3}, .14},
+    {'beam', {'blue', 'metal', 'dark'}, {-1.3, 0, 3.3}, {-.05, 0, 3.3}, .1},
+    {'box', 'white', -.05, -.9, 2.9, 0, .9, 3.95}, {'box', 'red', .001, -.3, 3.0, .01, .3, 3.45},
+    {'ring', 'orange', 10, .23, 3.05, .03, at = {.4, 0}}},
+  -- the posts of a net across the court (the net itself is SCATTER.net: it has the court's width)
+  netPost = {r = .3, {'beam', {'metal', 'dark', 'green'}, {0, 0, 0}, {0, 0, 1.07}, .09}},
+  -- graves: a plinth in the ground with a stone, a cross or an obelisk at its head (+x)
+  slab = {r = 1.1, {'box', {'concrete', 'metal', 'dark'}, -.9, -.45, 0, .9, .45, .14},
+    {'box', {'metal', 'dark', 'concrete', 'brown'}, .78, -.32, .14, .92, .32, 1.0}},
+  cross = {r = 1.1, {'box', {'concrete', 'metal'}, -.9, -.45, 0, .9, .45, .12},
+    {'beam', {'wood', 'metal', 'dark', 'white'}, {.85, 0, .12}, {.85, 0, 1.45}, .09},
+    {'beam', {'wood', 'metal', 'dark', 'white'}, {.85, -.32, 1.05}, {.85, .32, 1.05}, .09}},
+  obelisk = {r = 1.1, {'box', {'metal', 'dark', 'concrete'}, -.9, -.45, 0, .9, .45, .16},
+    {'prism', {'dark', 'metal', 'brown'}, 4, .16, 1.35, .26, .14, at = {.8, 0}}},
+  railed = {r = 1.3, {'box', 'concrete', -.9, -.45, 0, .9, .45, .12},
+    {'box', {'dark', 'metal'}, .78, -.3, .12, .9, .3, .95},
+    {'beam', {'blue', 'green', 'dark'}, {-1.1, -.65, .55}, {1.1, -.65, .55}, .03}, {'beam', {'blue', 'green', 'dark'}, {-1.1, .65, .55}, {1.1, .65, .55}, .03},
+    {'beam', {'blue', 'green', 'dark'}, {-1.1, -.65, .55}, {-1.1, .65, .55}, .03}, {'beam', {'blue', 'green', 'dark'}, {1.1, -.65, .55}, {1.1, .65, .55}, .03},
+    {'beam', {'blue', 'green', 'dark'}, {-1.1, -.65, 0}, {-1.1, -.65, .55}, .03}, {'beam', {'blue', 'green', 'dark'}, {1.1, -.65, 0}, {1.1, -.65, .55}, .03},
+    {'beam', {'blue', 'green', 'dark'}, {-1.1, .65, 0}, {-1.1, .65, .55}, .03}, {'beam', {'blue', 'green', 'dark'}, {1.1, .65, 0}, {1.1, .65, .55}, .03}},
+  -- a round bale of straw lying in a field, and a stack of square ones
+  bale = {r = 1, {'roll', {'bollard', 'sand'}, 10, .72, -.6, .6, z = .72}},
+  stack = {r = 1.6, {'box', {'bollard', 'sand'}, -1.2, -.6, 0, 1.2, .6, .5}, {'box', {'bollard', 'sand'}, -1.2, -.6, .5, 1.2, .6, 1.0},
+    {'box', {'bollard', 'sand'}, -.6, -.6, 1.0, .6, .6, 1.5}},
+  -- a pier: one bay of its deck on two piles (SCATTER.pier lays the bays end to end)
+  pile = {r = .3, {'prism', {'wood', 'brown', 'dark'}, 6, -3, .05, .16, .16}},
+}
+
+local function scatterCell(spec, h)
+  if type(spec) == 'table' then spec = spec[h % #spec + 1] end
+  return YARD.cell[spec] or YARD.cell.metal
+end
+
+-- a recipe at the frame T (SOLID.frame), its colours by the hash h, scaled across (sy) and up (sz)
+function SCATTER.draw(mesh, T, recipe, h, sy, sz)
+  sy, sz = sy or 1, sz or 1
+  for _, op in ipairs(recipe) do
+    local kind, cell = op[1], scatterCell(op[2], h)
+    if kind == 'box' then
+      SOLID.box(mesh, 'yard', cell, T, op[3], op[4] * sy, op[5] * sz, op[6], op[7] * sy, op[8] * sz)
+    elseif kind == 'beam' then
+      local p, q = op[3], op[4]
+      SOLID.beam(mesh, 'yard', cell, T, {p[1], p[2] * sy, p[3] * sz}, {q[1], q[2] * sy, q[3] * sz}, op[5])
+    elseif kind == 'prism' then
+      local F = T
+      if op.at then
+        local o = T(op.at[1], op.at[2] * sy, 0)
+        F = SOLID.frame(o[1], o[2], o[3], 0)
+      end
+      SOLID.prism(mesh, 'yard', cell, F, op[3], op[4] * sz, op[5] * sz, op[6], op[7], op.under and scatterCell(op.under, h) or nil)
+    elseif kind == 'roll' then
+      local n, r, zc, ring = op[3], op[4], op.z or op[4], {}
+      for k = 1, n do
+        local t = (k - 1) * 2 * math.pi / n
+        ring[k] = {math.cos(t) * r, zc + math.sin(t) * r}
+      end
+      SOLID.extrude(mesh, 'yard', T, ring, op[5] * sy, op[6] * sy, cell)
+    elseif kind == 'ring' then
+      local n, r, z, w = op[3], op[4], op[5] * sz, op[6]
+      local ax, ay = op.at and op.at[1] or 0, op.at and op.at[2] * sy or 0
+      for k = 1, n do
+        local t0, t1 = (k - 1) * 2 * math.pi / n, k * 2 * math.pi / n
+        SOLID.beam(mesh, 'yard', cell, T, {ax + math.cos(t0) * r, ay + math.sin(t0) * r, z},
+          {ax + math.cos(t1) * r, ay + math.sin(t1) * r, z}, w)
+      end
+    elseif kind == 'face' then
+      local pts = {}
+      for k, p in ipairs(op[3]) do pts[k] = {p[1], p[2] * sy, p[3] * sz} end
+      SOLID.face(mesh, 'yard', cell, T, pts, op[4])
+    end
+  end
+end
+
+-- What a pitch is furnished with, by its sport: ends (a recipe at each end of the long axis,
+-- looking in), width (m the ends' recipe spans at scale 1; the pitch's own width scales it up
+-- to `most`), net (m high: a net across the middle), lines (the court's outline and halfway line).
+SCATTER.sports = {
+  soccer = {ends = 'goal', width = 7.32, most = 1, least = .4, lines = true},
+  football = {ends = 'goal', width = 7.32, most = 1, least = .4, lines = true},
+  futsal = {ends = 'goal', width = 7.32, most = .45, least = .4, lines = true},
+  handball = {ends = 'goal', width = 7.32, most = .45, least = .4, lines = true},
+  team_handball = {ends = 'goal', width = 7.32, most = .45, least = .4, lines = true},
+  multi = {ends = 'goal', width = 7.32, most = .45, least = .4, lines = true},
+  basketball = {ends = 'hoop', lines = true},
+  streetball = {ends = 'hoop', lines = true},
+  tennis = {net = .95, lines = true},
+  volleyball = {net = 2.3, lines = true},
+  beachvolleyball = {net = 2.3},
+  badminton = {net = 1.5, lines = true},
+}
+SCATTER.pitch = {least = 120, most = 20000, slope = 2.5}   -- m2 of a pitch furnished; m of fall across it at most
+
+-- A white line on the ground from a to b, w wide, in pieces short enough to follow it
+function SCATTER.line(ctx, ax, ay, bx, by, w)
+  local length = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+  if length < .5 then return end
+  local ux, uy = (bx - ax) / length, (by - ay) / length
+  local nx, ny = -uy * w / 2, ux * w / 2
+  local n = math.max(1, math.ceil(length / SCATTER.LINE_STEP))
+  local cell = (YARD.cell.white + .5) / 16
+  for k = 0, n - 1 do
+    local s0, s1 = length * k / n, length * (k + 1) / n
+    local x0, y0, x1, y1 = ax + ux * s0, ay + uy * s0, ax + ux * s1, ay + uy * s1
+    local z0, z1 = ctx.ground(x0, y0) + .035, ctx.ground(x1, y1) + .035
+    ctx.scene.polygon('yard', {{x0 - nx, y0 - ny, z0, cell, .5}, {x1 - nx, y1 - ny, z1, cell, .5},
+      {x1 + nx, y1 + ny, z1, cell, .5}, {x0 + nx, y0 + ny, z0, cell, .5}}, true)
+  end
+end
+
+-- a net across a court between two points, h high: its tape white, the mesh a dark band under it
+function SCATTER.net(ctx, ax, ay, bx, by, h, seed)
+  local length = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+  if length < 2 then return end
+  local yaw = math.atan2(by - ay, bx - ax)
+  local z = math.max(ctx.ground(ax, ay), ctx.ground(bx, by))
+  local T = SOLID.frame(ax, ay, z, yaw)
+  local low = h > 1.6 and h - 1 or .1
+  SOLID.box(ctx.scene, 'yard', YARD.cell.dark, T, 0, -.012, low, length, .012, h - .06)
+  SOLID.box(ctx.scene, 'yard', YARD.cell.white, T, 0, -.02, h - .06, length, .02, h)
+  for _, s in ipairs({0, length}) do
+    local o = T(s, 0, 0)
+    SCATTER.draw(ctx.scene, SOLID.frame(o[1], o[2], o[3], yaw), SCATTER.recipes.netPost, seed, 1, (h + .12) / 1.07)
+  end
+end
+
+-- One pitch. Every tile it touches draws all of it: a tile's mesh is cut at the tile's edge, so
+-- each keeps its own part and a goal on the edge is whole across the two.
+-- pieces: the areas of one id. A tile reads its own cells and a pad of the ones beside it, and a
+-- pack cuts an area at a cell's edge: one pitch comes as its whole in one cell and slivers of the
+-- same id from the cells beside, or as two halves. The court is the box of them all along the
+-- largest piece's long side. A pitch that runs past what the tile has read (the pad, PAD m) is
+-- known only in part: its end in this tile is furnished, its middle (the halfway line, a net)
+-- is not, as the tile beside would lay it elsewhere.
+SCATTER.PAD = 40
+function SCATTER.furnishPitch(ctx, pieces, seed)
+  local tags = pieces[1].tags or NONE
+  local sport = tostring(tags.sport or ''):match('^[^;]+') or ''
+  local spec = SCATTER.sports[sport]
+  local best, f
+  for _, area in ipairs(pieces) do
+    local ring = cleanRing(area.rings[1])
+    if #ring >= 3 then
+      local frame = footprintFrame(ring)
+      if not f or frame.area > f.area then best, f = ring, frame end
+    end
+  end
+  if not f then return 0 end
+  -- a shape far from a rectangle (a running track's oval, an L) is not a court to mark out
+  if f.area < (f.u1 - f.u0) * (f.v1 - f.v0) * .7 then return 0 end
+  local u0, v0, u1, v1 = f.u0, f.v0, f.u1, f.v1
+  local bx0, by0, bx1, by1 = math.huge, math.huge, -math.huge, -math.huge
+  for _, area in ipairs(pieces) do
+    for _, q in ipairs(area.rings[1]) do
+      local u, v = q[1] * f.ax + q[2] * f.ay, q[1] * f.bx + q[2] * f.by
+      u0, v0, u1, v1 = math.min(u0, u), math.min(v0, v), math.max(u1, u), math.max(v1, v)
+      bx0, by0, bx1, by1 = math.min(bx0, q[1]), math.min(by0, q[2]), math.max(bx1, q[1]), math.max(by1, q[2])
+    end
+  end
+  if v1 - v0 > u1 - u0 then
+    -- the pieces together are long the other way (two halves, each longer across): turn the frame
+    f = {ax = f.bx, ay = f.by, bx = -f.ax, by = -f.ay, area = f.area}
+    u0, v0, u1, v1 = v0, -u1, v1, -u0
+  end
+  local long, wide = u1 - u0, v1 - v0
+  local P = SCATTER.pitch
+  if long * wide < P.least or long * wide > P.most or wide < 6 then return 0 end
+  local rect, pad = ctx.rect, SCATTER.PAD - 1
+  if not boundsTouch({bx0, by0, bx1, by1}, rect, 3) then return 0 end
+  local partial = bx0 <= rect[1] - pad or by0 <= rect[2] - pad or bx1 >= rect[3] + pad or by1 >= rect[4] + pad
+  local cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
+  local function world(u, v) return u * f.ax + v * f.bx, u * f.ay + v * f.by end
+  -- an unmarked sport: a kickabout pitch of any size takes small goals, a small court nothing
+  if not spec then
+    if sport ~= '' or long * wide < 600 then return 0 end
+    spec = SCATTER.sports.multi
+  end
+  local lo, hi = math.huge, -math.huge
+  for _, c in ipairs({{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}) do
+    local x, y = world(c[1], c[2])
+    local z = ctx.ground(x, y)
+    lo, hi = math.min(lo, z), math.max(hi, z)
+  end
+  if hi - lo > P.slope then return 0 end
+  local count = 0
+  local inset = math.min(1.2, wide * .06)
+  u0, u1, v0, v1 = u0 + inset, u1 - inset, v0 + inset, v1 - inset
+  if spec.lines and ctx.detail ~= 0 then
+    local corners = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}
+    for k = 1, 4 do
+      local a, b = corners[k], corners[k % 4 + 1]
+      local ax, ay = world(a[1], a[2])
+      local bx, by = world(b[1], b[2])
+      SCATTER.line(ctx, ax, ay, bx, by, .1)
+    end
+    if not partial then
+      local ax, ay = world(cu, v0)
+      local bx, by = world(cu, v1)
+      SCATTER.line(ctx, ax, ay, bx, by, .1)
+    end
+  end
+  if spec.ends then
+    local recipe = SCATTER.recipes[spec.ends]
+    local scale = 1
+    if spec.width then
+      -- a full pitch takes the full goal; a court a fifth of whose width is less takes a smaller one
+      scale = math.max(spec.least, math.min(spec.most, (v1 - v0) / (spec.width * 5)))
+    end
+    for side = -1, 1, 2 do
+      local u = side < 0 and u0 or u1
+      local x, y = world(u, cv)
+      -- the frame's x looks into the pitch
+      local yaw = math.atan2(f.ay, f.ax) + (side > 0 and math.pi or 0)
+      SCATTER.draw(ctx.scene, SOLID.frame(x, y, ctx.ground(x, y), yaw), recipe, ihash(seed, side + 2, 1, 2),
+        spec.width and scale or 1, spec.width and math.max(.8, math.min(1, scale * 1.25)) or 1)
+      count = count + 1
+    end
+  end
+  if spec.net and not partial then
+    local ax, ay = world(cu, v0 - inset * .5)
+    local bx, by = world(cu, v1 + inset * .5)
+    SCATTER.net(ctx, ax, ay, bx, by, spec.net, seed)
+    count = count + 1
+  end
+  return count
+end
+
+-- Things on a lattice inside an area. The lattice is fixed to the world and turned by the area's
+-- own id, so every tile that holds a part of the area lays the same points. rule: du, dv (m
+-- between points along and across the rows), jitter (m), keep (share of the points taken), edge
+-- (m kept from the area's edge), things ({recipe name, weight}, ...), most (in one tile).
+function SCATTER.lattice(ctx, area, rule, seed, budget)
+  local rings, rect = area.rings, ctx.rect
+  local b = ringBounds(rings)
+  if not boundsTouch(b, rect, 0) then return 0 end
+  local angle = (seed % 8) * math.pi / 8 + (rule.turn or 0)
+  local c, s = math.cos(angle), math.sin(angle)
+  -- (a thing whose point is just outside the tile reaches into it: both tiles draw it, and the
+  -- tile's mesh is cut at its edge)
+  local m = SCATTER.MARGIN
+  local x0, y0 = math.max(b[1], rect[1] - m), math.max(b[2], rect[2] - m)
+  local x1, y1 = math.min(b[3], rect[3] + m), math.min(b[4], rect[4] + m)
+  if x0 >= x1 or y0 >= y1 then return 0 end
+  -- the box of the part in this tile, in the lattice's own axes
+  local ulo, vlo, uhi, vhi = math.huge, math.huge, -math.huge, -math.huge
+  for _, p in ipairs({{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}) do
+    local u, v = p[1] * c + p[2] * s, -p[1] * s + p[2] * c
+    ulo, vlo, uhi, vhi = math.min(ulo, u), math.min(vlo, v), math.max(uhi, u), math.max(vhi, v)
+  end
+  local du, dv = rule.du, rule.dv
+  local total = 0
+  for _, t in ipairs(rule.things) do total = total + t[2] end
+  local share = (rule.keep or 1) * (ctx.dense or 1)
+  -- More points than the budget: fewer of them over the whole part, not the first corner full
+  -- and the rest bare. The part's points are reckoned from the ring's area and the share of its
+  -- box that lies in this tile.
+  local ringArea = 0
+  local ring = rings[1]
+  for k = 1, #ring do
+    local a, q = ring[k], ring[k % #ring + 1]
+    ringArea = ringArea + a[1] * q[2] - q[1] * a[2]
+  end
+  local boxArea = math.max(1, (b[3] - b[1]) * (b[4] - b[2]))
+  local expected = math.abs(ringArea) / 2 * ((x1 - x0) * (y1 - y0) / boxArea) / (du * dv) * share
+  if expected > budget then share = share * budget / expected end
+  local keep = math.floor(share * 1000)
+  local count = 0
+  for j = math.floor(vlo / dv), math.ceil(vhi / dv) do
+    for i = math.floor(ulo / du), math.ceil(uhi / du) do
+      local h = ihash(seed, i, j, 7)
+      if h % 1000 < keep then
+        local u = i * du + ((h / 1000) % 100 / 100 - .5) * (rule.jitter or 0)
+        local v = j * dv + ((h / 100000) % 100 / 100 - .5) * (rule.jitter or 0)
+        local x, y = u * c - v * s, u * s + v * c
+        local taken = ctx.taken[seed]
+        local at = (i + 524288) * 1048576 + (j + 524288)
+        if not (taken and taken[at]) and x >= x0 and x < x1 and y >= y0 and y < y1 and inside(rings, x, y)
+            and not nearEdge(rings, x, y, rule.edge or 1) and not ctx.blocked(x, y, rule.clear or 1) then
+          -- (the pieces of one area overlap where a tile read it from two cells)
+          if not taken then taken = {}; ctx.taken[seed] = taken end
+          taken[at] = true
+          local pick, name = (h / 7) % total, rule.things[1][1]
+          for _, t in ipairs(rule.things) do
+            if pick < t[2] then name = t[1]; break end
+            pick = pick - t[2]
+          end
+          local yaw = angle + (rule.spin and (h % 628) / 100 or 0) + (rule.flip and (h % 2) * math.pi or 0)
+          SCATTER.draw(ctx.scene, SOLID.frame(x, y, ctx.ground(x, y), yaw), SCATTER.recipes[name], h)
+          count = count + 1
+          if count >= budget then return count end
+        end
+      end
+    end
+    ctx.pause()
+  end
+  return count
+end
+
+-- Stock shapes along a mapped line (a hedge): one every `step` m of it, on the ground.
+function SCATTER.along(ctx, line, rule, seed, budget)
+  local points, rect = line.points or NONE, ctx.rect
+  local count, carry = 0, rule.step / 2
+  local scale = rule.scale or 1
+  local height = tonumber(tostring((line.tags or NONE).height or ''):match('^[%d%.]+'))
+  if height and rule.height then scale = scale * math.max(.5, math.min(2, height / rule.height)) end
+  for k = 1, #points - 1 do
+    local a, b = points[k], points[k + 1]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local length = math.sqrt(dx * dx + dy * dy)
+    if length > EPS then
+      local ux, uy = dx / length, dy / length
+      local at = carry
+      while at <= length do
+        local x, y = a[1] + ux * at, a[2] + uy * at
+        if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] and not ctx.blocked(x, y, rule.clear or .4) then
+          ctx.put(string.format('%s_%d_%d', rule.name, seed % 100000, k * 1000 + math.floor(at * 2)), rule.shape, x, y,
+            ctx.ground(x, y), math.atan2(-uy, ux), scale, rule.kind)
+          count = count + 1
+          if count >= budget then return count end
+        end
+        at = at + rule.step
+      end
+      carry = at - length
+    end
+  end
+  return count
+end
+
+-- A pier: a plank deck `width` wide along the line at its own height over the water, a pile
+-- pair every bay. The deck is one quad a bay with a board under it; it is solid (the tile's
+-- mesh), so a car drives onto it.
+function SCATTER.pier(ctx, line, seed)
+  local points, rect = line.points or NONE, ctx.rect
+  local tags = line.tags or NONE
+  local width = math.max(1.5, math.min(12, tonumber(tostring(tags.width or ''):match('^[%d%.]+')) or 3))
+  local count = 0
+  -- the deck's height: the land end's ground (the higher end), carried level over the water
+  local z = -math.huge
+  for _, p in ipairs(points) do z = math.max(z, ctx.ground(p[1], p[2])) end
+  z = z + .25
+  for k = 1, #points - 1 do
+    local a, b = points[k], points[k + 1]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local length = math.sqrt(dx * dx + dy * dy)
+    local m = width / 2 + .5
+    if length > EPS and math.max(a[1], b[1]) >= rect[1] - m and math.min(a[1], b[1]) < rect[3] + m
+        and math.max(a[2], b[2]) >= rect[2] - m and math.min(a[2], b[2]) < rect[4] + m then
+      local T = SOLID.frame(a[1], a[2], z, math.atan2(dy, dx))
+      SOLID.box(ctx.scene, 'yard', YARD.cell.wood, T, 0, -width / 2, -.18, length, width / 2, 0)
+      local bays = math.max(1, math.floor(length / 4 + .5))
+      for n = 0, bays do
+        for side = -1, 1, 2 do
+          local o = T(length * n / bays, side * (width / 2 - .25), 0)
+          SCATTER.draw(ctx.scene, SOLID.frame(o[1], o[2], o[3], 0), SCATTER.recipes.pile, ihash(seed, k, n, side + 2))
+        end
+      end
+      count = count + 1
+    end
+  end
+  return count
+end
+
+-- A railway platform (1.12): a slab over the ground its outline covers, `height` m (its own
+-- height tag, else PLATFORM.height), the top in concrete, the sides down into the ground and,
+-- along an edge that faces a track (a rail within `near` m of the edge's middle), a light coping
+-- and a yellow line on the top. A platform mapped as an open way is a strip `width` m wide along
+-- it. Solid: the tile's mesh, so a car or a walker stands on it.
+SCATTER.PLATFORM = {height = .55, most = 1.5, least = .15, width = 4, widest = 15, near = 3, sink = .3,
+  coping = .4, line = {.55, .65}, lift = .01}
+
+function SCATTER.platformHeight(tags)
+  local P = SCATTER.PLATFORM
+  local h = tonumber(tostring(tags.height or ''):match('^[%d%.]+'))
+  return h and math.max(P.least, math.min(P.most, h)) or P.height
+end
+
+-- Does (x, y) lie within `near` m of a track of the tile (the rails of ctx.lists.lines)?
+function SCATTER.facesTrack(ctx, x, y, near)
+  if not ctx.rails then
+    ctx.rails = {}
+    for _, line in ipairs(ctx.lists.lines or NONE) do
+      local pts = line.points or NONE
+      if line.kind == 'rail' and #pts >= 2 and BOX.touches(pts, ctx.rect, 30) then
+        for k = 1, #pts - 1 do ctx.rails[#ctx.rails + 1] = {pts[k], pts[k + 1]} end
+      end
+    end
+  end
+  for _, seg in ipairs(ctx.rails) do
+    local a, b = seg[1], seg[2]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local len2 = dx * dx + dy * dy
+    local t = len2 > EPS and math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / len2)) or 0
+    if (a[1] + t * dx - x) ^ 2 + (a[2] + t * dy - y) ^ 2 < near * near then return true end
+  end
+  return false
+end
+
+-- rings: the outline and its holes in tile metres, either way round. Returns how many edges face
+-- a track.
+function SCATTER.platform(ctx, rings, height)
+  local P, scene = SCATTER.PLATFORM, ctx.scene
+  local concrete, light, yellow = (YARD.cell.concrete + .5) / 16, (YARD.cell.white + .5) / 16, (YARD.cell.yellow + .5) / 16
+  local function top(x, y, lift, u) return {x, y, ctx.ground(x, y) + height + (lift or 0), u or concrete, .5} end
+  for _, tri in ipairs(triangulate(rings)) do
+    scene.polygon('yard', {top(tri[1][1], tri[1][2]), top(tri[2][1], tri[2][2]), top(tri[3][1], tri[3][2])}, true)
+  end
+  local facing = 0
+  for r, ring in ipairs(rings) do
+    local pts = {}
+    for _, q in ipairs(ring) do
+      local last = pts[#pts]
+      if not last or math.abs(last[1] - q[1]) + math.abs(last[2] - q[2]) > EPS then pts[#pts + 1] = q end
+    end
+    if #pts > 2 and math.abs(pts[1][1] - pts[#pts][1]) + math.abs(pts[1][2] - pts[#pts][2]) <= EPS then pts[#pts] = nil end
+    local n = #pts
+    if n >= 3 then
+      local area = 0
+      for k = 1, n do
+        local a, b = pts[k], pts[k % n + 1]
+        area = area + a[1] * b[2] - b[1] * a[2]
+      end
+      -- the outline counter-clockwise, a hole clockwise: the left of each edge is the slab
+      local flip = (r == 1) == (area < 0)
+      for k = 1, n do
+        local a, b = pts[k], pts[k % n + 1]
+        if flip then a, b = b, a end
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        local len = math.sqrt(dx * dx + dy * dy)
+        if len > EPS then
+          local ta, tb = top(a[1], a[2]), top(b[1], b[2])
+          local drop = height + P.sink
+          scene.polygon('yard', {{a[1], a[2], ta[3] - drop, concrete, .5}, {b[1], b[2], tb[3] - drop, concrete, .5}, tb, ta}, false)
+          local nx, ny = -dy / len, dx / len
+          if r == 1 and SCATTER.facesTrack(ctx, (a[1] + b[1]) / 2 - nx * .2, (a[2] + b[2]) / 2 - ny * .2, P.near) then
+            facing = facing + 1
+            local function band(w0, w1, u, lift)
+              scene.polygon('yard', {top(a[1] + nx * w0, a[2] + ny * w0, lift, u), top(b[1] + nx * w0, b[2] + ny * w0, lift, u),
+                top(b[1] + nx * w1, b[2] + ny * w1, lift, u), top(a[1] + nx * w1, a[2] + ny * w1, lift, u)}, true)
+            end
+            band(0, P.coping, light, P.lift)
+            band(P.line[1], P.line[2], yellow, P.lift)
+          end
+        end
+      end
+    end
+  end
+  return facing
+end
+
+-- A platform mapped as an open way: its strip as a ring, then SCATTER.platform.
+function SCATTER.platformLine(ctx, line)
+  local P, pts = SCATTER.PLATFORM, line.points or NONE
+  local tags = line.tags or NONE
+  local n = #pts
+  if n < 2 then return 0 end
+  local half = math.max(1.5, math.min(P.widest, tonumber(tostring(tags.width or ''):match('^[%d%.]+')) or P.width)) / 2
+  local left, right = {}, {}
+  local function unit(a, b)
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < EPS then return 0, 0 end
+    return dx / len, dy / len
+  end
+  for k = 1, n do
+    local ax, ay = unit(pts[math.max(1, k - 1)], pts[k])
+    local bx, by = unit(pts[k], pts[math.min(n, k + 1)])
+    if k == 1 then ax, ay = bx, by elseif k == n then bx, by = ax, ay end
+    local tx, ty = ax + bx, ay + by
+    local tl = math.sqrt(tx * tx + ty * ty)
+    if tl < EPS then tx, ty, tl = bx, by, 1 end
+    tx, ty = tx / tl, ty / tl
+    -- a mitre, no longer than twice the half width at a sharp bend
+    local m = half / math.max(.5, tx * bx + ty * by)
+    left[k] = {pts[k][1] - ty * m, pts[k][2] + tx * m}
+    right[n + 1 - k] = {pts[k][1] + ty * m, pts[k][2] - tx * m}
+  end
+  local ring = {}
+  for _, q in ipairs(right) do ring[#ring + 1] = q end
+  for _, q in ipairs(left) do ring[#ring + 1] = q end
+  return SCATTER.platform(ctx, {ring}, SCATTER.platformHeight(tags))
+end
+
+-- A stadium's stands (1.12), where nobody mapped them as buildings: terraces along its outline,
+-- `rows` steps of `tread` x `rise` falling inward from a back wall on the outline, seats in one
+-- colour a stadium (its hash). A corner sharper than `turn` is left open (the stands end short of
+-- it by their depth); along a curve the stands of the edges run on into each other. The depth is
+-- at most `share` of the stadium's narrower side, so the pitch inside stays clear.
+SCATTER.STADIUM = {rows = 14, least = 4, tread = .85, rise = .45, share = .16, turn = .5, smallest = 2500,
+  seats = {'blue', 'red', 'yellow', 'green', 'white'}}
+
+function SCATTER.stadium(ctx, rings, seed, walls)
+  local S, scene = SCATTER.STADIUM, ctx.scene
+  local ring = {}
+  for _, q in ipairs(rings[1] or NONE) do
+    local last = ring[#ring]
+    if not last or math.abs(last[1] - q[1]) + math.abs(last[2] - q[2]) > EPS then ring[#ring + 1] = q end
+  end
+  if #ring > 2 and math.abs(ring[1][1] - ring[#ring][1]) + math.abs(ring[1][2] - ring[#ring][2]) <= EPS then ring[#ring] = nil end
+  local n = #ring
+  if n < 3 then return 0 end
+  local twice = 0
+  for k = 1, n do
+    local a, b = ring[k], ring[k % n + 1]
+    twice = twice + a[1] * b[2] - b[1] * a[2]
+  end
+  if math.abs(twice) / 2 < S.smallest then return 0 end
+  if twice < 0 then
+    local flipped = {}
+    for k = n, 1, -1 do flipped[#flipped + 1] = ring[k] end
+    ring = flipped
+  end
+  local box = ringBounds({ring})
+  local rows = math.min(S.rows, math.floor(math.min(box[3] - box[1], box[4] - box[2]) * S.share / S.tread))
+  if rows < S.least then return 0 end
+  local depth, height = rows * S.tread, rows * S.rise
+  local concrete = (YARD.cell.concrete + .5) / 16
+  local seat = (YARD.cell[S.seats[seed % #S.seats + 1]] + .5) / 16
+  local function bend(k)
+    local a, b, c = ring[(k - 2) % n + 1], ring[k], ring[k % n + 1]
+    local t1 = math.atan2(b[2] - a[2], b[1] - a[1])
+    local t2 = math.atan2(c[2] - b[2], c[1] - b[1])
+    local d = math.abs(t2 - t1) % (2 * math.pi)
+    return math.min(d, 2 * math.pi - d)
+  end
+  local drawn = 0
+  for k = 1, n do
+    local a, b = ring[k], ring[k % n + 1]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local len = math.sqrt(dx * dx + dy * dy)
+    local s0 = bend(k) > S.turn and depth or 0
+    local s1 = len - (bend(k % n + 1) > S.turn and depth or 0)
+    local ux, uy = len > EPS and dx / len or 0, len > EPS and dy / len or 0
+    local nx, ny = -uy, ux                           -- inward: the ring runs counter-clockwise
+    -- a side whose stands are mapped as a building (a grandstand) is left to it
+    local free = true
+    if len > EPS then
+      local xs = {a[1] + ux * s0, a[1] + ux * s1, a[1] + ux * s0 + nx * depth, a[1] + ux * s1 + nx * depth}
+      local ys = {a[2] + uy * s0, a[2] + uy * s1, a[2] + uy * s0 + ny * depth, a[2] + uy * s1 + ny * depth}
+      local x0, x1 = math.min(xs[1], xs[2], xs[3], xs[4]), math.max(xs[1], xs[2], xs[3], xs[4])
+      local y0, y1 = math.min(ys[1], ys[2], ys[3], ys[4]), math.max(ys[1], ys[2], ys[3], ys[4])
+      for _, w in ipairs(walls or NONE) do
+        local wb = w[1]
+        -- (half a metre of grace: a grandstand on the next side touches this one's end)
+        if wb[1] < x1 - .5 and wb[3] > x0 + .5 and wb[2] < y1 - .5 and wb[4] > y0 + .5 then free = false; break end
+      end
+    end
+    if free and len > EPS and s1 - s0 > 1 then
+      local g = math.min(ctx.ground(a[1], a[2]), ctx.ground(b[1], b[2]))
+      local function P(sv, w, z, u) return {a[1] + ux * sv + nx * w, a[2] + uy * sv + ny * w, z, u or concrete, .5} end
+      scene.polygon('yard', {P(s0, 0, g - .3), P(s1, 0, g - .3), P(s1, 0, g + height), P(s0, 0, g + height)}, false)
+      for row = 0, rows - 1 do
+        local w0, w1 = row * S.tread, (row + 1) * S.tread
+        local z, zlo = g + (rows - row) * S.rise, g + (rows - row - 1) * S.rise
+        scene.polygon('yard', {P(s0, w0, z, seat), P(s1, w0, z, seat), P(s1, w1, z, seat), P(s0, w1, z, seat)}, true)
+        scene.polygon('yard', {P(s1, w1, zlo), P(s0, w1, zlo), P(s0, w1, z), P(s1, w1, z)}, false)
+        if s0 > 0 then scene.polygon('yard', {P(s0, w1, g), P(s0, w0, g), P(s0, w0, z), P(s0, w1, z)}, false) end
+        if s1 < len then scene.polygon('yard', {P(s1, w0, g), P(s1, w1, g), P(s1, w1, z), P(s1, w0, z)}, false) end
+      end
+      drawn = drawn + 1
+      ctx.pause()
+    end
+  end
+  return drawn
+end
+
+-- The rules, in order: the first that takes an area or a line furnishes it.
+--   areas: when(area, tags) -> true; how = 'pitch' | 'lattice' | 'platform'
+--   lines: when(line, tags) -> true; how = 'along' | 'pier' | 'platform'
+SCATTER.rules = {
+  areas = {
+    {name = 'platform', how = 'platform', when = function(area, tags) return tags.railway == 'platform' end},
+    {name = 'stands', how = 'stadium', when = function(area, tags) return tags.leisure == 'stadium' end},
+    {name = 'pitch', how = 'pitch', when = function(area, tags) return tags.leisure == 'pitch' end},
+    {name = 'graves', how = 'lattice', du = 3.6, dv = 2.4, jitter = .25, keep = .86, edge = 1.6, clear = 1.4, flip = false,
+      things = {{'slab', 5}, {'cross', 3}, {'obelisk', 2}, {'railed', 2}},
+      when = function(area, tags) return tags.landuse == 'cemetery' or tags.amenity == 'grave_yard' end},
+    -- one field in four lies mown with its bales out (the field's own hash), the rest as they are
+    {name = 'bales', how = 'lattice', du = 38, dv = 26, jitter = 14, keep = .55, edge = 8, clear = 3, spin = true,
+      most = 120,
+      things = {{'bale', 9}, {'stack', 1}},
+      when = function(area, tags, seed) return area.kind == 'farmland' and tags.crop == nil and seed % 4 == 0 end},
+  },
+  lines = {
+    {name = 'hedge', how = 'along', step = 2.38 * .7, scale = .7, height = 2.1, kind = 'hedge', clear = .5,
+      when = function(line, tags) return line.kind == 'hedge' end},
+    {name = 'pier', how = 'pier',
+      when = function(line, tags) return line.kind == 'pier' or tags.man_made == 'pier' end},
+    {name = 'platform', how = 'platform', when = function(line, tags) return line.kind == 'platform' end},
+  },
+}
+SCATTER.rules.lines[1].shape = YARD.hedge
+
+-- ctx: rect, scene, ground(x, y), put(name, shape, x, y, z, yaw, scale, kind), lists, segmentBins,
+-- reserved (VEG.streetProps' bins), spacing (the tune's propSpacing: 0 draws nothing), detail,
+-- pause. Returns how many things it placed by rule name ({pitch = 2, graves = 310, ...}).
+function SCATTER.build(ctx)
+  local done = {}
+  if (ctx.spacing or 0) <= 0 then return done end
+  ctx.dense = math.min(1, 12 / ctx.spacing)
+  local rect, lists = ctx.rect, ctx.lists
+  local reserved = ctx.reserved or {}
+  -- on a carriageway, in a building, or where the street furniture stands
+  local walls = {}
+  for _, building in ipairs(lists.buildings or NONE) do
+    local b = ringBounds(building.rings)
+    if boundsTouch(b, rect, 2) then walls[#walls + 1] = {b, building.rings} end
+  end
+  function ctx.blocked(x, y, m)
+    if VEG.streetBlocked(reserved, x, y) then return true end
+    for _, s in ipairs(ctx.segmentBins[(math.floor(x / 50) + 32768) * 65536 + math.floor(y / 50) + 32768] or NONE) do
+      if s.surface then
+        local t = math.max(0, math.min(1, ((x - s.a[1]) * s.dx + (y - s.a[2]) * s.dy) / s.len2))
+        if (s.a[1] + t * s.dx - x) ^ 2 + (s.a[2] + t * s.dy - y) ^ 2 < (s.width / 2 + m) ^ 2 then return true end
+      end
+    end
+    for _, w in ipairs(walls) do
+      local b = w[1]
+      if x >= b[1] - m and x <= b[3] + m and y >= b[2] - m and y <= b[4] + m and inside(w[2], x, y) then return true end
+    end
+    return false
+  end
+  -- the tile's most is of the things laid on a lattice (a pitch's and a line's are few): by the
+  -- detail the player's level builds with
+  local detail = tonumber(ctx.detail) or 50
+  local left = SCATTER.MOST[detail < 40 and 1 or detail < 65 and 2 or 3]
+  local function note(name, n, counted)
+    if n > 0 then
+      done[name] = (done[name] or 0) + n
+      if counted then left = left - n end
+    end
+  end
+  ctx.taken = {}
+  -- the pieces of each pitch by its id (SCATTER.furnishPitch)
+  local pitches, pitchOf = {}, {}
+  for index, area in ipairs(lists.areas or NONE) do
+    local tags = area.tags or NONE
+    if area.rings and area.rings[1] and tags.leisure == 'pitch' then
+      local id = tostring(area.id or index):gsub(':cover:%d+$', '')
+      local group = pitchOf[id]
+      if not group then group = {id = id}; pitchOf[id] = group; pitches[#pitches + 1] = group end
+      group[#group + 1] = area
+    end
+  end
+  for _, group in ipairs(pitches) do
+    note('pitch', SCATTER.furnishPitch(ctx, group, hash('scatter' .. group.id)))
+    ctx.pause()
+  end
+  local raised = {}
+  for index, area in ipairs(lists.areas or NONE) do
+    local tags = area.tags or NONE
+    if area.rings and area.rings[1] and tags.leisure ~= 'pitch' and ringsTouch(area.rings, rect) then
+      -- (an area the pack cut into parts round another, 'id:cover:n': one seed for them all, so
+      -- the parts of one cemetery are one lattice)
+      local seed = hash('scatter' .. tostring(area.id or index):gsub(':cover:%d+$', ''))
+      for _, rule in ipairs(SCATTER.rules.areas) do
+        if rule.when(area, tags, seed) then
+          if rule.how == 'lattice' and left > 0 then
+            note(rule.name, SCATTER.lattice(ctx, area, rule, seed, math.min(left, rule.most or left)), true)
+          elseif rule.how == 'platform' and not raised[tostring(area.id or index)] then
+            -- (the same piece read from two cells is raised once)
+            raised[tostring(area.id or index)] = true
+            SCATTER.platform(ctx, area.rings, SCATTER.platformHeight(tags))
+            note(rule.name, 1)
+          elseif rule.how == 'stadium' then
+            -- (a stadium the pack cut into parts round its pitch or track: the largest part's
+            -- outline, once)
+            local base = tostring(area.id or index):gsub(':cover:%d+$', '')
+            if not raised[base] then
+              raised[base] = true
+              local best, most = area, -1
+              for other, piece in ipairs(lists.areas or NONE) do
+                if (piece.tags or NONE).leisure == 'stadium' and tostring(piece.id or other):gsub(':cover:%d+$', '') == base then
+                  local b = ringBounds(piece.rings)
+                  local size = (b[3] - b[1]) * (b[4] - b[2])
+                  if size > most then best, most = piece, size end
+                end
+              end
+              note(rule.name, SCATTER.stadium(ctx, best.rings, seed, walls))
+            end
+          end
+          break
+        end
+      end
+      ctx.pause()
+    end
+  end
+  for index, line in ipairs(lists.lines or NONE) do
+    local tags = line.tags or NONE
+    if #(line.points or NONE) >= 2 and BOX.touches(line.points, rect, 8) then
+      local seed = hash('scatter' .. tostring(line.id or index))
+      for _, rule in ipairs(SCATTER.rules.lines) do
+        if rule.when(line, tags, seed) then
+          if rule.how == 'pier' then note(rule.name, SCATTER.pier(ctx, line, seed))
+          elseif rule.how == 'platform' then SCATTER.platformLine(ctx, line); note(rule.name, 1)
+          else note(rule.name, SCATTER.along(ctx, line, rule, seed, rule.most or 600)) end
+          break
+        end
+      end
+    end
+  end
+  return done
+end
+YARD.scatter = SCATTER
+end
+
+-- (here, not with RAIL above: SOLID is declared after it)
+-- The overhead line of a track: a support every `step` m of its length (the same in every
+-- tile: by the metres along the whole line), a mast beside the bed with an arm over the track
+-- where the track is off the roads, the contact wire `height` m over the rails from support to
+-- support and, with `messenger`, the wire it hangs from, sagging between the masts.
+function RAIL.overhead(ctx, knots, hw, top, step, height, messenger)
+  local W, polygon = RAIL.wire, ctx.polygon
+  local mesh = {polygon = polygon}
+  local chain = {}
+  local function flush()
+    for k = 1, #chain - 1 do
+      local a, b = chain[k], chain[k + 1]
+      polygon('wire', {{a.x, a.y, a.z}, {b.x, b.y, b.z}, {b.x, b.y, b.z + W.thick}, {a.x, a.y, a.z + W.thick}}, false)
+      polygon('wire', {{b.x, b.y, b.z}, {a.x, a.y, a.z}, {a.x, a.y, a.z + W.thick}, {b.x, b.y, b.z + W.thick}}, false)
+      if messenger then
+        local span = math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
+        local function at(t)
+          return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+            a.z + (b.z - a.z) * t + W.messenger - W.sag * span * 4 * t * (1 - t) * (W.messenger / (W.sag * math.max(span, 1)) > 1 and 1 or .6)}
+        end
+        for n = 0, W.parts - 1 do
+          local u, v = at(n / W.parts), at((n + 1) / W.parts)
+          polygon('wire', {u, v, {v[1], v[2], v[3] + W.thick}, {u[1], u[2], u[3] + W.thick}}, false)
+          polygon('wire', {v, u, {u[1], u[2], u[3] + W.thick}, {v[1], v[2], v[3] + W.thick}}, false)
+        end
+      end
+    end
+    chain = {}
+  end
+  for k = 1, #knots - 1 do
+    local a, b = knots[k], knots[k + 1]
+    if a.gap or b.gap or a.skip or b.skip then
+      flush()
+    elseif b.s > a.s then
+      local at = math.ceil(a.s / step) * step
+      while at < b.s do
+        local t = (at - a.s) / (b.s - a.s)
+        local x, y = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t
+        local nx, ny = a.nx, a.ny
+        local nl = math.sqrt(nx * nx + ny * ny)
+        nx, ny = nx / nl, ny / nl
+        local za, zb = top(a, 0), top(b, 0)
+        local rail = za + (zb - za) * t
+        chain[#chain + 1] = {x = x, y = y, z = rail + height}
+        -- a mast where the track is off the roads (a tram's wire in a street hangs from its spans)
+        if not (a.z or b.z) and not (a.span or b.span) then
+          local side = (math.floor(at / step) % 2 == 0) and 1 or -1
+          local mx, my = x + nx * side * (hw + W.off), y + ny * side * (hw + W.off)
+          local foot = ctx.ground(mx, my)
+          local T = SOLID.frame(mx, my, foot, 0)
+          SOLID.prism(mesh, 'pipe', 0, T, 6, -.2, rail - foot + W.mast - RAIL.height, .11, .07)
+          local armZ = rail - foot + height + (messenger and W.messenger or .25)
+          SOLID.beam(mesh, 'pipe', 0, T, {0, 0, armZ}, {-nx * side * (hw + W.off), -ny * side * (hw + W.off), armZ}, .07)
+          SOLID.beam(mesh, 'pipe', 0, T, {0, 0, armZ + .9}, {-nx * side * (hw + W.off) * .7, -ny * side * (hw + W.off) * .7, armZ}, .04)
+        end
+        at = at + step
+      end
+    end
+  end
+  flush()
+end
+
+-- Light seen at night (1.12). A street lamp's own glow: a lit lantern on the head of every lamp
+-- of a near tile (the pool of real lights, world.lua, lights the road under the nearest of them
+-- only). And the lights of a town from afar: a far tile draws a point of light every FAR.step m
+-- of its lit streets, three crossed quads the size of a window that read as a dot from one to
+-- eight kilometres. Both are meshes of their own in the lens material, flagged `night`: the world
+-- shows them from dusk to dawn (world.lua LIMIT.night) and hides them by day.
+YARD.GLOW = {half = .26, z0 = 7.05, z1 = 7.6, material = 'lens_yellow',
+  FAR = {step = 60, size = 3.4, up = 8, most = 160, classes = {motorway = true, trunk = true, primary = true,
+    secondary = true, tertiary = true}}}
+-- a road with street lamps: mapped lit, or a town's through road not mapped unlit (as the lamps
+-- of a near tile are placed, VEG.streetProps)
+function YARD.lit(tags)
+  if not tags or tags.lit == 'no' or ROADS.tunnel(tags) then return false end
+  if tags.lit ~= nil and tags.lit ~= 'no' and tags.lit ~= 'disused' then return true end
+  local class = tostring(tags.highway or ''):gsub('_link$', '')
+  return YARD.GLOW.FAR.classes[class] == true and class ~= 'motorway'
+end
+local function nightJoin(scene, mesh)
+  mesh.finish()
+  for _, item in ipairs(mesh.items) do
+    item.decor, item.night = true, true
+    scene.items[#scene.items + 1] = item
+  end
+  for material in pairs(mesh.used) do scene.used[material] = true end
+  return #mesh.items
+end
+-- lamps: {{x, y, z of the foot}, ...} of a near tile
+function YARD.glow(scene, rect, key, pause, lamps)
+  local G = YARD.GLOW
+  local mesh = collector(rect, key .. '_night', 'scene', pause)
+  local h = G.half
+  for _, p in ipairs(lamps) do
+    local T = SOLID.frame(p[1], p[2], p[3], 0)
+    SOLID.box(mesh, G.material, 0, T, -h, -h, G.z0, h, h, G.z1)
+    -- its underside is what a driver under it sees
+    SOLID.face(mesh, G.material, 0, T, {{-h, -h, G.z0}, {-h, h, G.z0}, {h, h, G.z0}, {h, -h, G.z0}})
+  end
+  return nightJoin(scene, mesh)
+end
+-- a far tile's lit streets as points of light
+function YARD.farLights(scene, rect, key, pause, roads)
+  local G = YARD.GLOW
+  local F = G.FAR
+  local mesh = collector(rect, key .. '_night', 'far', pause)
+  local s, count = F.size / 2, 0
+  local function star(x, y, z)
+    local quads = {{{x - s, y, z - s}, {x + s, y, z - s}, {x + s, y, z + s}, {x - s, y, z + s}},
+      {{x, y - s, z - s}, {x, y + s, z - s}, {x, y + s, z + s}, {x, y - s, z + s}}}
+    for _, q in ipairs(quads) do
+      for k = 1, 4 do q[k][4], q[k][5] = .5, .5 end
+      mesh.polygon(G.material, q, false)
+      mesh.polygon(G.material, {q[4], q[3], q[2], q[1]}, false)
+    end
+    mesh.polygon(G.material, {{x - s, y - s, z, .5, .5}, {x + s, y - s, z, .5, .5}, {x + s, y + s, z, .5, .5}, {x - s, y + s, z, .5, .5}}, true)
+  end
+  for _, road in ipairs(roads or NONE) do
+    local points = road.points or NONE
+    if YARD.lit(road.tags) and #points >= 2 then
+      -- the first a third of a step in, by the road's own id: two roads' lights do not line up
+      local at = F.step * ((hash(tostring(road.id)) % 100) / 100)
+      for k = 1, #points - 1 do
+        local a, b = points[k], points[k + 1]
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        local length = math.sqrt(dx * dx + dy * dy)
+        while at <= length and length > EPS do
+          local t = at / length
+          local x, y = a[1] + dx * t, a[2] + dy * t
+          if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] then
+            star(x, y, (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t + F.up)
+            count = count + 1
+            if count >= F.most then return nightJoin(scene, mesh) end
+          end
+          at = at + F.step
+        end
+        at = at - length
+      end
+      pause()
+    end
+  end
+  if count == 0 then return 0 end
+  return nightJoin(scene, mesh)
+end
+
 -- Same numbers as fast_profile: 4.5 m of headroom under the deepest soffit (a main road's
 -- 1.5 m girder), plus a little slack so a sampled footprint does not fall short of it.
 -- A street slab is 1 m and keeps a little more air. The grade limits keep the rise on a
@@ -15400,10 +17496,18 @@ local function build(cells, i, j, options)
   -- them in separate objects so collision can retain them while hiding the ground.
   roads.verges = collector(rect, key .. '_verge', 'road', pause)
   local roadDecor, sceneDecor = collector(rect, key .. '_marks', 'road', pause), collector(rect, key .. '_cars', 'scene', pause)
+  -- options.groundBlock (turf.lua GROUND v2): the lattice's land in objects of its own (item.land).
+  -- The engine's block draws a tile's land once it holds the tile and the lattice is hidden then;
+  -- until it does, and past the block, the lattice is the land as it is without the block.
+  if options.groundBlock and not distant then
+    roads.land, roads.landFade = collector(rect, key .. '_land', 'road', pause), collector(rect, key .. '_landfade', 'road', pause)
+    roads.landWas = {roads.polygon, roadDecor.polygon}
+  end
   -- options.swap (universe.lua): every surface of the tile through one substitution
   if type(options.swap) == 'function' then
     roads.hooks.swap, scene.hooks.swap, roads.verges.hooks.swap = options.swap, options.swap, options.swap
     roadDecor.hooks.swap, sceneDecor.hooks.swap = options.swap, options.swap
+    if roads.land then roads.land.hooks.swap, roads.landFade.hooks.swap = options.swap, options.swap end
   end
   -- A far tile (the ring past the near radius, ~1 km) draws each road's surface into its scene layer,
   -- decoration without collision: it kept the guard rails and fences, and from a free camera the
@@ -15566,6 +17670,23 @@ local function build(cells, i, j, options)
         nav.signals[#nav.signals + 1] = {p[1], p[2]}
       end
     end
+    -- the dead ends this tile knows (flow.lua F.dead: a car turns round only there): a node where
+    -- one drivable road ends, lying in the tile or DEAD_MARGIN m round it, where every road that
+    -- meets it is among the cells' roads. A road out of the loaded graph has no such end.
+    local uses, at = {}, {}
+    for _, s in ipairs(nav.segments) do
+      uses[s[2]], at[s[2]] = (uses[s[2]] or 0) + 1, {s[8], s[9]}
+      uses[s[3]], at[s[3]] = (uses[s[3]] or 0) + 1, {s[#s - 2], s[#s - 1]}
+    end
+    nav.dead = {}
+    local m = ROADS.DEAD_MARGIN
+    for id, n in pairs(uses) do
+      local q = at[id]
+      if n == 1 and q[1] >= rect[1] - m and q[1] < rect[3] + m and q[2] >= rect[2] - m and q[2] < rect[4] + m then
+        nav.dead[#nav.dead + 1] = id
+      end
+    end
+    table.sort(nav.dead)
   end
 
   -- One world-space sample. No grids: 0, so a near tile without a DEM stays the flat
@@ -16253,7 +18374,17 @@ local function build(cells, i, j, options)
         local z, near = nodes[key], nodes.near[key]
         if z and near and near >= 0 then
           local x, y = gx * step, gy * step
-          nodes[key] = z + RELIEF.lift(x, y, near, builtAt(x, y), demAt(x, y) or z, seaLevel, tune.seat ~= 0)
+          -- (options.reliefStrength: the player's setting, 1 as measured; the long octaves of
+          -- terrain.lua with it, where the planet has the module)
+          local base, lift = demAt(x, y) or z, 0
+          if VEG.terrain and options.reliefLong ~= false then
+            local e, w, n, s = demAt(x + 25, y) or base, demAt(x - 25, y) or base, demAt(x, y + 25) or base, demAt(x, y - 25) or base
+            local p = bio.on and bio.at(x, y)
+            lift = RELIEF.long(VEG.terrain, x, y, near, builtAt(x, y), base, seaLevel,
+              math.deg(math.atan(math.sqrt((e - w) ^ 2 + (n - s) ^ 2) / 50)), p and p.group or nil)
+          end
+          nodes[key] = z + (RELIEF.lift(x, y, near, builtAt(x, y), base, seaLevel, tune.seat ~= 0) + lift)
+            * (tonumber(options.reliefStrength) or 1)
         end
       end
       pause()
@@ -16753,7 +18884,7 @@ local function build(cells, i, j, options)
       end
     end
     local deck = ROADS.deck
-    local function face(poly, ox, oy, oz, material)
+    local function face(poly, ox, oy, oz, material, whole)
       -- turned to face (ox, oy, oz): Newell's normal of the quad
       local nx, ny, nz = 0, 0, 0
       for k = 1, #poly do
@@ -16765,8 +18896,15 @@ local function build(cells, i, j, options)
         for k = #poly, 1, -1 do flipped[#flipped + 1] = poly[k] end
         poly = flipped
       end
-      scene.polygon(material or 'fence_wall', poly, false)
+      if whole then
+        for k = 2, #poly - 1 do scene.triangle(material or 'fence_wall', poly[1], poly[k], poly[k + 1], false) end
+      else
+        scene.polygon(material or 'fence_wall', poly, false)
+      end
     end
+    -- a pier or an abutment whole, by the tile its centre stands in (ROADS.substructure): clipped
+    -- to the tile, one standing on a seam lost the half its neighbour does not own
+    local function whole(poly, ox, oy, oz, material) face(poly, ox, oy, oz, material, true) end
     -- Two decks of one road side by side (a dual carriageway's bridges, ~10 m apart and 11.5 m
     -- wide in Kyiv) overlap in plan: each one's parapet stood on the other's carriageway and
     -- stopped the car. A side whose parapet line lies on another strip's surface at the deck's
@@ -16898,17 +19036,20 @@ local function build(cells, i, j, options)
       end
     end
     asphaltBins.waterDecks = options.realStyle ~= false and {} or nil
-    ROADS.unitedDecks({strips = strips, rect = rect, ground = ground, face = face, roads = roads, waterDecks = asphaltBins.waterDecks,
+    -- bridge:structure (ROADS.structures): no pier stands in an arch's or a stayed span's opening
+    local plans, structureFree = ROADS.structurePlans(lists.roads, tune.sidewalk, lift)
+    ROADS.unitedDecks({strips = strips, rect = rect, ground = ground, face = face, whole = whole, roads = roads, waterDecks = asphaltBins.waterDecks,
       lift = lift, pause = pause, sidewalk = tune.sidewalk, onOther = onOtherSurface,
-      asphaltBins = options.realStyle ~= false and asphaltBins})
+      asphaltBins = options.realStyle ~= false and asphaltBins, free = structureFree})
     -- a guard rail's sections (breakaway.lua) are kept for the items made after the lines; the rails
     -- of a bridge's approach and of an embankment are sections as a mapped rail's are
     scene.railSection = options.breakaway ~= false and function(shape, x, y, z, yaw, pitch)
       scene.railSections = scene.railSections or {}
       scene.railSections[#scene.railSections + 1] = {shape, x, y, z, yaw, pitch}
     end or nil
-    ROADS.substructure({strips = strips, rect = rect, ground = ground, face = face, pause = pause, sidewalk = tune.sidewalk,
-      lift = lift, asphaltBins = options.realStyle ~= false and asphaltBins, section = scene.railSection})
+    ROADS.substructure({strips = strips, rect = rect, ground = ground, face = face, whole = whole, pause = pause,
+      sidewalk = tune.sidewalk, lift = lift, asphaltBins = options.realStyle ~= false and asphaltBins, section = scene.railSection, free = structureFree})
+    ROADS.structures(plans, {rect = rect, face = face, ground = ground, pause = pause})
     ROADS.portals({strips = strips, rect = rect, face = face, pause = pause})
     -- the land is cut out of the tubes: what is drawn from here on (the ground's lattice, the
     -- verges, the covers and the collision's ground)
@@ -16943,7 +19084,7 @@ local function build(cells, i, j, options)
   -- soffit and a face on either side from the soffit to the parapet's top, on its piers.
   if farRoads then
     local deck = ROADS.deck
-    local function face(poly, ox, oy, oz, material)
+    local function face(poly, ox, oy, oz, material, whole)
       local nx, ny, nz = 0, 0, 0
       for k = 1, #poly do
         local a, b = poly[k], poly[k % #poly + 1]
@@ -16954,8 +19095,15 @@ local function build(cells, i, j, options)
         for k = #poly, 1, -1 do flipped[#flipped + 1] = poly[k] end
         poly = flipped
       end
-      scene.polygon(material or 'fence_wall', poly, false)
+      if whole then
+        for k = 2, #poly - 1 do scene.triangle(material or 'fence_wall', poly[1], poly[k], poly[k + 1], false) end
+      else
+        scene.polygon(material or 'fence_wall', poly, false)
+      end
     end
+    -- a pier or an abutment whole, by the tile its centre stands in (ROADS.substructure): clipped
+    -- to the tile, one standing on a seam lost the half its neighbour does not own
+    local function whole(poly, ox, oy, oz, material) face(poly, ox, oy, oz, material, true) end
     local any = false
     for _, strip in ipairs(strips) do
       if ROADS.bridge(strip.tags) and drawn(strip) then
@@ -16983,7 +19131,14 @@ local function build(cells, i, j, options)
       for _, strip in ipairs(strips) do
         if not ROADS.bridge(strip.tags) or drawn(strip) then far[#far + 1] = strip end
       end
-      ROADS.substructure({strips = far, rect = rect, ground = ground, face = face, pause = pause, sidewalk = tune.sidewalk, lift = lift, far = true})
+      local plans, structureFree = ROADS.structurePlans(lists.roads, tune.sidewalk, lift)
+      ROADS.substructure({strips = far, rect = rect, ground = ground, face = face, whole = whole, pause = pause,
+        sidewalk = tune.sidewalk, lift = lift, far = true, free = structureFree})
+      -- only the structures of the decks a far tile draws (ROADS.far: no service bridge)
+      local shown, kept = {}, {}
+      for _, strip in ipairs(far) do if strip.road then shown[strip.road] = true end end
+      for _, plan in ipairs(plans) do if shown[plan.road] then kept[#kept + 1] = plan end end
+      ROADS.structures(kept, {rect = rect, face = face, ground = ground, pause = pause, far = true})
     end
   end
   mark('strips')
@@ -17748,7 +19903,9 @@ local function build(cells, i, j, options)
   -- A big area (a square, a forest): bands of one sweep, aligned to the lattice rows, cut by
   -- column and diagonal. Sweeping the whole polygon alone gave hundreds of long slivers.
   local claims = {}
-  local function drapeRings(kind, rings, above, land)
+  -- claimsOnly (options.groundBlock): the lattice's whole triangles take the cover, and its
+  -- pieces are not drawn: the block's layers are the cover over its own ground
+  local function drapeRings(kind, rings, above, land, claimsOnly)
     local box = ringBounds(rings)
     local x0, x1 = math.max(box[1], rect[1]), math.min(box[3], rect[3])
     local y0, y1 = math.max(box[2], rect[2]), math.min(box[4], rect[4])
@@ -17800,7 +19957,7 @@ local function build(cells, i, j, options)
         -- the whole ground triangle: drawn in this material instead of grass
         local held = claims[key]
         if not held or CLAIM[held] > rank then claims[key] = kind end
-      else
+      elseif not claimsOnly then
         for _, half in ipairs(pieces[key]) do
           local out = {}
           local cx, cy = 0, 0
@@ -18157,9 +20314,9 @@ local function build(cells, i, j, options)
     -- a meadow claims its whole ground triangles (rock where steep, the climate's ground), but
     -- its grass edges are the ground's own sheet and lands (VEG.land): no grass drape over grass
     -- (options.groundBlock: the land's covers are the terrain block's layers, not meshes over it)
-    if CLAIM[kind] and not (options.groundBlock and not VEG.groundBlock.drawn[kind])
-        and not (((area.tags or NONE).source or ''):find('worldcover', 1, true)) and ringsTouch(area.rings, rect) then
-      drapeRings(FIELD.of(area, RAIL.cover(area)), area.rings, .025, kind == 'meadow' and not bio.landOff)
+    if CLAIM[kind] and not (((area.tags or NONE).source or ''):find('worldcover', 1, true)) and ringsTouch(area.rings, rect) then
+      drapeRings(FIELD.of(area, RAIL.cover(area)), area.rings, .025, kind == 'meadow' and not bio.landOff,
+        options.groundBlock and not VEG.groundBlock.drawn[kind])
     end
     pause()
   end
@@ -18266,8 +20423,10 @@ local function build(cells, i, j, options)
   end
   -- The ground lattice: each cell two triangles along its (x0, y0)-(x1, y1) diagonal, drawn in
   -- the material of the cover that fills it whole (claims), else as grass.
-  -- (options.groundBlock: a near tile's land is drawn by the terrain block, turf.lua M.GROUND)
-  for gy = 0, (distant or options.groundBlock) and -1 or count - 1 do
+  -- (options.groundBlock: into the land's own objects, roads.land; the terrain block draws it once
+  -- it holds the tile, turf.lua GROUND v2)
+  if roads.land then roads.polygon, roadDecor.polygon = roads.land.polygon, roads.landFade.polygon end
+  for gy = 0, distant and -1 or count - 1 do
     for gx = 0, count - 1 do
       local cx, cy = n0x + 1 + gx, n0y + 1 + gy
       local x0, y0 = cx * step, cy * step
@@ -18301,9 +20460,51 @@ local function build(cells, i, j, options)
     end
     pause()
   end
+  if roads.land then roads.polygon, roadDecor.polygon = roads.landWas[1], roads.landWas[2] end
   -- options.feel: the ground under the wheels is what is drawn there, after the universe's swap
+  -- options.terrainDetail: the fine relief's own view of this build (VEG.fine; kept in `tune`:
+  -- build() is at LuaJIT's 200 locals). options.groundPhysics: the proxy is a net under the block.
+  if not distant and options.groundBlock and options.terrainDetail and VEG.terrain then
+    tune.fine = {ground = ground, step = step, coverAt = coverAt, builtAt = builtAt,
+      strength = tonumber(options.reliefStrength) or 1, forms = tonumber(options.reliefForms) or 1, falls = {},
+      waterAt = ROADS.waters and #ROADS.waters > 0 and ROADS.waterAt or nil,
+      groupAt = function(x, y)
+        local p = bio.on and bio.at(x, y)
+        return p and p.group or nil
+      end,
+      -- the lattice's ground's gradient at a corner of the rills' own lattice, kept: four squares
+      -- in five ask for a corner another has asked for
+      fall = function(cx, cy)
+        local falls = tune.fine.falls
+        local key = floor(cx * 8 + .5) * 4194304 + floor(cy * 8 + .5)
+        local got = falls[key]
+        if not got then
+          got = {(ground(cx + step, cy) - ground(cx - step, cy)) / (2 * step), (ground(cx, cy + step) - ground(cx, cy - step)) / (2 * step)}
+          falls[key] = got
+        end
+        return got[1], got[2]
+      end,
+      -- m from the edge of the nearest track or path (the segments' bins hold them with the roads)
+      trackOff = function(x, y)
+        local best = math.huge
+        for _, s in ipairs(segmentBins[(floor(x / 50) + 32768) * 65536 + floor(y / 50) + 32768] or NONE) do
+          if s.road.track then
+            local a = s.a
+            local t = math.max(0, math.min(1, ((x - a[1]) * s.dx + (y - a[2]) * s.dy) / s.len2))
+            local d = math.sqrt((x - a[1] - s.dx * t) ^ 2 + (y - a[2] - s.dy * t) ^ 2) - s.width / 2
+            if d < best then best = d end
+          end
+        end
+        return best
+      end}
+  end
+  if not distant and options.groundBlock and options.groundPhysics then
+    tune.net = function(x, y)
+      return ground(x, y) - (tune.fine and VEG.fine.netAt(tune.fine, x, y) or VEG.fine.net)
+    end
+  end
   if not distant then
-    ROADS.collisionGround(roads, rect, step, ground, pause, options.feel and function(x, y)
+    ROADS.collisionGround(roads, rect, step, tune.net or ground, pause, options.feel and function(x, y)
       local kind = surfaceKind(x, y)
       if type(options.swap) == 'function' then kind = options.swap(kind) or kind end
       return kind
@@ -18328,7 +20529,7 @@ local function build(cells, i, j, options)
       tile = {i, j}, rect = rect, materials = options.materials or '/earthng/planet/materials.json',
       items = collector.items, mats = mats, triangles = total, packs = options.packs,
       warmShapes = warm, stockMaterials = VEG.stockFor(collector.items, warm), yard = collector.yard,
-      city3d = collector.city3d and collector.city3d.report or nil}
+      scatter = collector.scatter, city3d = collector.city3d and collector.city3d.report or nil}
   end
   -- No road: the car stands on the ground at the landing (native.lua's off-road landing). The
   -- gentlest ground within ~80 m of it, the car across the slope: on Everest's summit ridge it
@@ -18376,9 +20577,22 @@ local function build(cells, i, j, options)
       roadDecor.items[k] = nil
     end
     for material in pairs(roadDecor.used) do roads.used[material] = true end
+    -- the lattice's land (roads.land: options.groundBlock), its fades decor as roadDecor's are
+    for _, c in ipairs(roads.land and {roads.land, roads.landFade} or NONE) do
+      c.finish()
+      for k = 1, #c.items do
+        local item = c.items[k]
+        item.land, item.decor = true, c == roads.landFade or nil
+        roads.items[#roads.items + 1] = item
+        c.items[k] = nil
+      end
+      for material in pairs(c.used) do roads.used[material] = true end
+    end
     roadManifest = manifest(roads, 'road')
     roadManifest.spawn = bestSpawn or groundSpawn()
     roadManifest.drivable = bestSpawn ~= nil
+    -- the land for the engine's terrain block (VEG.groundGrid), with the road
+    roadManifest.ground = tune.grid
   end
   -- the pedestrians' map (WALK): the sidewalks drawn, the paths and driveways
   if not distant then
@@ -18390,6 +20604,20 @@ local function build(cells, i, j, options)
     finishRoad()
     options.roadReady(roadManifest, nav)
   end
+  -- options.groundBlock: the tile's land for the engine's terrain block (VEG.groundGrid), the first
+  -- thing after the road and out at once: options.groundReady(grid) follows every roadReady (nil
+  -- grid without the block; tileworker.lua parks the job there, not in roadReady, so the land is
+  -- out before the scene's turn). A build without the road early has it in the road (finishRoad).
+  -- Kept in `tune`: build() is at LuaJIT's 200 locals.
+  if not distant and options.groundBlock then
+    tune.grid = VEG.groundGrid({ground = ground, height = heightAt, raw = rawHeight, step = step, coverAt = coverAt,
+      bio = bio, options = options, surfaceKind = surfaceKind, natural = NATURAL_GROUND, tube = ROADS.tubeAt,
+      onAsphalt = function(x, y) return ROADS.onAsphaltIn(asphaltBins, x, y) end, segments = segments,
+      edges = options.turf and VEG.roadEdges(strips, rect, tune, pause) or nil, fine = tune.fine, seat = tune.seat ~= 0,
+      sea = sea}, rect, pause)
+    mark('groundgrid')
+  end
+  if options.roadReady and options.groundReady and not distant then options.groundReady(tune.grid) end
   -- Distant ground is render-only and lives in the far/horizon manifest. The tile border is
   -- sampled at the near step so it shares that edge; the interior is the coarse step. A fan
   -- joins them. Corners belong to one fan, so two strips never cover the same quad.
@@ -19264,6 +21492,10 @@ local function build(cells, i, j, options)
   -- The far ground is coarse triangles (options.farStep, 100 m) inside the tile and a fan to the fine
   -- lattice at its border: it ignores a road's cutting. Each far road surface vertex is lifted to
   -- ROADS.far.clear over the far ground's own triangle under it (never lowered), so it is not hidden.
+  -- a far tile with its buildings: its lit streets as points of light at night (YARD.farLights)
+  if farRoads and options.farDecor ~= false and options.night ~= false then
+    YARD.farLights(scene, rect, key, pause, lists.roads)
+  end
   if farRoads and #farQuads > 0 then
     local BIN, bins = 50, {}
     for _, t in ipairs(farTris) do
@@ -19410,21 +21642,7 @@ local function build(cells, i, j, options)
   end
   -- the drawn asphalt at grade (strips, junction plates, mouths: addAsphalt's convex pieces), and
   -- within pad m of it
-  function OFFROAD.onAsphalt(x, y)
-    for _, entry in ipairs(asphaltBins[(floor(x / ABIN) + 32768) * 65536 + floor(y / ABIN) + 32768] or NONE) do
-      local b = entry.bounds
-      if not entry.deck and x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] then
-        local poly, inside = entry.poly, true
-        for k = 1, #poly do
-          local p, q = poly[k], poly[k % #poly + 1]
-          local cross = (q[1] - p[1]) * (y - p[2]) - (q[2] - p[2]) * (x - p[1])
-          if (entry.ccw and cross < 0) or (not entry.ccw and cross > 0) then inside = false; break end
-        end
-        if inside then return true end
-      end
-    end
-    return false
-  end
+  function OFFROAD.onAsphalt(x, y) return ROADS.onAsphaltIn(asphaltBins, x, y) end
   -- the carriageway's own height at a point of a strip at grade (its centre line's, the camber),
   -- or nil off the strips (a junction's curb return: the ground's, which the plates press)
   function OFFROAD.pavedZ(x, y)
@@ -19434,6 +21652,7 @@ local function build(cells, i, j, options)
   function OFFROAD.nearAsphalt(x, y, pad)
     return OFFROAD.onAsphalt(x, y) or OFFROAD.onAsphalt(x + pad, y) or OFFROAD.onAsphalt(x - pad, y) or OFFROAD.onAsphalt(x, y + pad) or OFFROAD.onAsphalt(x, y - pad)
   end
+  if tune.fine then tune.fine.nearAsphalt = OFFROAD.nearAsphalt end
   function OFFROAD.walkAt(road, x, y, side)
     if not OFFROAD.stripOf then
       OFFROAD.stripOf = {}
@@ -19612,13 +21831,26 @@ local function build(cells, i, j, options)
       local it = scene.items[#scene.items]
       it.prop, it.streetKind, it.collision = true, 'power', 'Collision Mesh'
     end, pause)
+    -- (the bank of an open track and a bridge's deck are met by a car: a collector of their own,
+    -- its items forced solid; options.railBed == false lays the flat bed of before 1.12)
+    OFFROAD.railBed = options.railBed ~= false and collector(rect, key .. '_railbed', 'scene', pause) or nil
     RAIL.lay({rect = rect, ground = ground, polygon = scene.polygon, pause = pause, postsoviet = postsoviet,
+      bed = OFFROAD.railBed and OFFROAD.railBed.polygon or nil,
       road = function(x, y, reach, deck)
         local hit = OFFROAD.nearestOn(x, y, nil, deck, nil, reach)
         -- a junction's plate or a mouth, past the centre lines' widths
         if not hit and not deck and reach < 0 and OFFROAD.onAsphalt(x, y) then hit = OFFROAD.nearestOn(x, y, nil, false, nil, 30) end
         return hit and hit.z
       end}, lists.lines)
+    if OFFROAD.railBed then
+      OFFROAD.railBed.finish()
+      for _, item in ipairs(OFFROAD.railBed.items) do
+        item.forceCollision = true
+        scene.items[#scene.items + 1] = item
+      end
+      for material in pairs(OFFROAD.railBed.used) do scene.used[material] = true end
+      OFFROAD.railBed = nil
+    end
   end
   OFFROAD.signs = {}
   OFFROAD.signRequests = (options.experimentalDetail or options.hyper) and not distant and lists.signMouths and
@@ -19806,8 +22038,11 @@ local function build(cells, i, j, options)
     local tree = (options.maxTrees or 2400) > 0 and {TREE, kind = 'tree', priority = 2, scale = .65,
       fp = {-2, 2, -2, 2}} or nil
     local containers = {}
+    OFFROAD.lampsAt = {}
     local function put(name, shape, x, y, z, yaw, scale, kind)
       if shape == BENCH[1] then yaw = yaw + BENCH.turn end
+      -- (a lamp's lantern glows at night: YARD.glow below)
+      if shape == LAMP then OFFROAD.lampsAt[#OFFROAD.lampsAt + 1] = {x, y, z} end
       static(name, shape, x, y, z, yaw, scale)
       local it = scene.items[#scene.items]
       it.prop, it.streetKind, it.collision = true, kind, 'Collision Mesh'
@@ -19821,9 +22056,18 @@ local function build(cells, i, j, options)
     local yardCtx = {rect = rect, scene = scene, decor = sceneDecor, ground = ground, drapeRings = drapeRings,
       put = put, lists = lists, strips = strips, segmentBins = segmentBins, reserved = reserved,
       spacing = options.propSpacing or 0, parkedCars = options.parkedCars, lift = lift, pause = pause, have = VEG.have, lamp = LAMP, containers = containers,
-      doors = {}, plays = {}}
+      doors = {}, plays = {}, detail = options.detail}
     -- options.yard == false leaves the yards as the street furniture left them (A/B benches)
     if options.yard ~= false then reserved = YARD.build(yardCtx) end
+    -- the places furnished by rule (YARD.scatter: pitches, cemeteries, fields, hedges, piers);
+    -- options.scatter == false leaves them bare, as they were until 30.11
+    if options.yard ~= false and options.scatter ~= false then
+      yardCtx.reserved = reserved
+      scene.scatter = YARD.scatter.build(yardCtx)
+    end
+    -- the lanterns of the tile's lamps, lit at night (options.night == false: none)
+    if options.night ~= false and #OFFROAD.lampsAt > 0 then YARD.glow(scene, rect, key, pause, OFFROAD.lampsAt) end
+    OFFROAD.lampsAt = nil
     -- the scene was finished before the furniture: flush what the yard drew, its cars as decor
     scene.finish()
     sceneDecor.finish()
@@ -19854,6 +22098,7 @@ local function build(cells, i, j, options)
   -- shops and venues with a sign of their own. (one table: build() is at LuaJIT's 200 locals)
   local SPLIT = {}
   function SPLIT.out()
+    if tune.fine then VEG.fine.settle(tune.fine, scene.items, pause) end
     local out = manifest(scene, 'scene')
     out.parking = parking
     out.lights = OFFROAD.lights
@@ -20870,7 +23115,8 @@ local function build(cells, i, j, options)
     -- expands it into a short-grass carpet only while that cell is live. Dry and cold
     -- climates keep their own scatter (bio.layers); these kinds are not in it.
     local function lawnCarpet()
-      if distant or maxGrass <= 0 then return end
+      -- (options.groundBlock: the block's own layers are the lawn, VEG.groundGrid with the road)
+      if distant or maxGrass <= 0 or options.groundBlock then return end
       local cell, step = 8, 2
       local lawn = {ground = true, park = true, meadow = true, residential = true}
       -- a field's crop that stands (FIELD): ripe wheat, and the rows of sunflower or maize, each
@@ -20924,7 +23170,11 @@ local function build(cells, i, j, options)
       local G = options.groundBlock and VEG.groundBlock or nil
       local function makePatch(ox, oy)
           local allowed, climateGroup = climate(ox + 4, oy + 4)
-          if ox >= rect[1] and ox < rect[3] and oy >= rect[2] and oy < rect[4] and (allowed or G) then
+          -- (a cell across the tile's west or south edge is the tile's too, for its squares inside:
+          -- the 8 m cells start at floor(rect / 8) * 8, and a tile at a multiple of 500 m that is not
+          -- one of 8 lost its first 4 m of lawn, a bare trench along every other tile's edge; the
+          -- squares are each kept to their own tile below)
+          if ox + cell > rect[1] and ox < rect[3] and oy + cell > rect[2] and oy < rect[4] and (allowed or G) then
             local samples, anchor, dryAny = {}, nil, false
             for sy = 0, 3 do
               for sx = 0, 3 do
@@ -20971,7 +23221,15 @@ local function build(cells, i, j, options)
                     if side and side < V.pad then wild = false end
                   end
                   -- (a track and a bridge have no paving's edge: the lawn stands off them as before)
-                  if wild and nz >= .72 and (not sea or z > sea) and not blocked(x, y, side and V.pad or 1.5) then
+                  -- (options.terrainDetail: a slope too steep for a lawn is rocky ground, VEG.fine)
+                  -- (and a meadow's worn patch is no lawn: VEG.fine.wornAt; not on a roadside, whose
+                  -- lawn is the verge's own surface)
+                  if wild and tune.fine and flag == 0 and not side and VEG.fine.wornAt(x, y)
+                      and not OFFROAD.nearAsphalt(x, y, 3) then
+                    wild = false
+                  end
+                  if wild and nz >= (tune.fine and VEG.fine.lawnNz(x, y, type(wild) == 'number' and wild >= 512) or .72)
+                      and (not sea or z > sea) and not blocked(x, y, side and V.pad or 1.5) then
                     local n = #samples
                     local gx, gy = nz > 1e-4 and -nx / nz or 0, nz > 1e-4 and -ny / nz or 0
                     if side then
@@ -20990,6 +23248,8 @@ local function build(cells, i, j, options)
                       end
                       if side < V.band and (flag == 0 or flag == 16) then flag = V.flag end
                     end
+                    -- the ground's fine relief (VEG.fine): none by the paving, so after the verge's own
+                    if tune.fine then z = z + VEG.fine.at(tune.fine, x, y, nz, z) end
                     -- under the asphalt it reaches into (VEG.paving)
                     local over = VEG.overPaving(OFFROAD.onAsphalt, OFFROAD.pavedZ, ground, x, y, z, gx, gy)
                     if over > 0 then z = z - over end
@@ -21007,9 +23267,27 @@ local function build(cells, i, j, options)
                   local nx, ny, nz = groundNormal(x, y)
                   local gx, gy = nz > 1e-4 and -nx / nz or 0, nz > 1e-4 and -ny / nz or 0
                   gx, gy = math.max(-G.slope, math.min(G.slope, gx)), math.max(-G.slope, math.min(G.slope, gy))
-                  if OFFROAD.nearAsphalt(x, y, G.pad) then z = z - G.paved end
+                  local bare = G.flag
+                  if OFFROAD.nearAsphalt(x, y, G.pad) then z = z - G.paved
+                  elseif tune.fine then
+                    z, bare = z + VEG.fine.at(tune.fine, x, y, nz, z), VEG.fine.bare(tune.fine, x, y, nz)
+                    -- where the climate grows no lawn (allowed: above the tree line) the open land is
+                    -- still land: the layer of the surface drawn there (VEG.fine.open)
+                    if bare == G.flag and not blocked(x, y, 1.5) then
+                      local kind = surfaceKind(x, y)
+                      bare = VEG.fine.open[kind] or (VEG.fine.grassy[kind] and VEG.fine.flags.dry)
+                        or (not allowed and NATURAL_GROUND[kind] and VEG.fine.flags.dry) or G.flag
+                      -- (an alpine meadow is not one colour: green grass where a 38 m noise is high)
+                      if bare == VEG.fine.flags.dry and VEG.terrain.valueNoise(x, y, 38, 5527) > VEG.fine.green then bare = 0 end
+                      -- plain bare ground of open land: worn ground in patches, the rest the soil
+                      if bare == G.flag and NATURAL_GROUND[kind]
+                          and VEG.terrain.valueNoise(x, y, 14, 5525) > VEG.fine.wornBare then
+                        bare = VEG.fine.flags.worn
+                      end
+                    end
+                  end
                   local n = #samples
-                  samples[n + 1], samples[n + 2] = sy * 4 + sx + G.flag, z
+                  samples[n + 1], samples[n + 2] = sy * 4 + sx + bare, z
                   samples[n + 3], samples[n + 4] = gx, gy
                   if not anchor then anchor = {x, y, z} end
                 end
@@ -21286,6 +23564,7 @@ M.build = build
 -- bank and level), for the tools that look at a shore (shore_census.py)
 function M.waters() return ROADS.waters end
 M.keepsLeft = ROADS.keepsLeft
+M.limit = ROADS.limit
 -- the heights a tile draws its roads at, for the tools that look at spans (span_census.py)
 M.liftDecks = ROADS.liftDecks
 -- the sign families (signstyle.lua) where require cannot reach them (the tests)
@@ -21324,6 +23603,14 @@ M.EDGE_MAPS = EDGE_MAPS
 M.STREET_PROPS = VEG.props
 -- the stock material files a shape needs (world.lua M.forestWarmStep)
 M.stockFor = VEG.stockFor
+-- A collector of its own, for what is drawn outside a tile's build: the developer's bench
+-- (earthng/dev, world.lua M.devSpawn) and a generator of single structures. rect: {x0, y0, x1, y1}
+-- in the level's metres; the items come out placed at its centre. polygon(kind, points, up),
+-- quad(kind, a, b, c, d) and triangle(kind, a, b, c) draw in the material e2rf_<kind>; finish()
+-- before .items is read. (M.signalMeshes below does the same for one thing.)
+function M.collect(rect, key, layer)
+  return collector(rect, key or 'bench', layer or 'scene', function() end)
+end
 -- The meshes of a traffic light standing at the origin, its face to -y (breakaway.lua's shape
 -- files): reach, the arm's whole metres, or nil for the plain pole. The lit lenses are left out.
 function M.signalMeshes(reach)

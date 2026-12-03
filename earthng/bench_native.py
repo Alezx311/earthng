@@ -20,7 +20,7 @@ from lupa.luajit21 import LuaRuntime
 LUA = ROOT / 'mod/lua/ge/extensions/e2r'
 
 
-def runtime(pack, game_structs=False, kit=False, houses=False):
+def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False):
     archive = zipfile.ZipFile(pack)
     names = {'/' + n for n in archive.namelist()}
     lua = LuaRuntime(unpack_returned_tuples=True)
@@ -83,6 +83,11 @@ def runtime(pack, game_structs=False, kit=False, houses=False):
     if houses:
         # the houses' library as the game requires it (houses.lua reads the kit's cells too)
         for name in ('kit_cells', 'house_lib', 'houses'):
+            g.module_ = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
+            lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = module_")
+    if terrain:
+        # the ground's fine relief and its generated library (generator.lua VEG.terrain)
+        for name in ('terrain_lib', 'terrain'):
             g.module_ = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
             lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = module_")
     for name in ('countries', 'coordinates', 'cellformat', 'generator', 'quality', 'manual', 'manual_editor'):

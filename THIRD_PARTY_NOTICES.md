@@ -25,6 +25,10 @@ of the following data and assets:
 - Estonian state roads (`--road-register`): Transpordiamet, Teeregister
   (https://teeregister.mnt.ee/), open data listed as CC BY 4.0 on
   https://andmed.eesti.ee/ . Packs built with it may be redistributed with this credit.
+- Wikidata: CC0 1.0. The descriptions, years, architects, styles, heritage lists and
+  heights on the cards of points tagged `wikidata=` are read from Wikidata at pack build
+  (`earthng/wikidata_facts.py`). https://www.wikidata.org/wiki/Wikidata:Licensing
+  No Wikipedia text (CC BY-SA) is shipped.
 - Natural Earth: public-domain map data. https://www.naturalearthdata.com/about/terms-of-use/
 - The global photo overview uses NASA's **Blue Marble: Next Generation with Topography**,
   July 2004 (Reto Stöckli, NASA Earth Observatory), reprojected to Web Mercator and reduced
@@ -48,6 +52,12 @@ of the following data and assets:
   `flushGroundCoverGrids`, and the way a stock GroundCover definition is read from the
   game's own level files and bound to another layer (`fieldsFor`, adapted from its
   `groundcover.lua`). Copyright (c) TecnaGamer; the MIT terms apply to those parts.
+- The bridge structures drawn from OSM's `bridge:structure` (`ROADS.STRUCT` and
+  `ROADS.structures` in `mod/lua/ge/extensions/e2r/generator.lua`) take their ideas from
+  BeamNG.Earth's `server/bridgetypes.py` (MIT, same author and licence): a tied arch's crown
+  over its deck as a share of its span, a suspension bridge's towers over its main span and
+  its side spans' share of it, the ribs and towers standing outside the decks they carry so
+  no member stands in a lane. The code and the Kyiv-calibrated shares are this project's own.
 - The address plates' letters (`real/glyphs` in the planet's art) are rendered from Noto
   Sans Mono Bold, which BeamNG.drive ships in `ui/common/Noto_Sans_Mono`; the font itself
   is not copied. Copyright 2022 The Noto Project Authors, SIL Open Font License 1.1:

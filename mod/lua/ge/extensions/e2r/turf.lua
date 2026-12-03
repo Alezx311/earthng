@@ -36,6 +36,26 @@ local M = {}
 
 M.NAME = 'e2rTurf'
 M.TEXTURE_SET = 'e2rTurfTextureSet'
+-- The drawn family of the layers (earthng/turf_art.py LAND): e2rLand<...> with real maps and a
+-- texture set of its own, for the block that is the land itself (M.GROUND). The hidden block keeps
+-- the flat family: the engine cooks a block's real maps at its first file, seconds every player
+-- would pay for a block nobody sees.
+M.LAND_SET = 'e2rLandTextureSet'
+-- the planet has the drawn family (one built where the game was not installed does not)
+function M.landReady()
+  -- (only a yes is kept: asked before the level is loaded, the answer is not yet the level's)
+  if not M.landState then
+    M.landState = scenetree ~= nil and scenetree.findObject(M.LAND_SET) ~= nil
+      and scenetree.findObject('e2rLandGrass') ~= nil or nil
+  end
+  return M.landState or false
+end
+-- the name the engine knows a layer by, and the texture set of the block, as the block is now
+function M.layerName(name)
+  if M.GROUND and M.landReady() then return (name:gsub('^e2rTurf', 'e2rLand')) end
+  return name
+end
+function M.textureSet() return M.GROUND and M.landReady() and M.LAND_SET or M.TEXTURE_SET end
 M.DIR = 'e2r_stream/turf'
 M.N = 512            -- samples a side: with SQUARE 2 m, 1022 m of land
 M.SQUARE = 2         -- m: the lawn's own squares (detail.lua, generator.lua lawnCarpet)
@@ -85,8 +105,14 @@ M.GROW_REACH = 260
 M.GRID_MATERIALS = false
 -- the block's layers (earthng/turf_art.py LAYERS, the same order): its layer map holds index - 1
 -- (the last is the roadside's: the squares within 3 m of a road, generator.lua VEG.verge)
+-- (the two after it are bare slopes of the block that is the land itself: rock and rocky ground,
+-- generator.lua VEG.fine)
+-- (and four more kinds of bare ground: sand, mud, scree and the worn patches of a meadow)
 M.LAYERS = {'e2rTurfNone', 'e2rTurfGrass', 'e2rTurfLush', 'e2rTurfDry', 'e2rTurfCrop', 'e2rTurfForest', 'e2rTurfPine',
-  'e2rTurfVerge'}
+  'e2rTurfVerge', 'e2rTurfRock', 'e2rTurfRocky', 'e2rTurfSand', 'e2rTurfMud', 'e2rTurfScree', 'e2rTurfWorn'}
+-- the layers nothing grows on: no set has a definition for them
+M.BARE = {e2rTurfNone = true, e2rTurfRock = true, e2rTurfRocky = true, e2rTurfSand = true, e2rTurfMud = true,
+  e2rTurfScree = true, e2rTurfWorn = true}
 -- (1.12, the user: the grass and the plants are drawn again all the time, and it shows. The full
 -- layers came under 50 km/h and went over 60, so a town's pace made and dropped half the plants at
 -- every touch of the pedal; and a still definition never grows in the cells the car comes to, so
@@ -115,8 +141,14 @@ M.enabled = true
 --  * the engine builds the layers' textures at the block's first file (8.1-8.5 s with the real
 --    1024 px maps): M.warm makes the block, empty and far away, before the landing.
 M.GROUND = false
+-- Third round (1.12, terrainlab): GROUND_SET.physics: the block is what the wheels stand on. The
+-- physics takes the first TerrainBlock of the scene at a rebuild of the collision, so the block is
+-- no longer taken out of the rebuilds (M.PHYSICS_FREE off) and every change of it asks for one
+-- (a move: world.lua's turfSync; squares put in place: M.physicsDirty). The lattice's proxy is a
+-- net under it (generator.lua options.groundPhysics). GROUND_SET.detail: the generator adds the
+-- ground's fine relief to every square (options.terrainDetail, terrain.lua).
 M.GROUND_SET = {n = 1024, sink = .03, edge = 750, budget = 3, near = 250, tile = 500, hyst = 30,
-  patchMax = 600000, grow = 6}
+  patchMax = 600000, grow = 6, physics = false, detail = false}
 -- element count factor (the settings: grass density) and draw distance factor
 M.density, M.distance = 1, 1
 
@@ -481,6 +513,18 @@ function M.dbgBlock() return block end
 -- the layer (0-based index into M.LAYERS) of a lawn sample's flags (generator.lua lawnCarpet:
 -- 16 a lush hollow, 32 thin on dry ground, 64 ripe wheat, 128 a field's rows)
 function M.layerOf(flags)
+  -- bare ground by its kind (generator.lua VEG.fine.flags): worn, scree, mud, sand (a planet
+  -- without these layers: scree is rocky ground, the rest the plain bare ground)
+  if flags >= 32768 then
+    if M.bareLayers == false then return (flags >= 131072 and flags < 262144 and M.rockLayers ~= false) and 9 or 0 end
+    if flags >= 262144 then return 13 end
+    if flags >= 131072 then return 12 end
+    if flags >= 65536 then return 11 end
+    return 10
+  end
+  -- a bare slope: rocky ground, rock (0: the planet has no such layers yet)
+  if flags >= 16384 then return M.rockLayers == false and 0 or 9 end
+  if flags >= 8192 then return M.rockLayers == false and 0 or 8 end
   -- the bare ground of a block that is the land itself (M.GROUND)
   if flags >= 4096 then return 0 end
   -- the roadside (0: the planet has no such layer yet, the common lawn then)
@@ -523,6 +567,182 @@ function M.remove(tile)
   if not list then return end
   tiles[tile] = nil
   count, revision = count - #list, revision + 1
+end
+
+-- --- the land itself, second round (2.12) -----------------------------------------------------
+-- The block that is the land (M.GROUND) rode the lawn's patches, which come with a tile's grass
+-- layer, the last of its three: a fast car never waits for it (tileworker.lua park), so tiles had
+-- their roads and no land, and the far ground over them was gone at the road ("the ground is
+-- transparent or not there at all", the user, 2.12). Now a near tile's grid of the block's own
+-- samples (generator.lua VEG.groundGrid: heights, layers, the fine relief in them) comes right
+-- after its road and is taken whole (M.takeGround), and the tile's lattice land, which comes with
+-- the road, stands until the block in the game has all of the tile's samples (M.holds: world.lua
+-- hides the lattice land then, LIMIT.landStep). Where a tile the block holds meets ground it does
+-- not hold (the lattice land is drawn there, with no fine relief), the relief fades out over FADE
+-- m, and the row past the tile's edge lies SKIRT m under it: the block's wall down to its floor
+-- stays under the lattice land beside it.
+local land = {grids = {}, count = 0}
+M.heldRevision = 0     -- bumped when the tiles the block holds change
+M.FADE, M.SKIRT = 12, .5
+
+-- A near tile's grid arrives (world.lua, from its road or native.lua REMOTE.ground). True: taken.
+function M.takeGround(key, grid)
+  if not (M.GROUND and M.active()) or type(grid) ~= 'table' or type(grid.heights) ~= 'string' then return false end
+  if grid.step ~= M.SQUARE or not grid.n or #grid.heights ~= grid.n * grid.n * 2 or #grid.layers ~= grid.n * grid.n then
+    return false
+  end
+  if not land.grids[key] then land.count = land.count + 1 end
+  land.grids[key] = grid
+  revision, pending.ground = revision + 1, true
+  return true
+end
+
+-- The tile leaves the world: its samples leave the block at its next gathering.
+function M.removeGround(key)
+  local grid = land.grids[key]
+  if not grid then return end
+  land.grids[key], land.count = nil, land.count - 1
+  -- (its arrays go with it: the road's manifest may keep the strings a while)
+  grid.h16, grid.l8, grid.r8 = nil, nil, nil
+  revision, pending.ground = revision + 1, true
+  M.heldRevision = M.heldRevision + 1
+end
+
+-- the block in the game has every sample of the tile's grid as it is now
+function M.holds(key)
+  local grid = land.grids[key]
+  return grid ~= nil and block ~= nil and block.held ~= nil and block.held[key] == grid
+end
+function M.groundCount() return land.count end
+local function setHeld(held)
+  if not block then return end
+  block.held = held or {}
+  M.heldRevision = M.heldRevision + 1
+end
+
+-- a grid's samples as arrays (once a tile: ffi.copy of its strings, little-endian as written)
+local function gridArrays(g)
+  if not g.h16 then
+    local n2 = g.n * g.n
+    g.h16, g.l8, g.r8 = ffi.new('uint16_t[?]', n2), ffi.new('uint8_t[?]', n2), ffi.new('int8_t[?]', n2)
+    ffi.copy(g.h16, g.heights, n2 * 2)
+    ffi.copy(g.l8, g.layers, n2)
+    if type(g.relief8) == 'string' and #g.relief8 == n2 then ffi.copy(g.r8, g.relief8, n2) end
+  end
+  return g.h16, g.l8, g.r8
+end
+
+-- Pure: the block at (x0, y0) from the grids that lie wholly in it. Returns what M.gather does,
+-- and the tiles held ({key = grid}); nil when no grid lies in it.
+function M.gatherGround(x0, y0, pause, keep)
+  local N, SQ = M.N, M.SQUARE
+  local span = (N - 1) * SQ
+  local held, at, any = {}, {}, false
+  for key, g in pairs(land.grids) do
+    local reach = (g.n - 1) * g.step
+    if g.x0 >= x0 and g.y0 >= y0 and g.x0 + reach <= x0 + span and g.y0 + reach <= y0 + span then
+      held[key], any = g, true
+      at[(floor(g.x0 / g.size + .5) + 32768) * 65536 + floor(g.y0 / g.size + .5) + 32768] = true
+    end
+  end
+  if not any then return nil end
+  local BIG = 1e30
+  local zs = ffi.new('float[?]', N * N)
+  local layers = ffi.new('uint8_t[?]', N * N)
+  if not pcall(ffi.fill, zs, N * N * 4, 0x7f) then
+    for k = 0, N * N - 1 do
+      zs[k] = BIG
+      if pause and k % 32768 == 32767 then pause() end
+    end
+  end
+  local low, high, squares = BIG, -BIG, 0
+  local fadeN = max(1, floor(M.FADE / SQ + .5))
+  local skirts = {}
+  for _, g in pairs(held) do
+    local H, L, R = gridArrays(g)
+    local n, last = g.n, g.n - 1
+    local ti, tj = floor(g.x0 / g.size + .5), floor(g.y0 / g.size + .5)
+    local function open(di, dj) return not at[(ti + di + 32768) * 65536 + tj + dj + 32768] end
+    local W, E, S, NN = open(-1, 0), open(1, 0), open(0, -1), open(0, 1)
+    local SW, SE, NW, NE = open(-1, -1), open(1, -1), open(-1, 1), open(1, 1)
+    local ox, oy = floor((g.x0 - x0) / SQ + .5), floor((g.y0 - y0) / SQ + .5)
+    local scale, unit, hole = g.range / 65535, g.relief or .02, g.hole or 255
+    local lut = {}
+    for c, flag in ipairs(g.codes) do lut[c - 1] = M.layerOf(flag) end
+    for iy = 0, last do
+      local fy, row = 1, (oy + iy) * N + ox
+      if S and iy < fadeN then fy = iy / fadeN end
+      if NN and last - iy < fadeN then fy = min(fy, (last - iy) / fadeN) end
+      for ix = 0, last do
+        local k = iy * n + ix
+        local code = L[k]
+        if code ~= hole then
+          local f = fy
+          if W and ix < fadeN then f = min(f, ix / fadeN) end
+          if E and last - ix < fadeN then f = min(f, (last - ix) / fadeN) end
+          -- (a corner whose diagonal neighbour is not held: its lattice land touches the corner)
+          if f > 0 and (ix < fadeN or last - ix < fadeN) and (iy < fadeN or last - iy < fadeN) then
+            if SW then f = min(f, max(ix, iy) / fadeN) end
+            if SE then f = min(f, max(last - ix, iy) / fadeN) end
+            if NW then f = min(f, max(ix, last - iy) / fadeN) end
+            if NE then f = min(f, max(last - ix, last - iy) / fadeN) end
+          end
+          local z = g.base + H[k] * scale - M.SINK
+          if f < 1 then z = z - R[k] * unit * (1 - f) end
+          local b = row + ix
+          if z < zs[b] then zs[b] = z end
+          if z < low then low = z end
+          if z > high then high = z end
+          layers[b] = lut[code] or 0
+          squares = squares + 1
+        end
+      end
+      if pause then pause() end
+    end
+    -- the rows past the open edges (their corners too), under the edge's own heights
+    local function skirt(ex, ey, dx, dy)
+      local bx, by = ox + ex + dx, oy + ey + dy
+      if bx < 0 or by < 0 or bx >= N or by >= N then return end
+      local k = ey * n + ex
+      if L[k] == hole then return end
+      skirts[#skirts + 1] = by * N + bx
+      skirts[#skirts + 1] = g.base + H[k] * scale - M.SINK - M.SKIRT
+    end
+    for v = 0, last do
+      if W then skirt(0, v, -1, 0) end
+      if E then skirt(last, v, 1, 0) end
+      if S then skirt(v, 0, 0, -1) end
+      if NN then skirt(v, last, 0, 1) end
+    end
+    if SW then skirt(0, 0, -1, -1) end
+    if SE then skirt(last, 0, 1, -1) end
+    if NW then skirt(0, last, -1, 1) end
+    if NE then skirt(last, last, 1, 1) end
+  end
+  if squares == 0 then return nil end
+  -- (a skirt only where no tile has a sample: one held tile's edge row is another's ground)
+  for k = 1, #skirts, 2 do
+    local b, z = skirts[k], skirts[k + 1]
+    if zs[b] >= BIG then
+      zs[b] = z
+      if z < low then low = z end
+    end
+  end
+  local base = floor(low - M.DEEP)
+  local range = 64
+  while range < high - base + 2 do range = range * 2 end
+  local kept = false
+  if keep and low - keep.base >= 2 and high < keep.base + keep.range - 1 then
+    base, range, kept = keep.base, keep.range, true
+  end
+  local heights = ffi.new('uint16_t[?]', N * N)
+  local scale = 65535 / range
+  for k = 0, N * N - 1 do
+    local z = zs[k]
+    heights[k] = z < BIG and floor((z - base) * scale + .5) or 0
+    if pause and k % 32768 == 32767 then pause() end
+  end
+  return heights, layers, base, range, squares, kept, held
 end
 
 -- Pure: the block's south-west corner for a car at (x, y): on the lawn's 8 m lattice, the car
@@ -694,7 +914,10 @@ function M.terBytes(heights, layers)
   local head = ffi.new('uint8_t[5]', 9, N % 256, floor(N / 256) % 256, 0, 0)
   local parts = {ffi.string(head, 5), ffi.string(heights, N * N * 2), ffi.string(layers, N * N),
     string.char(#M.LAYERS, 0, 0, 0)}
-  for _, name in ipairs(M.LAYERS) do parts[#parts + 1] = string.char(#name) .. name end
+  for _, name in ipairs(M.LAYERS) do
+    local known = M.layerName(name)
+    parts[#parts + 1] = string.char(#known) .. known
+  end
   return table.concat(parts)
 end
 
@@ -708,6 +931,8 @@ function M.ready()
     -- an older planet has the lawn's layers only: the block is written without the wood's
     M.woodLayers = M.readyState and scenetree.findObject(M.LAYERS[6]) ~= nil
     M.vergeLayer = M.readyState and scenetree.findObject(M.LAYERS[8]) ~= nil
+    M.rockLayers = M.readyState and scenetree.findObject(M.LAYERS[10]) ~= nil
+    M.bareLayers = M.readyState and scenetree.findObject(M.LAYERS[14]) ~= nil
   end
   return M.readyState
 end
@@ -822,7 +1047,7 @@ local function makeCover(d, name)
   if old then old:delete() end
   local gc = createObject('GroundCover')
   local dist = M.distance
-  for _, c in ipairs(M.fieldsFor(def, d.layer, d.share * M.density * dist * dist, dist, jsonNull)) do
+  for _, c in ipairs(M.fieldsFor(def, M.layerName(d.layer), d.share * M.density * dist * dist, dist, jsonNull)) do
     gc:setField(c[1], c[2], c[3])
   end
   for k, v in pairs(d.fields or {}) do
@@ -937,12 +1162,15 @@ local function commit(x0, y0, heights, layers, base, range, refresh)
     tb:setField('castShadows', 0, '0')
     tb:setField('squareSize', 0, tostring(M.SQUARE))
     tb:setField('maxHeight', 0, tostring(range))
-    tb:setField('materialTextureSet', 0, M.TEXTURE_SET)
+    tb:setField('materialTextureSet', 0, M.textureSet())
     tb:setField('terrainFile', 0, '/' .. path)
     tb.canSave = false
     tb:registerObject(M.NAME)
     scenetree.MissionGroup:addObject(tb)
   else
+    -- (the place first, then the file: postApply builds the new file where the block stands, and a
+    -- block moved after it was a frame of the new heights at the old place, BeamNG.Earth's finding)
+    tb:setPosition(vec3(x0, y0, base))
     tb:setField('maxHeight', 0, tostring(range))
     tb:setField('terrainFile', 0, '/' .. path)
     tb:postApply()
@@ -997,7 +1225,7 @@ function M.warm()
   tb:setField('castShadows', 0, '0')
   tb:setField('squareSize', 0, tostring(M.SQUARE))
   tb:setField('maxHeight', 0, '64')
-  tb:setField('materialTextureSet', 0, M.TEXTURE_SET)
+  tb:setField('materialTextureSet', 0, M.textureSet())
   tb:setField('terrainFile', 0, '/' .. path)
   tb.canSave = false
   tb:registerObject(M.NAME)
@@ -1075,6 +1303,10 @@ local function patchStep()
   end
   if P.i > #P.chunks then
     patch = nil
+    -- (the land itself: the tiles whose samples are all in now, world.lua hides their lattice land)
+    if P.held then setHeld(P.held) end
+    -- (the physics has the block as it was until the collision is rebuilt: world.lua)
+    M.physicsDirty = true
     if P.refresh then stats.refreshed = (stats.refreshed or 0) + 1 else stats.inPlace = (stats.inPlace or 0) + 1 end
   end
   -- (what the in-place edits cost: the report's turf.patchMs over turf.patchCalls engine calls)
@@ -1105,7 +1337,9 @@ end
 -- Every frame (world.lua): p the camera or the car {x, y, z}, now the clock in seconds, tune the
 -- quality in force. Returns true in the frame the block moved.
 function M.step(p, now, tune)
-  if not p or count == 0 or not M.active() then return false end
+  -- (the land itself: its grids; a block left with none is emptied once)
+  local held = M.GROUND and land.count or count
+  if not p or not M.active() or (held == 0 and not (M.GROUND and block and not block.empty)) then return false end
   M.carP = p
   if tune and tune ~= M.tune then
     -- a new quality: the grass thinner or thicker, nearer or farther (0: none)
@@ -1180,7 +1414,16 @@ function M.step(p, now, tune)
       stats.gatherS = stats.gatherS or {}
       if #stats.gatherS < 60 then stats.gatherS[#stats.gatherS + 1] = floor((now - M.workAt) * 10 + .5) / 10 end
     end
-    if not r or not r.heights then return false end
+    if not r or not r.heights then
+      -- (the land itself with no tile in it: out of sight, and nothing held)
+      if M.GROUND and block and not block.empty then
+        local tb = scenetree.findObject(M.NAME)
+        if tb and tb.setRenderEnabled then tb:setRenderEnabled(false) end
+        block.empty, block.revision = true, M.gathered
+        setHeld({})
+      end
+      return false
+    end
     local x0, y0, heights, layers, base, range, squares = r.x0, r.y0, r.heights, r.layers, r.base, r.range, r.squares
     if r.chunks and block and x0 == block.x0 and y0 == block.y0 and base == block.base and range == block.range then
       -- in place: nothing changed, or the samples that did, nearest the car first
@@ -1188,10 +1431,12 @@ function M.step(p, now, tune)
         local sx, sy = (p.x - x0) / M.SQUARE, (p.y - y0) / M.SQUARE
         local function d(c) return ((c[1] + c[3]) / 2 - sx) ^ 2 + ((c[2] + c[4]) / 2 - sy) ^ 2 end
         table.sort(r.chunks, function(a, b) return d(a) < d(b) end)
-        patch = {chunks = r.chunks, i = 1, heights = heights, layers = layers, n = r.changed}
+        patch = {chunks = r.chunks, i = 1, heights = heights, layers = layers, n = r.changed, held = r.held}
         stats.patchSamples = (stats.patchSamples or 0) + r.changed
+      elseif r.held then
+        setHeld(r.held)
       end
-      block.revision, stats.squares, stats.patches = M.gathered, squares, count
+      block.revision, stats.squares, stats.patches = M.gathered, squares, M.GROUND and land.count or count
       return false
     end
     if r.changed then stats.patchTooBig = (stats.patchTooBig or 0) + 1 end
@@ -1203,7 +1448,8 @@ function M.step(p, now, tune)
       M.failed = true
       return false
     end
-    block.revision, stats.squares, stats.patches = M.gathered, squares, count
+    block.revision, stats.squares, stats.patches = M.gathered, squares, M.GROUND and land.count or count
+    if r.held then setHeld(r.held) end
     return true
   end
   if M.at and now - M.at < M.PERIOD then return false end
@@ -1224,13 +1470,15 @@ function M.step(p, now, tune)
   if block and not near then x0, y0 = block.x0, block.y0 end
   M.gathered, pending = revision, {}
   -- the same place: the block keeps its scale if the lawn fits, and only what changed goes in
-  local keep = M.PATCH and block and not near and block.heights and block or nil
+  -- (an emptied block, out of sight, is written whole)
+  local keep = M.PATCH and block and not near and block.heights and not block.empty and block or nil
   -- a move (or the block written again in place): the cells near the car over what changed
   local old = M.MOVE == 'diff' and block and block.heights and block or nil
   M.workAt = now
   work = coroutine.create(function(pause)
-    local heights, layers, base, range, squares, kept = M.gather(x0, y0, pause, keep)
-    local r = {x0 = x0, y0 = y0, heights = heights, layers = layers, base = base, range = range, squares = squares}
+    local heights, layers, base, range, squares, kept, holds = (M.GROUND and M.gatherGround or M.gather)(x0, y0, pause, keep)
+    local r = {x0 = x0, y0 = y0, heights = heights, layers = layers, base = base, range = range, squares = squares,
+      held = holds}
     if heights and kept then
       r.chunks, r.changed = M.diff(keep.heights, keep.layers, heights, layers, pause)
     end
@@ -1313,25 +1561,38 @@ function M.setReal(on)
   if not on then
     clear()
     tiles, count, revision = {}, 0, revision + 1
+    land.grids, land.count, M.heldRevision = {}, 0, M.heldRevision + 1
   end
 end
 
 -- The block as the land itself, on or off (M.GROUND): before the first tile is built, since the
 -- generator's options follow it. The block in the game, if any, goes; the next is the new size.
-function M.setGround(on)
+-- set: {physics = the block is the ground the wheels stand on, detail = the ground's fine relief}
+function M.setGround(on, set)
   on = on and true or false
-  if on == M.GROUND then return end
   local G = M.GROUND_SET
+  if on then G.physics, G.detail = set and set.physics and true or false, set and set.detail and true or false end
+  if on == M.GROUND then return end
   if on then
-    G.was = {n = M.N, sink = M.SINK, edge = M.EDGE, budget = M.BUDGET, patchMax = M.PATCH_MAX}
+    G.was = {n = M.N, sink = M.SINK, edge = M.EDGE, budget = M.BUDGET, patchMax = M.PATCH_MAX, free = M.PHYSICS_FREE}
     M.N, M.SINK, M.EDGE, M.BUDGET, M.PATCH_MAX = G.n, G.sink, G.edge, G.budget, G.patchMax
+    if G.physics then M.PHYSICS_FREE = false end
+    -- (the drawn family has every layer: an older planet's missing ones do not matter to it)
+    M.ready()
+    if M.landReady() then
+      G.was.layers = {M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers}
+      M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers = true, true, true, true
+    end
   elseif G.was then
+    if G.was.layers then M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers = unpack(G.was.layers) end
     M.N, M.SINK, M.EDGE, M.BUDGET, M.PATCH_MAX = G.was.n, G.was.sink, G.was.edge, G.was.budget, G.was.patchMax
+    M.PHYSICS_FREE = G.was.free
   end
   M.GROUND = on
   stats.ground = on or nil
   clear()
   tiles, count, revision, pending = {}, 0, revision + 1, {}
+  land.grids, land.count, M.heldRevision = {}, 0, M.heldRevision + 1
 end
 
 -- The player's switch (world.lua option 'turf'). Off: the grass and its block go; the lawns of
@@ -1346,8 +1607,10 @@ end
 -- The level ended: its objects and the stock materials loaded for it went with it.
 function M.reset()
   tiles, count, revision, block, work, pending, patch = {}, 0, 0, nil, nil, {}, nil
+  land.grids, land.count, M.heldRevision = {}, 0, M.heldRevision + 1
   covers, coverSet, defsCache, loadedMaterials = {}, {}, {}, {}
   M.readyState, M.at, M.failed, M.tune, M.off, M.woodLayers = nil, nil, nil, nil, nil, nil
+  M.landState = nil
   M.still, M.speed, M.lastP, M.slowSince, M.fastSince, M.coversLeft, M.coverAt = nil, nil, nil, nil, nil, nil, nil
   M.stale, M.standSince, M.standFlush = nil, nil, nil
   M.DEFS, M.placeSet, stats.set = M.SETS.temperate, nil, nil

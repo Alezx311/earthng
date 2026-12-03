@@ -56,6 +56,7 @@ local nextJob, session, wanted, at = 0, nil, 0, nil
 local stats = {spawned = 0, spawnMs = 0, jobs = 0, done = 0, failed = 0, cancelled = 0, busyMs = 0, wallMs = 0,
   longest = 0, parts = 0, over = {}}
 local doomed = {}      -- files to remove, a few frames after their objects went
+local reloads          -- the last M.reload: {sent, answered, failed, said = {[worker] = text}}
 
 rawset(_G, NOTIFY, function(worker, id, kind, a, bytes, ms, detail)
   inbox[#inbox + 1] = {worker = worker, id = id, kind = kind, a = a, bytes = bytes, ms = ms, detail = detail}
@@ -123,6 +124,24 @@ function M.stop()
   removeFolder()
   session = nil
 end
+
+-- The developer's loop (earthng/dev): every worker's VM takes the named modules' files anew
+-- (tileworker.lua M.reload, hotswap.lua). list: {{name, data, carry}} in the order to reload.
+-- The caller gives the builds in flight up first (native.lua M.cancelBuilds): a job goes on with
+-- the code it began with. Returns the table M.reloaded() reads later: answered == sent when every
+-- VM has said what it did.
+function M.reload(list)
+  reloads = {sent = 0, answered = 0, failed = 0, said = {}}
+  for k, w in pairs(pool) do
+    if w.state ~= 'loading' and w.state ~= 'broken' then
+      w.veh:queueLuaCommand(string.format('if e2rTileWorker and e2rTileWorker.reload then e2rTileWorker.reload(%s, %q, %d) end',
+        serialize(list), NOTIFY, k))
+      reloads.sent = reloads.sent + 1
+    end
+  end
+  return reloads
+end
+function M.reloaded() return reloads end
 
 -- is the vehicle one of the pool's (the world leaves them out of its collision and its traffic)
 function M.is(id) return byId[id] ~= nil end
@@ -298,6 +317,13 @@ function M.update(landing, need, noTick)
             local now = M.now and M.now() or 0
             list[#list + 1] = string.format('%.2f w%d %s %s', now - (os.clock() - tonumber(at)), part.worker, what, rest)
           end
+        end
+      elseif part.id == 0 and part.kind == 'reloaded' then
+        -- (M.reload: part.a = 'module=result ...', part.bytes = how many failed in that VM)
+        if reloads then
+          reloads.answered = reloads.answered + 1
+          reloads.said[part.worker or 0] = tostring(part.a)
+          if (tonumber(part.bytes) or 0) > 0 then reloads.failed = reloads.failed + 1 end
         end
       elseif part.id == 0 then
         if part.kind == 'free' then

@@ -295,6 +295,10 @@ BUILDING_FALLBACK['plinth_brown'] = 'concrete'
 # Facade details (generator.lua BLD.details, options.experimentalDetail): galvanised downpipes
 # as a flat grey, air-conditioner boxes on the game's metal cladding
 KINDS['pipe'] = (None, [.50, .51, .52, 1], 'METAL', 1.0, 'wall')
+# Bridge structures (generator.lua ROADS.structures): the arches, trusses and towers' steel in a
+# weathered grey-green paint, and the stays, hangers and main cables in a dark galvanised grey
+KINDS['bridge_steel'] = (None, [.40, .45, .45, 1], 'METAL', 1.0, 'wall')
+KINDS['bridge_cable'] = (None, [.22, .23, .24, 1], 'METAL', 1.0, 'wall')
 # Address plates (generator.lua BLD.addressPlate, options.experimentalDetail): a dark blue plate
 # and white letters cut from a glyph atlas (fast_art.glyph_art: Noto Sans Mono Bold, OFL, from the
 # game's own UI fonts), GLYPHS_PER_ROW to a row, row 0 at the top before the flip. The generator
@@ -592,6 +596,8 @@ def ground_kind(tags):
         return 'island'
     if tags.get('leisure') == 'playground':
         return 'playground'           # a yard's sandpit and swings (generator.lua YARD.playground)
+    if tags.get('railway') == 'platform' and tags.get('area') != 'no':
+        return 'paved'                # its slab: generator.lua SCATTER.platform
     if tags.get('leisure') in FIELDS:
         return 'paved' if tags.get('surface') in HARD_FIELDS else 'meadow'     # generator.lua VEG.fields
     if tags.get('amenity') in SITES or tags.get('leisure') in ('sports_centre', 'stadium'):
@@ -629,9 +635,10 @@ def rail_tags(tags):
 
 
 def line_kind(tags):
-    """'path', 'fence', 'guard_rail', 'gantry' (an overhead sign frame across a road), 'tree_row' or 'rail'
-    (a railway or tram track) for an OSM way drawn as a line, 'coastline' for the shore the exporter
-    fixes the DEM with (never drawn), else None."""
+    """'path', 'fence', 'guard_rail', 'hedge', 'gantry' (an overhead sign frame across a road), 'tree_row',
+    'rail' (a railway or tram track), 'pier', 'platform' (a railway platform mapped as a line; a closed
+    one is an area, Store.build_scene) or 'power' (a street's own wires) for an OSM way drawn as a
+    line, 'coastline' for the shore the exporter fixes the DEM with (never drawn), else None."""
     if tags.get('natural') == 'coastline':
         return 'coastline'
     if (tags.get('railway') in RAILS and tags.get('tunnel') in (None, 'no') and tags.get('covered') in (None, 'no')
@@ -652,6 +659,12 @@ def line_kind(tags):
         return 'guard_rail'
     if tags.get('barrier') == 'hedge':
         return 'hedge'
+    # a pier nobody mapped a way along (one with highway=footway is a path above, and keeps this tag):
+    # the generator lays a deck on piles along either (YARD.scatter)
+    if tags.get('man_made') == 'pier' and tags.get('area') != 'yes':
+        return 'pier'
+    if tags.get('railway') == 'platform' and tags.get('area') != 'yes':
+        return 'platform'
     # a street's own wires. The main grid (power=line, its towers, substations) stays off the map
     if tags.get('power') == 'minor_line':
         return 'power'

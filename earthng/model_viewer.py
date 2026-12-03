@@ -11,8 +11,9 @@ the difference; two clicks give the distance and the slope. "Colour by deviation
 and the roads by (model - LiDAR terrain): green within 0.5 m, warm over, cool under (a bridge deck is
 high over the terrain by design). The LiDAR terrain can be shown as a surface of its own. Heights are
 real metres: the pack's +20 m datum lift is removed. URL flags open the page in a state:
-#top, #dev, #dtm, #hide:buildings+cars, #cam:east+north+back+up+heading (look at that point, in metres from
-the place, from `back` m behind it and `up` m over the terrain, heading in degrees from north).
+#top, #dev, #dtm, #hide:buildings+cars, #cam:east+north+back+up+heading[+base] (look at that point, in metres from
+the place, from `back` m behind it and `up` m over the terrain, heading in degrees from north; `base`: the
+point's height where no LiDAR gives the terrain's).
 
 --lidar: a Land Board terrain GeoTIFF (EPSG:3301, metres), or a folder of them; the finest one that
 covers the place is used. Without it the page shows the model alone.
@@ -34,6 +35,7 @@ import road_quality as rq  # noqa: E402
 LIFT = 20.0          # m: the pack's datum lift over real metres
 # (substring of the material after e2rf_, rgb), the first match wins
 PALETTE = [
+    ('bridge_steel', (102, 115, 115)), ('bridge_cable', (56, 58, 61)),
     ('mark', (235, 235, 230)), ('road_major', (72, 72, 76)), ('road_worn', (100, 100, 100)),
     ('road_gravel', (150, 132, 100)), ('road_dirt', (140, 115, 80)), ('road_broken', (110, 105, 95)),
     ('road_track', (135, 115, 85)), ('road', (88, 88, 92)),
@@ -52,6 +54,7 @@ PALETTE = [
     ('hw_', (120, 100, 80)), ('rail', (120, 110, 100)), ('sleeper', (110, 95, 80)), ('ballast', (130, 125, 120)),
 ]
 GROUPS = [          # (layer, test on the material name after e2rf_), the first match wins
+    ('structures', lambda m: m.startswith('bridge_')),
     ('road', lambda m: m.startswith('road')),
     ('marks', lambda m: m.startswith('mark')),
     ('sidewalk', lambda m: m in ('sidewalk', 'curb', 'paved', 'footway', 'footway_asphalt', 'trodden')),
@@ -302,8 +305,8 @@ for (const flag of location.hash.slice(1).split(',')) {
   if (flag === 'top') topView();
   if (flag === 'dtm' && dtmMesh) { document.getElementById('dtmOn').checked = true; dtmMesh.visible = true; }
   if (flag === 'dev') { const b = document.getElementById('devOn'); b.checked = true; b.onchange({target: b}); }
-  if (flag.startsWith('cam:')) { // cam:east,north,back,up,heading: look at that point from `back` m behind it and `up` m over the terrain
-    const [e, n, back, up, hd] = flag.slice(4).split('+').map(Number), g = lidarAt(e, n) || 0, h = hd * Math.PI / 180;
+  if (flag.startsWith('cam:')) { // cam:east,north,back,up,heading[,base]: look at that point from `back` m behind it and `up` m over the terrain (or base)
+    const [e, n, back, up, hd, base] = flag.slice(4).split('+').map(Number), g = Number.isFinite(base) ? base : lidarAt(e, n) || 0, h = hd * Math.PI / 180;
     controls.target.set(e, g, -n); camera.position.set(e - back * Math.sin(h), g + up, -(n - back * Math.cos(h))); controls.update(); }
   if (flag.startsWith('hide:')) for (const n of flag.slice(5).split('+')) if (layers[n]) layers[n].visible = false;
 }

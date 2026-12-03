@@ -204,8 +204,12 @@ const PRIORITY: [&str; 17] = ["paved", "water", "glacier", "bare_rock", "scree",
 pub fn partition(areas: Vec<Area>) -> Result<Vec<Area>> {
     let rank = |kind: &str| PRIORITY.iter().position(|k| *k == kind);
     let mut order: Vec<Area> = areas;
+    // a pitch claims its ground before everything else (nature.partition's `first`)
+    let first = |a: &Area| {
+        if a.tags.iter().any(|(k, v)| (k == "leisure" && v == "pitch") || (k == "railway" && v == "platform")) { 0 } else { 1 }
+    };
     order.sort_by(|a, b| {
-        (rank(&a.kind).unwrap_or(100), a.id.as_bytes()).cmp(&(rank(&b.kind).unwrap_or(100), b.id.as_bytes()))
+        (first(a), rank(&a.kind).unwrap_or(100), a.id.as_bytes()).cmp(&(first(b), rank(&b.kind).unwrap_or(100), b.id.as_bytes()))
     });
     let mut claimed: Vec<([f64; 4], Geom)> = Vec::new();
     let mut result = Vec::with_capacity(order.len());

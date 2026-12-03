@@ -1226,6 +1226,11 @@ def water_lake(plan, i, j, x0, y0, yc):
     plan.area(plan.arc(x0 + 250, yc - 130, 40, 0, 360, step=8)[:-1], tags('natural=water water=pond', name='Ставок'))
     plan.way(plan.arc(x0 + 250, yc - 130, 52, 0, 360, step=10), tags('highway=footway'))
     plan.way([(x0 + 250, yc), (x0 + 250, yc - 78)], tags('highway=footway'))
+    # two piers out over the lake (YARD.scatter): one of its own, one with a footway mapped along it;
+    # and a hedge round the park
+    plan.way([(x0 + 130, yc + 125), (x0 + 185, yc + 125)], tags('man_made=pier width=4'))
+    plan.way([(x0 + 370, yc + 125), (x0 + 320, yc + 125)], tags('man_made=pier highway=footway width=2.5'))
+    plan.rect(x0 + 36, yc - 224, x0 + 464, yc - 36, tags('barrier=hedge height=1.6'))
 
 
 def water_canal(plan, i, j, x0, y0, yc):
@@ -1282,8 +1287,10 @@ def rail_station(plan, i, j, x0, y0, yc):
     for dx in (247, 253):
         plan.way([(x0 + dx, y0 + 10), (x0 + dx, y0 + 490)], tags('railway=rail gauge=1520 usage=main electrified=contact_line'))
         _on(plan, ave, x0 + dx, yc, tags('railway=level_crossing crossing:barrier=half'))
-    plan.rect(x0 + 258, yc + 30, x0 + 263, yc + 200, tags('railway=platform public_transport=platform'))
-    plan.rect(x0 + 237, yc + 30, x0 + 242, yc + 200, tags('railway=platform public_transport=platform'))
+    plan.rect(x0 + 254.8, yc + 30, x0 + 260.8, yc + 200, tags('railway=platform public_transport=platform'))
+    plan.rect(x0 + 239.2, yc + 30, x0 + 245.2, yc + 200, tags('railway=platform public_transport=platform height=1.1'))
+    # a halt's platform mapped as a line along the branch
+    plan.way([(x0 + 247 - 4.3, y0 + 15), (x0 + 247 - 4.3, y0 + 85)], tags('railway=platform width=5'))
     house(plan, x0 + 300, yc + 110, 30, 60, tags('building=train_station building:levels=2', name='Вокзал Немо'), doors=1, door='entrance=main')
     plan.node(x0 + 250, yc + 110, tags('railway=station', name='Немо-Пасажирський'))
     plan.rect(x0 + 330, yc + 40, x0 + 460, yc + 180, tags('amenity=parking parking=surface'))
@@ -1314,7 +1321,8 @@ def rail_over(plan, i, j, x0, y0, yc):
     def bank(x, y):
         import numpy as np
         across = np.clip(1 - np.abs(x - xr) / 45., 0, 1)
-        gap = np.clip((np.abs(y - yc) - 24) / 30., 0, 1)
+        # whole at the bridge's ends (yc +- 30): the cut for the road is the abutments' 6 m
+        gap = np.clip((np.abs(y - yc) - 24) / 6., 0, 1)
         ends = np.clip((235 - np.abs(y - yc)) / 60., 0, 1)
         return 7. * smooth_(across) * gap * ends
     plan.relief.append(bank)

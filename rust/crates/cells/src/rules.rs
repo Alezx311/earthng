@@ -246,6 +246,9 @@ impl Rules {
         if leisure == Some("playground") {
             return Some("playground");
         }
+        if is(t.get("railway"), "platform") && t.get("area") != Some("no") {
+            return Some("paved");
+        }
         if within(leisure, &self.fields) {
             return Some(if within(t.get("surface"), &self.hard_fields) { "paved" } else { "meadow" });
         }
@@ -309,6 +312,12 @@ impl Rules {
             Some("guard_rail") => return Some("guard_rail"),
             Some("hedge") => return Some("hedge"),
             _ => {}
+        }
+        if is(t.get("man_made"), "pier") && t.get("area") != Some("yes") {
+            return Some("pier");
+        }
+        if is(t.get("railway"), "platform") && t.get("area") != Some("yes") {
+            return Some("platform");
         }
         if is(t.get("power"), "minor_line") {
             return Some("power");

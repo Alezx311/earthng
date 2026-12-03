@@ -80,6 +80,71 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result[1], 0)
         self.assertEqual(result[2], 'back+')  # a hairpin with no alternative remains connected
 
+    def test_a_car_turns_round_at_a_dead_end_and_leaves_at_the_edge_of_the_graph(self):
+        lua = self.lua()
+        out = lua.execute('''
+          local function road(id, a, b, x0, x1)
+            return {s = {id, a, b, '-+', 13, 3.5, 1, x0, 0, 0, (x0 + x1) / 2, 0, 0, x1, 0, 0}, x = (x0 + x1) / 2, y = 0}
+          end
+          local function run(dead)
+            local F = flow.new{seed = 3, dead = dead}
+            flow.sync(F, {r = road('r', 'A', 'B', 0, 200)})
+            local car = flow.spawn(F, F.links['r+'], 150, 1, 10)
+            local next = car.next and car.next.id or 'none'
+            for t = 1, 300 do flow.step(F, 1 / 30) end
+            return next, F.stats.uturn, F.stats.edge, car.dead and true or false
+          end
+          local out = {}
+          -- the tiles say B is a dead end: the car turns round there and stays
+          out[1] = {run({B = true})}
+          -- they say nothing of B: the road runs on out of the loaded graph, the car leaves there
+          out[2] = {run({})}
+          -- no word from the tiles at all (an older caller): every lone end is a dead end
+          out[3] = {run(nil)}
+          return out
+        ''')
+        self.assertEqual(list(out[1].values()), ['r-', 1, 0, False])
+        self.assertEqual(list(out[2].values()), ['none', 0, 1, True])
+        self.assertEqual(list(out[3].values()), ['r-', 2, 0, False])       # (A as well, picked once it is on r-)
+
+    def test_a_car_drives_an_arc_through_a_junction(self):
+        lua = self.lua()
+        out = lua.execute('''
+          local function road(id, a, b, x0, y0, x1, y1)
+            return {s = {id, a, b, '+', 13, 3.5, 1, x0, y0, 0, (x0 + x1) / 2, (y0 + y1) / 2, 0, x1, y1, 0}, x = 0, y = 0}
+          end
+          -- a one-way street east into a left turn north, nothing else at the corner
+          local F = flow.new{seed = 1}
+          flow.sync(F, {a = road('a', 'A', 'B', -100, 0, 0, 0), b = road('b', 'B', 'C', 0, 0, 0, 100)})
+          local car = flow.spawn(F, F.links['a+'], 70, 1, 8)
+          local track, plain = {}, 0
+          for t = 1, 200 do
+            flow.step(F, 1 / 30)
+            if car.dead then break end
+            local x, y, z, yaw = flow.carPose(F, car)
+            local px, py = flow.pose(F, car.link, car.s, car.lane)
+            plain = math.max(plain, math.sqrt((x - px) ^ 2 + (y - py) ^ 2))
+            track[#track + 1] = {x, y, yaw}
+          end
+          local jump, turnStep = 0, 0
+          for k = 2, #track do
+            local a, b = track[k - 1], track[k]
+            jump = math.max(jump, math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2))
+            local d = math.abs(b[3] - a[3]) % (2 * math.pi)
+            turnStep = math.max(turnStep, math.min(d, 2 * math.pi - d))
+          end
+          return {jump, turnStep, plain, #track, flow.ARC}
+        ''')
+        jump, turn_step, plain, steps, arc = (out[k] for k in range(1, 6))
+        self.assertGreater(steps, 100)
+        # at 8-13 m/s a step of 1/30 s is under half a metre: no leap at the node
+        self.assertLess(jump, .6)
+        # the heading turns a little a step, never the corner's quarter turn at once
+        self.assertLess(turn_step, .25)
+        # and the arc does leave the lane lines' corner
+        self.assertGreater(plain, .5)
+        self.assertEqual(arc, 9)
+
     def test_cars_drive_without_overlap_and_keep_the_target(self):
         lua = self.lua()
         out = lua.execute('''
@@ -368,11 +433,8 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(list(lua.eval('flow.SHARE').values()), flow_art.PAINT_SHARE)
         self.assertEqual(list(lua.eval('flow.BODIES').values()), [name for name, _ in flow_art.BODIES])
         self.assertEqual(list(lua.eval('flow.BODY_SHARE').values()), flow_art.BODY_SHARE)
-        left = lua.eval('flow.leftHand')
-        for country in ('uk-london-south-east', 'uk-northern-ireland', 'zanzibar'):
-            self.assertTrue(left(country), country)
-        for country in ('ukraine', 'kyiv-oblast', 'new-york', 'germany-berlin', None):
-            self.assertFalse(left(country), country)
+        # which side the cars keep to is the generator's word alone (test_road_signs)
+        self.assertIsNone(lua.eval('flow.leftHand'))
 
     HANDOFF_API = '''
       -- a fake game: real cars keep the pose they were given and drive straight on

@@ -811,6 +811,13 @@ def _scene_fixture(path):
     ways.append(Way(id=31, nodes=[node(0, 900), node(900, 900)],
                     tags={'railway': 'tram', 'name': 'Трамвай', 'gauge': '1524', 'electrified': 'contact_line'}))
     ways.append(Way(id=32, nodes=[node(0, 1000), node(500, 1000)], tags={'barrier': 'fence', 'layer': '1'}))
+    # a hedge, a pier of its own and one with a footway along it (a path that keeps the pier's tag)
+    ways.append(Way(id=33, nodes=[node(0, 1050), node(300, 1050)], tags={'barrier': 'hedge', 'height': '2'}))
+    ways.append(Way(id=34, nodes=[node(0, 1100), node(120, 1100)], tags={'man_made': 'pier', 'width': '3'}))
+    ways.append(Way(id=35, nodes=[node(0, 1150), node(120, 1150)], tags={'man_made': 'pier', 'highway': 'footway'}))
+    # a platform as a line, and one as a closed way (its area, not a line)
+    ways.append(Way(id=36, nodes=[node(0, 1200), node(200, 1200)], tags={'railway': 'platform', 'width': '5'}))
+    ring(37, [(300, 1190), (500, 1190), (500, 1196), (300, 1196)], {'railway': 'platform', 'public_transport': 'platform'})
     node(10, 700, {'highway': 'crossing', 'crossing': 'unmarked'})
     node(20, 700, {'highway': 'traffic_signals'})
     node(30, 700, {'natural': 'tree', 'leaf_type': 'broadleaved'})

@@ -55,7 +55,7 @@ class TurfLayersTest(unittest.TestCase):
 
     def test_every_layer_that_grows_has_something_to_drive_past(self):
         moving = {d.layer for d in self.turf.DEFS.values() if not d.still}
-        self.assertEqual(moving, set(self.turf.LAYERS.values()) - {'e2rTurfNone'})
+        self.assertEqual(moving, set(self.turf.LAYERS.values()) - set(self.turf.BARE.keys()))
 
     def test_standing_still_adds_definitions_and_moving_takes_them_back(self):
         defs = list(self.turf.DEFS.values())

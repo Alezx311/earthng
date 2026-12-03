@@ -1,0 +1,150 @@
+"""What the developer's loop does with each Lua file of the mod when it changes (dev.py push).
+
+Every file of mod/lua/ge/extensions/e2r has an entry (test_dev_modules.py holds that), so a new
+module is classified when it is added, not when its reload first goes wrong.
+
+tier
+  A     the file runs over the loaded module's table (hotswap.lua); nothing else to do
+  B     the same, and a recipe: fields of the table to carry over, Lua to run before and after
+  C     the module holds the running world (scene objects, a build in flight, engine hooks):
+        a restart of the world, not a swap
+  data  the file is only `return {...}`: required again, then its holders are reloaded
+worker  the module also runs in the tile workers' VMs (reachable from tileworker.lua)
+carry   fields the module keeps on its own table at run time
+before, after
+        Lua run in GE Lua round the swap; `mod` is the module, `W` is e2r_world
+holders modules reloaded after this one, in order (they copied its data or its functions)
+note    what a swap does not cover
+
+The first classification is from reading the code (30.11.2026); a module moved here from C to B
+needs its own look at what state it holds.
+"""
+
+A, B, C, DATA = 'A', 'B', 'C', 'data'
+
+
+def _m(tier, worker=False, **more):
+    return dict(tier=tier, worker=worker, **more)
+
+
+LAB = 'if W and W.labBind then W.labBind() end'
+
+MODULES = {
+    'api': _m(B, carry=['host', 'seen'], note='the hooks tell of the state again after a swap'),
+    'biome': _m(A, True),
+    'breakaway': _m(B, True, carry=['ready', 'signalsReady'],
+                    note='knock.lua copied KINDS at load: a changed kind needs a restart'),
+    'bridge_codec': _m(B, True, after='mod.viewSets(4)', note='not while a part is being decoded'),
+    'cdae': _m(A, True),
+    'cellformat': _m(A, True),
+    'city3d': _m(A, True),
+    'collision': _m(B, True, note="the world's collision object keeps the methods it was made with: only the constants change"),
+    'compass': _m(A),
+    'coordinates': _m(A),
+    'countries': _m(C, note='the catalogue of mounted packs'),
+    'detail': _m(C, note='the grass stream is made of its closures'),
+    'driven': _m(A, note="the record itself is the world's (S.driven): a swap keeps it"),
+    'far': _m(C, note='scene objects of the far view; native.lua copied mapAt, mapUV, liftAt'),
+    'farmap': _m(A, True),
+    'fifo': _m(A),
+    'flag_lib': _m(DATA, True, holders=['generator']),
+    'flora': _m(A, True),
+    'flow': _m(A),
+    'gc': _m(B, before='mod.step(false)', note="the collector's step is the game's until the next landing"),
+    'generator': _m(B, True,
+                    after='if W then W.brandStyles = mod.BRANDS; W.stockFor = nil end ' + LAB,
+                    note='builds in flight are given up first (native.cancelBuilds)'),
+    'handoff': _m(A),
+    'heapcensus': _m(A),
+    'hotswap': _m(A, True),
+    'house_lib': _m(DATA, True, holders=['houses', 'generator']),
+    'houses': _m(A, True),
+    'kit': _m(A, True),
+    'kit_cells': _m(DATA, True, holders=['kit', 'houses']),
+    'knock': _m(C, True, note='its serial restarts under live debris; breakaway kinds are copied at load'),
+    'lab': _m(B, carry=['storage'], after=LAB),
+    'live': _m(C, note='the downloaded region lives on the module'),
+    'location': _m(A),
+    'manual': _m(A),
+    'manual_editor': _m(A),
+    'mapCatalog': _m(A),
+    'map_icons': _m(DATA, holders=['pins']),
+    'mapmotion': _m(A, holders=['worldmap']),
+    'maproads': _m(A),
+    'minimap': _m(B, before='mod.restore()', note="the game's minimap functions are wrapped again when the world next draws"),
+    'native': _m(C, note='the scheduler and every tile built'),
+    'navigation': _m(A),
+    'navigator': _m(B, carry=['source'], note='the route in hand is lost'),
+    'options': _m(C, note="the settings' registry and its listeners"),
+    'pace': _m(C, note="the world's gate keeps the old metatable"),
+    'parking': _m(A),
+    'pedhit': _m(A),
+    'pins': _m(A),
+    'planetMap': _m(A),
+    'poi': _m(A, True),
+    'poi_lib': _m(DATA, True, holders=['poi']),
+    'poicard': _m(A),
+    'poiindex': _m(C, note='worldmap.lua attaches the catalogue at load'),
+    'predict': _m(A),
+    'quality': _m(A),
+    'routing': _m(A),
+    's2': _m(B, carry=['enabled']),
+    'shapebatch': _m(B, carry=['PRIME_FRAMES']),
+    'shore': _m(A, True),
+    'signals': _m(C, note='lens meshes and timers of the built tiles'),
+    'signstyle': _m(A, True),
+    'supporters': _m(DATA, True, holders=['generator']),
+    'terrain': _m(A, True, note='the generator keeps the module itself (VEG.terrain): a swap is seen at once'),
+    'terrain_lib': _m(DATA, True, holders=['terrain']),
+    'tileshapes': _m(A, True),
+    'tileworker': _m(C, True, note="runs in the workers' VMs only: the pool again"),
+    'translit': _m(B, carry=['rule']),
+    'turf': _m(C, note='GroundCover objects and the hidden terrain block'),
+    'universe': _m(B, after=LAB),
+    'walkers': _m(A),
+    'waterfx': _m(C, note='the water objects it follows live on the module'),
+    'winguard': _m(A),
+    'workers': _m(C, note="the pool's vehicles and jobs"),
+    'world': _m(C, note='the extension itself'),
+    'worldmap': _m(B, note='the atlas closes and forgets its view'),
+}
+
+
+def plan(names):
+    """The order to reload `names` in: each once, a data file before its holders, a holder after
+    what it copies from. Returns (entries for hotswap.reloadAll with before/after, blocked), where
+    blocked = {name: note} for the tier C modules among them and their holders."""
+    order, seen, blocked = [], set(), {}
+
+    def add(name):
+        if name in seen:
+            return
+        seen.add(name)
+        spec = MODULES.get(name)
+        if spec is None:
+            blocked[name] = 'not in earthng/dev/modules.py'
+            return
+        if spec['tier'] == C:
+            blocked[name] = spec.get('note') or 'holds the running world'
+            return
+        order.append(name)
+        for holder in spec.get('holders', []):
+            # (a holder asked for by name earlier moves after what it holds)
+            if holder in order:
+                order.remove(holder)
+            seen.discard(holder)
+            add(holder)
+
+    for name in names:
+        add(name)
+    entries = []
+    for name in order:
+        spec = MODULES[name]
+        entry = {'name': name, 'worker': bool(spec['worker'])}
+        if spec['tier'] == DATA:
+            entry['data'] = True
+        for key in ('carry', 'before', 'after'):
+            if spec.get(key):
+                entry[key] = spec[key]
+        entries.append(entry)
+    return entries, blocked

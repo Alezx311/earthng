@@ -65,6 +65,7 @@ M.useBatches = true
 M.pedHit = require('ge/extensions/e2r/pedhit')   -- a physical body in a walker's place before a hit
 M.knock = require('ge/extensions/e2r/knock')   -- street furniture a vehicle knocks down (knock.lua)
 M.breakaway = require('ge/extensions/e2r/breakaway')   -- the shapes of what breaks off a road (guard rails)
+M.driven = require('ge/extensions/e2r/driven')   -- the roads the player has driven (driven.lua)
 M.winguard = require('ge/extensions/e2r/winguard')   -- widget windows stay on the game screen (winguard.lua)
 M.waterfx = require('ge/extensions/e2r/waterfx')     -- the water's look by the weather (waterfx.lua)
 M.far = NATIVE and require('ge/extensions/e2r/far') or nil   -- the land to the horizon (far.lua)
@@ -348,6 +349,8 @@ local function request(tbl)
       -- The new landing's tiles bring them back from the saved records where they belong.
       local saved = scenetree and scenetree.findObject and scenetree.findObject('E2R_editor')
       if saved then saved:deleteAllObjects(); saved:delete() end
+      -- (the player's switch of the land on the engine's block: before the landing's first tile)
+      if LIMIT.groundApply then LIMIT.groundApply() end
       native.land(tbl)
     end
     return S.seq
@@ -1479,6 +1482,7 @@ local function spawnItem(it, group, pause, tile, layer)
       end
     end
     LIMIT.ownMesh(tile, it.cards and 'cards' or (tile and tile.skin and not it.solid and 'skin') or layer, obj:getID())
+    if it.land then LIMIT.ownLand(tile, obj) end
     result.shapes = (result.shapes or 0) + 1
     local ms = t:stop()
     LIMIT.did('callMs', ms)   -- (the spawn call alone, for the ledger: 'queue' also holds the detail stream)
@@ -1530,6 +1534,7 @@ local function spawnItem(it, group, pause, tile, layer)
       -- (a proxy asks for its rebuild itself, collision.lua missingProxies)
       it.joinsCollision = not quiet and not it.proxy
     end
+    if it.night then LIMIT.night.add(obj) end
     if it.lens and M.signals then
       M.signals.addMesh(obj:getID(), it.lens, it.colour)
       -- (by tile and group: a light knocked down takes its group's lenses of the tile with it)
@@ -1539,6 +1544,7 @@ local function spawnItem(it, group, pause, tile, layer)
       end
     end
     LIMIT.ownMesh(tile, it.cards and 'cards' or layer, obj:getID())
+    if it.land then LIMIT.ownLand(tile, obj) end
     local ms = t:stop()
     LIMIT.did('proc'); LIMIT.did('procPairs', #meshes); LIMIT.did('procTris', it.triangles or 0)
     -- (the meshes by what they are, as result.shapesBy: count, pairs, triangles, ms)
@@ -2234,11 +2240,13 @@ local function startTile(key, i, j)
   local tile = {state = 'loading', i = i, j = j, manifest = manifest, group = tileGroup('E2RT_' .. key), decor = tileGroup('E2RD_' .. key, true),
                 left = #manifest.items, roadLeft = #manifest.items, startedAt = S.now}
   S.tiles[key] = tile
+  -- the land for the engine's block, where the road brought it (turf.lua GROUND v2; a landing's tile)
+  if manifest.ground and detail.turf and detail.turf.takeGround then detail.turf.takeGround(key, manifest.ground) end
   LIMIT.countTake('near', key)
   if manifest.nav then table.insert(S.navPending, {key = key, path = manifest.nav}) end
   if manifest.navSegments then
     table.insert(S.navPending, {key = key, data = {segments = manifest.navSegments,
-      signals = manifest.navSignals, names = manifest.navNames, walks = manifest.navWalks}})
+      signals = manifest.navSignals, names = manifest.navNames, walks = manifest.navWalks, dead = manifest.navDead}})
   end
   for _, it in ipairs(manifest.items) do table.insert(S.queue, {tile = tile, key = key, item = it}) end
   if #manifest.items == 0 then tile.state = 'loaded'; tile.roadComplete = true end
@@ -2346,6 +2354,9 @@ local function navRead()
   local newLights = data.signals and #data.signals > 0 and data.signals or nil
   S.navLights[job.key] = newLights
   if oldLights or newLights then S.flowLightVersion = (S.flowLightVersion or 0) + 1 end
+  -- the tile's dead ends (generator nav.dead), where the flow's cars may turn round
+  S.navDead = S.navDead or {}
+  S.navDead[job.key] = data.dead
   for _, s in ipairs(data.segments) do
     local seg = S.nav[s[1]]
     if not seg then
@@ -2455,6 +2466,39 @@ function M.onDrawOnMinimap(td)
   S.minimapDest = S.minimapDest or (type(colour) == 'function' and colour(51, 115, 242, 255)) or nil
   local dest = M.navigator and M.navigator.destination and M.navigator.destination() or nil
   mm.draw(td, rawget(_G, 'ui_apps_minimap_utils'), dest, S.minimapDest)
+end
+
+-- The roads driven (driven.lua): the piece under the car is looked at twice a second, the record
+-- is settings/earthng_roads.tsv, written when it has something new, at most once a minute of a
+-- drive and when the drive ends (M.drivenFlush).
+LIMIT.ROADS_FILE = 'settings/earthng_roads.tsv'
+function M.drivenRecord()
+  local D = M.driven
+  if not (D and D.new) then return nil end
+  if not S.driven then
+    S.driven = D.new()
+    local ok, text = pcall(readFile, LIMIT.ROADS_FILE)
+    if ok and type(text) == 'string' then D.load(S.driven, text) end
+    S.drivenSaved = S.now
+  end
+  return S.driven
+end
+function M.drivenFlush()
+  local t = S.driven
+  if not (t and t.dirty) then return false end
+  S.drivenSaved = S.now
+  pcall(writeFile, LIMIT.ROADS_FILE, M.driven.save(t))
+  return true
+end
+function M.drivenStep()
+  if S.drivenOff or S.now < (S.drivenAt or 0) then return end
+  S.drivenAt = S.now + .5
+  local t = M.drivenRecord()
+  local p, v = focus()
+  if not (t and p and S.location and NATIVE and native.toGeo) then return end
+  local speed = v and math.sqrt(v.x * v.x + v.y * v.y) or 0
+  M.driven.step(t, S.location.under, p.x, p.y, speed, native.toGeo)
+  if t.dirty and S.now - (S.drivenSaved or 0) > 60 then M.drivenFlush() end
 end
 
 -- The card of the point of interest by the car (poicard.lua): looked up four times a second over
@@ -2742,7 +2786,8 @@ end
 function M.flowSet(n, park)
   local fs, hs = M.flowSim, M.handoffSim
   if n > 0 and not S.flow then
-    local F = fs.new{leftHand = fs.leftHand(S.stream and S.stream.country), seed = math.floor(S.now * 1000) % 100000 + 1,
+    -- the side of the road is the generator's (ROADS.keepsLeft), as for the navgraph and the signs
+    local F = fs.new{leftHand = native.keepsLeft and native.keepsLeft() or false, seed = math.floor(S.now * 1000) % 100000 + 1,
       paints = fs.SHARE, bodies = fs.BODY_SHARE}
     local shapes = {}
     for b, body in ipairs(fs.BODIES) do
@@ -2897,6 +2942,16 @@ function M.flowStep()
     for _, tile in pairs(S.tiles) do
       for _, light in ipairs(tile.flowLights or {}) do sceneLights[#sceneLights + 1] = light end
     end
+    -- the loaded tiles' dead ends: a lone end elsewhere is the edge of the graph (flow.lua F.dead)
+    local dead = {}
+    for key, list in pairs(S.navDead or {}) do
+      if S.tiles[key] then
+        for _, id in ipairs(list) do dead[tostring(id)] = true end
+      else
+        S.navDead[key] = nil
+      end
+    end
+    fl.F.dead = dead
     fs.sync(fl.F, S.nav, p.x, p.y, lights, sceneLights)
     fl.syncMs = t:stopAndReset()
   end
@@ -3868,6 +3923,7 @@ local function updateTiles()
       if tile.flowLights and #tile.flowLights > 0 then S.flowLightVersion = (S.flowLightVersion or 0) + 1 end
       LIMIT.lap('unbury')
       LIMIT.noteDrop('near', key, (d > unloadR and 'beyond') or (isBehind and 'behind') or 'unwanted', d, speed)
+      LIMIT.landGone(key, tile)
       S.tiles[key] = nil
       S.navDirty = true
       if NATIVE then native.unload(key) end
@@ -4846,6 +4902,99 @@ function LIMIT.releaseHeld(force)
   result.heldNow = #held
 end
 
+-- A near tile built again in place (M.tileAgain) stands until the new one does. Its groups lose
+-- their names (tileGroup empties a group it finds by name) and its table leaves S.tiles, not
+-- dropped: collision.lua keeps an owner that is not dropped, so the car goes on standing on it.
+-- stageWait: s a tile stands with no new tile of its key begun, once the car is stageFar m from
+-- it (the car has left meanwhile; near the car it stands on: a build that fails must not take
+-- the road from under the car); stageScene: s its buildings stand after its road went, when the
+-- new scene does not come.
+LIMIT.stageWait, LIMIT.stageScene, LIMIT.stageFar = 30, 60, 400
+function LIMIT.stageAway(tile)
+  local veh = getPlayerVehicle(0)
+  local p = veh and veh:getPosition()
+  if not (p and tile.i) then return true end
+  local size = S.stream and S.stream.tile or 500
+  local dx = math.max(tile.i * size - p.x, 0, p.x - (tile.i + 1) * size)
+  local dy = math.max(tile.j * size - p.y, 0, p.y - (tile.j + 1) * size)
+  return dx * dx + dy * dy > LIMIT.stageFar * LIMIT.stageFar
+end
+function LIMIT.stage(key, tile)
+  if M.swapInPlace == false or not tile.roadComplete or tile.failed then return false end
+  S.staging = S.staging or {}
+  if S.staging[key] then
+    -- (built again while the tile before it still stands: the one that stands is the older one,
+    -- unless this one has its road in already)
+    if not tile.collided then return false end
+    LIMIT.unstage(key, 'all')
+    S.staging = S.staging or {}
+  end
+  local stage = {tile = tile, at = S.now, groups = {}}
+  for _, prefix in ipairs({'E2RT_', 'E2RD_', 'E2RS_'}) do
+    local g = scenetree.findObject(prefix .. key)
+    if g then g:setName(''); stage.groups[prefix] = g end
+  end
+  S.staging[key] = stage
+  result.staged = (result.staged or 0) + 1
+  return true
+end
+
+-- what: 'road' (its ground, its roads and their decor go: the new tile's collide) or 'all'
+function LIMIT.unstage(key, what)
+  local stage = S.staging and S.staging[key]
+  if not stage then return end
+  S.graves = S.graves or {}
+  local function bury(prefix, layer)
+    local g = stage.groups[prefix]
+    if not g then return end
+    stage.groups[prefix] = nil
+    -- (out of sight at once: the graves are dug a few dozen objects a frame)
+    if layer then LIMIT.hideIds(LIMIT.meshesOf(stage.tile, layer)) end
+    table.insert(S.graves, g)
+  end
+  bury('E2RT_', 'road'); bury('E2RD_')
+  stage.roadGone = stage.roadGone or S.now
+  if what == 'all' then
+    bury('E2RS_', 'scene')
+    stage.tile.dropped = true
+    S.staging[key] = nil
+    S.removedCollision = true
+    if next(S.staging) == nil then S.staging = nil end
+  end
+  S.collisionDirty = true
+end
+
+function LIMIT.stagingStep(force)
+  local staging = S.staging
+  if not staging then return end
+  local keys = {}
+  for key in pairs(staging) do keys[#keys + 1] = key end
+  for _, key in ipairs(keys) do
+    local stage, new = staging[key], S.tiles[key]
+    if force or (not new and S.now - stage.at > LIMIT.stageWait and LIMIT.stageAway(stage.tile)) then
+      LIMIT.unstage(key, 'all')
+    elseif new and new.failed then
+      -- (the new tile did not load: the old one stands while the car is near it)
+      if LIMIT.stageAway(stage.tile) then LIMIT.unstage(key, 'all') end
+    elseif new then
+      if new.roadComplete and not stage.roadGone then
+        stage.roadAt = stage.roadAt or S.now
+        -- (collided: the last collision rebuild took the new road; a tile no point is near
+        -- never collides, so its old road goes a few seconds after the new one is in)
+        if new.collided or S.now - stage.roadAt > 6 then LIMIT.unstage(key, 'road') end
+      end
+      if stage.roadGone then
+        if new.sceneComplete then
+          stage.sceneAt = stage.sceneAt or S.now
+          if new.sceneCollided or S.now - stage.sceneAt > 4 then LIMIT.unstage(key, 'all') end
+        elseif S.now - stage.roadGone > LIMIT.stageScene then
+          LIMIT.unstage(key, 'all')
+        end
+      end
+    end
+  end
+end
+
 -- true on the frame after a ring burst, so updateTiles can start one far or horizon
 -- tile while the city queue is still deep. shareRing itself runs later, in the spawn.
 function LIMIT.ringTurn()
@@ -4942,6 +5091,71 @@ function LIMIT.reloadCollision()
   local ok, err = pcall(be.reloadCollision, be)
   if restore then restore() end
   if not ok then error(err) end
+end
+
+-- The block became the wheels' ground over a car that stood on the net under it (turf.lua
+-- GROUND_SET.physics): on Hoverla the car landed on a path a minute before the block had its
+-- squares, and was left 2.3 m underground. Once the physics has the block, a car more than
+-- LIMIT.buried m under its surface is put on it. (A tunnel's tube has no squares: the block is far
+-- below there, and the car is left alone.)
+-- The land on the engine's block (turf.lua GROUND v2, 2.12): a near tile brings its lattice land
+-- with its road (generator.lua roads.land, item.land: shapes of their own, tileshapes.lua) and its
+-- grid of the block's samples right after it (VEG.groundGrid, native.lua REMOTE.ground). The
+-- lattice land is drawn until the block holds the tile, and again when it lets the tile go: a
+-- tile is never without ground, and the near world reaches as far as the player set it (the
+-- block's reach capped it at 700 m before: a near tile outside the block had no ground at all).
+function LIMIT.groundTune(tune) return tune end
+-- a near tile's land object: hidden at once if the block holds the tile already
+function LIMIT.ownLand(tile, obj)
+  if not tile then return end
+  LIMIT.ownMesh(tile, 'land', obj:getID())
+  if tile.landHidden then obj:setHidden(true) end
+end
+-- the tile's lattice land shown or hidden
+function LIMIT.showLand(tile, show)
+  local ids = LIMIT.meshesOf(tile, 'land')
+  tile.landHidden = not show or nil
+  for k = 1, ids and #ids or 0 do
+    local obj = scenetree.findObjectById(ids[k])
+    if obj then obj:setHidden(not show) end
+  end
+end
+-- Every frame: the land of the tiles the block took or let go since the last look
+function LIMIT.landStep()
+  local turf = detail.turf
+  if not (turf and turf.holds) then return end
+  local rev = turf.heldRevision or 0
+  if rev == LIMIT.landRev then return end
+  LIMIT.landRev = rev
+  for key, tile in pairs(S.tiles) do
+    local hide = turf.GROUND and turf.holds(key) and not tile.dropped or false
+    if (tile.landHidden or false) ~= hide then LIMIT.showLand(tile, not hide) end
+  end
+end
+-- A near tile leaves the world (show: it is staged, its objects stay in sight a while longer)
+function LIMIT.landGone(key, tile, show)
+  local turf = detail.turf
+  if turf and turf.removeGround then turf.removeGround(key) end
+  if show and tile.landHidden then LIMIT.showLand(tile, true) end
+end
+-- The land of a tile whose road the world has (native.lua REMOTE.ground)
+function LIMIT.onGround(key, grid)
+  local tile, turf = S.tiles[key], detail.turf
+  if tile and not tile.dropped and turf and turf.takeGround then turf.takeGround(key, grid) end
+end
+if native then native.onGround = LIMIT.onGround end
+LIMIT.buried = .5
+function LIMIT.unbury()
+  local turf = detail.turf
+  if not (turf and turf.GROUND and not turf.PHYSICS_FREE and core_terrain and core_terrain.getTerrainHeight) then return end
+  local veh = getPlayerVehicle(0)
+  if not veh then return end
+  local p = veh:getPosition()
+  local h = core_terrain.getTerrainHeight(vec3(p.x, p.y, 0))
+  if not h or p.z >= h - LIMIT.buried or h - p.z > 30 then return end
+  local q = quat(veh:getRotation())
+  veh:setPositionRotation(p.x, p.y, h + .35, q.x, q.y, q.z, q.w)
+  S.unburied = (S.unburied or 0) + 1
 end
 
 local function updateCollision()
@@ -5158,6 +5372,55 @@ local function lightsStep()
       l:setPosition(vec3(x, y, z))
     end
   end
+end
+
+-- What is shown from dusk to dawn only (generator.lua YARD.glow, YARD.farLights: the lanterns of
+-- the lamps and a far town's points of light): the meshes flagged `night`, hidden by day. The
+-- time is the game's own (0 noon, .5 midnight), looked at once a second. In the same step the real
+-- pack lights the road under the nearest lamps at night with the pool of real lights the night
+-- packs have (showLights), as many as the player's level names (quality.lua M.LEVELS lights).
+LIMIT.night = {from = .253, to = .747, every = 1, ids = {}, count = 0,
+  lights = {colors = {{1, .74, .42}, {1, .8, .52}}, height = 7.3, flare = .5}}
+function LIMIT.night.now()
+  local ok, t = pcall(function() return core_environment.getTimeOfDay().time end)
+  if not ok or type(t) ~= 'number' then return false end
+  return t > LIMIT.night.from and t < LIMIT.night.to
+end
+function LIMIT.night.add(obj)
+  local N = LIMIT.night
+  if N.on == nil then N.on = N.now() end
+  obj:setHidden(not N.on)
+  N.ids[obj:getID()] = true
+  N.count = N.count + 1
+end
+function LIMIT.night.step()
+  local N = LIMIT.night
+  if S.now - (N.at or -math.huge) < N.every then return end
+  N.at = S.now
+  local on = N.now()
+  -- the real pack's own lamps: lit with the night, dark with the day (a night pack has its own)
+  local env = S.packEnv and S.packEnv[S.pack or 'real']
+  local packLights = env and env.lights
+  if not packLights then
+    local level = quality.LEVELS[quality.levelOf(S.tune)]
+    local want = on and (level.lights or 0) > 0 and S.state == 'driving'
+    if want and not S.nightLights then
+      local cfg = {colors = N.lights.colors, height = N.lights.height, flare = N.lights.flare, count = level.lights}
+      showLights(cfg)
+      S.nightLights = true
+    elseif not want and S.nightLights then
+      dropLights()
+      S.nightLights = nil
+    end
+  end
+  if on == N.on then return end
+  N.on = on
+  local left = 0
+  for id in pairs(N.ids) do
+    local obj = scenetree.findObjectById(id)
+    if obj then obj:setHidden(not on); left = left + 1 else N.ids[id] = nil end
+  end
+  N.count = left
 end
 
 -- Rain or snow round the camera (env.precip: the game's PrecipitationData rain_medium or Snow_menu)
@@ -5463,9 +5726,10 @@ local function beginArrival(job, early)
   local arrival, arrivalTimer = {}, hptimer()
   result.arrivalMs = arrival
   -- leave the previous region
-  LIMIT.releaseHeld(true)
+  LIMIT.releaseHeld(true); LIMIT.stagingStep(true)
   for key, tile in pairs(S.tiles) do
     retireForest(tile)
+    LIMIT.landGone(key, tile)
     dropGroup('E2RT_' .. key); dropGroup('E2RD_' .. key); dropGroup('E2RS_' .. key); tile.dropped = true
   end
   for key, far in pairs(S.far) do
@@ -6224,6 +6488,13 @@ local function drawMap(width, height, view, pick)
       end
     end
   end
+  -- the roads driven so far, under the route (driven.lua): green
+  if not S.drivenOff and M.driven and M.driven.draw then
+    local t = M.drivenRecord()
+    if t and t.count > 0 then
+      M.driven.draw(t, im, dl, zl, r0.x - x0, r0.y - y0, merc, col(.1, .72, .36, .85), north, west, south, east, zf)
+    end
+  end
   -- the route and its flag, over the streets and under the labels
   if M.navigator and S.state == 'driving' then
     M.navigator.draw(im, dl, zl, r0.x - x0, r0.y - y0, merc, col, north, west, south, east, zf)
@@ -6651,13 +6922,16 @@ applyTune = function(force)
   -- The player's own tune (S.tune: the sliders, the file) and the one in force: the same in the
   -- generator's auto mode, everything at its top in extreme and screenshot (quality.modeTune).
   local own = (S.mode or 'auto') == 'auto'
-  local now = native.setTune(quality.modeTune(S.tune, S.mode))
+  if own then S.tune = quality.clamp(S.tune) end
+  -- The layers the player switched off (quality.lua M.LAYERS) leave the tune in force, not the
+  -- player's own: trees, grass and street furniture are counts, the rest are the generator's
+  -- options (native.lua M.layers). A layer changed rebuilds the scenery as a density does.
+  S.layers = S.layers or quality.layers(quality.levelOf(S.tune))
+  local layersChanged = native.setLayers and native.setLayers(S.layers)
+  local now = native.setTune(LIMIT.groundTune(quality.withLayers(quality.modeTune(S.tune, S.mode), S.layers)))
   if type(now) ~= 'table' then now = S.tune end
-  if own then
-    S.tune = now
-  end
   local base = S.appliedTune or TUNE_DEFAULT
-  local rebuild = force and true or false
+  local rebuild = (force or layersChanged) and true or false
   for _, key in ipairs({'maxTrees','maxFarTrees','maxGrass','maxRocks','forestSpacing','groundSpacing','groundTrees','propSpacing'}) do
     if now[key] ~= base[key] then rebuild = true end
   end
@@ -6689,9 +6963,10 @@ applyTune = function(force)
   end
   local ok, cfg = pcall(jsonReadFile, LANG_FILE)
   cfg = ok and type(cfg) == 'table' and cfg or {}
-  cfg.lang, cfg.tune = lang, S.tune
+  cfg.lang, cfg.tune, cfg.layers = lang, S.tune, S.layers
   pcall(jsonWriteFile, LANG_FILE, cfg, true)
   result.tuneApplied = S.now
+  S.tuneCustom = quality.custom(S.tune)
   S.appliedTune, S.ownApplied = {}, {}
   for k, v in pairs(now) do S.appliedTune[k] = v end
   for k, v in pairs(S.tune) do S.ownApplied[k] = v end
@@ -6868,6 +7143,20 @@ function LIMIT.worldApi()
       S.bigMap = false
     end,
     canNavigate = function() return M.navigator ~= nil and S.state == 'driving' end,
+    -- one more point on the route in hand: true, 'full' (the route has its most stops), or false
+    addStop = function(lat, lon)
+      if not (M.navigator and M.navigator.addStop and S.state == 'driving') then return false end
+      local car, x, y = focus(), native.localPoint(lat, lon)
+      if not (car and x) then return false end
+      return M.navigator.addStop(x, y, lat, lon, car, lang) and true or 'full'
+    end,
+    avoidMotorways = function() return M.options and M.options.get('avoidMotorways') or false end,
+    setAvoidMotorways = function(on) if M.options then M.options.set('avoidMotorways', on, 'map') end end,
+    driven = function()
+      if S.drivenOff then return nil end
+      local t = M.drivenRecord()
+      return t and M.driven.stats(t) or nil
+    end,
     navigate = function(lat, lon)
       if not (M.navigator and S.state == 'driving') then return false end
       local car, x, y = focus(), native.localPoint(lat, lon)
@@ -7026,9 +7315,10 @@ local function refreshCountries(why)
   -- A removed/disabled pack must stop contributing geometry as well as map coverage.
   if S.stream then
     if log then log('I', logTag, 'the world is dropped: ' .. tostring(why or 'mods changed')) end
-    LIMIT.releaseHeld(true)
+    LIMIT.releaseHeld(true); LIMIT.stagingStep(true)
     for key, tile in pairs(S.tiles) do
       retireForest(tile)
+      LIMIT.landGone(key, tile)
       dropGroup('E2RT_' .. key); dropGroup('E2RD_' .. key); dropGroup('E2RS_' .. key); tile.dropped = true
     end
     for key, far in pairs(S.far) do
@@ -7095,6 +7385,10 @@ end
 function LIMIT.poolStart()
   if not (M.workers and NATIVE and native.pool) then return end
   local n = tonumber(M.poolSize) or 0
+  -- the player's level says how many of them (quality.lua M.LEVELS pool): a weak machine's cores
+  -- are the game's first
+  -- (not in an automated run: its quality is a number of the old scale, and its pool is its own)
+  if not test then n = math.min(n, quality.LEVELS[quality.levelOf(S.tune)].pool or n) end
   if rawget(_G, 'E2R_POOL') ~= nil then n = tonumber(rawget(_G, 'E2R_POOL')) or 0 end
   -- test_world.py --pool N / --no-pool (read here: the landing is asked for before the test's
   -- other switches are, and the first A/B ran both ways with the pool on)
@@ -7593,6 +7887,7 @@ function M.onClientEndMission()
   if M.waterfx.reset then M.waterfx.reset() end
   S.stream, S.co, S.job, S.landing, S.state = nil, nil, nil, nil, 'off'
   S.tiles, S.far, S.horizon, S.queue, S.nav, S.navPending, S.navLights = {}, {}, {}, {}, {}, {}, {}
+  S.staging = nil   -- (tiles standing for the ones built again: their objects went with the level)
   S.walks, S.walkAt, S.spotsAt = {}, nil, nil
   S.signalDirty, S.signalAt = nil, nil
   M.walkersLost()   -- the walkers' shapes and bodies went with the level; the count asked stays
@@ -7636,8 +7931,10 @@ local function runTest()
   if test.groundBlock and not S.testGround and S.state == 'pick' then
     S.testGround = true
     if detail.turf and detail.turf.setGround then
-      detail.turf.setGround(true)
+      -- (test.groundPhysics: the block is the wheels' ground; test.terrainDetail: the fine relief)
+      detail.turf.setGround(true, {physics = test.groundPhysics, detail = test.terrainDetail})
       result.groundBlock = true
+      result.groundPhysics, result.terrainDetail = test.groundPhysics or nil, test.terrainDetail or nil
     end
   end
   -- test.turfWarm (and with the land on the block): the block made now, its textures built before
@@ -8485,10 +8782,16 @@ function M.onUpdate(dtReal, dtSim)
   M.gc.watch = test ~= nil   -- (the collector's long steps into the report: gc.lua spikeLog)
   M.gc.step(ours, dtReal, S.state == 'generating' or S.state == 'warmup' or S.state == 'spawning')
   if not ours then
+    if S.state ~= 'off' and M.drivenFlush then M.drivenFlush() end
     S.state = 'off'
+    if M.api and M.api.host then M.api.step(S.now) end   -- other mods hear that the drive ended
     return
   end
   S.now, S.dt = S.now + dtReal, dtReal
+  -- the hooks other mods listen to (api.lua): looked at four times a second
+  if M.api and M.api.host then M.api.step(S.now) end
+  -- the lanterns, a far town's lights and the real pack's lamps with the night (LIMIT.night)
+  LIMIT.night.step()
   -- the simulation's own step: 0 while paused, a fraction of dtReal in slow motion
   S.dtSim = dtSim or dtReal
   S.forestTimer = S.forestTimer or hptimer()
@@ -8747,6 +9050,7 @@ function M.tick(dt)
     -- Dig on the open gate, before the tiles are chosen, so a stopped car still clears the
     -- holes. Digging every calm frame deleted dozens of objects a frame, the gate never saw
     -- a calm pair, and it opened only on the 24-frame timeout: tiles painted much more slowly.
+    if S.staging then LIMIT.stagingStep() end
     if work and S.graves and #S.graves >= 8 then digGraves(48) end
     if M.far then
       -- one far band in four open gates while a near tile is queued; every gate once it is not
@@ -8806,6 +9110,19 @@ function M.tick(dt)
         if not detail.turf.PHYSICS_FREE then
           S.turfSync = true
           updateCollision()
+          LIMIT.unbury()
+        end
+      end
+      -- the lattice's land of the tiles the block took or let go (turf.lua GROUND v2)
+      LIMIT.landStep()
+      -- (squares put into the block in place: the physics has them after a rebuild, when the block
+      -- is the wheels' ground)
+      if detail.turf and detail.turf.physicsDirty then
+        detail.turf.physicsDirty = nil
+        if not detail.turf.PHYSICS_FREE then
+          S.turfSync = true
+          updateCollision()
+          LIMIT.unbury()
         end
       end
       -- (new lawn put into the block in place: no rebuild, the ledger counts its engine calls)
@@ -8837,6 +9154,7 @@ function M.tick(dt)
       local tn = timer:stop()
       M.locationStep()
       local tl = timer:stop()
+      M.drivenStep()
       M.poiStep()
       local tp = timer:stop()
       M.minimapStep()
@@ -9216,6 +9534,8 @@ function M.optionsBind()
     end
   end
   o.group{key = 'quality', label = {uk = 'Якість світу', en = 'World quality'}}
+  o.group{key = 'layers', label = {uk = 'Шари світу', en = 'World layers'}}
+  o.group{key = 'relief', label = {uk = 'Рельєф землі', en = 'Ground relief'}}
   o.group{key = 'traffic', label = {uk = 'Трафік і люди', en = 'Traffic and people'}}
   o.group{key = 'view', label = {uk = 'Інтерфейс і стиль', en = 'Interface and style'}}
   o.group{key = 'advanced', label = {uk = 'Точні налаштування', en = 'Advanced settings'}, collapsed = true}
@@ -9242,17 +9562,101 @@ function M.optionsBind()
       return {uk = string.format('Далеких тайлів стоїть %d · у черзі %d', S.shotFar or 0, left),
         en = string.format('Far tiles standing %d · queued %d', S.shotFar or 0, left)}
     end}
-  o.define{key = 'quality', kind = 'int', min = 0, max = 100, step = 1, group = 'quality',
-    label = {uk = 'Якість (Potato - OASIS)', en = 'Quality (Potato - OASIS)'},
-    hint = {uk = 'Задає деталізацію і дальність разом; діє в режимі «Авто»', en = 'Sets detail and draw distance together; acts in Auto mode'},
-    available = auto, read = tuneRead('quality'), apply = tuneApply('quality')}
-  o.define{key = 'detail', kind = 'int', min = 0, max = 100, step = 1, group = 'quality',
-    label = {uk = 'Деталізація', en = 'Detail'},
-    hint = {uk = 'Густота дерев, трави й каміння; зміна перебудовує сцену', en = 'Trees, grass and rocks; a change rebuilds the scenery'},
-    available = auto, read = tuneRead('detail'), apply = tuneApply('detail')}
-  o.define{key = 'distance', kind = 'int', min = 0, max = 100, step = 1, group = 'quality',
-    label = {uk = 'Дальність малювання', en = 'Draw distance'}, available = auto,
-    read = tuneRead('distance'), apply = tuneApply('distance')}
+  -- The level (quality.lua M.LEVELS): one switch of five in place of the 0-100 scale. It sets the
+  -- reach, the densities, the layers, the engine's grass, and brings the traffic and the people
+  -- down to what the level is offered with; the next landing takes its number of workers.
+  local levels = {}
+  for n, L in ipairs(quality.LEVELS) do
+    levels[n] = {value = n, label = {uk = n .. ' · ' .. L.name.uk, en = n .. ' · ' .. L.name.en}}
+  end
+  o.define{key = 'level', kind = 'enum', values = levels, group = 'quality',
+    label = {uk = 'Рівень якості', en = 'Quality level'},
+    hint = {uk = '1: для слабкого ПК на мінімальних вимогах гри — дорога, земля, прості будинки й трохи дерев на 400 м довкола. '
+        .. '3: типовий. 5: найкращий вигляд. Рівень задає дальність, густоту, шари нижче, траву рушія й стелю трафіку; '
+        .. 'число працівників генератора зміниться з наступною висадкою. Діє в режимі «Авто»',
+      en = "1: for a weak PC at the game's minimum requirements: the road, the ground, plain houses and a few trees "
+        .. '400 m round the car. 3: the default. 5: the best look. The level sets the reach, the densities, the layers '
+        .. "below, the engine's grass and the most traffic; the generator's workers change with the next landing. "
+        .. 'Acts in Auto mode'},
+    available = auto,
+    read = function() return quality.levelOf(S.tune or TUNE_DEFAULT) end,
+    watch = function() return S.tuneCustom and 1 or 0 end,
+    note = function()
+      if not S.tuneCustom then return nil end
+      return {uk = 'Точні налаштування змінено вручну; вибір рівня поверне його значення',
+        en = "The advanced settings were changed by hand; choosing a level brings its own back"}
+    end,
+    apply = function(v)
+      ensureTune()
+      local L = quality.LEVELS[quality.levelIndex(v)]
+      local parked = S.tune.parkedCars
+      S.tune = quality.level(v)
+      S.tune.parkedCars = parked
+      S.layers = quality.layers(v)
+      if o.has('turf') and o.get('turf') ~= L.turf then o.set('turf', L.turf, 'level') end
+      -- What runs above the level's most comes down, and so does what the file keeps for the
+      -- next drive. What a level took down is remembered for the session (S.levelHeld) and
+      -- comes back with a level that allows it: down to 1 and up again leaves the traffic,
+      -- the people and the parked cars as the player had them.
+      local cap, held = L.cap, S.levelHeld or {}
+      S.levelHeld = held
+      local function fits(key, value) return cap[key] == nil or value <= cap[key] end
+      for _, key in ipairs({'walkers', 'flow', 'flowReal', 'trafficAmount', 'parkedCars'}) do
+        local most, now = cap[key], o.get(key)
+        if type(now) == 'number' then
+          -- (no people at all is their switch: the count the player asked for is kept as it is)
+          if most and now > most and not (key == 'walkers' and most == 0) then
+            if held[key] == nil then held[key] = now end
+            o.set(key, most, 'level')
+          elseif held[key] ~= nil and fits(key, held[key]) then
+            if now < held[key] then o.set(key, held[key], 'level') end
+            held[key] = nil
+          end
+        end
+      end
+      if cap.walkers == 0 then
+        if o.get('walkersOn') then held.walkersOn = true; o.set('walkersOn', false, 'level') end
+      elseif held.walkersOn then
+        held.walkersOn = nil
+        o.set('walkersOn', true, 'level')
+      end
+      -- before a drive the running amounts are 0: the ones kept for it follow the same rule
+      for key, saved in pairs({flow = 'flowSaved', trafficAmount = 'trafficSaved'}) do
+        local most, now, was = cap[key], S[saved] or 0, held[saved]
+        if most and now > most then
+          if was == nil then held[saved] = now end
+          S[saved] = most; o.dirty = true
+        elseif was ~= nil and fits(key, was) then
+          if now < was then S[saved] = was; o.dirty = true end
+          held[saved] = nil
+        end
+      end
+      o.flush()
+      applyTune()
+    end}
+  -- the layers: each drawn or not, whatever the level (which sets them all when it is chosen)
+  local function layer(name, uk, en, hintUk, hintEn)
+    o.define{key = 'layer' .. name:sub(1, 1):upper() .. name:sub(2), kind = 'bool', group = 'layers',
+      label = {uk = uk, en = en}, hint = hintUk and {uk = hintUk, en = hintEn} or nil,
+      read = function() return not S.layers or S.layers[name] ~= false end,
+      apply = function(v)
+        S.layers = S.layers or quality.layers(quality.levelOf(S.tune or TUNE_DEFAULT))
+        S.layers[name] = v and true or false
+        applyTune()
+      end}
+  end
+  layer('trees', 'Дерева й ліси', 'Trees and woods')
+  layer('grass', 'Трава, купини й каміння', 'Grass, tufts and rocks')
+  layer('props', 'Вуличні меблі й двори', 'Street furniture and yards',
+    'Лавки, урни, стовпчики, зупинки, майданчики й палісадники у дворах',
+    'Benches, bins, bollards, stops, the playgrounds and front gardens of the yards')
+  layer('facades', 'Деталі будівель', 'Building detail',
+    'Вікна в укосах, балкони, входи, карнизи, деталі дахів; без шару — прості стіни з вікнами',
+    'Windows in reveals, balconies, entrances, cornices, roof details; without the layer, plain walls with windows')
+  layer('roadDetail', 'Знаки, світлофори, стрілки смуг', 'Signs, signals, lane arrows',
+    'Для щойно завантажених околиць', 'For newly loaded surroundings')
+  layer('farDecor', 'Будівлі й дерева далеких тайлів', 'Buildings and trees of far tiles',
+    'Без шару далекий тайл — лише земля й дороги', 'Without the layer a far tile is its ground and roads alone')
   for _, t in ipairs({
     {'grassM', 0, 220, 5, 'Дальність трави, м', 'Grass distance, m'},
     {'rockM', 0, 900, 10, 'Дальність каміння, м', 'Rock distance, m'},
@@ -9365,6 +9769,71 @@ function M.optionsBind()
       S.lodOff = not v
       if not v then LIMIT.lodRestore() end
     end}
+  -- The ground's relief (generator.lua RELIEF, RELIEF.long, VEG.fine; terrain.lua): how far the land
+  -- between the roads departs from the pack's elevation model. 100: as measured on real ground.
+  -- A change rebuilds the surroundings, as a density does (native.setRelief).
+  for _, row in ipairs({
+    {'reliefStrength', 'strength', 'Сила рельєфу, %', 'Relief strength, %',
+      'Наскільки земля між дорогами нерівна: 0 — гладка, як у карті висот; 100 — як виміряно на справжній землі; '
+        .. 'більше — горбистіше. Дороги, двори й береги лишаються на місці. Околиці перебудуються',
+      'How uneven the land between the roads is: 0 is as smooth as the elevation model, 100 as measured on real '
+        .. 'ground, more is hillier. Roads, yards and shores stay where they are. The surroundings are rebuilt'},
+    {'reliefForms', 'forms', 'Форми поверхні, %', 'Landforms, %',
+      'Лави на схилах, дюни, борозни полів, купини, вітровальні горбки, промоїни й брили. '
+        .. 'Діють лише із «Землею рушія»; 0 — без них',
+      'Benches on slopes, dunes, field furrows, tussocks, pit and mound, rills and boulders. '
+        .. "They act only with the engine's own ground; 0: none"},
+  }) do
+    o.define{key = row[1], kind = 'int', min = 0, max = 300, step = 10, default = 100, group = 'relief', path = {'relief', row[2]},
+      label = {uk = row[3], en = row[4]}, hint = {uk = row[5], en = row[6]},
+      read = function() return math.floor(((native and native.relief or {})[row[2]] or 1) * 100 + .5) end,
+      apply = function(v)
+        if not (native and native.setRelief) then return end
+        local r = native.relief or {strength = 1, forms = 1}
+        if native.setRelief(row[2] == 'strength' and v / 100 or r.strength, row[2] == 'forms' and v / 100 or r.forms) then
+          applyTune(true)
+        end
+      end}
+  end
+  -- The land of the near world on the engine's own terrain block (turf.lua M.GROUND with its drawn
+  -- layers, the block as the wheels' ground, the fine relief of terrain.lua). The switch is the
+  -- player's wish (S.groundWanted); it comes into force at a landing's start (LIMIT.groundApply),
+  -- since the block and every near tile are made for one way or the other.
+  function LIMIT.groundApply()
+    local turf = detail.turf
+    if not (turf and turf.setGround) or S.groundWanted == nil or (test and test.groundBlock) then return end
+    local on = S.groundWanted and turf.landReady() and true or false
+    if on == (turf.GROUND and true or false) then return end
+    turf.setGround(on, {physics = true, detail = true})
+    S.turfSync = true
+    applyTune(true)
+  end
+  o.define{key = 'groundBlock', kind = 'bool', group = 'relief', default = false, path = {'relief', 'block'},
+    label = {uk = 'Земля рушія (експериментально)', en = "The engine's own ground (experimental)"},
+    hint = {uk = 'Земля ближнього світу стає блоком рельєфу гри зі стоковими шарами: нерівності від 4 м, форми поверхні, '
+        .. 'трава, скеля, пісок і багно під колесами, як на стокових картах. Ближній світ тоді не далі 700 м, а перший '
+        .. 'блок кілька секунд готує текстури. Діє з наступної висадки',
+      en = "The near world's land becomes a terrain block of the game with its stock layers: unevenness from 4 m, "
+        .. 'landforms, grass, rock, sand and mud under the wheels as on the stock maps. The near world then reaches '
+        .. '700 m at most, and the first block takes a few seconds to prepare its textures. In force from the next landing'},
+    available = function() return detail.turf ~= nil and detail.turf.setGround ~= nil end,
+    read = function() return S.groundWanted == true end,
+    apply = function(v) S.groundWanted = v and true or false end,
+    watch = function()
+      local turf = detail.turf
+      return (S.groundWanted and 2 or 0) + (turf and turf.GROUND and 1 or 0) + (turf and turf.landReady and turf.landReady() and 4 or 0)
+    end,
+    note = function()
+      local turf = detail.turf
+      if not turf then return nil end
+      if S.groundWanted and S.state ~= 'pick' and not turf.landReady() then
+        return {uk = 'У цій планеті немає матеріалів землі: потрібна новіша', en = 'This planet has no land materials: a newer one is needed'}
+      end
+      if (S.groundWanted and true or false) ~= (turf.GROUND and true or false) then
+        return {uk = 'Набуде чинності з наступної висадки', en = 'In force from the next landing'}
+      end
+      return nil
+    end}
   o.define{key = 'turf', kind = 'bool', group = 'quality', default = true, path = {'turf'},
     label = {uk = 'Густа трава рушія', en = 'Dense engine grass'},
     hint = {uk = 'Трава гри на всю видимість замість купин; для щойно завантажених околиць',
@@ -9394,6 +9863,25 @@ function M.optionsBind()
     read = function() return not S.locationOff end,
     apply = function(v)
       S.locationOff = not v
+    end}
+  -- navigation: what a route keeps away from, and the record of the roads driven (driven.lua)
+  o.define{key = 'avoidMotorways', kind = 'bool', group = 'view', default = false, path = {'avoidMotorways'},
+    label = {uk = 'Маршрут без автомагістралей', en = 'Routes avoid motorways'},
+    hint = {uk = 'Маршрут тримається менших доріг і виїжджає на автомагістраль лише там, де іншої дороги немає; маршрут у дорозі будується заново',
+      en = 'A route keeps to smaller roads and takes a motorway only where there is no other way; a route in hand is found again'},
+    read = function() return S.avoidMotorways == true end,
+    apply = function(v)
+      S.avoidMotorways = v and true or false
+      if M.navigator and M.navigator.setAvoid then M.navigator.setAvoid({motorway = S.avoidMotorways}) end
+    end}
+  o.define{key = 'trackRoads', kind = 'bool', group = 'view', default = true, path = {'trackRoads'},
+    label = {uk = 'Запамʼятовувати проїхані дороги', en = 'Remember the roads driven'},
+    hint = {uk = 'Проїхані дороги зелені на атласі (M), з лічильником кілометрів; запис лежить у settings/earthng_roads.tsv',
+      en = 'The roads you have driven are green on the atlas (M), with their kilometres; the record is settings/earthng_roads.tsv'},
+    read = function() return not S.drivenOff end,
+    apply = function(v)
+      if not v then M.drivenFlush() end
+      S.drivenOff = not v
     end}
   -- the points of interest: what stands by them in the world, and the card by the car
   o.define{key = 'poiInfo', kind = 'bool', group = 'view', default = true, path = {'poiInfo'},
@@ -9501,29 +9989,41 @@ function M.labList()
   guihooks.trigger('EarthNGLab', payload)
 end
 
--- Build a tile (or, with no key, every tile there is) again from the ground up: its road, its
--- scene and its far layer leave the renderer as they do when the car drives away, native.lua
--- forgets them, and the stream builds what is wanted again, the nearest first. The road under a
--- moving car is gone for the second its tile takes; on the pause menu nothing falls.
+-- Build a tile (or, with no key, every tile there is) again from the ground up: native.lua
+-- forgets its road, its scene and its far layer, and the stream builds what is wanted again, the
+-- nearest first. A near tile that stands keeps standing meanwhile (LIMIT.stage): its ground and
+-- its collision until the new road is in and collides, its buildings until the new scene is in.
+-- Until 30.11 it left at once, as when the car drives away: the road under a standing car was
+-- away for 3-7 s and the car fell through the world (research/devloop d1). Its trees, lamps and
+-- grass still leave at once (the Forest removes by the tile's rectangle, which the new tile's
+-- own stand in). M.swapInPlace = false: as before, for a comparison.
 function M.tileAgain(key)
   if not (NATIVE and native.rebuild) then return 0 end
   local size = S.stream and S.stream.tile or 500
-  local n = 0
+  local n, removed = 0, false
   local function drop(k, tile)
     retireForest(tile)
-    LIMIT.bury('E2RT_' .. k, tile.i * size, tile.j * size, size)
-    buryGroup('E2RD_' .. k); buryGroup('E2RS_' .. k)
+    -- (the far tile's cards and buildings it had taken over: they were left behind here)
+    if tile.cardsName then buryGroup(tile.cardsName); tile.cardsName = nil end
+    if tile.skinName then buryGroup(tile.skinName); tile.skinName = nil end
     if M.signals then M.signals.dropTile(k) end
     if tile.flowLights and #tile.flowLights > 0 then S.flowLightVersion = (S.flowLightVersion or 0) + 1 end
-    tile.dropped = true
     S.tiles[k] = nil
     n = n + 1
+    -- (a tile staged while its new build comes keeps its lattice land in sight: the block lets it go)
+    if LIMIT.stage(k, tile) then LIMIT.landGone(k, tile, true); return end
+    LIMIT.landGone(k, tile)
+    LIMIT.bury('E2RT_' .. k, tile.i * size, tile.j * size, size)
+    buryGroup('E2RD_' .. k); buryGroup('E2RS_' .. k)
+    tile.dropped = true
+    removed = true
   end
   local function dropFar(k, far)
     retireForest(far)
     buryGroup('E2RF_' .. k)
     far.dropped = true
     S.far[k] = nil
+    removed = true
   end
   -- what the spawn queue still holds of these tiles belongs to manifests that are gone
   local keep = {}
@@ -9544,8 +10044,10 @@ function M.tileAgain(key)
     for _, k in ipairs(keys) do dropFar(k, S.far[k]) end
   end
   native.rebuild(key)
-  -- (what went keeps its collision until a rebuild: the tiles built again may differ)
-  S.navDirty, S.collisionDirty, S.removedCollision = true, true, true
+  -- (what went keeps its collision until a rebuild: the tiles built again may differ; a tile
+  -- that stands on asks for none)
+  S.navDirty, S.collisionDirty = true, true
+  if removed then S.removedCollision = true end
   result.labRebuilds = (result.labRebuilds or 0) + 1
   return n
 end
@@ -9577,6 +10079,67 @@ function M.labReset(key, where)
   end
   if changed then M.tileAgain(tileKey) end
   M.labList()
+end
+
+-- --- the developer's loop (earthng/dev, its extension e2rdev) ------------------------------------
+-- What its watchdog and its commands read of the world: the state of the near tiles within
+-- `radius` m of the car (all without it), the tiles standing for ones built again, the queues,
+-- the last error and what the last frame did. A table made anew each call.
+function M.devState(radius)
+  local out = {state = S.state, now = S.now, error = S.lastError, queue = #(S.queue or {}),
+    graves = S.graves and #S.graves or 0, held = S.held and #S.held or 0, tiles = {}, staging = {},
+    takes = result.takes, errors = result.errors, staged = result.staged}
+  local size = S.stream and S.stream.tile or 500
+  local veh = getPlayerVehicle(0)
+  local p = veh and veh:getPosition()
+  for key, tile in pairs(S.tiles or {}) do
+    local d
+    if p and tile.i then
+      local dx = math.max(tile.i * size - p.x, 0, p.x - (tile.i + 1) * size)
+      local dy = math.max(tile.j * size - p.y, 0, p.y - (tile.j + 1) * size)
+      d = math.sqrt(dx * dx + dy * dy)
+    end
+    if not radius or not d or d <= radius then
+      out.tiles[key] = {state = tile.state, road = tile.roadComplete or false, sceneStarted = tile.sceneStarted or false,
+        scene = tile.sceneComplete or false, collided = tile.collided or false, failed = tile.failed or false,
+        left = tile.left, age = S.now - (tile.startedAt or S.now), d = d}
+    end
+  end
+  for key, stage in pairs(S.staging or {}) do
+    out.staging[key] = {age = S.now - stage.at, roadGone = stage.roadGone and true or false}
+  end
+  local did = {}
+  for what, n in pairs(S.frameDid or {}) do did[what] = n end
+  out.did = did
+  return out
+end
+
+-- Land at a place, as the picker does. False where no mounted pack covers the point.
+function M.devLand(lat, lon)
+  if NATIVE and not native.at(lat, lon) then return false end
+  M.polygonViewOff()
+  S.pickerOpen = true
+  goTo(lat, lon, 15)
+  land('the developer loop')
+  return true
+end
+
+-- Generator items (generator.collect) put into the scene outside any tile, in a group of their
+-- own that the next call with the same name empties: one structure in front of the car, built
+-- again at every save. Its materials are the tiles' (loaded with them). Returns how many stand,
+-- the ms it took and the first error.
+function M.devSpawn(items, name)
+  local group = tileGroup('E2RBench_' .. tostring(name or 'bench'))
+  local timer, n, failed = hptimer(), 0, nil
+  for _, it in ipairs(items or {}) do
+    if it.kind == 'proc' then
+      local ok, err = pcall(spawnItem, it, group, function() end, nil, nil)
+      if ok then n = n + 1 else failed = failed or tostring(err) end
+    end
+  end
+  -- (a ProceduralMesh collides from the next rebuild on)
+  if n > 0 then S.collisionDirty, S.removedCollision = true, true end
+  return n, timer:stop(), failed
 end
 
 function M.labRebuild(what)
@@ -9776,15 +10339,64 @@ function M.pauseTab()
   return true
 end
 
+-- EarthNG for other mods (api.lua, docs/API.md; the extension `earthng` forwards to M.api): what
+-- it reads of the running world.
+function M.apiBind()
+  local ok, api = pcall(require, 'ge/extensions/e2r/api')
+  if not (ok and type(api) == 'table' and api.bind) then return end
+  M.api = api
+  api.bind({
+    driving = function() return S.state == 'driving' and S.stream ~= nil end,
+    focus = focus,
+    location = function() return S.location end,
+    navigator = M.navigator, native = native,
+    poiindex = function() return M.worldmap and M.worldmap.index or nil end,
+    lang = function() return lang end,
+    pack = function() return S.stream and (S.stream.country or S.stream.region) or nil end,
+    latin = function(text)
+      local ok, translit = pcall(require, 'ge/extensions/e2r/translit')
+      if ok and type(translit) == 'table' and translit.latin then return translit.latin(text) end
+      return text
+    end,
+    -- the points of the loaded tiles (the minimap's and the card's): visit(rec) for each
+    tilePoints = function(visit)
+      for _, tile in pairs(S.tiles or {}) do
+        local list = tile.brandPOIs
+        if list then for i = 1, #list do visit(list[i]) end end
+      end
+    end,
+    navigate = function(lat, lon)
+      if not (M.navigator and S.state == 'driving' and native) then return false end
+      local car, x, y = focus(), native.localPoint(lat, lon)
+      if not (car and x) then return false end
+      M.navigator.setDestination(x, y, lat, lon, car, lang)
+      return true
+    end,
+    driven = function()
+      if S.drivenOff then return nil end
+      local t = M.drivenRecord()
+      return t and M.driven.stats(t) or nil
+    end,
+    hook = function(name, ...) if extensions and extensions.hook then extensions.hook(name, ...) end end})
+end
+
 function M.onExtensionLoaded()
   setExtensionUnloadMode(M, 'manual')
   loadLang()
+  pcall(M.apiBind)
   if NATIVE then
     native.refresh()
     local ok, cfg = pcall(jsonReadFile, LANG_FILE)
     -- (a tune saved before 23.11 counted three times the crowns: quality.migrate)
     S.tune = quality.clamp(quality.migrate(ok and type(cfg) == 'table' and cfg.tune or nil))
-    S.appliedTune = native.setTune(S.tune)
+    -- the layers the player keeps drawn: the file's, over the level's own for one it has no word on
+    S.layers = quality.layers(quality.levelOf(S.tune))
+    local saved = ok and type(cfg) == 'table' and type(cfg.layers) == 'table' and cfg.layers or {}
+    for _, name in ipairs(quality.LAYERS) do
+      if type(saved[name]) == 'boolean' then S.layers[name] = saved[name] end
+    end
+    if native.setLayers then native.setLayers(S.layers) end
+    S.appliedTune = native.setTune(quality.withLayers(S.tune, S.layers))
     -- the world's style: the landing applies S.pack once the planet's styles are read
     local style = ok and type(cfg) == 'table' and cfg.style or nil
     if type(style) == 'string' and style ~= 'real' and not S.pack then S.pack = style end

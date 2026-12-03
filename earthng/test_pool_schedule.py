@@ -35,7 +35,16 @@ local function start(job)
       end
       options.roadReady = function(road, nav)
         emit(job, 'road', {road = road, nav = nav})
-        if args.parkRoad then stopHere() end
+        if args.parkRoad and not args.options.groundBlock then stopHere() end
+      end
+      -- (tileworker.lua: with the engine's block the land goes out after the road, then the park)
+      if args.options.groundBlock then
+        options.groundReady = function(grid)
+          -- (the grid is made after the road is out: a few slices, generator.lua VEG.groundGrid)
+          for _ = 1, 3 do options.pause() end
+          if grid then emit(job, 'ground', {ground = grid}) end
+          if args.parkRoad then stopHere() end
+        end
       end
       if args.sceneEarly then
         options.sceneReady = function(scene)
@@ -168,9 +177,16 @@ end
 '''
 
 
+# the land on the engine's block (turf.lua GROUND v2): what native.lua asks of turf.lua
+GROUND = '''
+package.loaded['ge/extensions/e2r/turf'] = {active = function() return true end, GROUND = true,
+  GROUND_SET = {physics = false, detail = false}}
+'''
+
+
 class PoolScheduleTests(unittest.TestCase):
-    def make(self, park=True, every=1):
-        lua, mod, cv = test_native.NativeTests().make(test_native.fixture_v2(10), prelude=POOL)
+    def make(self, park=True, every=1, ground=False):
+        lua, mod, cv = test_native.NativeTests().make(test_native.fixture_v2(10), prelude=POOL + (GROUND if ground else ''))
         lua.globals().nativeModule = mod
         lat, lon = test_native.geographic(1250, 4750)
         mod.land(cv(dict(seq=21, lat=lat, lon=lon)))
@@ -252,6 +268,38 @@ class PoolScheduleTests(unittest.TestCase):
         parked = sum(w.parked for w in pool.workers.values())
         self.assertEqual(parked, 0)
 
+    def test_the_land_comes_with_every_road_at_speed(self):
+        # (2.12, the user: with the engine's block the ground was often transparent or not there:
+        # the land rode the grass layer, which no fast car waits for. At 60 m/s, over PATH.sceneOff,
+        # a job parks after its road and no scene is built: the land comes all the same, as soon as
+        # its worker has made it, not at a scene's turn that never comes.)
+        lua, mod, cv = self.make(every=12, ground=True)
+        pool = lua.globals().pool
+        frame, road_at, ground_at = [0], {}, {}
+        mod.onGround = lambda key, grid: ground_at.setdefault(key, (frame[0], grid.key))
+        x, speed = 1250.0, 60.0
+        for f in range(1500):
+            frame[0] = f
+            x += speed / 60
+            mod.pose(cv(dict(x=x, y=4750, vx=speed, vy=0, state='driving')))
+            pool.tick()
+            mod.update(.016, 4)
+            for key in mod.status().stream.ready.keys():
+                road_at.setdefault(key, f)
+        roads = [key for key in road_at if key not in self.landed]
+        self.assertGreaterEqual(len(roads), 4)
+        self.assertGreater(pool.parks, 0)
+        for key in roads:
+            self.assertIn(key, ground_at)
+            at, of = ground_at[key]
+            self.assertEqual(of, key)
+            # (the grid is three of the worker's steps after the road here: 36 frames)
+            self.assertLessEqual(at - road_at[key], 48, key)
+        stream = mod.status().stream
+        self.assertEqual(stream.scenes and len([k for k in roads if stream.scenes[k]]), 0)
+        self.assertEqual(len(list(stream.failed.keys())), 0)
+        self.assertEqual(mod.pool().fell, 0)
+
     def test_roads_come_sooner_when_the_grass_waits(self):
         # the same drive with jobs built to their end (as until 24.11) and with the stop: the
         # frames a near road was missing under the car's nose
@@ -275,6 +323,61 @@ class PoolScheduleTests(unittest.TestCase):
         self.assertEqual(parks_whole, 0)
         self.assertGreater(parks_parked, 0)
         self.assertLessEqual(late_parked, late_whole)
+
+    def in_flight(self, lua, mod, cv):
+        """Drive until a worker has a tile of the drive in hand; its key and the car's x."""
+        pool = lua.globals().pool
+        x = 1250.0
+        for _ in range(1500):
+            x, _ = self.drive(lua, mod, cv, frames=1, x=x)
+            keys = [job.key for job in pool.jobs.values() if job.state == 'running' and job.key not in self.landed]
+            if keys:
+                return keys[0], x
+        self.fail('no job of the drive was ever in a worker')
+
+    def test_a_tile_built_again_gives_its_workers_job_up(self):
+        # (until 30.11 rebuild dropped a build of the game thread only: a worker went on with the
+        # tile as it was asked for before, and its parts came in as the new tile's)
+        lua, mod, cv = self.make(every=12)
+        pool = lua.globals().pool
+        key, x = self.in_flight(lua, mod, cv)
+        old = [job.id for job in pool.jobs.values() if job.key == key]
+        before = pool.cancelled
+        mod.rebuild(key)
+        self.assertGreater(pool.cancelled, before)
+        self.assertFalse([job.id for job in pool.jobs.values() if job.id in old])
+        self.assertEqual(mod.pool().waiting, len([1 for job in pool.jobs.values() if job.state == 'running']))
+        # the tile is built again, from a job of its own
+        self.stand(lua, mod, cv, x)
+        stream = mod.status().stream
+        self.assertTrue(stream.ready[key], key)
+        self.assertEqual(len(list(stream.failed.keys())), 0)
+        self.assertEqual(mod.pool().fell, 0)
+
+    def test_builds_in_flight_are_given_up_and_wanted_tiles_start_again(self):
+        lua, mod, cv = self.make(every=12)
+        pool = lua.globals().pool
+        _, x = self.in_flight(lua, mod, cv)
+        x, _ = self.drive(lua, mod, cv, frames=200, x=x)
+        self.assertGreater(mod.cancelBuilds(), 0)
+        # nothing is left in the workers or waiting for them, and what was built stays
+        self.assertEqual(len(list(pool.jobs.keys())), 0)
+        self.assertEqual(mod.pool().waiting, 0)
+        stream = mod.status().stream
+        self.assertEqual(stream.parkedGrass or 0, 0)
+        for key in self.landed:
+            self.assertTrue(stream.ready[key], key)
+        # stopped: every near tile is built to its grass all the same
+        self.stand(lua, mod, cv, x)
+        stream = mod.status().stream
+        self.assertEqual(len(list(stream.failed.keys())), 0)
+        self.assertEqual(mod.pool().fell, 0)
+        near = [key for key, due in stream.wanted.items() if due < 1e6 and key not in self.landed]
+        self.assertTrue(near)
+        for key in near:
+            self.assertTrue(stream.scenes[key], key)
+            self.assertTrue(stream.grass[key], key)
+        self.assertEqual(sum(w.parked for w in pool.workers.values()), 0)
 
 
 if __name__ == '__main__':

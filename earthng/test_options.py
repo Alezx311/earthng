@@ -269,15 +269,30 @@ class WidgetSyncTests(unittest.TestCase):
     def test_every_widget_setting_is_registered(self):
         lua = self.world()
         keys = [d['key'] for d in to_py(lua.eval('o.list()'))]
-        for key in ('quality', 'detail', 'distance', 'grassM', 'rockM', 'nearM', 'farM', 'maxTrees', 'maxFarTrees',
+        for key in ('level', 'layerTrees', 'layerGrass', 'layerProps', 'layerFacades', 'layerRoadDetail',
+                    'layerFarDecor', 'grassM', 'rockM', 'nearM', 'farM', 'maxTrees', 'maxFarTrees',
                     'maxGrass', 'maxRocks', 'grassBudget', 'rockBudget', 'forestSpacing', 'groundSpacing',
                     'groundTrees', 'trafficKind', 'trafficAmount', 'flow', 'flowReal', 'walkers', 'walkersOn',
                     'knock', 'parkedCars', 'lang', 'streetLine', 'style'):
             self.assertIn(key, keys)
+        # the 0-100 scale is gone from the page: the level is the one switch (30.11)
+        for key in ('quality', 'detail', 'distance'):
+            self.assertNotIn(key, keys)
         payload = to_py(lua.eval('o.payload()'))
         json.dumps(payload)
-        self.assertEqual([g['key'] for g in payload['groups']], ['quality', 'traffic', 'view', 'advanced'])
+        self.assertEqual([g['key'] for g in payload['groups']], ['quality', 'layers', 'relief', 'traffic', 'view', 'advanced'])
+        # the ground's relief: two sliders in per cent, 100 as measured (native.setRelief)
+        ground = {d['key']: d for d in to_py(lua.eval('o.list()'))}['groundBlock']
+        self.assertEqual((ground['kind'], ground['value'], ground['group']), ('bool', False, 'relief'))
+        self.assertIn('hint', ground)
+        for key in ('reliefStrength', 'reliefForms'):
+            d = {d['key']: d for d in to_py(lua.eval('o.list()'))}[key]
+            self.assertEqual((d['kind'], d['min'], d['max'], d['step'], d['value'], d['group']), ('int', 0, 300, 10, 100, 'relief'))
+            self.assertIn('hint', d)
         listed = {d['key']: d for d in to_py(lua.eval('o.list()'))}
+        level = listed['level']
+        self.assertEqual((level['kind'], [v['value'] for v in level['values']], level['value']), ('enum', [1, 2, 3, 4, 5], 3))
+        self.assertTrue(all(listed[key]['value'] is True for key in keys if key.startswith('layer')))
         # the ranges the widget's sliders had (it is gone; saved tunes were made within them)
         for key, lo, hi in (('grassM', 0, 220), ('rockM', 0, 900), ('nearM', 400, 4000), ('farM', 800, 8000),
                             ('maxTrees', 0, 2400), ('maxFarTrees', 0, 1200), ('maxGrass', 0, 4800), ('maxRocks', 0, 200),
@@ -305,29 +320,62 @@ class WidgetSyncTests(unittest.TestCase):
         self.assertEqual((mode['value'], mode['group'], mode['default']), ('auto', 'quality', 'auto'))
         self.assertIn('hint', mode)
         self.assertEqual(to_py(lua.eval('o.payload()'))['groups'][0]['options'][0]['key'], 'mode')
-        lua.execute("assert(o.set('quality', 30, 'ui') == 30); assert(o.set('mode', 'extreme', 'ui') == 'extreme')")
+        lua.execute("assert(o.set('level', 2, 'ui') == 2); assert(o.set('mode', 'extreme', 'ui') == 'extreme')")
         self.assertEqual((lua.eval('S.mode'), lua.eval('mod.modeGet()')), ('extreme', 'extreme'))
-        # the sliders are the player's own: kept, and out of reach until auto is back
+        # the level and the sliders are the player's own: kept, and out of reach until auto is back
         now = listed()
-        for key in ('quality', 'detail', 'distance', 'maxTrees', 'farM'):
+        for key in ('level', 'maxTrees', 'farM'):
             self.assertTrue(now[key].get('disabled'), key)
         self.assertNotIn('disabled', now['mode'])
-        self.assertTrue(lua.eval("select('#', o.set('quality', 80, 'ui')) == 2 and (o.set('quality', 80, 'ui')) == nil"))
-        self.assertEqual(lua.eval('S.tune.quality'), 30)
+        self.assertTrue(lua.eval("select('#', o.set('level', 4, 'ui')) == 2 and (o.set('level', 4, 'ui')) == nil"))
+        self.assertEqual(lua.eval('S.tune.level'), 2)
         # a still's mode is for the session: the file keeps extreme
         lua.execute("assert(o.set('mode', 'screenshot', 'ui') == 'screenshot')")
         self.assertEqual(lua.eval("o.save({}).mode"), 'extreme')
         lua.execute("assert(o.set('mode', 'auto', 'ui') == 'auto')")
         self.assertEqual(lua.eval("o.save({}).mode"), 'auto')
-        self.assertNotIn('disabled', listed()['quality'])
-        self.assertEqual(lua.eval('S.tune.quality'), 30)
+        self.assertNotIn('disabled', listed()['level'])
+        self.assertEqual(lua.eval('S.tune.level'), 2)
         self.assertIsNone(lua.eval("(o.set('mode', 'turbo', 'ui'))"))
+
+    def test_a_level_sets_the_reach_the_layers_and_the_most_traffic(self):
+        lua = self.world()
+
+        def layers():
+            return {k: bool(v) for k, v in to_py(lua.eval('S.layers')).items()}
+        lua.execute("fake.asked = 400; S.flowSaved = 400; S.trafficSaved = 16; S.flowReal = 12")
+        lua.execute("assert(o.set('level', 1, 'ui') == 1)")
+        tune = to_py(lua.eval('S.tune'))
+        self.assertEqual((tune['level'], tune['nearM'], tune['farM'], tune['maxGrass'], tune['propSpacing']),
+                         (1, 400, 800, 0, 0))
+        self.assertEqual(layers(), {'trees': True, 'grass': False, 'props': False, 'facades': False,
+                                    'roadDetail': False, 'farDecor': False})
+        # what ran above the level's most came down, and so did what the file keeps for the next drive
+        self.assertEqual((lua.eval('fake.asked'), lua.eval('S.flowSaved'), lua.eval('S.trafficSaved'), lua.eval('S.flowReal')),
+                         (0, 0, 0, 0))
+        # a layer is the player's to switch back on at any level
+        lua.execute("assert(o.set('layerFacades', true, 'ui') == true)")
+        self.assertTrue(layers()['facades'])
+        self.assertEqual(lua.eval('S.tune.level'), 1)
+        # level 2 allows a little of each: what level 1 took down comes back up to its most only
+        lua.execute("assert(o.set('level', 2, 'ui') == 2)")
+        self.assertEqual((lua.eval('S.flowSaved'), lua.eval('S.trafficSaved'), lua.eval('S.flowReal')), (0, 0, 0))
+        # the middle level is the old scale's middle, with everything drawn, and what the lower
+        # levels took down is back as the player had it
+        lua.execute("assert(o.set('level', 3, 'ui') == 3)")
+        self.assertEqual(to_py(lua.eval('S.tune'))['nearM'], 1000)
+        self.assertTrue(all(layers().values()))
+        self.assertEqual((lua.eval('S.flowSaved'), lua.eval('S.trafficSaved'), lua.eval('S.flowReal')), (400, 16, 12))
+        # what the player sets by hand at a low level is not undone by a higher one
+        lua.execute("assert(o.set('level', 1, 'ui') == 1); o.set('flowReal', 4, 'ui'); S.levelHeld.flowReal = nil")
+        lua.execute("assert(o.set('level', 5, 'ui') == 5)")
+        self.assertEqual(lua.eval('S.flowReal'), 4)
 
     def test_registry_change_reaches_the_game_and_the_page(self):
         lua = self.world()
-        lua.execute("assert(o.set('quality', 100, 'ui') == 100)")
+        lua.execute("assert(o.set('level', 5, 'ui') == 5)")
         self.assertEqual(lua.eval('S.tune.quality'), 100)
-        self.assertEqual(lua.eval('S.tune.maxTrees'), 800)            # the OASIS preset
+        self.assertEqual(lua.eval('S.tune.maxTrees'), 800)            # the top of the old scale
         lua.execute("o.set('groundTrees', false)")
         self.assertFalse(lua.eval('S.tune.groundTrees'))
         self.assertEqual(lua.eval("(o.set('maxTrees', 1234))"), 1250)    # step 50

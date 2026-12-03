@@ -86,6 +86,22 @@ function M.lines(rec, t, lang, isNew, found, details)
   local name = en and (info.en or translit.latin(rec.label)) or rec.label
   out[1] = {cut(name or kind, 70), 'title'}
   if name then out[#out + 1] = {kind, 'kind'} end
+  -- what Wikidata says of this one (wd:* keys, wikidata_facts.py), by key; in English its English
+  -- words, and none in a script an English reader cannot read
+  local wd = {}
+  for _, kv in ipairs(details or {}) do
+    if kv[1]:sub(1, 3) == 'wd:' then wd[kv[1]] = kv[2] end
+  end
+  local function own(key, prose)
+    local v = wd[key]
+    if en then
+      v = wd[key .. ':en'] or v
+      if v and v:find('[\208\209\210]') then v = (not prose) and translit.latin(v) or nil end
+    end
+    return v
+  end
+  local about = own('wd:about', true)
+  if about then out[#out + 1] = {cut(about, 90), 'kind'} end
   for _, line in ipairs(M.wrap(L(t.textUk, t.textEn), M.WRAP)) do out[#out + 1] = {line, 'text'} end
   local facts, have = {}, {}
   local function fact(key, label, value)
@@ -105,8 +121,13 @@ function M.lines(rec, t, lang, isNew, found, details)
     if key == 'start_date' then fact(key, L('Рік', 'Year'), poi.year(value) or value)
     elseif key == 'ele' and poi.metres(value) then fact(key, L('Висота над рівнем моря', 'Elevation'), string.format(L('%d м', '%d m'), math.floor(poi.metres(value) + .5)))
     elseif key == 'height' and poi.metres(value) then fact(key, L('Висота споруди', 'Height'), string.format(L('%g м', '%g m'), poi.metres(value)))
-    elseif key == 'heritage' then fact(key, L('Пам\'ятка спадщини', 'Heritage'), L('так', 'yes'))
+    elseif key == 'heritage' and not own('wd:heritage', true) then fact(key, L('Пам\'ятка спадщини', 'Heritage'), L('так', 'yes'))
     elseif key == 'religion' then fact(key, L('Релігія', 'Religion'), value)
+    elseif key == 'wd:inception' then fact('start_date', L('Рік', 'Year'), value)
+    elseif key == 'wd:height' and poi.metres(value) then fact('height', L('Висота споруди', 'Height'), string.format(L('%g м', '%g m'), poi.metres(value)))
+    elseif key == 'wd:architect' then fact('architect', L('Архітектор', 'Architect'), own(key))
+    elseif key == 'wd:style' then fact('style', L('Стиль', 'Style'), own(key, true))
+    elseif key == 'wd:heritage' then fact('heritage', L('Пам\'ятка спадщини', 'Heritage'), own(key, true) or L('так', 'yes'))
     elseif key == 'wikipedia' and not info.wiki then info.wiki = value
     elseif key == 'description' and not info.note then info.note = value
     elseif key == 'description:en' then info.noteEn = value end

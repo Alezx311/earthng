@@ -23,9 +23,15 @@ class PackTests(unittest.TestCase):
             with self.subTest(railway=value):
                 self.assertEqual(style.line_kind({'railway': value}), 'rail')
         for tags in ({'railway': 'rail', 'tunnel': 'yes'}, {'railway': 'subway'}, {'railway': 'abandoned'},
-                     {'railway': 'platform'}, {'railway': 'tram', 'covered': 'yes'}, {'railway': 'level_crossing'}):
+                     {'railway': 'tram', 'covered': 'yes'}, {'railway': 'level_crossing'}):
             with self.subTest(tags=tags):
                 self.assertIsNone(style.line_kind(tags))
+        # a platform: a line of its own when mapped as one, else its area on paved ground
+        # (generator.lua SCATTER.platform; a closed way is the area only, Store.build_scene)
+        self.assertEqual(style.line_kind({'railway': 'platform'}), 'platform')
+        self.assertIsNone(style.line_kind({'railway': 'platform', 'area': 'yes'}))
+        self.assertEqual(style.ground_kind({'railway': 'platform', 'public_transport': 'platform'}), 'paved')
+        self.assertIsNone(style.ground_kind({'railway': 'platform', 'area': 'no'}))
         # a track on a bridge reaches the generator: it keeps the part over a road deck
         self.assertEqual(style.line_kind({'railway': 'rail', 'bridge': 'yes'}), 'rail')
 
@@ -141,10 +147,125 @@ class GeneratorTests(unittest.TestCase):
         self.assertFalse(self.corners(layers, 'e2rf_track'))
         self.assertFalse(self.corners(layers, 'e2rf_rail_side'))
 
-    def test_a_bridge_over_no_deck_draws_nothing(self):
+    def test_a_bridge_over_no_road_deck_has_a_deck_of_its_own(self):
+        # (1.12; until then such a track was not drawn, and a railway stopped at every river)
         layers = self.build(lines=[self.track([[50, 300], [450, 300]], {'railway': 'rail', 'bridge': 'yes'})])
-        self.assertFalse(self.corners(layers, 'e2rf_rail'))
-        self.assertFalse(self.corners(layers, 'e2rf_track'))
+        bed, rails, girder = (self.corners(layers, 'e2rf_' + k) for k in ('track', 'rail', 'rail_side'))
+        self.assertTrue(bed and rails and girder)
+        # level from end to end, the rails on it, a girder .9 m deep under its edges
+        zs = {round(p[2], 3) for p in bed}
+        self.assertEqual(len(zs), 1)
+        level = zs.pop()
+        self.assertAlmostEqual(max(p[2] for p in rails) - level, .15, delta=.02)
+        self.assertAlmostEqual(level - min(p[2] for p in girder), .9, delta=.02)
+        self.assertEqual((round(min(p[0] for p in bed)), round(max(p[0] for p in bed))), (50, 450))
+        # a car meets the deck
+        solid = [item for layer in layers for item in layer['items'].values() if item['forceCollision']]
+        self.assertTrue(solid)
+        self.assertTrue(any(mesh.material == 'e2rf_track' for item in solid for mesh in item.meshes.values()))
+        # as it was: nothing
+        old = self.build_with({'railBed': False}, lines=[self.track([[50, 300], [450, 300]], {'railway': 'rail', 'bridge': 'yes'})])
+        self.assertFalse(self.corners(old, 'e2rf_rail'))
+
+    def test_a_bridge_over_a_street_clears_it(self):
+        # its ends on flat ground: a deck at their height lay across the street below
+        layers = self.build_with({'relief': False}, lines=[self.track([[200, 40], [200, 140]], {'railway': 'rail', 'bridge': 'yes'})])
+        road = max(p[2] for p in self.corners(layers, 'e2rf_road'))      # (flat: one quad end to end)
+        bed = self.corners(layers, 'e2rf_track')
+        self.assertEqual(len({round(p[2], 3) for p in bed}), 1)
+        self.assertAlmostEqual(bed[0][2] - road, 5.5, delta=.15)
+        girder = [p for p in self.corners(layers, 'e2rf_rail_side') if abs(p[1] - 90) < 4]
+        self.assertGreater(min(p[2] for p in girder) - road, 4.4)
+        # its piers stand off the street and its kerbs (the street: 8 m wide at y 90)
+        piers = [p for p in self.corners(layers, 'e2rf_rail_side') if p[2] < road]
+        self.assertTrue(piers)
+        self.assertGreater(min(abs(p[1] - 90) for p in piers), 4 + 4 - .6)
+
+    def build_with(self, options, i=0, **cell):
+        cell.setdefault('roads', [STREET])
+        return self.g.build(self.table([cell]), i, 0, self.table({"terrainStep": 100, "maxTrees": 0, "tune": {"lanes": 0}, **options}))[:2]
+
+    def test_an_open_track_lies_on_a_bank_of_ballast(self):
+        # (relief off: the open land's own bumps would be in every height here)
+        layers = self.build_with({'relief': False}, lines=[self.track([[50, 300], [450, 300]])])
+        bed, bank = self.corners(layers, 'e2rf_track'), self.corners(layers, 'e2rf_ballast')
+        self.assertTrue(bank)
+        top, foot = max(p[2] for p in bed), min(p[2] for p in bank)
+        # .3 m of bank and the bed's own few cm over the ground, the sides 1 in 1.5 out to the ground
+        self.assertAlmostEqual(top - foot, .3 + .05 + .03, delta=.03)
+        self.assertAlmostEqual(max(p[1] for p in bank) - (300 + 2.01), .3 * 1.5, delta=.01)
+        self.assertAlmostEqual((300 - 2.01) - min(p[1] for p in bank), .3 * 1.5, delta=.01)
+        self.assertAlmostEqual(max(p[2] for p in bank), top, delta=.001)
+        # the bank and its bed are met by a car, the rails are not
+        solid = {mesh.material for layer in layers for item in layer['items'].values() if item['forceCollision']
+                 for mesh in item.meshes.values()}
+        self.assertTrue({'e2rf_track', 'e2rf_ballast'} <= solid, solid)
+        self.assertFalse({'e2rf_rail', 'e2rf_rail_side'} & solid)
+        # the flat bed of before
+        flat = self.build_with({'railBed': False, 'relief': False}, lines=[self.track([[50, 300], [450, 300]])])
+        self.assertFalse(self.corners(flat, 'e2rf_ballast'))
+        self.assertLess(max(p[2] for p in self.corners(flat, 'e2rf_track')), top - .25)
+
+    def test_a_stations_tracks_keep_the_flat_bed(self):
+        tags = dict(BROAD, service='siding')
+        layers = self.build(lines=[self.track([[50, 300], [450, 300]], tags)])
+        self.assertTrue(self.corners(layers, 'e2rf_track'))
+        self.assertFalse(self.corners(layers, 'e2rf_ballast'))
+
+    def test_the_bank_comes_down_to_a_level_crossing(self):
+        # the street of the test crosses the track's line: within 3 m of the asphalt the bed is flat,
+        # within 7 m half as high
+        street = {'id': 'x', 'nodes': ['xa', 'xb'], 'width': 8, 'tags': {'highway': 'residential', 'sidewalk': 'no'},
+                  'points': [[250, 100, 0], [250, 300, 0], [250, 480, 0]]}
+        layers = self.build_with({'relief': False}, roads=[street], lines=[self.track([[50, 300], [450, 300]])])
+        bed = self.corners(layers, 'e2rf_track')
+        far = max(p[2] for p in bed if p[0] < 200)
+        near = max(p[2] for p in bed if 4 + 3.2 < abs(p[0] - 250) < 4 + 6.5)
+        self.assertAlmostEqual(far - near, .15, delta=.03)
+        at_edge = [p[2] for p in bed if 4 + .5 < abs(p[0] - 250) < 4 + 2.2]
+        self.assertTrue(at_edge)
+        self.assertAlmostEqual(far - max(at_edge), .3, delta=.03)
+        # no bank within reach of the road
+        self.assertFalse([p for p in self.corners(layers, 'e2rf_ballast') if abs(p[0] - 250) < 4 + 2])
+
+    def test_an_electrified_line_has_its_masts_and_wires(self):
+        tags = dict(BROAD, electrified='contact_line')
+        layers = self.build_with({'relief': False}, lines=[self.track([[20, 300], [480, 300]], tags)])
+        wire, masts, rails = (self.corners(layers, 'e2rf_' + k) for k in ('wire', 'pipe', 'rail'))
+        self.assertTrue(wire and masts)
+        rail_top = max(p[2] for p in rails)
+        # the contact wire 5.75 m over the rails, the messenger up to 1.15 m over it
+        self.assertAlmostEqual(min(p[2] for p in wire) - rail_top, 5.75, delta=.05)
+        self.assertAlmostEqual(max(p[2] for p in wire) - rail_top, 5.75 + 1.15 + .03, delta=.06)
+        self.assertTrue(all(abs(p[1] - 300) < .01 for p in wire))
+        # a mast every 50 m of the line, beside the bed on alternate sides, with its arm over the track
+        feet = sorted({round(p[0]) for p in masts if p[2] < rail_top})
+        groups = []
+        for x in feet:
+            if not groups or x - groups[-1] > 5:
+                groups.append(x)
+        self.assertEqual(groups, [20, 70, 120, 170, 220, 270, 320, 370, 420, 470])     # from the line's own start
+        sides = {round(p[1] - 300) > 0 for p in masts if p[2] < rail_top}
+        self.assertEqual(sides, {True, False})
+        self.assertGreater(max(p[2] for p in masts) - rail_top, 7)
+        # a line that is not electrified has neither
+        plain = self.build(lines=[self.track([[20, 300], [480, 300]])])
+        self.assertFalse(self.corners(plain, 'e2rf_wire'))
+        self.assertFalse(self.corners(plain, 'e2rf_pipe'))
+        # a station's sidings stand under no wire of their own (thirty tracks of masts)
+        siding = self.build(lines=[self.track([[20, 300], [480, 300]], dict(tags, service='yard'))])
+        self.assertFalse(self.corners(siding, 'e2rf_wire'))
+
+    def test_a_trams_wire_hangs_over_the_street_without_masts_in_it(self):
+        layers = self.build(lines=[self.track([[100, 90.6], [400, 90.6]], {'railway': 'tram', 'gauge': '1524'})])
+        wire, rails = self.corners(layers, 'e2rf_wire'), self.corners(layers, 'e2rf_rail')
+        self.assertTrue(wire)
+        self.assertAlmostEqual(min(p[2] for p in wire) - max(p[2] for p in rails), 5.3, delta=.05)
+        self.assertAlmostEqual(max(p[2] for p in wire) - min(p[2] for p in wire), .03, delta=.01)   # no messenger
+        self.assertFalse(self.corners(layers, 'e2rf_pipe'))
+        # a tram mapped as not electrified (a horse tram, a museum line)
+        none = self.build(lines=[self.track([[100, 90.6], [400, 90.6]], {'railway': 'tram', 'electrified': 'no'})])
+        self.assertFalse(self.corners(none, 'e2rf_wire'))
 
     def test_a_kilometre_of_open_track_stays_cheap(self):
         layers = self.build(lines=[self.track([[0, 300], [500, 300]])])

@@ -7,6 +7,7 @@ Start with the [player README](../README.md). Repository instructions are in [AG
 | [READY_MAPS.md](READY_MAPS.md) | Ready-to-install country packs |
 | [MAP.md](MAP.md) | Offline map, world map and search |
 | [WORLD_EDITOR.md](WORLD_EDITOR.md) | Placing and saving custom objects in BeamNG |
+| [API.md](API.md) | The `earthng` extension for other mods: road, speed limit, place, route, places nearby, hooks |
 | [CROWDS_AND_PACKS.md](CROWDS_AND_PACKS.md) | Pedestrians and vehicle traffic |
 | [KNOCKDOWN.md](KNOCKDOWN.md) | Knockable street objects |
 | [FLORA.md](FLORA.md) | Real species by natural zone, the wood's layers, the FoliMesh flora pack |

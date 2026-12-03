@@ -449,7 +449,16 @@ local function run(job, pause)
       -- (args.parkRoad, 30.11: at speed the scene waits for its turn too. A near tile's job went on
       -- to its scene whatever the scheduler thought of it, and at 250 km/h, where no scene is on
       -- time, that was half of every job's work: r1-nyc-base, the scene's stages 71 s of 154.)
-      if args.parkRoad then stopHere('scene-start') end
+      if args.parkRoad and not options.groundReady then stopHere('scene-start') end
+    end
+    -- the land for the engine's terrain block (generator.lua VEG.groundGrid), right after the road
+    -- and before the park: at speed the scene's turn may never come, and the land rode the grass
+    -- layer before (2.12: the block's "transparent ground")
+    if options.groundBlock then
+      options.groundReady = function(grid)
+        if grid then send('ground', {ground = grid}) end
+        if args.parkRoad then stopHere('scene-start') end
+      end
     end
     if args.sceneEarly then
       options.sceneReady = function(scene)
@@ -621,6 +630,23 @@ function M.tuneGC(t)
 end
 -- the modules loaded before the first job (workers.lua, at the VM's spawn during a landing)
 function M.warm() modules(); gcArm() end
+
+-- The developer's loop (earthng/dev, workers.lua M.reload): this VM's modules take their files
+-- anew, each over its own table (hotswap.lua), so the locals above keep pointing at them. A job
+-- built meanwhile goes on with the code it started with: GE Lua gives the builds up first.
+-- list: {{name, data, carry}}; the answer is 'name=result ...' and the count that failed.
+function M.reload(list, notify, worker)
+  local said, failed = {}, 0
+  local ok, err = pcall(function()
+    local hotswap = require('ge/extensions/e2r/hotswap')
+    local out
+    out, failed = hotswap.reloadAll(list)
+    for name, result in pairs(out) do said[#said + 1] = name .. '=' .. tostring(result) end
+    table.sort(said)
+  end)
+  if not ok then said, failed = {'ERROR ' .. tostring(err)}, failed + 1 end
+  obj:queueGameEngineLua(string.format('%s(%d, 0, "reloaded", %q, %d)', notify, worker, table.concat(said, ' '), failed))
+end
 
 -- An idle VM's heap against its last look (workers.lua M.PEEK): a fall meanwhile is the engine's
 -- collection of this VM, and the frame waited for it as for a slice

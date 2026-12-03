@@ -288,6 +288,33 @@ class RoadSignTests(unittest.TestCase):
         self.assertTrue(left('new-zealand', 'general'))
         self.assertFalse(left('ukraine', 'postsoviet'))
         self.assertFalse(left('california', 'general'))
+        for id in ('uk', 'uk-london-south-east', 'uk-northern-ireland', 'uk-wales', 'europe-great-britain',
+                   'guernsey-jersey', 'south-africa', 'new-south-wales', 'india', 'zambia'):
+            self.assertTrue(left(id, 'general'), id)
+        # a word is whole parts of the id: Indiana is not India, New Jersey is not the island
+        for id in ('indiana', 'us-indiana', 'new-jersey', 'us-new-jersey', 'kyiv-oblast', 'new-york',
+                   'germany-berlin', 'nigeria', 'ukraine', ''):
+            self.assertFalse(left(id, 'general'), id)
+
+    def test_what_a_maxspeed_says(self):
+        def limit(v):
+            out = self.h.generator.limit(self.h.table({'maxspeed': v}))
+            return () if out is None else out if isinstance(out, tuple) else (out,)
+        self.assertEqual(limit('50'), (50, 50, False))
+        self.assertEqual(limit('50 km/h'), (50, 50, False))
+        self.assertEqual(limit('50;30'), (50, 50, False))
+        kmh, shown, mph = limit('30 mph')
+        self.assertEqual((round(kmh, 1), shown, mph), (48.3, 30, True))
+        self.assertEqual(limit('RU:urban'), (60, 60, False))
+        self.assertEqual(limit('UA:urban'), (50, 50, False))
+        self.assertEqual(limit('RO:rural'), (90, 90, False))
+        kmh, shown, mph = limit('GB:nsl_single')
+        self.assertEqual((round(kmh, 1), shown, mph), (96.5, 60, True))
+        # no limit: driven at 130, no number to show
+        self.assertEqual(limit('none'), (130,))
+        self.assertEqual(limit('DE:motorway'), (130,))
+        for nothing in ('', 'signals', 'variable', '0', '50 knots'):
+            self.assertEqual(limit(nothing), (), nothing)
 
     def test_a_level_crossing_has_its_cross_on_both_ways(self):
         road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'residential'},
