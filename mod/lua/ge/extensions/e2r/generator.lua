@@ -13116,7 +13116,12 @@ end
 -- string (the index of the sample's flag in `codes`, turf.lua layerOf; `hole`: no ground there, a
 -- tunnel's mouth), relief8 an i8 string (the fine relief in the height, `relief` m units: turf.lua
 -- fades it out where the block meets ground it does not hold).
-VEG.GRID = {step = 2, hole = 255, relief = .02, margin = 6, far = 1e9,
+-- (3.12) The rasters and the samples are plain tables (GRID.ffi false): the game's LuaJIT does not
+-- compile an index into an FFI array (42 ns an element in GE and in a vehicle VM, a table's 1-4 ns,
+-- earthng/probe/jit_ffi_forms.lua: the trace aborts, error 11), and with FFI arrays the rasters,
+-- their distance transforms and the samples were ~120 ms of a near tile's job in the workers (the
+-- stage after 'banks', out/night t6-landing). GRID.ffi = the ffi library takes the arrays back.
+VEG.GRID = {step = 2, hole = 255, relief = .02, margin = 6, far = 1e9, ffi = false,
   codes = {0, 16, 32, 64, 128, 384, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144},
   -- lawnCarpet's: the kinds that are a lawn, a field's crop that stands, the bare grounds of the dry lands
   lawn = {ground = true, park = true, meadow = true, residential = true},
@@ -13249,7 +13254,7 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
   local w = n + 2 * M
   local count = w * w
   local function new(ct, fill)
-    local a = ffi and ffi.new(ct, count) or {}
+    local a = ffi and ffi.new(ct, count) or VEG.newTable(count)
     for k = 0, count - 1 do a[k] = fill end
     return a
   end
@@ -13333,12 +13338,16 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
   end
   return R
 end
+-- a table for count values at 0 .. count - 1 (table.new where there is one)
+function VEG.newTable(count)
+  if VEG.tableNew == nil then
+    local ok, f = pcall(require, 'table.new')
+    VEG.tableNew = ok and type(f) == 'function' and f or false
+  end
+  return VEG.tableNew and VEG.tableNew(count, 1) or {}
+end
 function VEG.groundGrid(o, rect, pause)
   local GR = VEG.GRID
-  if GR.ffi == nil then
-    local ok, lib = pcall(require, 'ffi')
-    GR.ffi = ok and type(lib) == 'table' and lib or false
-  end
   local ffi = GR.ffi
   if not GR.index then
     GR.index = {}
@@ -13352,7 +13361,7 @@ function VEG.groundGrid(o, rect, pause)
   -- where they differ (a cover narrower than 2 steps between them is missed; a quarter of the calls)
   local count = n * n
   local covers, ids = {}, {}
-  local cov = ffi and ffi.new('uint16_t[?]', count) or {}
+  local cov = ffi and ffi.new('uint16_t[?]', count) or VEG.newTable(count)
   local function take(k, x, y)
     local kind, where = o.coverAt(x, y)
     local key = where or kind
@@ -13415,9 +13424,9 @@ function VEG.groundGrid(o, rect, pause)
       nearAsphalt = function(_, _, pad) return R.asphalt[at] <= pad end,
       trackOff = function() return R.track[at] end}, {__index = o.fine})
   end
-  local zs = ffi and ffi.new('double[?]', count) or {}
-  local codes = ffi and ffi.new('uint8_t[?]', count) or {}
-  local rels = ffi and ffi.new('int8_t[?]', count) or {}
+  local zs = ffi and ffi.new('double[?]', count) or VEG.newTable(count)
+  local codes = ffi and ffi.new('uint8_t[?]', count) or VEG.newTable(count)
+  local rels = ffi and ffi.new('int8_t[?]', count) or VEG.newTable(count)
   local low, high = math.huge, -math.huge
   for iy = 0, n - 1 do
     local y = rect[2] + iy * step
@@ -13447,13 +13456,18 @@ function VEG.groundGrid(o, rect, pause)
     for k = 0, count - 1 do heights[k] = floor((zs[k] - base) * scale + .5) end
     grid.heights, grid.layers, grid.relief8 = ffi.string(heights, count * 2), ffi.string(codes, count), ffi.string(rels, count)
   else
-    local h, l, r = {}, {}, {}
-    local char = string.char
-    for k = 0, count - 1 do
-      local q = floor((zs[k] - base) * scale + .5)
-      h[#h + 1] = char(q % 256, floor(q / 256))
-      l[#l + 1] = char(codes[k])
-      r[#r + 1] = char(rels[k] % 256)
+    -- a row's bytes at a time: string.char over the row (n is a tile's 251: well under unpack's limit)
+    local h, l, r, hb, lb, rb = {}, {}, {}, {}, {}, {}
+    local char, unpack = string.char, unpack or table.unpack
+    for iy = 0, n - 1 do
+      local row = iy * n
+      for ix = 0, n - 1 do
+        local k = row + ix
+        local q = floor((zs[k] - base) * scale + .5)
+        hb[2 * ix + 1], hb[2 * ix + 2] = q % 256, floor(q / 256)
+        lb[ix + 1], rb[ix + 1] = codes[k], rels[k] % 256
+      end
+      h[iy + 1], l[iy + 1], r[iy + 1] = char(unpack(hb, 1, 2 * n)), char(unpack(lb, 1, n)), char(unpack(rb, 1, n))
     end
     grid.heights, grid.layers, grid.relief8 = table.concat(h), table.concat(l), table.concat(r)
   end
@@ -24197,6 +24211,7 @@ M.TUNE = TUNE
 -- ERI: the road patches' parts, for their tests (earthng/test_roads_v2.py)
 M.ERI = {FILLET = ROADS.FILLET, CLUSTER = ROADS.CLUSTER, fillKerbs = ROADS.fillKerbs, ringInsets = ROADS.ringInsets}
 M.EDGE_MAPS = EDGE_MAPS
+M.GROUND_GRID = VEG.GRID
 M.STREET_PROPS = VEG.props
 -- the stock material files a shape needs (world.lua M.forestWarmStep)
 M.stockFor = VEG.stockFor

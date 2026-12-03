@@ -80,7 +80,7 @@ class TurfTests(unittest.TestCase):
           if not heights then return nil end
           local N = turf.N
           return {base = base, range = range, squares = squares,
-            h = function(cx, cy) return heights[cy * N + cx] end, l = function(cx, cy) return layers[cy * N + cx] end,
+            h = function(cx, cy) return turf.hAt(heights, cy * N + cx) end, l = function(cx, cy) return turf.lAt(layers, cy * N + cx) end,
             ter = function() return HEX(turf.terBytes(heights, layers)) end}
         end''')
         return read(self.turf, x0, y0)
@@ -186,8 +186,19 @@ class TurfTests(unittest.TestCase):
           -- the same block again, nothing changed
           local _, none = turf.moveDiff({x0 = 64, y0 = 0, heights = h1, layers = l1, base = base1, range = range1},
             64, 0, h1, l1, base1, range1, 500, 500, 120)
+          -- (3.12) the old block's in-place patch had the new square in already when the move came:
+          -- the chunks it did (their grass grown again) count as its rows; one it had not reached does not
+          local hp, lp, _, _, _, kept = turf.gather(0, 0, nil, {base = base0, range = range0})
+          local C = turf.PATCH_CHUNK
+          local per = math.floor((turf.N + C - 1) / C)
+          local all, other = {}, {[0] = true}
+          for id = 0, per * per - 1 do all[id] = true end
+          local _, withPatch = turf.moveDiff(old, 64, 0, h1, l1, base1, range1, 500, 500, 120, nil,
+            {heights = hp, layers = lp, done = all})
+          local _, notReached = turf.moveDiff(old, 64, 0, h1, l1, base1, range1, 500, 500, 120, nil,
+            {heights = hp, layers = lp, done = other})
           return {n = n, first = chunks[1] and table.concat({chunks[1][1], chunks[1][2], chunks[1][3], chunks[1][4]}, ','),
-            moved = base1 ~= base0, none = none}
+            moved = base1 ~= base0, none = none, kept = kept, withPatch = withPatch, notReached = notReached}
         end''')
         add = self.lua.eval('''function(x, y, z) return {x = x, y = y, samples = {0, z, 0, 0}} end''')
         out = run(self.turf, add)
@@ -197,6 +208,9 @@ class TurfTests(unittest.TestCase):
         c = self.turf.PATCH_CHUNK
         self.assertEqual(out.first, f'224,256,{224 + c},{256 + c}')
         self.assertEqual(out.none, 0)
+        self.assertTrue(out.kept)
+        self.assertEqual(out.withPatch, 0)
+        self.assertEqual(out.notReached, 1)
 
     def test_the_terrain_file_is_the_games_format(self):
         tile = self.lua.table()
@@ -331,8 +345,8 @@ class GroundBlockTests(unittest.TestCase):
           for key in pairs(held) do keys[#keys + 1] = key end
           table.sort(keys)
           return {squares = squares, held = keys, base = base,
-            z = function(cx, cy) local q = heights[cy * N + cx]; return q > 0 and base + q * range / 65535 or nil end,
-            l = function(cx, cy) return layers[cy * N + cx] end}
+            z = function(cx, cy) local q = turf.hAt(heights, cy * N + cx); return q > 0 and base + q * range / 65535 or nil end,
+            l = function(cx, cy) return turf.lAt(layers, cy * N + cx) end}
         end''')
         return read(self.turf, x0, y0)
 
@@ -350,6 +364,31 @@ class GroundBlockTests(unittest.TestCase):
         self.assertAlmostEqual(out.z(30, 41), 100.5 - sink - self.turf.SKIRT, delta=.003)
         self.assertIsNone(out.z(17, 30))
         self.assertLessEqual(out.base, 100 - self.turf.DEEP)
+
+    def test_the_blocks_samples_are_rows_of_strings_and_a_new_tile_changes_only_its_rows(self):
+        # (3.12: FFI arrays are not compiled by the game's LuaJIT, 42 ns an element; earthng/probe/jit_ffi_forms.lua)
+        self.turf.takeGround('a', self.grid(40, 40, 40, 100.5, code=1))
+        run = self.lua.eval('''function(turf, b)
+          local N = turf.N
+          local h, l, base, range = turf.gatherGround(0, 0)
+          local shaped = #h == N and #l == N
+          for y = 1, N do shaped = shaped and type(h[y]) == 'string' and #h[y] == 2 * N and #l[y] == N end
+          turf.takeGround('b', b)
+          local h2, l2 = turf.gatherGround(0, 0, nil, {heights = h, layers = l, base = base, range = range})
+          local changed, first, last = 0, nil, nil
+          for y = 1, N do
+            if h2[y] ~= h[y] or l2[y] ~= l[y] then changed = changed + 1; first = first or y - 1; last = y - 1 end
+          end
+          local _, n = turf.diff(h, l, h2, l2)
+          return {shaped = shaped, changed = changed, first = first, last = last, n = n, ter = #turf.terBytes(h2, l2)}
+        end''')
+        out = run(self.turf, self.grid(80, 80, 40, 100.5, code=1))
+        self.assertTrue(out.shaped)
+        # the new tile's rows 40..60 and its skirts on either side, nothing else
+        self.assertEqual((out.changed, out.first, out.last), (23, 39, 61))
+        self.assertGreater(out.n, 21 * 21)
+        N = self.turf.N
+        self.assertGreaterEqual(out.ter, 5 + 3 * N * N + 4)
 
     def test_the_block_has_room_for_lower_and_higher_land_to_come(self):
         # (3.12: lower land coming in wrote the whole block again at its own place)

@@ -639,8 +639,6 @@ function M.removeGround(key)
   if not grid then return end
   M.groundNote('drop', grid)
   land.grids[key], land.count = nil, land.count - 1
-  -- (its arrays go with it: the road's manifest may keep the strings a while)
-  grid.h16, grid.l8, grid.r8 = nil, nil, nil
   revision, pending.ground = revision + 1, true
   M.heldRevision = M.heldRevision + 1
 end
@@ -657,16 +655,69 @@ local function setHeld(held)
   M.heldRevision = M.heldRevision + 1
 end
 
--- a grid's samples as arrays (once a tile: ffi.copy of its strings, little-endian as written)
-local function gridArrays(g)
-  if not g.h16 then
-    local n2 = g.n * g.n
-    g.h16, g.l8, g.r8 = ffi.new('uint16_t[?]', n2), ffi.new('uint8_t[?]', n2), ffi.new('int8_t[?]', n2)
-    ffi.copy(g.h16, g.heights, n2 * 2)
-    ffi.copy(g.l8, g.layers, n2)
-    if type(g.relief8) == 'string' and #g.relief8 == n2 then ffi.copy(g.r8, g.relief8, n2) end
+-- (3.12) The block's samples are rows of strings, not FFI arrays: heights a list of N strings of
+-- 2N bytes (u16 little-endian, row 0 south), layers N strings of N bytes, as the .ter file holds
+-- them. The game's LuaJIT does not compile an index into an FFI array (42 ns an element, a table's
+-- 1-4 ns, string.byte 0.7 ns; earthng/probe/jit_ffi_forms.lua): the land block's gathering was
+-- 350 ms of Lua and its diff 170 ms more (earthng/probe/jit_probe.lua), a few ms a frame for 5-20 s
+-- after every new tile. A gathering works in plain tables and reads a tile's grid from its strings;
+-- a row that did not change is the same string (Lua keeps one copy of equal strings), so a diff
+-- skips it with one comparison.
+local byte, char, concat = string.byte, string.char, table.concat
+local unpackRow = unpack or table.unpack
+local tableNew
+do
+  local ok, f = pcall(require, 'table.new')
+  tableNew = ok and type(f) == 'function' and f or function() return {} end
+end
+M.tableNew = tableNew
+-- sample k's height (0 .. 65535) and layer in rows
+function M.hAt(rows, k)
+  local N = M.N
+  local y = floor(k / N)
+  local x = k - y * N
+  local lo, hi = byte(rows[y + 1], 2 * x + 1, 2 * x + 2)
+  return lo + hi * 256
+end
+function M.lAt(rows, k)
+  local N = M.N
+  local y = floor(k / N)
+  return byte(rows[y + 1], k - y * N + 1)
+end
+-- Pure: zs (heights in m, 1-based, BIG where none) and layers (1-based) as rows over base, range
+function M.rows(zs, layers, base, range, BIG, pause)
+  local N = M.N
+  local scale = 65535 / range
+  local heights, lrows = {}, {}
+  local hb, lb = tableNew(2 * N, 0), tableNew(N, 0)
+  for y = 0, N - 1 do
+    local row = y * N
+    for x = 1, N do
+      local z = zs[row + x]
+      local q = z < BIG and floor((z - base) * scale + .5) or 0
+      hb[2 * x - 1], hb[2 * x] = q % 256, floor(q / 256)
+      lb[x] = layers[row + x]
+    end
+    heights[y + 1], lrows[y + 1] = char(unpackRow(hb, 1, 2 * N)), char(unpackRow(lb, 1, N))
+    if pause and y % 32 == 31 then pause() end
   end
-  return g.h16, g.l8, g.r8
+  return heights, lrows
+end
+-- N * N slots of `fill` (1-based) in the scratch table `slot`: one gathering is under way at a time
+-- (a new one drops the old coroutine), and a fresh pair of tables was 16 MB of the collector's
+-- debt a gathering (t8-turf-rows: frames with the engine's LuaGC 30 -> 74)
+local scratch = {}
+local function filled(count, fill, pause, slot)
+  local t = scratch[slot]
+  if not t or (scratch[slot .. 'n'] or 0) < count then
+    t = tableNew(count, 0)
+    scratch[slot], scratch[slot .. 'n'] = t, count
+  end
+  for k = 1, count do
+    t[k] = fill
+    if pause and k % 131072 == 0 then pause() end
+  end
+  return t
 end
 
 -- Pure: the block at (x0, y0) from the grids that lie wholly in it. Returns what M.gather does,
@@ -684,19 +735,13 @@ function M.gatherGround(x0, y0, pause, keep)
   end
   if not any then return nil end
   local BIG = 1e30
-  local zs = ffi.new('float[?]', N * N)
-  local layers = ffi.new('uint8_t[?]', N * N)
-  if not pcall(ffi.fill, zs, N * N * 4, 0x7f) then
-    for k = 0, N * N - 1 do
-      zs[k] = BIG
-      if pause and k % 32768 == 32767 then pause() end
-    end
-  end
+  local zs, layers = filled(N * N, BIG, pause, 'z'), filled(N * N, 0, pause, 'l')
   local low, high, squares = BIG, -BIG, 0
   local fadeN = max(1, floor(M.FADE / SQ + .5))
   local skirts = {}
   for _, g in pairs(held) do
-    local H, L, R = gridArrays(g)
+    local H, L = g.heights, g.layers
+    local R = type(g.relief8) == 'string' and #g.relief8 == g.n * g.n and g.relief8 or nil
     local n, last = g.n, g.n - 1
     local ti, tj = floor(g.x0 / g.size + .5), floor(g.y0 / g.size + .5)
     local function open(di, dj) return not at[(ti + di + 32768) * 65536 + tj + dj + 32768] end
@@ -712,7 +757,7 @@ function M.gatherGround(x0, y0, pause, keep)
       if NN and last - iy < fadeN then fy = min(fy, (last - iy) / fadeN) end
       for ix = 0, last do
         local k = iy * n + ix
-        local code = L[k]
+        local code = byte(L, k + 1)
         if code ~= hole then
           local f = fy
           if W and ix < fadeN then f = min(f, ix / fadeN) end
@@ -724,9 +769,12 @@ function M.gatherGround(x0, y0, pause, keep)
             if NW then f = min(f, max(ix, last - iy) / fadeN) end
             if NE then f = min(f, max(last - ix, last - iy) / fadeN) end
           end
-          local z = g.base + H[k] * scale - M.SINK
-          if f < 1 then z = z - R[k] * unit * (1 - f) end
-          local b = row + ix
+          local z = g.base + (byte(H, 2 * k + 1) + byte(H, 2 * k + 2) * 256) * scale - M.SINK
+          if f < 1 and R then
+            local r = byte(R, k + 1)
+            z = z - (r < 128 and r or r - 256) * unit * (1 - f)
+          end
+          local b = row + ix + 1
           if z < zs[b] then zs[b] = z end
           if z < low then low = z end
           if z > high then high = z end
@@ -741,9 +789,9 @@ function M.gatherGround(x0, y0, pause, keep)
       local bx, by = ox + ex + dx, oy + ey + dy
       if bx < 0 or by < 0 or bx >= N or by >= N then return end
       local k = ey * n + ex
-      if L[k] == hole then return end
-      skirts[#skirts + 1] = by * N + bx
-      skirts[#skirts + 1] = g.base + H[k] * scale - M.SINK - M.SKIRT
+      if byte(L, k + 1) == hole then return end
+      skirts[#skirts + 1] = by * N + bx + 1
+      skirts[#skirts + 1] = g.base + (byte(H, 2 * k + 1) + byte(H, 2 * k + 2) * 256) * scale - M.SINK - M.SKIRT
     end
     for v = 0, last do
       if W then skirt(0, v, -1, 0) end
@@ -775,14 +823,8 @@ function M.gatherGround(x0, y0, pause, keep)
   if keep and low - keep.base >= 2 and high < keep.base + keep.range - 1 then
     base, range, kept = keep.base, keep.range, true
   end
-  local heights = ffi.new('uint16_t[?]', N * N)
-  local scale = 65535 / range
-  for k = 0, N * N - 1 do
-    local z = zs[k]
-    heights[k] = z < BIG and floor((z - base) * scale + .5) or 0
-    if pause and k % 32768 == 32767 then pause() end
-  end
-  return heights, layers, base, range, squares, kept, held
+  local heights, lrows = M.rows(zs, layers, base, range, BIG, pause)
+  return heights, lrows, base, range, squares, kept, held
 end
 
 -- Pure: the block's south-west corner for a car at (x, y): on the lawn's 8 m lattice, the car
@@ -801,23 +843,13 @@ function M.originFor(x, y)
   return floor((x - half) / 8 + .5) * 8, floor((y - half) / 8 + .5) * 8
 end
 
--- Pure: gather the patches into a block at (x0, y0). Returns heights (uint16[N * N], row 0
--- south), layers (uint8[N * N]), base (the block's z), maxHeight, and the squares of lawn; or
--- nil when no lawn lies in it. pause() is called between patches.
+-- Pure: gather the patches into a block at (x0, y0). Returns heights and layers (rows, M.rows; row
+-- 0 south), base (the block's z), maxHeight, and the squares of lawn; or nil when no lawn lies in
+-- it. pause() is called between patches.
 function M.gather(x0, y0, pause, keep)
   local N, SQ = M.N, M.SQUARE
-  local zs = ffi.new('float[?]', N * N)
-  local layers = ffi.new('uint8_t[?]', N * N)
   local BIG = 1e30
-  -- "no sample yet" in every float: bytes 0x7f are 3.4e38. One call: the loop was 43 ms of one
-  -- frame at 1024 samples a side (an FFI array's element is ~41 ns in the game; out/terrain
-  -- d3-ground: 16 'lua:queue' frames of 45-57 ms, one a gathering)
-  if not pcall(ffi.fill, zs, N * N * 4, 0x7f) then
-    for k = 0, N * N - 1 do
-      zs[k] = BIG
-      if pause and k % 32768 == 32767 then pause() end
-    end
-  end
+  local zs, layers = filled(N * N, BIG, pause, 'z'), filled(N * N, 0, pause, 'l')
   local low, high, squares, n = BIG, -BIG, 0, 0
   local x1, y1 = x0 + (N - 1) * SQ, y0 + (N - 1) * SQ
   for _, list in pairs(tiles) do
@@ -831,12 +863,12 @@ function M.gather(x0, y0, pause, keep)
           local slot = value % 16
           local z, gx, gy = samples[k + 1] - M.SINK, samples[k + 2], samples[k + 3]
           local cx, cy = cx0 + slot % 4, cy0 + floor(slot / 4)
-          layers[cy * N + cx] = M.layerOf((value - slot))
+          layers[cy * N + cx + 1] = M.layerOf((value - slot))
           -- the square's four corners on its own plane; a corner two squares share takes the lower
           for dy = 0, 1 do
             for dx = 0, 1 do
               local h = z + gx * (dx * 2 - 1) * SQ / 2 + gy * (dy * 2 - 1) * SQ / 2
-              local at = (cy + dy) * N + cx + dx
+              local at = (cy + dy) * N + cx + dx + 1
               if h < zs[at] then zs[at] = h end
               if h < low then low = h end
               if h > high then high = h end
@@ -860,14 +892,8 @@ function M.gather(x0, y0, pause, keep)
   if keep and low - keep.base >= 2 and high < keep.base + keep.range - 1 then
     base, range, kept = keep.base, keep.range, true
   end
-  local heights = ffi.new('uint16_t[?]', N * N)
-  local scale = 65535 / range
-  for k = 0, N * N - 1 do
-    local z = zs[k]
-    heights[k] = z < BIG and floor((z - base) * scale + .5) or 0
-    if pause and k % 32768 == 32767 then pause() end
-  end
-  return heights, layers, base, range, squares, kept
+  local heights, lrows = M.rows(zs, layers, base, range, BIG, pause)
+  return heights, lrows, base, range, squares, kept
 end
 
 -- Pure: the samples where a block gathered again in place differs from the one in the game, by
@@ -877,23 +903,29 @@ function M.diff(old, oldLayers, heights, layers, pause)
   local N, C = M.N, M.PATCH_CHUNK
   local per = floor((N + C - 1) / C)
   local byChunk, chunks, n = {}, {}, 0
-  for k = 0, N * N - 1 do
-    if old[k] ~= heights[k] or oldLayers[k] ~= layers[k] then
-      n = n + 1
-      if n > M.PATCH_MAX then return nil, n end
-      local x, y = k % N, floor(k / N)
-      local id = floor(y / C) * per + floor(x / C)
-      local c = byChunk[id]
-      if not c then
-        local cx, cy = floor(x / C) * C, floor(y / C) * C
-        c = {cx, cy, min(N - 1, cx + C), min(N - 1, cy + C), {}}
-        byChunk[id] = c
-        chunks[#chunks + 1] = c
+  for y = 0, N - 1 do
+    -- (a row that did not change is the same string)
+    local oh, nh, ol, nl = old[y + 1], heights[y + 1], oldLayers[y + 1], layers[y + 1]
+    if oh ~= nh or ol ~= nl then
+      for x = 0, N - 1 do
+        if byte(oh, 2 * x + 1) ~= byte(nh, 2 * x + 1) or byte(oh, 2 * x + 2) ~= byte(nh, 2 * x + 2)
+            or byte(ol, x + 1) ~= byte(nl, x + 1) then
+          n = n + 1
+          if n > M.PATCH_MAX then return nil, n end
+          local id = floor(y / C) * per + floor(x / C)
+          local c = byChunk[id]
+          if not c then
+            local cx, cy = floor(x / C) * C, floor(y / C) * C
+            c = {cx, cy, min(N - 1, cx + C), min(N - 1, cy + C), {}}
+            byChunk[id] = c
+            chunks[#chunks + 1] = c
+          end
+          local list = c[5]
+          list[#list + 1] = y * N + x
+        end
       end
-      local list = c[5]
-      list[#list + 1] = k
     end
-    if pause and k % 16384 == 16383 then pause() end
+    if pause and y % 64 == 63 then pause() end
   end
   return chunks, n
 end
@@ -905,10 +937,13 @@ end
 -- lawn is; only those over a change are grown again. Farther cells are not standing: the grass
 -- grows them from the block as it is when the car nears them. A sample at the bottom of both
 -- blocks (no lawn, no lawn's corner) is the same whatever the bases.
-function M.moveDiff(old, x0, y0, heights, layers, base, range, px, py, reach, pause)
+-- P (optional): the old block's in-place patch under way; the chunks it has done (P.done, their
+-- grass grown again) are its rows there, the rest the block's.
+function M.moveDiff(old, x0, y0, heights, layers, base, range, px, py, reach, pause, P)
   local N, SQ, C = M.N, M.SQUARE, M.PATCH_CHUNK
   local dx, dy = floor((x0 - old.x0) / SQ + .5), floor((y0 - old.y0) / SQ + .5)
   local oh, ol, ob = old.heights, old.layers, old.base
+  local done, per = P and not P.refresh and P.done, floor((N + C - 1) / C)
   local oscale, scale = old.range / 65535, range / 65535
   local last = floor((N - 1) / C)
   local function index(v, o) return max(0, min(last, floor((v - o) / SQ / C))) end
@@ -922,22 +957,27 @@ function M.moveDiff(old, x0, y0, heights, layers, base, range, px, py, reach, pa
       local changed = false
       for y = ay, by do
         local oy = y + dy
+        local hr, lr = heights[y + 1], layers[y + 1]
+        local ohr, olr = oh[oy + 1], ol[oy + 1]
+        local phr, plr, prow = done and P.heights[oy + 1], done and P.layers[oy + 1], floor(oy / C) * per
         for x = ax, bx do
-          local k, ox = y * N + x, x + dx
-          local h, l = heights[k], layers[k]
+          local ox = x + dx
+          local h, l = byte(hr, 2 * x + 1) + byte(hr, 2 * x + 2) * 256, byte(lr, x + 1)
           local why
           if ox < 0 or oy < 0 or ox >= N or oy >= N then
             changed = h ~= 0 or l ~= 0
             why = 'out'
           else
-            local o = oy * N + ox
-            if l ~= ol[o] then
+            local sh, sl = ohr, olr
+            if done and done[prow + floor(ox / C)] then sh, sl = phr, plr end
+            local o, oL = byte(sh, 2 * ox + 1) + byte(sh, 2 * ox + 2) * 256, byte(sl, ox + 1)
+            if l ~= oL then
               changed = true
-              why = 'layer' .. ol[o] .. '>' .. l
-            elseif h ~= 0 or oh[o] ~= 0 then
-              local d = (base + h * scale) - (ob + oh[o] * oscale)
+              why = 'layer' .. oL .. '>' .. l
+            elseif h ~= 0 or o ~= 0 then
+              local d = (base + h * scale) - (ob + o * oscale)
               changed = d > .02 or d < -.02
-              why = (h == 0 and 'gone') or (oh[o] == 0 and 'new') or string.format('dz%.2f', d)
+              why = (h == 0 and 'gone') or (o == 0 and 'new') or string.format('dz%.2f', d)
             end
           end
           if changed and M.diag then M.diag(x0 + x * SQ, y0 + y * SQ, px, py, why) end
@@ -953,11 +993,11 @@ function M.moveDiff(old, x0, y0, heights, layers, base, range, px, py, reach, pa
   return chunks, #chunks
 end
 
--- Pure: the bytes of the game's terrain file (version 9: size, heights, layers, material names)
+-- Pure: the bytes of the game's terrain file (version 9: size, heights, layers, material names);
+-- heights and layers as rows (M.rows)
 function M.terBytes(heights, layers)
   local N = M.N
-  local head = ffi.new('uint8_t[5]', 9, N % 256, floor(N / 256) % 256, 0, 0)
-  local parts = {ffi.string(head, 5), ffi.string(heights, N * N * 2), ffi.string(layers, N * N),
+  local parts = {string.char(9, N % 256, floor(N / 256) % 256, 0, 0), concat(heights), concat(layers),
     string.char(#M.LAYERS, 0, 0, 0)}
   for _, name in ipairs(M.LAYERS) do
     local known = M.layerName(name)
@@ -1271,7 +1311,9 @@ function M.warm()
   local timer = hptimer and hptimer()
   local N = M.N
   local path = M.DIR .. '/warm.ter'
-  write(path, M.terBytes(ffi.new('uint16_t[?]', N * N), ffi.new('uint8_t[?]', N * N)))
+  local hz, lz = {}, {}
+  for y = 1, N do hz[y], lz[y] = string.rep('\0', 2 * N), string.rep('\0', N) end
+  write(path, M.terBytes(hz, lz))
   local tb = TerrainBlock and TerrainBlock() or createObject('TerrainBlock')
   tb:setName(M.NAME)
   tb:setField('baseTexSize', 0, '256')
@@ -1362,19 +1404,23 @@ local function patchStep()
     while j <= #list do
       local k = list[j]
       local x, y = k % N, floor(k / N)
+      local hr, ohr = hs[y + 1], old[y + 1]
+      local hk, hOld = byte(hr, 2 * x + 1) + byte(hr, 2 * x + 2) * 256, byte(ohr, 2 * x + 1) + byte(ohr, 2 * x + 2) * 256
+      local lk, olk = byte(ls[y + 1], x + 1), byte(oldLayers[y + 1], x + 1)
       if NR then
-        if old[k] == 0 and hs[k] ~= 0 then NR.new = NR.new + 1
-        elseif hs[k] == 0 and old[k] ~= 0 then NR.gone = NR.gone + 1
-        elseif old[k] ~= hs[k] then NR.dz = max(NR.dz, math.abs(hs[k] - old[k]) * scale) end
-        if oldLayers[k] ~= ls[k] then NR.lay = NR.lay + 1 end
+        if hOld == 0 and hk ~= 0 then NR.new = NR.new + 1
+        elseif hk == 0 and hOld ~= 0 then NR.gone = NR.gone + 1
+        elseif hOld ~= hk then NR.dz = max(NR.dz, math.abs(hk - hOld) * scale) end
+        if olk ~= lk then NR.lay = NR.lay + 1 end
       end
-      if old[k] ~= hs[k] then
-        tb:setHeightGrid(x, y, hs[k] * scale)
-        old[k], calls = hs[k], calls + 1
+      -- (the block's rows are the patch's once it is all in)
+      if hOld ~= hk then
+        tb:setHeightGrid(x, y, hk * scale)
+        calls = calls + 1
       end
-      if oldLayers[k] ~= ls[k] then
-        setLayer(tb, x, y, ls[k])
-        oldLayers[k], calls, P.layersDirty = ls[k], calls + 1, true
+      if olk ~= lk then
+        setLayer(tb, x, y, lk)
+        calls, P.layersDirty = calls + 1, true
       end
       j = j + 1
       if calls >= callMax or (clock and j % 16 == 0 and clock:stop() >= msMax) then spent = true; break end
@@ -1396,6 +1442,13 @@ local function patchStep()
         end
       end
       calls, grown = calls + 2, grown + 1
+      -- (the block's rows stay as they were until the patch is all in: a move gathered meanwhile
+      -- takes the chunks done here from the patch's rows, M.moveDiff, as their grass grew on them)
+      if not P.refresh then
+        local C = M.PATCH_CHUNK
+        P.done = P.done or {}
+        P.done[floor(c[2] / C) * floor((N + C - 1) / C) + floor(c[1] / C)] = true
+      end
       P.i, P.j, P.layersDirty = P.i + 1, nil, nil
       if clock then
         -- (each regrow timed: the report's turf.gridMs is the longest, gridSum all of them)
@@ -1409,6 +1462,7 @@ local function patchStep()
   end
   if P.i > #P.chunks then
     patch = nil
+    if not P.refresh then block.heights, block.layers = P.heights, P.layers end
     -- (the land itself: the tiles whose samples are all in now, world.lua hides their lattice land)
     if P.held then setHeld(P.held) end
     -- (the physics has the block as it was until the collision is rebuilt: world.lua)
@@ -1660,7 +1714,8 @@ function M.step(p, now, tune)
     if heights and old and not r.chunks then
       -- (the car where it is now: the gathering took a second or so)
       local q = M.carP or p
-      r.refresh = M.moveDiff(old, x0, y0, heights, layers, base, range, q.x, q.y, M.GROW_REACH, pause)
+      r.refresh = M.moveDiff(old, x0, y0, heights, layers, base, range, q.x, q.y, M.GROW_REACH, pause,
+        block == old and patch or nil)
       table.sort(r.refresh, function(a, b)
         local ax, ay = x0 + (a[1] + a[3]) * M.SQUARE / 2 - q.x, y0 + (a[2] + a[4]) * M.SQUARE / 2 - q.y
         local bx, by = x0 + (b[1] + b[3]) * M.SQUARE / 2 - q.x, y0 + (b[2] + b[4]) * M.SQUARE / 2 - q.y
