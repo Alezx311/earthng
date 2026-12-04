@@ -1487,7 +1487,14 @@ end
 
 local function boundsTouch(a, b, margin)
   margin = margin or 0
-  return a[1] <= b[3] + margin and a[3] >= b[1] - margin and a[2] <= b[4] + margin and a[4] >= b[2] - margin
+  -- (4.12) one test, not four: x <= c is x - c <= 0 exactly, and the four branches were a side
+  -- trace each in every trace this is inlined in
+  return math.max(a[1] - (b[3] + margin), (b[1] - margin) - a[3], a[2] - (b[4] + margin), (b[2] - margin) - a[4]) <= 0
+end
+
+-- (x, y) in the box {x0, y0, x1, y1}, its edges included: one test, as boundsTouch
+local function inBox(b, x, y)
+  return math.max(b[1] - x, x - b[3], b[2] - y, y - b[4]) <= 0
 end
 
 local function ringBounds(rings)
@@ -2448,7 +2455,7 @@ function ROADS.span.open(roads, buildings, terrain)
   local function groundAt(x, y)
     for _, grid in ipairs(terrain or NONE) do
       local box = grid.rect
-      if box and x >= box[1] and x <= box[3] and y >= box[2] and y <= box[4] and grid.nx >= 2 and grid.ny >= 2 and grid.heights then
+      if box and inBox(box, x, y) and grid.nx >= 2 and grid.ny >= 2 and grid.heights then
         local gx = math.max(0, math.min(grid.nx - 1, (x - box[1]) / (box[3] - box[1]) * (grid.nx - 1)))
         local gy = math.max(0, math.min(grid.ny - 1, (y - box[2]) / (box[4] - box[2]) * (grid.ny - 1)))
         local ix, iy = math.min(grid.nx - 2, math.floor(gx)), math.min(grid.ny - 2, math.floor(gy))
@@ -2492,7 +2499,7 @@ function ROADS.span.open(roads, buildings, terrain)
         total = total + length / count
         for _, entry in ipairs(near) do
           local box = entry[1]
-          if x >= box[1] and x <= box[3] and y >= box[2] and y <= box[4] and inside(entry[2], x, y) then
+          if inBox(box, x, y) and inside(entry[2], x, y) then
             housed = housed + length / count
             break
           end
@@ -2529,14 +2536,14 @@ end
 function ROADS.wet(x, y)
   for _, water in ipairs(ROADS.waters) do
     local b = water.bounds
-    if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(water.rings, x, y) then return true end
+    if inBox(b, x, y) and inside(water.rings, x, y) then return true end
   end
   return false
 end
 function ROADS.waterAt(x, y)
   for _, water in ipairs(ROADS.waters) do
     local b = water.bounds
-    if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(water.rings, x, y) then return water end
+    if inBox(b, x, y) and inside(water.rings, x, y) then return water end
   end
 end
 -- The height of the water at a point of it, base there: the DEM's 30 m blur climbs a quay from
@@ -2668,7 +2675,7 @@ function WATER.planes(rect, demAt, pause)
     local function take(x, y)
       for _, water in ipairs(g) do
         local b = water.bounds
-        if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(water.rings, x, y) then
+        if inBox(b, x, y) and inside(water.rings, x, y) then
           local base = demAt(x, y)
           if base then zN = zN + 1; zs[zN] = ROADS.level(x, y, base, demAt) end
           return
@@ -8840,7 +8847,7 @@ function AERO.near(bins, x, y, near)
   if not list then return near end
   for _, e in ipairs(list) do
     local b = e.box
-    if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] then
+    if inBox(b, x, y) then
       if inside(e.rings, x, y) then return 0 end
       for _, ring in ipairs(e.rings) do
         for k = 1, #ring do
@@ -12497,7 +12504,7 @@ function VEG.streetProps(strips, lines, buildings, segmentBins, rect, spacing, l
     local best
     for _, e in ipairs(grounds[math.floor(x / 50) * 65536 + math.floor(y / 50)] or NONE) do
       local b = e.bounds
-      if (not best or RANK[e.kind] < RANK[best]) and x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4]
+      if (not best or RANK[e.kind] < RANK[best]) and inBox(b, x, y)
           and inside(e.rings, x, y) then best = e.kind end
     end
     return best
@@ -13204,12 +13211,12 @@ end
 function ROADS.onAsphaltIn(bins, x, y)
   for _, entry in ipairs(bins[(floor(x / ABIN) + 32768) * 65536 + floor(y / ABIN) + 32768] or NONE) do
     local b = entry.bounds
-    if not entry.deck and x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] then
+    if not entry.deck and inBox(b, x, y) then
       local poly, inside = entry.poly, true
       for k = 1, #poly do
         local p, q = poly[k], poly[k % #poly + 1]
         local cross = (q[1] - p[1]) * (y - p[2]) - (q[2] - p[2]) * (x - p[1])
-        if (entry.ccw and cross < 0) or (not entry.ccw and cross > 0) then inside = false; break end
+        if cross * (entry.ccw and -1 or 1) > 0 then inside = false; break end
       end
       if inside then return true end
     end
@@ -13410,7 +13417,9 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
     local A = R.asphalt
     for index, entry in ipairs(pieces) do
       if not entry.deck then
-        local b, poly, ccw = entry.bounds, entry.poly, entry.ccw
+        local b, poly = entry.bounds, entry.poly
+        -- (outside: a cross product of the winding's opposite sign; one test, not two branches)
+        local out = entry.ccw and -1 or 1
         local c0, c1 = math.max(0, floor((b[1] - x0) / step) + M - 1), math.min(w - 1, math.ceil((b[3] - x0) / step) + M + 1)
         local r0, r1 = math.max(0, floor((b[2] - y0) / step) + M - 1), math.min(w - 1, math.ceil((b[4] - y0) / step) + M + 1)
         for r = r0, r1 do
@@ -13423,7 +13432,7 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
                 for k = 1, #poly do
                   local p, q = poly[k], poly[k % #poly + 1]
                   local cross = (q[1] - p[1]) * (y - p[2]) - (q[2] - p[2]) * (x - p[1])
-                  if (ccw and cross < 0) or (not ccw and cross > 0) then inside = false; break end
+                  if cross * out > 0 then inside = false; break end
                 end
                 if inside then A[r * w + c] = 0 end
               end
@@ -13434,33 +13443,34 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
       if pause and index % 64 == 0 then pause() end
     end
   end
-  -- m to the nearest asphalt sample: a chamfer transform (steps 1 and 1.4 samples), two passes
-  local A, d1, d2 = R.asphalt, step, step * 1.4142
-  for r = 0, w - 1 do
-    for c = 0, w - 1 do
-      local k = r * w + c
-      local v = A[k]
-      if c > 0 and A[k - 1] + d1 < v then v = A[k - 1] + d1 end
-      if r > 0 then
-        if A[k - w] + d1 < v then v = A[k - w] + d1 end
-        if c > 0 and A[k - w - 1] + d2 < v then v = A[k - w - 1] + d2 end
-        if c < w - 1 and A[k - w + 1] + d2 < v then v = A[k - w + 1] + d2 end
-      end
-      A[k] = v
+  -- m to the nearest asphalt sample: a chamfer transform (steps 1 and 1.4 samples), two passes.
+  -- (4.12) math.min, and the edge columns apart: a branch per neighbour was a side trace for each
+  -- way the data fell, a few hundred of the worker's 2000 a pass.
+  local A, d1, d2, min = R.asphalt, step, step * 1.4142, math.min
+  for c = 1, w - 1 do A[c] = min(A[c], A[c - 1] + d1) end
+  for r = 1, w - 1 do
+    local k = r * w
+    A[k] = min(A[k], A[k - w] + d1, A[k - w + 1] + d2)
+    for c = 1, w - 2 do
+      k = r * w + c
+      A[k] = min(A[k], A[k - 1] + d1, A[k - w] + d1, A[k - w - 1] + d2, A[k - w + 1] + d2)
     end
+    k = r * w + w - 1
+    A[k] = min(A[k], A[k - 1] + d1, A[k - w] + d1, A[k - w - 1] + d2)
   end
-  for r = w - 1, 0, -1 do
-    for c = w - 1, 0, -1 do
-      local k = r * w + c
-      local v = A[k]
-      if c < w - 1 and A[k + 1] + d1 < v then v = A[k + 1] + d1 end
-      if r < w - 1 then
-        if A[k + w] + d1 < v then v = A[k + w] + d1 end
-        if c < w - 1 and A[k + w + 1] + d2 < v then v = A[k + w + 1] + d2 end
-        if c > 0 and A[k + w - 1] + d2 < v then v = A[k + w - 1] + d2 end
-      end
-      A[k] = v
+  for c = w - 2, 0, -1 do
+    local k = (w - 1) * w + c
+    A[k] = min(A[k], A[k + 1] + d1)
+  end
+  for r = w - 2, 0, -1 do
+    local k = r * w + w - 1
+    A[k] = min(A[k], A[k + w] + d1, A[k + w - 1] + d2)
+    for c = w - 2, 1, -1 do
+      k = r * w + c
+      A[k] = min(A[k], A[k + 1] + d1, A[k + w] + d1, A[k + w + 1] + d2, A[k + w - 1] + d2)
     end
+    k = r * w
+    A[k] = min(A[k], A[k + 1] + d1, A[k + w] + d1, A[k + w + 1] + d2)
   end
   if pause then pause() end
   -- m past the edge of each road or path at grade, and of each track: each segment stamped on the
@@ -13477,17 +13487,17 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
       if bx1 >= xa and bx0 <= xb and by1 >= ya and by0 <= yb then
         local c0, c1 = math.max(0, math.ceil((bx0 - xa) / step)), math.min(w - 1, floor((bx1 - xa) / step))
         local r0, r1 = math.max(0, math.ceil((by0 - ya) / step)), math.min(w - 1, floor((by1 - ya) / step))
+        local road, tracks = R.road, track and R.track
         for r = r0, r1 do
           local y = ya + r * step
           for c = c0, c1 do
             local x = xa + c * step
-            local t = ((x - a[1]) * s.dx + (y - a[2]) * s.dy) / s.len2
-            t = t < 0 and 0 or (t > 1 and 1 or t)
+            local t = math.max(0, math.min(1, ((x - a[1]) * s.dx + (y - a[2]) * s.dy) / s.len2))
             local px, py = x - a[1] - t * s.dx, y - a[2] - t * s.dy
             local d = math.sqrt(px * px + py * py) - hw
             local k = r * w + c
-            if d < R.road[k] then R.road[k] = d end
-            if track and d < R.track[k] then R.track[k] = d end
+            road[k] = math.min(road[k], d)
+            if tracks then tracks[k] = math.min(tracks[k], d) end
           end
         end
       end
@@ -13594,10 +13604,8 @@ function VEG.groundGrid(o, rect, pause)
       local k = iy * n + ix
       here, hx, hy = k, x, y
       local z, code, rel = VEG.groundGridSample(o, R, x, y, at)
-      local r = floor(rel / GR.relief + .5)
-      zs[k], codes[k], rels[k] = z, code, r < -127 and -127 or (r > 127 and 127 or r)
-      if z < low then low = z end
-      if z > high then high = z end
+      zs[k], codes[k], rels[k] = z, code, math.max(-127, math.min(127, floor(rel / GR.relief + .5)))
+      low, high = math.min(low, z), math.max(high, z)
       if pause and ix % 64 == 63 then pause() end
     end
     if pause then pause() end
@@ -13711,7 +13719,7 @@ function VEG.parkWoods(areas, pause)
             own = own + 1
             for _, p in ipairs(parks) do
               local b = p[2]
-              if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(p[1], x, y) then
+              if inBox(b, x, y) and inside(p[1], x, y) then
                 park = park + 1
                 break
               end
@@ -14712,7 +14720,7 @@ function BLD.pinIndoors(cache, buildings, x, y)
   end
   for _, home in ipairs(cache.homes) do
     local b = home.bounds
-    if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(home.rings, x, y) then return true end
+    if inBox(b, x, y) and inside(home.rings, x, y) then return true end
   end
   return false
 end
@@ -15227,7 +15235,7 @@ function BLD.pinSites(ctx)
   local function inPark(x, y)
     for _, park in ipairs(parks) do
       local b = park.bounds
-      if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(park.rings, x, y) then return true end
+      if inBox(b, x, y) and inside(park.rings, x, y) then return true end
     end
     return false
   end
@@ -15676,7 +15684,7 @@ function YARD.build(ctx)
   local function inPlace(x, y)
     for _, e in ipairs(places[yardBin(x, y)] or NONE) do
       local b = e.bounds
-      if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(e.rings, x, y) then return true end
+      if inBox(b, x, y) and inside(e.rings, x, y) then return true end
     end
     return false
   end
@@ -16658,7 +16666,7 @@ end
 function SCATTER.deckAt(decks, x, y)
   for _, d in ipairs(decks) do
     local b = d.box
-    if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] then
+    if inBox(b, x, y) then
       if d.rings then
         if inside(d.rings, x, y) then return d.z end
       else
@@ -20345,10 +20353,10 @@ local function build(cells, i, j, options)
     for k = 1, #c do
       local a, b = c[k], c[k % #c + 1]
       local ax, ay, bx, by = a[1], a[2], b[1], b[2]
-      local all = true
+      local all, sign = true, ccw and 1 or -1
       for n = 1, #poly do
         local sd = side(ax, ay, bx, by, poly[n])
-        if (ccw and sd > -1e-9) or (not ccw and sd < 1e-9) then all = false; break end
+        if sd * sign > -1e-9 then all = false; break end
       end
       if all then return true end
     end
@@ -20410,14 +20418,14 @@ local function build(cells, i, j, options)
   lists.onAsphalt = function(x, y)
     for _, entry in ipairs(asphaltBins[(floor(x / ABIN) + 32768) * 65536 + floor(y / ABIN) + 32768] or NONE) do
       local c, box = entry.poly, entry.bounds
-      if not entry.deck and x >= box[1] and x <= box[3] and y >= box[2] and y <= box[4] then
+      if not entry.deck and math.max(box[1] - x, x - box[3], box[2] - y, y - box[4]) <= 0 then
         local a = c[1]
         for k = 2, #c - 1 do
           local b, d = c[k], c[k + 1]
           local s1 = (b[1] - a[1]) * (y - a[2]) - (b[2] - a[2]) * (x - a[1])
           local s2 = (d[1] - b[1]) * (y - b[2]) - (d[2] - b[2]) * (x - b[1])
           local s3 = (a[1] - d[1]) * (y - d[2]) - (a[2] - d[2]) * (x - d[1])
-          if (s1 >= 0 and s2 >= 0 and s3 >= 0) or (s1 <= 0 and s2 <= 0 and s3 <= 0) then return true end
+          if math.min(s1, s2, s3) >= 0 or math.max(s1, s2, s3) <= 0 then return true end
         end
       end
     end
@@ -20429,7 +20437,7 @@ local function build(cells, i, j, options)
     local top
     for _, entry in ipairs(asphaltBins[(floor(x / ABIN) + 32768) * 65536 + floor(y / ABIN) + 32768] or NONE) do
       local c, box = entry.poly, entry.bounds
-      if not entry.deck and x >= box[1] and x <= box[3] and y >= box[2] and y <= box[4] then
+      if not entry.deck and math.max(box[1] - x, x - box[3], box[2] - y, y - box[4]) <= 0 then
         local a = c[1]
         for k = 2, #c - 1 do
           local b, d = c[k], c[k + 1]
@@ -20437,7 +20445,7 @@ local function build(cells, i, j, options)
           if math.abs(den) > 1e-9 then
             local u = ((b[2] - d[2]) * (x - d[1]) + (d[1] - b[1]) * (y - d[2])) / den
             local v = ((d[2] - a[2]) * (x - d[1]) + (a[1] - d[1]) * (y - d[2])) / den
-            if u >= -1e-6 and v >= -1e-6 and u + v <= 1 + 1e-6 then
+            if math.min(u, v) >= -1e-6 and u + v <= 1 + 1e-6 then
               local z = u * (a[3] or 0) + v * (b[3] or 0) + (1 - u - v) * (d[3] or 0)
               if (not zNear or math.abs(z - zNear) < 1.5) and (not top or z > top) then top = z end
             end
@@ -22331,7 +22339,7 @@ local function build(cells, i, j, options)
     local function buildingAt(x, y)
       for _, building in ipairs(occupied) do
         local b = building.bounds
-        if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(building.rings, x, y) then return true end
+        if math.max(b[1] - x, x - b[3], b[2] - y, y - b[4]) <= 0 and inside(building.rings, x, y) then return true end
       end
       return false
     end
