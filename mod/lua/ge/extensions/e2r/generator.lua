@@ -1733,6 +1733,13 @@ local QUIET_KEY = setmetatable({}, {__index = function(t, material)
   t[material] = key
   return key
 end})
+-- (4.12) a surface's material name, made once: 'e2rf_' .. kind was a new string (hashed and looked
+-- up in the string table) for every triangle drawn
+local MATERIAL_OF = setmetatable({}, {__index = function(t, kind)
+  local material = 'e2rf_' .. kind
+  t[kind] = material
+  return material
+end})
 -- a roof's piece that joins the shell's proxy (collector hooks.cap): facing up at least this much
 -- (a pitch of 70 degrees) and at least this large (twice its area, m2)
 local CAP = {nz = .34, len = 1}
@@ -1788,7 +1795,9 @@ local function collector(rect, key, layer, pause, mixed)
   local function vertexIndex(mesh, p)
     local x, y, z = p[1] - origin[1], p[2] - origin[2], p[3] or 0
     local xq, yq = floor(x * 1000 + .5), floor(y * 1000 + .5)
-    if xq < -WELD or xq >= WELD or yq < -WELD or yq >= WELD then
+    -- (4.12) one test for the four (whole numbers: q >= WELD is q - WELD + 1 > 0): an exit less
+    -- in every trace that welds, and the side traces at those exits failed to assemble (abort 34)
+    if math.max(-WELD - xq, xq - WELD + 1, -WELD - yq, yq - WELD + 1) > 0 then
       local verts = mesh.verts
       verts[#verts + 1] = POINT(x, y, z)
       return #verts - 1
@@ -1831,7 +1840,7 @@ local function collector(rect, key, layer, pause, mixed)
   local function uvIndex(mesh, u, v)
     local uq, vq = floor(u * 1024 + .5), floor(v * 1024 + .5)
     local uvs = mesh.uvs
-    if mesh.uvExact or uq < -UVQ or uq >= UVQ or vq < -UVQ or vq >= UVQ then
+    if mesh.uvExact or math.max(-UVQ - uq, uq - UVQ + 1, -UVQ - vq, vq - UVQ + 1) > 0 then
       uvs[#uvs + 1] = MESHUV(u, v)
       return #uvs - 1
     end
@@ -1928,7 +1937,7 @@ local function collector(rect, key, layer, pause, mixed)
       kind = hooks.swap(kind)
       if kind == false then return end
     end
-    local material = 'e2rf_' .. kind
+    local material = MATERIAL_OF[kind]
     -- hooks.cell buckets an invisible collision proxy into its own object ({ix, iy, size})
     local gkey = material
     local quiet = false
@@ -2007,7 +2016,7 @@ local function collector(rect, key, layer, pause, mixed)
       kind = hooks.swap(kind)
       if kind == false then return end
     end
-    local material = 'e2rf_' .. kind
+    local material = MATERIAL_OF[kind]
     if mixed and total >= mixed then flush() end
     local quiet = hooks.drawn or (hooks.quiet and not mixed) or false
     local gkey = quiet and QUIET_KEY[material] or material
