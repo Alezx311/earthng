@@ -31,6 +31,10 @@ local clock = os.clock   -- a vehicle VM has no hptimer; os.clock is the wall cl
 -- 32 MB (n14-jit) it never did and the JIT compiler's share fell 6.2 -> 1.9 %, but the collector's rose
 -- 4.9 -> 18.9 % (the live traces' IR and snapshots are in this VM's heap, and every cycle walks them)
 -- and fewer tiles were done (350 -> 229): the flush is what bounds them. Fewer aborted traces instead.
+-- hotloop=112 (a loop twice as hot before it is traced): ~8 % fewer traces offline, the same time;
+-- in game (nyc20 at 69 m/s, 3 runs each, out/night n36-n42) 316 against 322 ms a job, within the
+-- runs' spread (307-340), so it is not set. hotexit above 255 stops side traces altogether (a
+-- snapshot's exit count is 8 bits): a city tile took 2.2 times as long.
 M.JIT = nil
 local function jitRoom(list)
   if jit and jit.opt and type(list) == 'table' and #list > 0 then pcall(jit.opt.start, unpack(list)) end
