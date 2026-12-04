@@ -17675,7 +17675,26 @@ local function liftDecks(roads, pause, realStyle)
           local steps = math.max(1, math.ceil(len / 2))
           local across = math.max(1, math.ceil(half))
           local maxLack = 0
-          for s = 0, steps do
+          -- (4.12) Whether another road lies in any bin this piece's samples fall in (a metre
+          -- round them): most pieces of a deck have only their own road under them, and their
+          -- samples, 2 m along by 1 m across, each walked its bin's list for nothing. The samples
+          -- of a piece that has one are taken as before.
+          local other = false
+          for ix = math.floor((math.min(a[1], b[1]) - half - 1) / DECK_CLEAR.bin),
+              math.floor((math.max(a[1], b[1]) + half + 1) / DECK_CLEAR.bin) do
+            local col = bins[ix]
+            if col then
+              for iy = math.floor((math.min(a[2], b[2]) - half - 1) / DECK_CLEAR.bin),
+                  math.floor((math.max(a[2], b[2]) + half + 1) / DECK_CLEAR.bin) do
+                for _, seg in ipairs(col[iy] or NONE) do
+                  if seg.owner ~= m and not shares(m, seg.owner) then other = true break end
+                end
+                if other then break end
+              end
+            end
+            if other then break end
+          end
+          for s = 0, other and steps or -1 do
             local t = s / steps
             local x = a[1] + dx * t
             local y = a[2] + dy * t
