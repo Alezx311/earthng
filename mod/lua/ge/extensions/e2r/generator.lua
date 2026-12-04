@@ -1328,7 +1328,7 @@ local function clip(poly, rect)
   for k = 1, #poly do
     local p = poly[k]
     local x, y = p[1], p[2]
-    if x < x0 or x > x1 or y < y0 or y > y1 then inside = false; break end
+    if math.max(x0 - x, x - x1, y0 - y, y - y1) > 0 then inside = false; break end
   end
   if inside then return poly end
   local output = poly
@@ -1962,8 +1962,17 @@ local function collector(rect, key, layer, pause, mixed)
   end
   local function polygon(kind, polygon, up)
     local clipped = clip(polygon, rect)
-    local first = clipped[1]
-    for k = 2, #clipped - 1 do triangle(kind, first, clipped[k], clipped[k + 1], up) end
+    local first, n = clipped[1], #clipped
+    -- (4.12) a quad (every wall piece) and a triangle as calls, not the loop: a loop of one or
+    -- two steps a call never has a trace of its own and ends up in the JIT's blacklist
+    if n == 4 then
+      triangle(kind, first, clipped[2], clipped[3], up)
+      triangle(kind, first, clipped[3], clipped[4], up)
+    elseif n == 3 then
+      triangle(kind, first, clipped[2], clipped[3], up)
+    else
+      for k = 2, n - 1 do triangle(kind, first, clipped[k], clipped[k + 1], up) end
+    end
   end
   -- A flat quad that lies inside the tile, its corners in order and each with its own u, v: no
   -- clipping, one normal, four corners for its two triangles. A kit facade (kit.lua) is tens of
@@ -7859,7 +7868,7 @@ local function wallMaterial(building, look, height, footprint)
   return 'wall_' .. family[math.floor(h / 7) % #family + 1]
 end
 
-local function facadeScale(kind)
+local function facadeScaleOf(kind)
   if kind:find('_end$', 1) then return 6 end
   if kind:find('_d_', 1, true) then return 12 end       -- drawn facades (fast_facade.REPEAT_M)
   if kind:find('door_', 1, true) == 1 or kind:find('clad_', 1, true) == 1 or kind == 'plinth' then return 3 end
@@ -7869,6 +7878,15 @@ local function facadeScale(kind)
   if kind:find('wall_pnl_', 1, true) == 1 then return 12 end
   if kind == 'wall_block' then return 3 end
   return 6
+end
+-- (4.12) by kind, worked out once: the pattern find above is a C call the game VM's JIT does not
+-- compile (no stitching), and every trace through a wall piece stopped at it. BLD.wallScale is
+-- complete once the module has loaded (the houses' library joins it at load).
+local FACADE_SCALE = {}
+local function facadeScale(kind)
+  local scale = FACADE_SCALE[kind]
+  if not scale then scale = facadeScaleOf(kind); FACADE_SCALE[kind] = scale end
+  return scale
 end
 
 local function footprintFrame(ring)
