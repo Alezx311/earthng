@@ -1700,11 +1700,13 @@ local PIECE_TRIS, MIXED_TRIS, MIXED_MATS = 2500, 4000, 4
 -- A mixed piece may have 4000 * 3 unique corners: 8192 aliases a normal with the next UV.
 -- All three indices remain below 16384 and the packed key remains exact in a Lua double.
 local CORNER_BASE = 16384
--- (4.12, kept as it is) A corner's key is a small integer for {0, 0, u}, the table takes it into its
--- array part, and LuaJIT then records no lookup of a big key (trace abort 'NYI: mixed sparse/dense
--- table', worker profile out/night/n13-prof). Keys kept clear of the array part (+ 2^43) let the
--- traces run on into vertexIndex and uvIndex, where they failed in the assembler instead (abort 34,
--- 20 800 a drive) and the 'areas' stage took 21 -> 28 s (n19-aborts): the abort here is the cheaper.
+-- A corner's key is kept clear of the table's array part (+ CORNER_OFF, the keys stay under 2^44,
+-- exact). Small keys ({0, 0, u}) made one, and LuaJIT then records no lookup of a big key (trace
+-- abort 20, 'NYI: mixed sparse/dense table', out/night/n13-prof): every trace through cornerFace
+-- aborted, and corner() was blacklisted, so every trace that drew a triangle aborted (reason 5).
+-- (Tried on 3.12 and dropped: the traces then failed in the assembler in vertexIndex and uvIndex,
+-- abort 34, 'areas' 21 -> 28 s in n19-aborts. That was triangle()'s live numbers, see there.)
+local CORNER_OFF = 2 ^ 43
 -- the bucket of a material's quiet pieces (collector hooks.quiet): one string a material, not one a triangle
 local QUIET_KEY = setmetatable({}, {__index = function(t, material)
   local key = material .. '\0q'
@@ -1830,7 +1832,7 @@ local function collector(rect, key, layer, pause, mixed)
     if axis == 'x' then pu, pv = p[2], p[3] or 0
     elseif axis == 'y' then pu, pv = p[1], p[3] or 0 end
     local u = uvIndex(mesh, p[4] or pu / scale, p[5] or pv / scale)
-    local key = (v * CORNER_BASE + n) * CORNER_BASE + u
+    local key = (v * CORNER_BASE + n) * CORNER_BASE + u + CORNER_OFF
     local face = mesh.fmap[key]
     if not face then face = CORNER(v, n, u); mesh.fmap[key] = face end
     return face
@@ -1875,16 +1877,26 @@ local function collector(rect, key, layer, pause, mixed)
         return
       end
     end
-    local a3, b3, c3 = a[3] or 0, b[3] or 0, c[3] or 0
-    local ux, uy, uz = b[1] - a[1], b[2] - a[2], b3 - a3
-    local vx, vy, vz = c[1] - a[1], c[2] - a[2], c3 - a3
-    local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-    local len = math.sqrt(nx * nx + ny * ny + nz * nz)
+    -- (4.12) Only what the corners need outlives this block. The slots of a lower frame are all
+    -- live at an exit of the trace inlined above it (LuaJIT trims only the top frame's), and the
+    -- normal's thirteen numbers here made 24-26 live numbers at the exit of a welding map's miss
+    -- in vertexIndex and uvIndex: more than the 16 XMM registers, so the side trace for the miss
+    -- never compiled (abort 34, NYICOAL) and the rest of the triangle ran in the interpreter.
+    local mesh, n, scale, axis, plain
+    do
+    local nx, ny, nz, len
+    do
+      local a3, b3, c3 = a[3] or 0, b[3] or 0, c[3] or 0
+      local ux, uy, uz = b[1] - a[1], b[2] - a[2], b3 - a3
+      local vx, vy, vz = c[1] - a[1], c[2] - a[2], c3 - a3
+      nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    end
+    len = math.sqrt(nx * nx + ny * ny + nz * nz)
     if len < EPS then return end
     if up and nz < 0 then b, c, nx, ny, nz = c, b, -nx, -ny, -nz end
     nx, ny, nz = nx / len, ny / len, nz / len
     if up == 'flat' then nx, ny, nz = 0, 0, 1 end
-    local plain = false
+    plain = false
     if hooks.steep and math.abs(nz) < hooks.nz then
       local swap = hooks.steep(kind, a, b, c)
       if swap == false then return end
@@ -1911,7 +1923,7 @@ local function collector(rect, key, layer, pause, mixed)
       end
     end
     if mixed and total >= mixed then flush() end
-    local mesh = groups[gkey]
+    mesh = groups[gkey]
     if not mixed and mesh and mesh.tris >= PIECE_TRIS then flushMaterial(gkey); mesh = nil end
     if not mesh then
       mesh = {verts = {}, normals = {}, uvs = {}, faces = {}, material = material,
@@ -1922,19 +1934,19 @@ local function collector(rect, key, layer, pause, mixed)
         cell = hooks.cell and {hooks.cell[1], hooks.cell[2], hooks.cell[3]} or nil}
       groups[gkey], used[material] = mesh, true
     end
-    local scale = plain and hooks.scale or scales[kind]
+    scale = plain and hooks.scale or scales[kind]
     if not scale then
       scale = COVER_SCALE[kind] or 6
       if kind == 'sidewalk' or kind:find('wall_', 1, true) == 1 then scale = 3 end
       scales[kind] = scale
     end
-    local n = normalIndex(mesh, nx, ny, nz)
-    -- BeamNG ProceduralMesh expects clockwise face indices and zero-based indices.
-    local axis
+    n = normalIndex(mesh, nx, ny, nz)
     if plain or kind == 'bare_rock' or kind == 'scree' then
       local ax, ay, az = math.abs(nx), math.abs(ny), math.abs(nz)
       if ax > az and ax >= ay then axis = 'x' elseif ay > az then axis = 'y' end
     end
+    end
+    -- BeamNG ProceduralMesh expects clockwise face indices and zero-based indices.
     corner(mesh, a, cornerNormal(mesh, a, plain, n), scale, axis)
     corner(mesh, c, cornerNormal(mesh, c, plain, n), scale, axis)
     corner(mesh, b, cornerNormal(mesh, b, plain, n), scale, axis)
@@ -20575,6 +20587,9 @@ local function build(cells, i, j, options)
           -- corner by corner; between samples 2 m apart open land's humps came 5 cm through a
           -- country road on 3 % of its length)
           local samples = math.max(1, math.ceil(length / (tune.seat ~= 0 and 1 or 2)))
+          -- (the offsets once a segment: a list of seven or more a sample, every metre of every
+          -- street, was a city tile's garbage)
+          local offsets = ROADS.pressOffsets(hw, left, right, tune.densePress)
           for s = 0, samples do
             local t = s / samples
             local x, y = a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t
@@ -20584,7 +20599,7 @@ local function build(cells, i, j, options)
             if strip.shape and strip.shape.most then z = z - strip.shape.most end
             -- the leaning surface's height an offset from its centre line (ROADS.FALL)
             local lean = slope and (slope[k] + (slope[k + 1] - slope[k]) * t) * (span[k] + (span[k + 1] - span[k]) * t) or 0
-            for _, offset in ipairs(ROADS.pressOffsets(hw, left, right, tune.densePress)) do
+            for _, offset in ipairs(offsets) do
               press(x + nx * offset, y + ny * offset, z + lean * offset)
             end
             pressed = pressed + 1
