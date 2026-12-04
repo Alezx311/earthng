@@ -1205,6 +1205,14 @@ local function latticeKey(ns, gx, gy, code)
   return (((gx + 524288) * 1048576 + (gy + 524288)) * 512 + code) * 4 + ns
 end
 local function keyHash(seed, key) return ihash(seed, key % HMOD, math.floor(key / HMOD)) end
+-- (4.12) a list sized for its values up front (table.new where there is one): a list filled one
+-- value at a time from {} grows its array 1, 2, 4, 8, 16, each time a new array and the old one
+-- garbage, and the clipped points and cleaned rings were among a city tile's biggest garbage
+local newList = (function()
+  local ok, f = pcall(require, 'table.new')
+  if ok and type(f) == 'function' then return function(n) return f(n, 0) end end
+  return function() return {} end
+end)()
 
 local function lerp(a, b, t)
   local n = math.max(#a, #b)
@@ -1213,19 +1221,20 @@ local function lerp(a, b, t)
   if type(a[6]) == 'number' or type(b[6]) == 'number' or type(a[9]) == 'number' or type(b[9]) == 'number' then
     n = math.max(n, 9)
   end
-  local out = {}
+  local out = newList(n)
   for k = 1, n do out[k] = (a[k] or 0) + ((b[k] or 0) - (a[k] or 0)) * t end
   return out
 end
 
 local function cleanRing(ring)
-  local out = {}
-  for _, p in ipairs(ring or {}) do
-    local q = out[#out]
-    if not q or math.abs(q[1] - p[1]) + math.abs(q[2] - p[2]) > EPS then out[#out + 1] = p end
+  ring = ring or NONE
+  local out, m = newList(#ring), 0
+  for _, p in ipairs(ring) do
+    local q = out[m]
+    if not q or math.abs(q[1] - p[1]) + math.abs(q[2] - p[2]) > EPS then m = m + 1; out[m] = p end
   end
-  if #out > 1 and math.abs(out[1][1] - out[#out][1]) + math.abs(out[1][2] - out[#out][2]) < EPS then
-    out[#out] = nil
+  if m > 1 and math.abs(out[1][1] - out[m][1]) + math.abs(out[1][2] - out[m][2]) < EPS then
+    out[m] = nil
   end
   return out
 end
@@ -1346,7 +1355,7 @@ local function clip(poly, rect)
     local axis = (side == 1 or side == 3) and 1 or 2
     local boundary, greater = rect[side], side < 3
     local input = output
-    output = {}
+    output = newList(#input + 2)
     if #input == 0 then break end
     local a = input[#input]
     local inA = greater and a[axis] >= boundary - EPS or not greater and a[axis] <= boundary + EPS
