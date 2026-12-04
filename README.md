@@ -17,7 +17,7 @@ route you to a marker.
 
 ## Install and play
 
-1. Download and open **EarthNG.exe** from the [player release](https://github.com/Alezx311/earthng/releases/tag/v1.1.0).
+1. Download and open **EarthNG.exe** from the [player release](https://github.com/Alezx311/earthng/releases/tag/v1.1.8).
 2. Search for a city such as Miami and press Enter, draw a rectangle, or choose a route.
    Press **Create the map**. The builder installs the planet, then the proving ground and
    the flora pack (both ticked under the mod's row; untick what you don't want), then the
@@ -78,14 +78,14 @@ terrain detail and performance vary between places.
 
 The mod runs in BeamNG.drive's native Linux client and in the Windows build under Steam
 Proton. The map builder for Linux is
-**[EarthNG-linux-x86_64.tar.gz](https://github.com/Alezx311/earthng/releases/download/v1.1.0/EarthNG-linux-x86_64.tar.gz)**:
+**[EarthNG-linux-x86_64.tar.gz](https://github.com/Alezx311/earthng/releases/download/v1.1.8/EarthNG-linux-x86_64.tar.gz)**:
 unpack it and run `./EarthNG`. It opens the same Map Builder in your browser, finds the game's
 user folder (`~/.local/share/BeamNG/BeamNG.drive/current` or the Proton prefix) and needs nothing
 installed: Python, the build tools and the planet are inside. See [EarthNG on Linux](docs/LINUX.md).
 
 ## Build your own map (Windows)
 
-Download **[EarthNG.exe](https://github.com/Alezx311/earthng/releases/download/v1.1.0/EarthNG.exe)**
+Download **[EarthNG.exe](https://github.com/Alezx311/earthng/releases/download/v1.1.8/EarthNG.exe)**
 and run it. It needs nothing else: Python and the build tools are inside, unpacked
 once to `%LOCALAPPDATA%\EarthNG\runtime`. Downloaded data and built packs live in
 `%LOCALAPPDATA%\EarthNG\data`. The window uses Microsoft Edge WebView2, which

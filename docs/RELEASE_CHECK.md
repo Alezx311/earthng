@@ -4,6 +4,42 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.1.8, release v1.1.8 (2026-12-04): EarthNG.exe and the Linux package from 8e3c6bb
+
+A release of its own, `v1.1.8` (latest, tag on 8e3c6bb): `EarthNG.exe`, `EarthNG.json` and
+`EarthNG-linux-x86_64.tar.gz`. It covers everything since 1.1: detail near the car at speed,
+faster worker tiles, the uneven ground on by default, one-deck bridges, ground carriageways at
+one height with a paved median and a barrier, tracks under road bridges in a cutting, and the
+1.12 plan stages. The proving ground and the flora pack stay in `v1.1.0`, where `addons.json`
+points; both are unchanged.
+
+- Planet 1.1.8 built with `build_mod.build(…, 'en')` from a clean `git archive 8e3c6bb mod`:
+  504 526 314 bytes, sha256 1e577640…, CRC check clean, `prepare_release.check_planet` passed. It
+  equals the test planet installed in the owner's game on 4.12 (`planet-trench`, from 7718498)
+  except for line ends and the manifest's version. The owner drove the planet before it
+  (`planet-twins`, without the rail cutting), not this one. It is not a release asset, because the exe and the Linux
+  package carry it.
+- EarthNG.exe 1.1.8 (`prepare_app.py --planet …`): 647 858 093 bytes, sha256 dc06a0e6…; BUILD_INFO
+  1.1.8 / planet 1.1.8 / source 8e3c6bb. `EarthNG.json` (191 bytes) names that size and sha256. The
+  runtime was unpacked from the exe's trailer into a scratch folder with spaces: payload digest
+  OK, bundled planet byte-equal, and the embedded Python 3.13.2 service answered `status`,
+  `set_game_folder`, `ready_packs` and `projects`. Nothing was installed.
+- `EarthNG-linux-x86_64.tar.gz`: built by the `Linux package` workflow at 8e3c6bb. On Linux,
+  `cargo test` gave 36 OK and Python discover 1882 OK (6 skipped). The smoke job on a bare Ubuntu
+  20.04 also passed. It was repacked locally with the planet above (byte-equal): 712 271 235
+  bytes, sha256 cdccd062…, BUILD_INFO 1.1.8 / planet 1.1.8 / source 8e3c6bb, Python 3.13.18.
+- `Tests` (Windows) failed at 8e3c6bb: 31 detail tests read `quality.lua` in the runner's cp1252,
+  which cannot hold its Ukrainian level names (since 313cffb). The fix touches only the test:
+  44f98d7 reads the file as UTF-8. The game reads it as bytes, so the release code is the same.
+  Locally, Python discover gave 1882 OK (1 skipped) at 7718498.
+- Published with `out/release-1.1.8/publish_1_1_8.py`: a draft first, with each asset's GitHub
+  digest compared to the local file, then published as latest. The public links answer with the
+  files' sizes. `releases/latest/download/EarthNG.json` serves the 1.1.8 manifest, and
+  `app_service` (unchanged since 2efa6be) answers `newer` for the 26.11 1.1.0 exe and `current`
+  for this one.
+- Not run: the window's swap of the exe, a clean Windows profile, BeamNG 0.39, and any drive
+  with this planet's content (the rail cutting was checked offline and in unit tests only).
+
 ## 1.1.0, EarthNG.exe replaced again (2026-11-26): updates from the newest release, from 2efa6be
 
 No 1.x exe had ever been offered an update: they read `EarthNG.json` from the rolling `EarthNG`
