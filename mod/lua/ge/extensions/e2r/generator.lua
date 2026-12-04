@@ -2399,6 +2399,7 @@ function ROADS.bore(strips)
   -- point's bin holds each volume whose bounds hold the point.
   local BIN, bins = 25, {}
   for index, v in ipairs(volumes) do
+    v.index = index
     for bx = math.floor(v.x0 / BIN), math.floor(v.x1 / BIN) do
       for by = math.floor(v.y0 / BIN), math.floor(v.y1 / BIN) do
         local key = (bx + 32768) * 65536 + by + 32768
@@ -2425,6 +2426,12 @@ function ROADS.bore(strips)
     end
     return false
   end
+  -- (4.12) a triangle reads the volumes of the bins its bounds reach, as within() does, in their
+  -- order in `volumes` (a triangle is cut volume by volume, so the order makes its pieces): it read
+  -- every volume of the tile, hundreds by a long tunnel (Manhattan: 5 % of a build's samples). A
+  -- volume whose bounds meet the triangle's is in a bin of the triangle's: a point of both lies in
+  -- one. Wider than 4 x 4 bins, the whole list.
+  local stamp, picked = 0, {}
   return function(a, b, c)
     local ax, bx, cx, ay, by, cy = a[1], b[1], c[1], a[2], b[2], c[2]
     local tx0, tx1 = math.min(ax, bx, cx), math.max(ax, bx, cx)
@@ -2434,7 +2441,29 @@ function ROADS.bore(strips)
     local az, bz, cz = a[3] or 0, b[3] or 0, c[3] or 0
     local tz0, tz1 = math.min(az, bz, cz), math.max(az, bz, cz)
     local pieces, cut = nil, false
-    for _, v in ipairs(volumes) do
+    local gx0, gx1, gy0, gy1 = floor(tx0 / BIN), floor(tx1 / BIN), floor(ty0 / BIN), floor(ty1 / BIN)
+    local list = volumes
+    if gx0 == gx1 and gy0 == gy1 then
+      list = bins[(gx0 + 32768) * 65536 + gy0 + 32768] or NONE
+    elseif (gx1 - gx0 + 1) * (gy1 - gy0 + 1) <= 16 then
+      stamp = stamp + 1
+      local n = 0
+      for gx = gx0, gx1 do
+        for gy = gy0, gy1 do
+          for _, v in ipairs(bins[(gx + 32768) * 65536 + gy + 32768] or NONE) do
+            if v.stamp ~= stamp then v.stamp = stamp; n = n + 1; picked[n] = v end
+          end
+        end
+      end
+      for k = #picked, n + 1, -1 do picked[k] = nil end
+      for k = 2, n do
+        local v, j = picked[k], k - 1
+        while j >= 1 and picked[j].index > v.index do picked[j + 1] = picked[j]; j = j - 1 end
+        picked[j + 1] = v
+      end
+      list = picked
+    end
+    for _, v in ipairs(list) do
       if tx1 >= v.x0 and tx0 <= v.x1 and ty1 >= v.y0 and ty0 <= v.y1 and tz1 >= v.z0 and tz0 <= v.z1 then
         pieces = pieces or {{a, b, c}}
         local rest = {}
