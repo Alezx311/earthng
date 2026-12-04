@@ -1253,6 +1253,17 @@ end
 
 -- quads: band trapezoids {a, b, c, d} instead of their two triangles (to be clipped further).
 -- rings may be prepareRings' result.
+-- triangulate's helpers, made once (4.12): as closures made at every call (bytecode FNEW, and
+-- UCLO at the return) every trace that reached a roof's triangulation aborted there
+-- where an edge crosses y; the point there with its height and UVs; the sweep's order
+local function sweepAt(edge, y)
+  local a, b = edge[1], edge[2]
+  return a[1] + (b[1] - a[1]) * ((y - a[2]) / (b[2] - a[2]))
+end
+local function sweepOn(edge, y)
+  return lerp(edge[1], edge[2], (y - edge[1][2]) / (edge[2][2] - edge[1][2]))
+end
+local function sweepByX(a, b) return a.x == b.x and a.index < b.index or a.x < b.x end
 local function triangulate(rings, pause, rect, quads)
   local prep = rings and rings.prepared and rings or prepareRings(rings)
   local ys, result = {}, {}
@@ -1268,17 +1279,10 @@ local function triangulate(rings, pause, rect, quads)
   table.sort(ys)
   -- A sweep: the edges crossing a band are those begun below its middle and not yet ended,
   -- kept in an active list instead of testing every edge of a big forest in every band.
-  local function at(edge, y)
-    local a, b = edge[1], edge[2]
-    return a[1] + (b[1] - a[1]) * ((y - a[2]) / (b[2] - a[2]))
-  end
-  local function on(edge, y)
-    return lerp(edge[1], edge[2], (y - edge[1][2]) / (edge[2][2] - edge[1][2]))
-  end
+  local at, on, byX = sweepAt, sweepOn, sweepByX
   -- Band pieces wholly left or right of the tile would be clipped to nothing.
   local left, right = rect and rect[1] - EPS, rect and rect[3] + EPS
   local active, nextEdge = {}, 1
-  local byX = function(a, b) return a.x == b.x and a.index < b.index or a.x < b.x end
   for n = 1, #ys - 1 do
     local low, high = ys[n], ys[n + 1]
     local mid = (low + high) * 0.5
@@ -1296,7 +1300,13 @@ local function triangulate(rings, pause, rect, quads)
       end
     end
     for k = #active, alive + 1, -1 do active[k] = nil end
-    table.sort(cross, byX)
+    -- (two crossings, a simple roof's every band: the order without table.sort, a C call that
+    -- ends the trace; the order is the same, no two crossings compare equal)
+    if #cross == 2 then
+      if byX(cross[2], cross[1]) then cross[1], cross[2] = cross[2], cross[1] end
+    else
+      table.sort(cross, byX)
+    end
     for k = 1, #cross - 1, 2 do
       local e, f = cross[k].edge, cross[k + 1].edge
       local outside = false
@@ -1424,14 +1434,17 @@ end
 -- city street does not grow new vertices. Grade 2–5 samples every 8 m; the first and last
 -- 6 m of each span stay put so a junction mouth still meets the fan.
 local WEAR_AMP = {0, 0, .06, .10, .14, .18}
+-- (4.12) a point onto the line unless it is the last one again: a function of its own, not a
+-- closure in densifyWear, where it put a UCLO before every return (not compiled by the game's
+-- JIT), the early one of every road at grade 0 or 1 included
+local function pushApart(out, p)
+  local q = out[#out]
+  if not q or math.abs(q[1] - p[1]) + math.abs(q[2] - p[2]) > 1e-3 then out[#out + 1] = p end
+end
 local function densifyWear(points, grade)
   if grade < 2 or #points < 2 then return points end
   local amp, step = WEAR_AMP[grade + 1] or 0, 8
   local out = {points[1]}
-  local function push(p)
-    local q = out[#out]
-    if not q or math.abs(q[1] - p[1]) + math.abs(q[2] - p[2]) > 1e-3 then out[#out + 1] = p end
-  end
   for k = 1, #points - 1 do
     local a, b = points[k], points[k + 1]
     local dx, dy = b[1] - a[1], b[2] - a[2]
@@ -1446,9 +1459,9 @@ local function densifyWear(points, grade)
         local wobble = (hash('wear:' .. floor(p[1] + .5) .. ':' .. floor(p[2] + .5)) % 1000 / 1000 - .5) * 2 * amp
         p[3] = p[3] + wobble
       end
-      push(p)
+      pushApart(out, p)
     end
-    push(b)
+    pushApart(out, b)
   end
   return out
 end
@@ -1524,7 +1537,7 @@ end
 -- boundsTouch(a, {x0, y0, x1, y1}, margin)
 function BOX.hit(a, x0, y0, x1, y1, margin)
   margin = margin or 0
-  return a[1] <= x1 + margin and a[3] >= x0 - margin and a[2] <= y1 + margin and a[4] >= y0 - margin
+  return math.max(a[1] - (x1 + margin), (x0 - margin) - a[3], a[2] - (y1 + margin), (y0 - margin) - a[4]) <= 0
 end
 -- boundsTouch(a, ringBounds({ring}), margin)
 function BOX.touch(a, ring, margin)
@@ -4547,6 +4560,12 @@ end
 -- stops `clear` m short of any other road (a slip road, a junction). ctx: strips, rect, dem(x, y),
 -- crowded(x, y, road), face, sidewalk, pause.
 ROADS.embankment = {height = 3, probe = 8, run = 30, step = 4, clear = 1}
+-- the point `offset` m out on side `sign`, `t` along chord k (4.12: not a closure made at every
+-- 4 m step, bytecode FNEW, which the game's JIT does not compile)
+function ROADS.embankmentAt(edge, k, sign, t, offset)
+  local a, b = edge(k, offset * sign, 0), edge(k + 1, offset * sign, 0)
+  return {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t}
+end
 function ROADS.embankmentRails(ctx)
   local shape, rail = ROADS.embankment, ROADS.rail
   if not ctx.dem then return end
@@ -4566,11 +4585,8 @@ function ROADS.embankmentRails(ctx)
           while k < n - 1 and dist[k + 1] < s do k = k + 1 end
           local t = math.max(0, math.min(1, (s - dist[k]) / math.max(EPS, dist[k + 1] - dist[k])))
           local walk = (strip.walk[k] or NONE)[sign] and ctx.sidewalk or 0
-          local function at(offset)
-            local a, b = edge(k, offset * sign, 0), edge(k + 1, offset * sign, 0)
-            return {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t}
-          end
-          local p, probe = at(hw + walk + rail.offset), at(hw + walk + shape.probe)
+          local p = ROADS.embankmentAt(edge, k, sign, t, hw + walk + rail.offset)
+          local probe = ROADS.embankmentAt(edge, k, sign, t, hw + walk + shape.probe)
           local z = (points[k][3] or 0) + ((points[k + 1][3] or 0) - (points[k][3] or 0)) * t
           local below = ctx.dem(probe[1], probe[2])      -- nil off every source grid
           local high = below ~= nil and z - below >= shape.height
@@ -5026,9 +5042,7 @@ function ROADS.FALL.inReach(list, bx, by, x, y)
     ROADS.FALL.cells[list] = cells
   end
   local cx, cy = floor((x - bx * 50) / 10), floor((y - by * 50) / 10)
-  cx = cx < 0 and 0 or (cx > 4 and 4 or cx)
-  cy = cy < 0 and 0 or (cy > 4 and 4 or cy)
-  return cells[cx * 5 + cy + 1] or NONE
+  return cells[math.max(0, math.min(4, cx)) * 5 + math.max(0, math.min(4, cy)) + 1] or NONE
 end
 
 -- The verge of a seated road (tune.seat): from the outer edge of the paving to the ground as it
@@ -10471,8 +10485,14 @@ BLD.SKILLION = {pitch = .2, rise = 2.5}
 BLD.COMPASS = {N = 0, NNE = 22.5, NE = 45, ENE = 67.5, E = 90, ESE = 112.5, SE = 135, SSE = 157.5, S = 180,
   SSW = 202.5, SW = 225, WSW = 247.5, W = 270, WNW = 292.5, NW = 315, NNW = 337.5}
 
+-- (4.12) The test apart from the plane: the closure the plane is put a UCLO before every return
+-- of the function that makes it (not compiled by the game's JIT), the common 'not a skillion'
+-- one included, and the trace of every building stopped there (abort 7).
 function BLD.skillion(rings, tags, top)
   if tags['roof:shape'] ~= 'skillion' or #rings ~= 1 then return nil end
+  return BLD.skillionPlane(rings, tags, top)
+end
+function BLD.skillionPlane(rings, tags, top)
   local ring = cleanRing(rings[1])
   if #ring < 3 then return nil end
   local compass = number(tags['roof:direction'], BLD.COMPASS[tostring(tags['roof:direction'] or ''):upper()])
@@ -13231,6 +13251,27 @@ function VEG.overPaving(onAsphalt, pavedZ, ground, x, y, z, gx, gy)
 end
 -- The drawn asphalt at grade at (x, y): addAsphalt's convex pieces, by ABIN m bin (OFFROAD.onAsphalt;
 -- here for the ground's grid as well, which is made before OFFROAD is)
+-- (x, y) on the triangle a b d, its edges included, either way round (lists.onAsphalt)
+function ROADS.onTriangle(a, b, d, x, y)
+  local s1 = (b[1] - a[1]) * (y - a[2]) - (b[2] - a[2]) * (x - a[1])
+  local s2 = (d[1] - b[1]) * (y - b[2]) - (d[2] - b[2]) * (x - b[1])
+  local s3 = (a[1] - d[1]) * (y - d[2]) - (a[2] - d[2]) * (x - d[1])
+  return math.min(s1, s2, s3) >= 0 or math.max(s1, s2, s3) <= 0
+end
+-- the highest of `top` and the triangle a b d's height at (x, y) where it holds the point and lies
+-- within 1.5 m of zNear (lists.asphaltTop)
+function ROADS.triangleTop(a, b, d, x, y, zNear, top)
+  local den = (b[2] - d[2]) * (a[1] - d[1]) + (d[1] - b[1]) * (a[2] - d[2])
+  if math.abs(den) > 1e-9 then
+    local u = ((b[2] - d[2]) * (x - d[1]) + (d[1] - b[1]) * (y - d[2])) / den
+    local v = ((d[2] - a[2]) * (x - d[1]) + (a[1] - d[1]) * (y - d[2])) / den
+    if math.min(u, v) >= -1e-6 and u + v <= 1 + 1e-6 then
+      local z = u * (a[3] or 0) + v * (b[3] or 0) + (1 - u - v) * (d[3] or 0)
+      if (not zNear or math.abs(z - zNear) < 1.5) and (not top or z > top) then top = z end
+    end
+  end
+  return top
+end
 function ROADS.onAsphaltIn(bins, x, y)
   for _, entry in ipairs(bins[(floor(x / ABIN) + 32768) * 65536 + floor(y / ABIN) + 32768] or NONE) do
     local b = entry.bounds
@@ -18683,12 +18724,10 @@ local function build(cells, i, j, options)
           if fa then
             local o = ((y - py) * segment.dx - (x - px) * segment.dy) / segment.len
             local cap = segment.width / 2 + tune.pullFull
-            if o > cap then o = cap elseif o < -cap then o = -cap end
-            z = z + (fa + (segment.fb - fa) * t) * o * w
+            z = z + (fa + (segment.fb - fa) * t) * math.max(-cap, math.min(cap, o)) * w
           end
           sa, sz = sa + weight, sz + weight * z
-          if w > pull then pull = w end
-          if d < near then near = d end
+          pull, near = math.max(pull, w), math.min(near, d)
         end
       end
       heightOperations = heightOperations + 1
@@ -18783,12 +18822,9 @@ local function build(cells, i, j, options)
       if tune.pressEven > 0 then ha, hb, hc, f = 1, 1, 1, excess end
     end
     -- unrolled: a {{k, h}, ...} list per sample was four tables of garbage
-    local drop = ha * f
-    if drop > (lower[ka] or 0) then lower[ka] = drop end
-    drop = hb * f
-    if drop > (lower[kb] or 0) then lower[kb] = drop end
-    drop = hc * f
-    if drop > (lower[kc] or 0) then lower[kc] = drop end
+    lower[ka] = math.max(lower[ka] or 0, ha * f)
+    lower[kb] = math.max(lower[kb] or 0, hb * f)
+    lower[kc] = math.max(lower[kc] or 0, hc * f)
   end
   -- The ground as drawn: each lattice cell is two triangles split along its (x0, y0)-(x1, y1)
   -- diagonal (the collector fans a quad from its first corner).
@@ -20358,13 +20394,15 @@ local function build(cells, i, j, options)
   local function split(poly, ax, ay, bx, by, ccw)
     local inside, outside = {}, {}
     local n = #poly
+    -- (4.12) the winding as a sign, and the crossing as one test: both ends clear of the line
+    -- and on opposite sides (each branch was a side trace of the sidewalks' cutting)
+    local sign = ccw and 1 or -1
     for k = 1, n do
       local p, q = poly[k], poly[k % n + 1]
-      local sp, sq = side(ax, ay, bx, by, p), side(ax, ay, bx, by, q)
-      if not ccw then sp, sq = -sp, -sq end
+      local sp, sq = side(ax, ay, bx, by, p) * sign, side(ax, ay, bx, by, q) * sign
       if sp >= -1e-9 then inside[#inside + 1] = p end
       if sp <= 1e-9 then outside[#outside + 1] = p end
-      if (sp > 1e-9 and sq < -1e-9) or (sp < -1e-9 and sq > 1e-9) then
+      if math.min(math.abs(sp), math.abs(sq)) > 1e-9 and sp * sq < 0 then
         local x = lerp(p, q, sp / (sp - sq))
         inside[#inside + 1], outside[#outside + 1] = x, x
       end
@@ -20442,13 +20480,18 @@ local function build(cells, i, j, options)
     for _, entry in ipairs(asphaltBins[(floor(x / ABIN) + 32768) * 65536 + floor(y / ABIN) + 32768] or NONE) do
       local c, box = entry.poly, entry.bounds
       if not entry.deck and math.max(box[1] - x, x - box[3], box[2] - y, y - box[4]) <= 0 then
-        local a = c[1]
-        for k = 2, #c - 1 do
-          local b, d = c[k], c[k + 1]
-          local s1 = (b[1] - a[1]) * (y - a[2]) - (b[2] - a[2]) * (x - a[1])
-          local s2 = (d[1] - b[1]) * (y - b[2]) - (d[2] - b[2]) * (x - b[1])
-          local s3 = (a[1] - d[1]) * (y - d[2]) - (a[2] - d[2]) * (x - d[1])
-          if math.min(s1, s2, s3) >= 0 or math.max(s1, s2, s3) <= 0 then return true end
+        -- (4.12) a quad's two triangles and a triangle as calls, not the fan loop: a loop of one
+        -- or two steps a call never gets a trace of its own, is blacklisted, and every trace
+        -- that came to it aborted (8, 9, then 5)
+        local a, n = c[1], #c
+        if n == 4 then
+          if ROADS.onTriangle(a, c[2], c[3], x, y) or ROADS.onTriangle(a, c[3], c[4], x, y) then return true end
+        elseif n == 3 then
+          if ROADS.onTriangle(a, c[2], c[3], x, y) then return true end
+        else
+          for k = 2, n - 1 do
+            if ROADS.onTriangle(a, c[k], c[k + 1], x, y) then return true end
+          end
         end
       end
     end
@@ -20461,18 +20504,15 @@ local function build(cells, i, j, options)
     for _, entry in ipairs(asphaltBins[(floor(x / ABIN) + 32768) * 65536 + floor(y / ABIN) + 32768] or NONE) do
       local c, box = entry.poly, entry.bounds
       if not entry.deck and math.max(box[1] - x, x - box[3], box[2] - y, y - box[4]) <= 0 then
-        local a = c[1]
-        for k = 2, #c - 1 do
-          local b, d = c[k], c[k + 1]
-          local den = (b[2] - d[2]) * (a[1] - d[1]) + (d[1] - b[1]) * (a[2] - d[2])
-          if math.abs(den) > 1e-9 then
-            local u = ((b[2] - d[2]) * (x - d[1]) + (d[1] - b[1]) * (y - d[2])) / den
-            local v = ((d[2] - a[2]) * (x - d[1]) + (a[1] - d[1]) * (y - d[2])) / den
-            if math.min(u, v) >= -1e-6 and u + v <= 1 + 1e-6 then
-              local z = u * (a[3] or 0) + v * (b[3] or 0) + (1 - u - v) * (d[3] or 0)
-              if (not zNear or math.abs(z - zNear) < 1.5) and (not top or z > top) then top = z end
-            end
-          end
+        -- (4.12) a quad and a triangle without the fan loop, as lists.onAsphalt
+        local a, n = c[1], #c
+        if n == 4 then
+          top = ROADS.triangleTop(a, c[2], c[3], x, y, zNear, top)
+          top = ROADS.triangleTop(a, c[3], c[4], x, y, zNear, top)
+        elseif n == 3 then
+          top = ROADS.triangleTop(a, c[2], c[3], x, y, zNear, top)
+        else
+          for k = 2, n - 1 do top = ROADS.triangleTop(a, c[k], c[k + 1], x, y, zNear, top) end
         end
       end
     end
@@ -21293,6 +21333,20 @@ local function build(cells, i, j, options)
   -- change inside it); else the kinds to draw its two triangles in (one land whole). Each
   -- piece's two halves take the lands at their own centres: where the levels change, their
   -- border runs in steps of the pieces' diagonals, not round squares.
+  -- One piece of a cell in its lands (bio.landCell). (4.12) Not a closure made in landCell: with
+  -- one there, every return of landCell closed upvalues (bytecode UCLO, not compiled by the game's
+  -- JIT), and the trace of every cell of one land whole stopped at its return (abort 7).
+  function bio.landPiece(parent, under, over, level, tri)
+    local L = VEG.land
+    if not L.kinds[parent] then
+      roads.polygon(parent, tri, true)
+    elseif over then
+      roads.polygon('cut_' .. under .. level, tri, true)
+      roadDecor.polygon('fade_' .. over .. level, tri, true)
+    else
+      roads.polygon(L.solid[under] or parent, tri, true)
+    end
+  end
   function bio.landCell(x0, y0, x1, y1, kindA, kindB, a, b, c, d)
     local L = VEG.land
     if bio.landOff or not (L.kinds[kindA] or L.kinds[kindB]) then return kindA, kindB end
@@ -21315,20 +21369,10 @@ local function build(cells, i, j, options)
       local solid = L.solid[unders[1]]
       return L.kinds[kindA] and solid or kindA, L.kinds[kindB] and solid or kindB
     end
-    local function draw(parent, k, tri)
-      if not L.kinds[parent] then
-        roads.polygon(parent, tri, true)
-      elseif overs[k] then
-        roads.polygon('cut_' .. unders[k] .. levels[k], tri, true)
-        roadDecor.polygon('fade_' .. overs[k] .. levels[k], tri, true)
-      else
-        roads.polygon(L.solid[unders[k]] or parent, tri, true)
-      end
-    end
     -- one pair of lands over the whole cell (the common case: they change over tens of metres)
     if pair then
-      draw(kindA, 1, {a, b, c})
-      draw(kindB, 1, {a, c, d})
+      bio.landPiece(kindA, unders[1], overs[1], levels[1], {a, b, c})
+      bio.landPiece(kindB, unders[1], overs[1], levels[1], {a, c, d})
       return true
     end
     -- the pieces' corners, each once
@@ -21345,8 +21389,8 @@ local function build(cells, i, j, options)
         local v = sy * (n + 1) + sx + 1
         local p00, p10, p01, p11 = P[v], P[v + 1], P[v + n + 1], P[v + n + 2]
         -- split along the cell's own diagonal: each half lies in one of the cell's triangles
-        draw(sx >= sy and kindA or kindB, k + 1, {p00, p10, p11})
-        draw(sx > sy and kindA or kindB, k + 2, {p00, p11, p01})
+        bio.landPiece(sx >= sy and kindA or kindB, unders[k + 1], overs[k + 1], levels[k + 1], {p00, p10, p11})
+        bio.landPiece(sx > sy and kindA or kindB, unders[k + 2], overs[k + 2], levels[k + 2], {p00, p11, p01})
       end
     end
     return true
@@ -22179,7 +22223,16 @@ local function build(cells, i, j, options)
           BLD.smallPlan and BLD.smallPlan.roof or BLD.roof(tags, h, postsoviet, BLD.region(look), dress), dress) then
         -- (a styled house's flat roof lies inside its parapet: BLD.flatTop, BLD.houseParapet)
         for _, tri in ipairs(triangulate(rings, pause, rect)) do
-          for _, p in ipairs(tri) do p[3] = BLD.plane and BLD.plane(p[1], p[2]) or BLD.flatTop(dress, top, p, options.far or open) end
+          -- (4.12) a triangle's three corners as statements: a loop of three steps a roof never
+          -- had a trace of its own and was blacklisted (aborts 9, then 5)
+          if #tri == 3 then
+            local p1, p2, p3 = tri[1], tri[2], tri[3]
+            p1[3] = BLD.plane and BLD.plane(p1[1], p1[2]) or BLD.flatTop(dress, top, p1, options.far or open)
+            p2[3] = BLD.plane and BLD.plane(p2[1], p2[2]) or BLD.flatTop(dress, top, p2, options.far or open)
+            p3[3] = BLD.plane and BLD.plane(p3[1], p3[2]) or BLD.flatTop(dress, top, p3, options.far or open)
+          else
+            for _, p in ipairs(tri) do p[3] = BLD.plane and BLD.plane(p[1], p[2]) or BLD.flatTop(dress, top, p, options.far or open) end
+          end
           scene.polygon(not BLD.plane and BLD.flatKind(dress, options.far or open) or (BLD.kitPlan and 'kw_bitumen' or 'roof'), tri, true)
         end
         if not BLD.plane and BLD.flatKind(dress, options.far or open) then BLD.houseParapet(scene, rings, top, kind, dress, base) end
