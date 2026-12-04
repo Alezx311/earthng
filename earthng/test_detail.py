@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1] / 'mod/lua/ge/extensions/e2r'
 class DetailTests(unittest.TestCase):
     def make(self):
         lua = LuaRuntime()
-        lua.globals().detail = lua.execute((ROOT / 'detail.lua').read_text())
-        lua.globals().quality = lua.execute((ROOT / 'quality.lua').read_text())
+        lua.globals().detail = lua.execute((ROOT / 'detail.lua').read_text(encoding='utf-8'))
+        lua.globals().quality = lua.execute((ROOT / 'quality.lua').read_text(encoding='utf-8'))
         lua.execute('''
           live, made, removed, serial = {}, 0, 0, 0
           stream = detail.new(function(parts, pause)
@@ -367,8 +367,8 @@ class DetailTests(unittest.TestCase):
 
     def world(self):
         lua = self.make()
-        lua.globals().collision = lua.execute((ROOT / 'collision.lua').read_text())
-        lua.globals().fifo = lua.execute((ROOT / 'fifo.lua').read_text())
+        lua.globals().collision = lua.execute((ROOT / 'collision.lua').read_text(encoding='utf-8'))
+        lua.globals().fifo = lua.execute((ROOT / 'fifo.lua').read_text(encoding='utf-8'))
         lua.execute('''
           ui_imgui = setmetatable({ArrayChar=function() return {} end}, {__index=function() return function() end end})
           native={setTune=quality.clamp,unload=function() end}
