@@ -10204,21 +10204,26 @@ function BLD.pieces(a, b, length, runs)
   if not runs then return {{a, b, length, 0, nil}} end
   return BLD.cutPieces(a, b, length, runs)
 end
-function BLD.cutPieces(a, b, length, runs)
-  local C = BLD.COVER
-  local out, at = {}, 0
-  local function point(s) return {a[1] + (b[1] - a[1]) * s / length, a[2] + (b[2] - a[2]) * s / length} end
-  local function add(s0, s1, z, arch)
-    local last = out[#out]
-    if last and not z and s1 - s0 < C.min and last[5] and not last[6] then last[2] = point(s1); last[3] = s1 - last[4]; return end
-    if s1 - s0 > 1e-3 then out[#out + 1] = {point(s0), point(s1), s1 - s0, s0, z, arch} end
+-- (4.12) the point and the piece as functions of their own, not closures made at each call: the
+-- game's JIT compiles neither making a closure (FNEW) nor the return that closes it (UCLO)
+function BLD.cutPoint(a, b, length, s) return {a[1] + (b[1] - a[1]) * s / length, a[2] + (b[2] - a[2]) * s / length} end
+function BLD.cutAdd(out, a, b, length, s0, s1, z, arch)
+  local last = out[#out]
+  if last and not z and s1 - s0 < BLD.COVER.min and last[5] and not last[6] then
+    last[2] = BLD.cutPoint(a, b, length, s1); last[3] = s1 - last[4]; return
   end
+  if s1 - s0 > 1e-3 then
+    out[#out + 1] = {BLD.cutPoint(a, b, length, s0), BLD.cutPoint(a, b, length, s1), s1 - s0, s0, z, arch}
+  end
+end
+function BLD.cutPieces(a, b, length, runs)
+  local out, at = {}, 0
   for _, r in ipairs(runs) do
-    if r[1] > at then add(at, r[1], nil) end
-    add(math.max(at, r[1]), r[2], r[3], r[4])
+    if r[1] > at then BLD.cutAdd(out, a, b, length, at, r[1], nil) end
+    BLD.cutAdd(out, a, b, length, math.max(at, r[1]), r[2], r[3], r[4])
     at = math.max(at, r[2])
   end
-  if at < length then add(at, length, nil) end
+  if at < length then BLD.cutAdd(out, a, b, length, at, length, nil) end
   out[1][1], out[#out][2] = a, b
   return out
 end
