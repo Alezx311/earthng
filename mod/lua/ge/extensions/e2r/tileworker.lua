@@ -313,8 +313,9 @@ end
 -- 30 spill slots, 34 register coalescing; the game's jit.vmdef does not load), and the flushes of
 -- all its machine code, said with each job's "done" (workers.lua stats.prof). "profile": 2 adds
 -- jit.profile's samples by the VM's state (N compiled, I interpreted, C a C function, G the
--- collector, J the JIT compiler) and by function; its timer thread in eight vehicle VMs crashed the
--- game at the pool's start in 4 runs of 6 (n15-n17), so for a run that can be lost. Offline the
+-- collector, J the JIT compiler) and by function; its timer thread crashed the game at the pool's
+-- start in 4 runs of 6 with it in all eight vehicle VMs (n15-n17) and in a run with it in one
+-- (n23-profone): not for use. Offline the
 -- JIT compiles what the game's does not (an index into an FFI array, AGENTS.md).
 local PROF = {on = false, states = {}, funcs = {}, aborts = {}, flushes = 0}
 local function profStart(level)

@@ -5188,13 +5188,17 @@ end
 -- The quads of the verge beside chord k (points k, k + 1) of a strip, side `sign`: one, or the
 -- berm and the slope of a bank. Corners: the paving's edge at k, outwards at k, outwards at
 -- k + 1, the edge at k + 1. A bank's corners carry their normals at [6..8].
+-- a bank's corner with the bank's normal: a copy (the plain quad of the next chord is lit as ground).
+-- (4.12) Not a closure in quads: a function that makes one closes its upvalues at every return
+-- (bytecode UCLO), which the game's JIT does not compile, and every trace through quads was cut
+-- there (out/night/n20-nofmap: 5 900 aborts a drive at its two lines).
+function ROADS.VERGE.lit(c, n) return {c[1], c[2], c[3], nil, nil, n[1], n[2], n[3], c[9]} end
 function ROADS.VERGE.quads(strip, k, sign, outer, top, ground, normal)
   local V = ROADS.VERGE
   local p = V.at(strip, k, sign, outer, top, ground, normal)
   local q = V.at(strip, k + 1, sign, outer, top, ground, normal)
   if math.max(math.abs(p.d), math.abs(q.d)) < V.bank or not p.m or not q.m then return {{p.a, p.o, q.o, q.a}} end
-  -- the corners with the bank's normals: copies (the plain quad of the next chord is lit as ground)
-  local function lit(c, n) return {c[1], c[2], c[3], nil, nil, n[1], n[2], n[3], c[9]} end
+  local lit = V.lit
   local pa, qa, po, qo = lit(p.a, p.na), lit(q.a, q.na), lit(p.o, p.no), lit(q.o, q.no)
   return {{pa, p.m, q.m, qa}, {p.m, po, qo, q.m}}
 end
@@ -10103,8 +10107,13 @@ end
 -- Wall a -> b in pieces: {a, b, length, s0, z, arch}, z the hidden height or nil, arch true
 -- for the opening of a passage (BLD.archRuns: open up to z, the wall as it is above). Gaps under
 -- BLD.COVER.min between hidden runs join the hidden run before them.
+-- (4.12) The whole wall apart from the cut one: the closures below made every return of BLD.pieces
+-- close upvalues (bytecode UCLO, not compiled by the game's JIT), the common one included.
 function BLD.pieces(a, b, length, runs)
   if not runs then return {{a, b, length, 0, nil}} end
+  return BLD.cutPieces(a, b, length, runs)
+end
+function BLD.cutPieces(a, b, length, runs)
   local C = BLD.COVER
   local out, at = {}, 0
   local function point(s) return {a[1] + (b[1] - a[1]) * s / length, a[2] + (b[2] - a[2]) * s / length} end
@@ -18338,35 +18347,83 @@ local function build(cells, i, j, options)
       if p and q and p[1] < q[3] - EPS and q[1] < p[3] - EPS and p[2] < q[4] - EPS and q[2] < p[4] - EPS then disjoint = false end
     end
   end
-  local function demAt(x, y)
-    if #terrain == 0 then return 0 end
-    local best, bestX, bestY
-    local last = disjoint and lastGrid
-    if last then
-      local box = last.rect
-      if x > box[1] + EPS and x < box[3] - EPS and y > box[2] + EPS and y < box[4] - EPS then best = last end
-    end
-    for _, grid in ipairs(best and NONE or terrain) do
+  -- (4.12) The grid of a point by its column and row on the cells' lattice, not by a scan: a
+  -- function with a loop in it, asked this often, was blacklisted by the JIT (its own traces ended
+  -- on the loop), and then every trace that asked a height was cut at the call (abort 5 at demAt,
+  -- the drive's most frequent, out/night/n20-nofmap): the loops of the ground, the drapes and the
+  -- roads ran in the interpreter. Grids of one size whose corners lie exactly on its lattice: only
+  -- a grid in the point's column or row or the ones beside them can hold it (EPS is far under the
+  -- size), and those are tried in the scan's own order, the lower origin first. Anything else (grids
+  -- that overlap, of several sizes or off the lattice) keeps the scan.
+  local demAt
+  do
+    local map, w, h = disjoint and {} or nil, nil, nil
+    for _, grid in ipairs(map and terrain or NONE) do
       local box = grid.rect
-      if box and x >= box[1] - EPS and x <= box[3] + EPS and y >= box[2] - EPS and y <= box[4] + EPS
-          and grid.nx >= 2 and grid.ny >= 2 and grid.heights then
-        local ox, oy = box[1], box[2]
-        if not best or ox < bestX - EPS or (math.abs(ox - bestX) <= EPS and oy < bestY) then
-          best, bestX, bestY = grid, ox, oy
+      if box and grid.nx >= 2 and grid.ny >= 2 and grid.heights then
+        w, h = w or box[3] - box[1], h or box[4] - box[2]
+        local kx, ky = w > 0 and floor(box[1] / w + .5) or 0, h > 0 and floor(box[2] / h + .5) or 0
+        if w <= 0 or h <= 0 or box[3] - box[1] ~= w or box[4] - box[2] ~= h or box[1] ~= kx * w or box[2] ~= ky * h
+            or math.abs(kx) > 30000 or math.abs(ky) > 30000 then
+          map = nil
+          break
         end
+        map[(kx + 32768) * 65536 + ky + 32768] = grid
       end
     end
-    if not best then return nil end
-    lastGrid = best
-    local grid, box = best, best.rect
-    local gx = math.max(0, math.min(grid.nx - 1, (x - box[1]) / (box[3] - box[1]) * (grid.nx - 1)))
-    local gy = math.max(0, math.min(grid.ny - 1, (y - box[2]) / (box[4] - box[2]) * (grid.ny - 1)))
-    local ix, iy = math.min(grid.nx - 2, math.floor(gx)), math.min(grid.ny - 2, math.floor(gy))
-    local tx, ty = gx - ix, gy - iy
-    local heights, row = grid.heights, iy * grid.nx + ix + 1
-    local z00, z10 = heights[row] or 0, heights[row + 1] or 0
-    local z01, z11 = heights[row + grid.nx] or 0, heights[row + grid.nx + 1] or 0
-    return (z00 * (1 - tx) + z10 * tx) * (1 - ty) + (z01 * (1 - tx) + z11 * tx) * ty
+    if not w then map = nil end
+    -- the grid at column kx, row ky if it holds the point by the scan's own test
+    local function held(kx, ky, x, y)
+      local grid = map[(kx + 32768) * 65536 + ky + 32768]
+      if grid == nil then return nil end
+      local box = grid.rect
+      if x >= box[1] - EPS and x <= box[3] + EPS and y >= box[2] - EPS and y <= box[4] + EPS then return grid end
+      return nil
+    end
+    local function scan(x, y)
+      local best, bestX, bestY
+      for _, grid in ipairs(terrain) do
+        local box = grid.rect
+        if box and x >= box[1] - EPS and x <= box[3] + EPS and y >= box[2] - EPS and y <= box[4] + EPS
+            and grid.nx >= 2 and grid.ny >= 2 and grid.heights then
+          local ox, oy = box[1], box[2]
+          if not best or ox < bestX - EPS or (math.abs(ox - bestX) <= EPS and oy < bestY) then
+            best, bestX, bestY = grid, ox, oy
+          end
+        end
+      end
+      return best
+    end
+    demAt = function(x, y)
+      if #terrain == 0 then return 0 end
+      local best
+      local last = disjoint and lastGrid
+      if last then
+        local box = last.rect
+        if x > box[1] + EPS and x < box[3] - EPS and y > box[2] + EPS and y < box[4] - EPS then best = last end
+      end
+      if not best then
+        if map then
+          local fx, fy = floor(x / w), floor(y / h)
+          best = held(fx - 1, fy - 1, x, y) or held(fx - 1, fy, x, y) or held(fx - 1, fy + 1, x, y)
+            or held(fx, fy - 1, x, y) or held(fx, fy, x, y) or held(fx, fy + 1, x, y)
+            or held(fx + 1, fy - 1, x, y) or held(fx + 1, fy, x, y) or held(fx + 1, fy + 1, x, y)
+        else
+          best = scan(x, y)
+        end
+      end
+      if not best then return nil end
+      lastGrid = best
+      local grid, box = best, best.rect
+      local gx = math.max(0, math.min(grid.nx - 1, (x - box[1]) / (box[3] - box[1]) * (grid.nx - 1)))
+      local gy = math.max(0, math.min(grid.ny - 1, (y - box[2]) / (box[4] - box[2]) * (grid.ny - 1)))
+      local ix, iy = math.min(grid.nx - 2, math.floor(gx)), math.min(grid.ny - 2, math.floor(gy))
+      local tx, ty = gx - ix, gy - iy
+      local heights, row = grid.heights, iy * grid.nx + ix + 1
+      local z00, z10 = heights[row] or 0, heights[row + 1] or 0
+      local z01, z11 = heights[row + grid.nx] or 0, heights[row + grid.nx + 1] or 0
+      return (z00 * (1 - tx) + z10 * tx) * (1 - ty) + (z01 * (1 - tx) + z11 * tx) * ty
+    end
   end
   local function rawHeight(x, y)
     local z = demAt(x, y)
@@ -18657,19 +18714,78 @@ local function build(cells, i, j, options)
         for gy = floor(math.max(rect[2] - 60, b[2]) / 100), floor(math.min(rect[4] + 60, b[4]) / 100) do
           local k = (gx + 32768) * 65536 + gy + 32768
           local bin = coverBins[k] or {}; coverBins[k] = bin
-          bin[#bin + 1] = {area = area, rank = rank, id = idString}
+          bin[#bin + 1] = {area = area, rank = rank, id = idString, n = #bin + 1}
         end
       end
       pause()
     end
   end
-  local function coverAt(x, y)
-    local best, rank, bestId
-    for _, entry in ipairs(coverBins[(floor(x / 100) + 32768) * 65536 + floor(y / 100) + 32768] or NONE) do
-      if (not rank or entry.rank < rank or (entry.rank == rank and entry.id < bestId))
-          and inside(entry.area.rings, x, y) then best, rank, bestId = entry.area, entry.rank, entry.id end
+  -- (4.12) Each bin in the order coverAt picks by, the lowest rank, then the lowest id, then the
+  -- first put in: the first that holds the point is the answer, where every entry that beat the
+  -- best so far was tested against its rings before (inside() is most of coverAt's time).
+  do
+    local function order(a, b)
+      if a.rank ~= b.rank then return a.rank < b.rank end
+      if a.id ~= b.id then return a.id < b.id end
+      return a.n < b.n
     end
-    return best and best.kind or 'ground', best
+    for _, bin in pairs(coverBins) do table.sort(bin, order) end
+    -- The bins no ring edge of an area reaches (by each edge's bounds, so a bin it may cross is
+    -- reached): there the area holds every point or none, as its centre says. An area that holds
+    -- none leaves the bin, one that holds all ends it (nothing after it is ever picked), and a bin
+    -- whose first area holds all of it answers with it alone: most of a city's samples lie in one
+    -- area, and inside() was most of coverAt's time.
+    local x0, y0, x1, y1 = rect[1] - 60, rect[2] - 60, rect[3] + 60, rect[4] + 60
+    local gx0, gy0, gx1, gy1 = floor(x0 / 100), floor(y0 / 100), floor(x1 / 100), floor(y1 / 100)
+    local reached = {}
+    local function edges(area)
+      local set = {}
+      for _, ring in ipairs(area.rings or NONE) do
+        local n = #ring
+        for k = 1, n do
+          local p, q = ring[k], ring[k == n and 1 or k + 1]
+          local ax, bx = math.min(p[1], q[1]), math.max(p[1], q[1])
+          local ay, by = math.min(p[2], q[2]), math.max(p[2], q[2])
+          if bx >= x0 and ax <= x1 and by >= y0 and ay <= y1 then
+            for gx = math.max(gx0, floor(ax / 100)), math.min(gx1, floor(bx / 100)) do
+              for gy = math.max(gy0, floor(ay / 100)), math.min(gy1, floor(by / 100)) do
+                set[(gx + 32768) * 65536 + gy + 32768] = true
+              end
+            end
+          end
+        end
+      end
+      return set
+    end
+    for key, bin in pairs(coverBins) do
+      local gx, gy = floor(key / 65536) - 32768, key % 65536 - 32768
+      local cx, cy = (gx + .5) * 100, (gy + .5) * 100
+      local kept, whole = {}, nil
+      for _, entry in ipairs(bin) do
+        local set = reached[entry.area]
+        if not set then set = edges(entry.area); reached[entry.area] = set end
+        if set[key] then
+          kept[#kept + 1] = entry
+        elseif inside(entry.area.rings, cx, cy) then
+          kept[#kept + 1] = entry
+          if #kept == 1 then whole = entry.area end
+          break
+        end
+      end
+      kept.whole = whole
+      coverBins[key] = kept
+    end
+    pause()
+  end
+  local function coverAt(x, y)
+    local bin = coverBins[(floor(x / 100) + 32768) * 65536 + floor(y / 100) + 32768]
+    if bin == nil then return 'ground', nil end
+    local whole = bin.whole
+    if whole then return whole.kind, whole end
+    for _, entry in ipairs(bin) do
+      if inside(entry.area.rings, x, y) then return entry.area.kind, entry.area end
+    end
+    return 'ground', nil
   end
   -- The climate (biome.lua), one place per 100 m bin, nil without the planet's climate grid or
   -- the pack's geographic transform: the generator then does what it did before biomes.
