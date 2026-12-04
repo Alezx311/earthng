@@ -20,7 +20,12 @@ from lupa.luajit21 import LuaRuntime
 LUA = ROOT / 'mod/lua/ge/extensions/e2r'
 
 
-def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False):
+def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False, game_modules=False):
+    """game_modules: require finds every ge/extensions/e2r module in the mod's Lua folder, as a
+    tile worker's searcher does (tileworker.lua), and other names (ffi, table.new, jit.util) as
+    LuaJIT does. Without it require knows only the modules loaded below, and a generator loaded
+    after this call (gen_ab, stage_bench) is built without biome, flora, shore, kit, houses,
+    terrain and the rest, and without the FFI mesh structs (4.12)."""
     archive = zipfile.ZipFile(pack)
     names = {'/' + n for n in archive.namelist()}
     lua = LuaRuntime(unpack_returned_tuples=True)
@@ -95,7 +100,25 @@ def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False):
     g.mods = convert({})
     for name, mod in mods.items():
         g.mods[name] = mod
-    lua.execute("require=function(name) return mods[name:match('[^/]+$')] end")
+    if game_modules:
+        g.py_module_source = lambda name: ((LUA / f'{name}.lua').read_text(encoding='utf8')
+                                           if (LUA / f'{name}.lua').is_file() else None)
+        lua.execute('''
+          local real = require
+          require = function(name)
+            local m = mods[name:match('[^/]+$')]
+            if m ~= nil then return m end
+            if package.loaded[name] ~= nil then return package.loaded[name] end
+            if name:sub(1, 18) ~= 'ge/extensions/e2r/' then return real(name) end
+            local source = py_module_source(name:sub(19))
+            if not source then error('module ' .. name .. ' not found') end
+            local value = assert(load(source, '@' .. name:sub(19) .. '.lua'))(name)
+            if value == nil then value = true end
+            package.loaded[name] = value
+            return value
+          end''')
+    else:
+        lua.execute("require=function(name) return mods[name:match('[^/]+$')] end")
     mods['native'] = load((LUA / 'native.lua').read_text(encoding='utf8'), 'native.lua')
     return lua, mods, stats
 

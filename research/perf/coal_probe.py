@@ -165,7 +165,7 @@ def main():
     p.add_argument('--gen', type=Path, default=ROOT / 'mod/lua/ge/extensions/e2r/generator.lua')
     p.add_argument('--top', type=int, default=8)
     a = p.parse_args()
-    lua, mods, _ = bench_native.runtime(a.pack, houses=True, terrain=True)
+    lua, mods, _ = bench_native.runtime(a.pack, game_structs=True, houses=True, terrain=True, game_modules=True)
     lua.execute('jit.flush()')
     lua.execute("jit.opt.start('minstitch=10000000', 'maxtrace=2000', 'maxmcode=4000', 'maxside=10', 'hotexit=200')")
     gen = lua.eval('function(source) return assert(load(source, "@generator.lua"))() end')(a.gen.read_text(encoding='utf8'))

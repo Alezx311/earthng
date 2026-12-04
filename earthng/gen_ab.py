@@ -7,7 +7,9 @@ sources, every layer compared by a hash of its tables (keys sorted, numbers to 1
 default. Tiles: the 3 x 3 round the landing's tile, row by row from its south-west, --first on.
 Each tile and each source is built in a process of its own, JIT off: lupa's LuaJIT crashes now
 and then on a second build in one VM, at its exit, and at random with the options of the engine's
-ground (groundReady, woodFloor), which are left out: each try is repeated up to four times. So the
+ground (groundReady, woodFloor), which are left out: each try is repeated up to four times, and the
+collector is stopped in the child (a full collection after the build was what crashed). require
+finds the game's modules (biome, flora, shore, kit, houses, terrain ..., bench_native game_modules). So the
 land grid of the engine's block is not compared; check such a change on its own. Both sources are loaded fresh (the module native.land used keeps state from the
 landing, and its tile then differs from a fresh one's)."""
 import argparse
@@ -36,6 +38,10 @@ local function run(fn)
     if coroutine.status(co) == 'dead' then return a1, a2, a3, a4, a5 end
   end
 end
+-- (4.12) no collector in the child: lupa's LuaJIT crashed in a full collection after the build
+-- (research: a full collect there crashed every time on Manhattan with the game's modules, a
+-- stopped one dumped the tile); one tile's garbage fits in memory
+collectgarbage('stop')
 local s = d.cellSize
 local cells = {}
 for ci = math.floor((i * 500 - 40) / s), math.ceil(((i + 1) * 500 + 40) / s) - 1 do
@@ -124,7 +130,7 @@ def child(a):
                              capture_output=True, check=True).stdout.decode('utf8')
     else:
         src = Path(a.source).read_text(encoding='utf8')
-    lua, mods, _ = bench_native.runtime(a.pack, houses=True, terrain=True)
+    lua, mods, _ = bench_native.runtime(a.pack, houses=True, terrain=True, game_modules=True)
     lua.execute('jit.off()')
     gen = lua.eval('function(source) return assert(load(source, "@generator.lua"))() end')(src)
     native = mods['native']
