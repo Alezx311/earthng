@@ -2051,6 +2051,7 @@ end
 -- Road semantics shared by the strips, junctions, markings, sidewalks and navgraph (one table:
 -- build() is near LuaJIT's 60 upvalues).
 local ROADS = {
+  newList = newList,
   noOneway = {no = true, ['false'] = true, ['0'] = true, reversible = true, alternating = true},
   -- importance of a class; a link a little under its road
   rank = {motorway = 7, trunk = 6, primary = 5, secondary = 4, tertiary = 3, unclassified = 2,
@@ -20410,8 +20411,8 @@ local function build(cells, i, j, options)
   -- sidewalk or verge that are not on asphalt. z and UVs are interpolated along the cuts.
   local function side(ax, ay, bx, by, p) return (bx - ax) * (p[2] - ay) - (by - ay) * (p[1] - ax) end
   local function split(poly, ax, ay, bx, by, ccw)
-    local inside, outside = {}, {}
     local n = #poly
+    local inside, outside = ROADS.newList(n + 2), ROADS.newList(n + 2)
     -- (4.12) the winding as a sign, and the crossing as one test: both ends clear of the line
     -- and on opposite sides (each branch was a side trace of the sidewalks' cutting)
     local sign = ccw and 1 or -1
