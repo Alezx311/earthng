@@ -9201,6 +9201,9 @@ function RAIL.knots(ctx, pts, hw, deck, sides, bed, level)
             if index == 1 then nx, ny = ax, ay elseif index == #ts then nx, ny = bx, by end
             local knot = {x = x, y = y, nx = nx, ny = ny, s = along + d[3] * t, vertex = index == #ts and k + 1 or nil}
             local z, layer = ctx.road(x, y, deck and .3 or R.inside, deck)
+            -- a road standing `crossing` m over the ground there is no level crossing: the track
+            -- passes under it (a bridge's end piece mapped without its tag, over the cutting)
+            if z and not deck and z - ctx.ground(x, y) > RAIL.TRENCH.crossing then z = nil end
             -- (a guideway: {at = its height at the place, layer}, RAIL.ELEVATED; it passes over a
             -- deck of a lower layer)
             local guide = type(level) == 'table' and level or nil
@@ -9339,6 +9342,83 @@ function RAIL.track(ctx, line)
   local electric = tags.electrified == 'contact_line' or tags.electrified == 'yes' or (tram and tags.electrified ~= 'no')
   if electric and not station and ctx.bed then
     RAIL.overhead(ctx, knots, hw, top, tram and W.tramStep or W.step, tram and W.tram or W.rail, not tram)
+  end
+end
+
+-- A track under a road's deck lies in a cutting (4.12). The 24-30 m DEM holds an overpass's banks
+-- and the deck itself, and a track laid on it stood level with the road on the bridge, its bank
+-- across the lanes: of Kyiv's 259 road decks over a railway at grade 134 stood less than 3 m over
+-- the DEM there (prospekt Povitrianykh Syl over the railway at 50.4467, 30.4866: 0.1 m). Where a
+-- road deck crosses a track (no tram: one on a road bridge is often untagged) less than `need` m (a
+-- contact wire under its girder) over its ground, the lattice is pressed under the bed and its shoulders to `need`
+-- m under the deck, rising at `grade` either way to the ground as it was (within need / grade m:
+-- a tile reads the decks that near it), so the bed, the rails and the ground the car meets lie in
+-- the cutting. ctx: lines, rect, segmentBins (build's), lift, ground(x, y) (as pressed so far),
+-- press(x, y, z), postsoviet, pause.
+RAIL.TRENCH = {need = 7.5, grade = .08, step = 2, probe = 1, angle = .9, under = .1, wire = 4, crossing = 2}
+-- the lowest road deck (a car's: a footbridge in a pack stands a metre over the DEM, and over a
+-- station's thirty tracks) crossing a track at (x, y) heading (tx, ty) above z - 3, or nil
+function RAIL.deckOver(bins, lift, x, y, z, tx, ty, pad)
+  local T, best = RAIL.TRENCH, nil
+  local reach = T.probe + (pad or 0)
+  for _, s in ipairs(bins[(floor(x / 50) + 32768) * 65536 + floor(y / 50) + 32768] or NONE) do
+    local tags = s.tags or NONE
+    if ROADS.bridge(tags) and not ROADS.tunnel(tags) and not ROADS.foot(tags) and not (s.road and s.road.track)
+        and math.abs(s.dx * tx + s.dy * ty) < T.angle * s.len then
+      local a = s.a
+      local t = math.max(0, math.min(1, ((x - a[1]) * s.dx + (y - a[2]) * s.dy) / s.len2))
+      local qx, qy = a[1] + s.dx * t, a[2] + s.dy * t
+      if (x - qx) ^ 2 + (y - qy) ^ 2 <= (s.width / 2 + reach) ^ 2 then
+        local sz = (a[3] or 0) + ((s.b[3] or 0) - (a[3] or 0)) * t + lift
+        if sz > z - 3 and (not best or sz < best) then best = sz end
+      end
+    end
+  end
+  return best
+end
+function RAIL.trenches(ctx)
+  local T, R = RAIL.TRENCH, RAIL
+  local bins, rect, lift = ctx.segmentBins or NONE, ctx.rect, ctx.lift or 0
+  local reach = T.need / T.grade + 2 * T.step
+  for index, line in ipairs(ctx.lines or NONE) do
+    local tags, pts = line.tags or NONE, line.points or NONE
+    if line.kind == 'rail' and #pts >= 2 and tags.railway ~= 'tram' and not ROADS.bridge(tags) and not ROADS.tunnel(tags)
+        and not RAIL.elevatedLine(tags) and BOX.touches(pts, rect, reach + 2 * T.step) then
+      local hw = R.gauge(tags, ctx.postsoviet) / 2 + R.shoulder
+      -- samples every `step` m of the chords near the tile: {s, x, y, nx, ny, ground}, and the
+      -- crossings {s, the cutting's floor there}
+      local samples, crossings = {}, {}
+      local along = 0
+      for k = 1, #pts - 1 do
+        local a, b = pts[k], pts[k + 1]
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        local l = math.sqrt(dx * dx + dy * dy)
+        if l > EPS and BOX.segment(rect, a, b, reach + 2 * T.step) then
+          local tx, ty = dx / l, dy / l
+          local n = math.max(1, math.ceil(l / T.step))
+          for i = 0, n do
+            local x, y = a[1] + dx * i / n, a[2] + dy * i / n
+            local g = ctx.ground(x, y)
+            samples[#samples + 1] = {along + l * i / n, x, y, -ty, tx, g}
+            local over = RAIL.deckOver(bins, lift, x, y, g, tx, ty)
+            if over and over - g < T.need then crossings[#crossings + 1] = {along + l * i / n, over - T.need} end
+          end
+        end
+        along = along + l
+      end
+      for _, sm in ipairs(#crossings > 0 and samples or NONE) do
+        local floorZ = math.huge
+        for _, c in ipairs(crossings) do floorZ = math.min(floorZ, c[2] + T.grade * math.abs(sm[1] - c[1])) end
+        if floorZ < sm[6] then
+          local x, y, nx, ny = sm[2], sm[3], sm[4], sm[5]
+          local z = floorZ - T.under
+          ctx.press(x, y, z)
+          ctx.press(x + nx * hw, y + ny * hw, z)
+          ctx.press(x - nx * hw, y - ny * hw, z)
+        end
+      end
+    end
+    if index % 16 == 0 then ctx.pause() end
   end
 end
 
@@ -17685,7 +17765,7 @@ function RAIL.overhead(ctx, knots, hw, top, step, height, messenger)
       local a, b = chain[k], chain[k + 1]
       polygon('wire', {{a.x, a.y, a.z}, {b.x, b.y, b.z}, {b.x, b.y, b.z + W.thick}, {a.x, a.y, a.z + W.thick}}, false)
       polygon('wire', {{b.x, b.y, b.z}, {a.x, a.y, a.z}, {a.x, a.y, a.z + W.thick}, {b.x, b.y, b.z + W.thick}}, false)
-      if messenger then
+      if messenger and not (a.low or b.low) then
         local span = math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
         local function at(t)
           return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
@@ -17714,9 +17794,14 @@ function RAIL.overhead(ctx, knots, hw, top, step, height, messenger)
         nx, ny = nx / nl, ny / nl
         local za, zb = top(a, 0), top(b, 0)
         local rail = za + (zb - za) * t
-        chain[#chain + 1] = {x = x, y = y, z = rail + height}
+        -- under a road's deck (its cutting, RAIL.trenches) the wire runs under its girder, held at
+        -- the knots under it and round it, and no mast stands through the deck
+        local deck = RAIL.deckOver(ctx.segmentBins or NONE, ctx.lift or 0, x, y, rail, ny, -nx)
+        deck = deck and deck - rail > RAIL.TRENCH.wire and deck or nil
+        chain[#chain + 1] = {x = x, y = y, z = deck and math.min(rail + height, deck - RAIL.span.girder - .7) or rail + height,
+          low = deck ~= nil}
         -- a mast where the track is off the roads (a tram's wire in a street hangs from its spans)
-        if not (a.z or b.z) and not (a.span or b.span) then
+        if not (a.z or b.z) and not (a.span or b.span) and not deck then
           local side = (math.floor(at / step) % 2 == 0) and 1 or -1
           local mx, my = x + nx * side * (hw + W.off), y + ny * side * (hw + W.off)
           local foot = ctx.ground(mx, my)
@@ -17727,6 +17812,11 @@ function RAIL.overhead(ctx, knots, hw, top, step, height, messenger)
           SOLID.beam(mesh, 'pipe', 0, T, {0, 0, armZ + .9}, {-nx * side * (hw + W.off) * .7, -ny * side * (hw + W.off) * .7, armZ}, .04)
         end
         at = at + step
+      end
+      local rb, bl = top(b, 0), math.max(EPS, b.s - a.s)
+      local over = RAIL.deckOver(ctx.segmentBins or NONE, ctx.lift or 0, b.x, b.y, rb, (b.x - a.x) / bl, (b.y - a.y) / bl, 4)
+      if over and over - rb > RAIL.TRENCH.wire and #chain > 0 then
+        chain[#chain + 1] = {x = b.x, y = b.y, z = math.min(rb + height, over - RAIL.span.girder - .7), low = true}
       end
     end
   end
@@ -22050,6 +22140,9 @@ local function build(cells, i, j, options)
       end
     end
   end
+  -- a track under a road's deck: its cutting (RAIL.trenches)
+  RAIL.trenches({lines = lists.lines, rect = rect, segmentBins = segmentBins, lift = lift, ground = ground, press = press,
+    postsoviet = postsoviet, pause = pause})
   normalCache = {} -- no more press() calls; covers repeatedly shade shared lattice corners
   -- Ground cover lies on the ground as drawn: cut by lattice cell and diagonal, so each piece is
   -- in one ground triangle and exactly parallel to it. The pressed ground keeps it under the
@@ -24034,6 +24127,7 @@ local function build(cells, i, j, options)
     -- its items forced solid; options.railBed == false lays the flat bed of before 1.12)
     OFFROAD.railBed = options.railBed ~= false and collector(rect, key .. '_railbed', 'scene', pause) or nil
     RAIL.lay({rect = rect, ground = ground, polygon = scene.polygon, pause = pause, postsoviet = postsoviet,
+      segmentBins = segmentBins, lift = lift,
       bed = OFFROAD.railBed and OFFROAD.railBed.polygon or nil,
       road = function(x, y, reach, deck)
         local hit = OFFROAD.nearestOn(x, y, nil, deck, nil, reach)

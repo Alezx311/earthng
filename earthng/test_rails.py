@@ -248,6 +248,42 @@ class GeneratorTests(unittest.TestCase):
         cell.setdefault('roads', [STREET])
         return self.g.build(self.table([cell]), i, 0, self.table({"terrainStep": 100, "maxTrees": 0, "tune": {"lanes": 0}, **options}))[:2]
 
+    def test_a_track_under_a_road_bridge_lies_in_a_cutting(self):
+        # The DEM holds an overpass's banks and its deck: a track laid on it stood level with the road
+        # on the bridge, its bank across the lanes (prospekt Povitrianykh Syl over the railway, Kyiv,
+        # 50.4467, 30.4866). Under the deck it lies 7.5 m under the road, coming up at 8 % either way.
+        over = {'id': 'over', 'nodes': ['o1', 'o2'], 'width': 10, 'points': [[250, 150, .5], [250, 450, .5]],
+                'tags': {'highway': 'primary', 'bridge': 'yes', 'layer': '1'}}
+        options = {'relief': False, 'terrainStep': 10}
+        track = self.track([[20, 300], [480, 300]])
+        layers = self.build_with(options, roads=[STREET, over], lines=[track])
+        deck = max(p[2] for p in self.corners(layers, 'e2rf_mark') if abs(p[0] - 250) < 8)   # the deck's lane marks
+        bed = self.corners(layers, 'e2rf_track')
+        under = [p[2] for p in bed if abs(p[0] - 250) < 6]
+        self.assertTrue(under)
+        self.assertLess(max(under), deck - 6.5)
+        # unbroken, coming up at no more than 8 % (and what the lattice's corners add), as it was past it
+        xs = sorted({round(p[0]) for p in bed})
+        self.assertEqual((xs[0], xs[-1]), (20, 480))
+        self.assertLessEqual(max(b - a for a, b in zip(xs, xs[1:])), 40)
+        tops = {x: max(p[2] for p in bed if round(p[0]) == x) for x in xs}
+        self.assertLess(max(abs(tops[b] - tops[a]) / (b - a) for a, b in zip(xs, xs[1:])), .15)
+        plain = self.corners(self.build_with(options, roads=[STREET], lines=[track]), 'e2rf_track')
+        for x in (30, 470):
+            self.assertAlmostEqual(max(p[2] for p in bed if abs(p[0] - x) < 6), max(p[2] for p in plain if abs(p[0] - x) < 6),
+                                   places=3, msg=x)
+        # a tram runs on a road bridge untagged as often as under one: it is left
+        tram = self.track([[20, 300], [480, 300]], {'railway': 'tram'})
+        rails = self.corners(self.build_with(options, roads=[STREET, over], lines=[tram]), 'e2rf_rail')
+        self.assertGreater(min(p[2] for p in rails if abs(p[0] - 250) < 30), deck - 1)
+        # an electrified line's wire runs under the deck's girder and no mast stands through the deck
+        live = self.track([[20, 300], [480, 300]], dict(BROAD, electrified='contact_line'))
+        layers = self.build_with(options, roads=[STREET, over], lines=[live])
+        wire = [p for p in self.corners(layers, 'e2rf_wire') if abs(p[0] - 250) < 13]
+        self.assertTrue(wire)
+        self.assertLess(max(p[2] for p in wire), deck - 1)
+        self.assertFalse([p for p in self.corners(layers, 'e2rf_pipe') if abs(p[0] - 250) < 8 and p[2] < deck - 1])
+
     def test_an_open_track_lies_on_a_bank_of_ballast(self):
         # (relief off: the open land's own bumps would be in every height here)
         layers = self.build_with({'relief': False}, lines=[self.track([[50, 300], [450, 300]])])
