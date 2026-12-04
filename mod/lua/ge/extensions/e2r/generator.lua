@@ -4849,20 +4849,24 @@ function ROADS.laneQuads(polygon, bands, edge, k, ups, laneKind, plainKind, v0, 
     end
     bands = halves
   end
+  -- (4.12) each corner is made whole, its 8 values at once: edge()'s point of 3 grown to 8 here
+  -- was two new arrays a corner (4 slots, then 8, then 16) and the old ones garbage
   for _, band in ipairs(bands) do
     local a, b, c, d = edge(k, band.from), edge(k, band.to), edge(k + 1, band.to), edge(k + 1, band.from)
+    local x0, y0, z0, x1, y1, z1 = n0[1], n0[2], n0[3], n1[1], n1[2], n1[3]
+    local au, av, bu, bv, cu, cv, du, dv
     if band.u0 then
-      a[4], a[5], b[4], b[5] = band.u0, v0, band.u1, v0
-      c[4], c[5], d[4], d[5] = band.u1, v1, band.u0, v1
+      au, av, bu, bv = band.u0, v0, band.u1, v0
+      cu, cv, du, dv = band.u1, v1, band.u0, v1
     else
       -- the shoulder: the plain asphalt's world projection, written out (a clipped corner
       -- interpolates what it is given)
-      a[4], a[5], b[4], b[5] = a[1] / plain, a[2] / plain, b[1] / plain, b[2] / plain
-      c[4], c[5], d[4], d[5] = c[1] / plain, c[2] / plain, d[1] / plain, d[2] / plain
+      au, av, bu, bv = a[1] / plain, a[2] / plain, b[1] / plain, b[2] / plain
+      cu, cv, du, dv = c[1] / plain, c[2] / plain, d[1] / plain, d[2] / plain
     end
-    a[6], a[7], a[8], b[6], b[7], b[8] = n0[1], n0[2], n0[3], n0[1], n0[2], n0[3]
-    c[6], c[7], c[8], d[6], d[7], d[8] = n1[1], n1[2], n1[3], n1[1], n1[2], n1[3]
-    polygon(band.u0 and laneKind or plainKind, {a, b, c, d}, 'flat')
+    polygon(band.u0 and laneKind or plainKind, {{a[1], a[2], a[3], au, av, x0, y0, z0},
+      {b[1], b[2], b[3], bu, bv, x0, y0, z0}, {c[1], c[2], c[3], cu, cv, x1, y1, z1},
+      {d[1], d[2], d[3], du, dv, x1, y1, z1}}, 'flat')
   end
 end
 
