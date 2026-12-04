@@ -4938,9 +4938,14 @@ end
 -- height it has from the profile. bins: the build's road segments (segmentBins), each with the
 -- slope at its ends (fa, fb); past FALL.near of every road's edge: 0.
 -- shapes: the build's crowned roads (ROADS.SHAPE): on a carriageway the crown is added.
+-- (4.12) Only the segments in reach of the point (ROADS.FALL.inReach): segmentBins' 50 m bins
+-- hold every segment within pullZero of them, ~180 in a bin of Manhattan, and a point of the
+-- verges or the sidewalks went through them all (~15 in reach; a tenth of the 'verges' stage).
 function ROADS.FALL.cross(bins, x, y, pullFull, shapes)
   local best, dz = ROADS.FALL.near, 0
-  for _, segment in ipairs(bins[(floor(x / 50) + 32768) * 65536 + floor(y / 50) + 32768] or NONE) do
+  local bx, by = floor(x / 50), floor(y / 50)
+  local list = bins[(bx + 32768) * 65536 + by + 32768]
+  for _, segment in ipairs(list and ROADS.FALL.inReach(list, bx, by, x, y) or NONE) do
     if segment.surface then
       local a = segment.a
       local t = math.max(0, math.min(1, ((x - a[1]) * segment.dx + (y - a[2]) * segment.dy) / segment.len2))
@@ -4966,6 +4971,41 @@ function ROADS.FALL.cross(bins, x, y, pullFull, shapes)
     end
   end
   return dz
+end
+-- The surface segments of a 50 m bin (list, at bx, by) whose box grown by FALL.near and half their
+-- width holds a 10 m cell of the bin, by cell: one farther off is more than FALL.near from every
+-- point of the cell, and FALL.cross never takes it. Each cell keeps the bin's order (of two
+-- segments as near, the first is taken, as before). Made once a bin: segmentBins is filled before
+-- anything reads a lean, and a segment's ends, width and surface stay as made.
+ROADS.FALL.cells = setmetatable({}, {__mode = 'k'})
+function ROADS.FALL.inReach(list, bx, by, x, y)
+  local cells = ROADS.FALL.cells[list]
+  if not cells then
+    cells = {}
+    local near, ox, oy = ROADS.FALL.near, bx * 50, by * 50
+    for _, segment in ipairs(list) do
+      if segment.surface then
+        local a, b, r = segment.a, segment.b, near + segment.width / 2
+        local c0 = math.max(0, floor((math.min(a[1], b[1]) - r - ox) / 10))
+        local c1 = math.min(4, floor((math.max(a[1], b[1]) + r - ox) / 10))
+        local r0 = math.max(0, floor((math.min(a[2], b[2]) - r - oy) / 10))
+        local r1 = math.min(4, floor((math.max(a[2], b[2]) + r - oy) / 10))
+        for cx = c0, c1 do
+          for cy = r0, r1 do
+            local k = cx * 5 + cy + 1
+            local cell = cells[k]
+            if not cell then cell = {}; cells[k] = cell end
+            cell[#cell + 1] = segment
+          end
+        end
+      end
+    end
+    ROADS.FALL.cells[list] = cells
+  end
+  local cx, cy = floor((x - bx * 50) / 10), floor((y - by * 50) / 10)
+  cx = cx < 0 and 0 or (cx > 4 and 4 or cx)
+  cy = cy < 0 and 0 or (cy > 4 and 4 or cy)
+  return cells[cx * 5 + cy + 1] or NONE
 end
 
 -- The verge of a seated road (tune.seat): from the outer edge of the paving to the ground as it
@@ -18648,11 +18688,16 @@ local function build(cells, i, j, options)
   -- nodes.near: each node's distance to the nearest road edge, for the RELIEF pass
   local nodes, lower = {near = {}}, {}
   local function nodeKey(gx, gy) return (gx - n0x) * 4096 + (gy - n0y) end
+  -- (4.12) lower[] holds a 0 for every node from the start: a node nobody pressed was nil, and
+  -- ground() reads four of them, each nil or a number. Every trace ground() was inlined into
+  -- exited on each mix of the four, and ground() started more side traces than any function
+  -- (~800 of a city pass's 13 400, in a worker that has room for 2000: research/perf).
   for gy = n0y - 1, n0y + count + 3 do
     for gx = n0x - 1, n0x + count + 3 do
       local z, near = pulled(gx * step, gy * step)
       if z == nil then nodes[nodeKey(gx, gy)] = nil else nodes[nodeKey(gx, gy)] = z - tune.groundDrop end
       nodes.near[nodeKey(gx, gy)] = near
+      lower[nodeKey(gx, gy)] = 0
     end
     pause()
   end
