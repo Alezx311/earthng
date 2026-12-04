@@ -1903,6 +1903,10 @@ local function collector(rect, key, layer, pause, mixed)
   -- box of its bounds, wider than the house and across the street beside it; the car met that box,
   -- and for the seconds between the near tile's road and the next collision rebuild met it unseen.
   local hooks = {}
+  -- (4.12) a collision cell's group key, made once a material and cell: the concatenation
+  -- (material, then the cell's two numbers formatted) was made for every proxy triangle. The
+  -- cell's numbers are whole (every hooks.cell is floor()ed); past 2^20 the key is made each time.
+  local cellKeys = {}
   local function triangle(kind, a, b, c, up)
     if hooks.bore and not hooks.boring then
       local pieces = hooks.bore(kind, a, b, c)
@@ -1950,7 +1954,17 @@ local function collector(rect, key, layer, pause, mixed)
     -- hooks.cell buckets an invisible collision proxy into its own object ({ix, iy, size})
     local gkey = material
     local quiet = false
-    if hooks.cell then gkey = material .. '\0' .. hooks.cell[1] .. ':' .. hooks.cell[2]
+    if hooks.cell then
+      local ix, iy = hooks.cell[1], hooks.cell[2]
+      if math.max(ix, -ix, iy, -iy) < 1048576 then
+        local keys = cellKeys[material]
+        if not keys then keys = {}; cellKeys[material] = keys end
+        local id = (ix + 1048576) * 2097152 + iy + 1048576
+        gkey = keys[id]
+        if not gkey then gkey = material .. '\0' .. ix .. ':' .. iy; keys[id] = gkey end
+      else
+        gkey = material .. '\0' .. ix .. ':' .. iy
+      end
     elseif hooks.drawn or (hooks.quiet and not mixed) then
       gkey, quiet = QUIET_KEY[material], true
       if hooks.cap and nz >= CAP.nz and len >= CAP.len then
@@ -10162,8 +10176,9 @@ function BLD.cover(buildings, ground, far)
       if #ring >= 3 then
         for k, a in ipairs(ring) do
           local b = ring[k % #ring + 1]
-          -- (the fourth: BLD.hidden's stamp)
-          local edge = {a, b, building, 0}
+          -- (the fourth: BLD.hidden's stamp; then the edge's box)
+          local edge = {a, b, building, 0, math.min(a[1], b[1]), math.min(a[2], b[2]),
+            math.max(a[1], b[1]), math.max(a[2], b[2])}
           for bx = math.floor((math.min(a[1], b[1]) - C.gap) / C.bin), math.floor((math.max(a[1], b[1]) + C.gap) / C.bin) do
             for by = math.floor((math.min(a[2], b[2]) - C.gap) / C.bin), math.floor((math.max(a[2], b[2]) + C.gap) / C.bin) do
               local id = bx * 65536 + by
@@ -10201,31 +10216,39 @@ function BLD.hidden(index, building, a, b, length, bottom)
   local runs = nil
   local stamp = BLD.hiddenStamp + 1
   BLD.hiddenStamp = stamp
+  -- (4.12) the wall's box, C.gap (and a centimetre) round it: an edge that hides a run of the
+  -- wall has a piece within C.gap of it, so an edge whose box misses this one is not one (most
+  -- of a city bin's edges; the tests below are unchanged for the rest)
+  local g = C.gap + .01
+  local wx0, wy0 = math.min(a[1], b[1]) - g, math.min(a[2], b[2]) - g
+  local wx1, wy1 = math.max(a[1], b[1]) + g, math.max(a[2], b[2]) + g
   for bx = math.floor((math.min(a[1], b[1]) - C.gap) / C.bin), math.floor((math.max(a[1], b[1]) + C.gap) / C.bin) do
     for by = math.floor((math.min(a[2], b[2]) - C.gap) / C.bin), math.floor((math.max(a[2], b[2]) + C.gap) / C.bin) do
       for _, edge in ipairs(index.bins[bx * 65536 + by] or NONE) do
         local other = edge[3]
         if other ~= building and edge[4] ~= stamp then
           edge[4] = stamp
-          local c, d = edge[1], edge[2]
-          local vx, vy = d[1] - c[1], d[2] - c[2]
-          local lv = math.sqrt(vx * vx + vy * vy)
-          if lv > C.min and math.abs(ux * vy - uy * vx) / lv < C.sin then
-            -- both ends near the wall's line
-            local oc = (c[1] - a[1]) * uy - (c[2] - a[2]) * ux
-            local od = (d[1] - a[1]) * uy - (d[2] - a[2]) * ux
-            if math.abs(oc) < C.gap and math.abs(od) < C.gap then
-              local t0 = (c[1] - a[1]) * ux + (c[2] - a[2]) * uy
-              local t1 = (d[1] - a[1]) * ux + (d[2] - a[2]) * uy
-              local s0, s1 = math.max(0, math.min(t0, t1)), math.min(length, math.max(t0, t1))
-              if s1 - s0 >= C.min then
-                -- the neighbour stands outside this wall, not inside the footprint
-                local m = (s0 + s1) / 2
-                local px, py = a[1] + ux * m + uy * C.probe, a[2] + uy * m - ux * C.probe
-                local span = inside({other.rings[1]}, px, py) and BLD.spanOf(index, other)
-                if span and not span.lifted and span.top > bottom + .5 then
-                  runs = runs or {}
-                  runs[#runs + 1] = {s0, s1, span.top}
+          if math.max(edge[5] - wx1, wx0 - edge[7], edge[6] - wy1, wy0 - edge[8]) <= 0 then
+            local c, d = edge[1], edge[2]
+            local vx, vy = d[1] - c[1], d[2] - c[2]
+            local lv = math.sqrt(vx * vx + vy * vy)
+            if lv > C.min and math.abs(ux * vy - uy * vx) / lv < C.sin then
+              -- both ends near the wall's line
+              local oc = (c[1] - a[1]) * uy - (c[2] - a[2]) * ux
+              local od = (d[1] - a[1]) * uy - (d[2] - a[2]) * ux
+              if math.abs(oc) < C.gap and math.abs(od) < C.gap then
+                local t0 = (c[1] - a[1]) * ux + (c[2] - a[2]) * uy
+                local t1 = (d[1] - a[1]) * ux + (d[2] - a[2]) * uy
+                local s0, s1 = math.max(0, math.min(t0, t1)), math.min(length, math.max(t0, t1))
+                if s1 - s0 >= C.min then
+                  -- the neighbour stands outside this wall, not inside the footprint
+                  local m = (s0 + s1) / 2
+                  local px, py = a[1] + ux * m + uy * C.probe, a[2] + uy * m - ux * C.probe
+                  local span = inside({other.rings[1]}, px, py) and BLD.spanOf(index, other)
+                  if span and not span.lifted and span.top > bottom + .5 then
+                    runs = runs or {}
+                    runs[#runs + 1] = {s0, s1, span.top}
+                  end
                 end
               end
             end
@@ -20482,14 +20505,15 @@ local function build(cells, i, j, options)
     for by = math.floor(box[2] / ABIN), math.floor(box[4] / ABIN) do
       for bx = math.floor(box[1] / ABIN), math.floor(box[3] / ABIN) do
         for _, entry in ipairs(asphaltBins[(bx + 32768) * 65536 + by + 32768] or NONE) do
-          local sameHeight = true
-          if sidewalks then
+          -- (4.12) the piece's height range only once its box touches (it was walked for every
+          -- piece of every bin, seen or not, near or not)
+          local near = not seen[entry] and (sidewalks or not entry.deck) and boundsTouch(box, entry.bounds)
+          if near and sidewalks then
             local lo, hi = math.huge, -math.huge
             for _, p in ipairs(entry.poly) do lo, hi = math.min(lo, p[3]), math.max(hi, p[3]) end
-            sameHeight = lo <= high + 1 and hi >= low - 1
+            near = lo <= high + 1 and hi >= low - 1
           end
-          if not seen[entry] and (sidewalks and sameHeight or not sidewalks and not entry.deck)
-              and boundsTouch(box, entry.bounds) and not (skip and skip(entry)) then
+          if near and not (skip and skip(entry)) then
             seen[entry] = true
             local c, ccw = entry.poly, entry.ccw
             local out, cut = {}, false
