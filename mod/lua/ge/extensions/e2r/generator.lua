@@ -3958,7 +3958,12 @@ function ROADS.substructure(ctx)
             for k = k0, k1, step do
               local offset = (wide(k, sign) + rail.offset) * sign
               local gone = math.abs(dist[k] - from)
-              if gone <= rail.approach then
+              -- (none along a paved median: its barrier is the rail, ROADS.groundMedians)
+              local chord = math.max(1, math.min(n - 1, e == 1 and k or k - 1))
+              if ROADS.medianPaved(strip, chord, sign) then
+                drawn = #path > 0 and math.abs(dist[k - step] - from) or 0
+                break
+              elseif gone <= rail.approach then
                 path[#path + 1] = edge(k, offset, 0)
               else
                 local prev = k - step
@@ -4568,6 +4573,372 @@ function ROADS.mateOutward(strip, members, p, ox, oy, lift, sidewalk)
   end
   return false
 end
+-- Whether side `sign` of a strip's chord k lies along a paved median (ROADS.groundMedians): no edge
+-- decal there, and no guard rail beside its barrier
+function ROADS.medianPaved(strip, k, sign)
+  local side = strip.medianSide and strip.medianSide[k]
+  return side and side[sign] or false
+end
+-- The m of sidewalk paving a strip has on side `sign` of chord k (`sidewalk` where it has one)
+function ROADS.sideWalkOf(strip, k, sign, sidewalk)
+  local walk = strip.walk and strip.walk[k]
+  return walk and walk[sign] and sidewalk or 0
+end
+-- the point `off` m left of a strip's chord k at fraction t, dz0 .. dz1 m over the road (drawn:
+-- strip.edge's), with UVs u, v
+function ROADS.edgeAt(strip, k, t, off, dz0, dz1, u, v)
+  local p, q = strip.edge(k, off, dz0), strip.edge(k + 1, off, dz1)
+  return {p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t, p[3] + (q[3] - p[3]) * t, u, v}
+end
+-- a polygon counter-clockwise from above, as a carriageway's quads are
+function ROADS.upward(quad)
+  local area = 0
+  for i = 1, #quad do
+    local a, b = quad[i], quad[i % #quad + 1]
+    area = area + a[1] * b[2] - b[1] * a[2]
+  end
+  if area >= 0 then return quad end
+  local out = {}
+  for i = #quad, 1, -1 do out[#out + 1] = quad[i] end
+  return out
+end
+-- a polygon turned to face (ox, oy, oz): Newell's normal of it
+function ROADS.facing(poly, ox, oy, oz)
+  local nx, ny, nz = 0, 0, 0
+  for k = 1, #poly do
+    local a, b = poly[k], poly[k % #poly + 1]
+    nx, ny, nz = nx + (a[2] - b[2]) * (a[3] + b[3]), ny + (a[3] - b[3]) * (a[1] + b[1]), nz + (a[1] - b[1]) * (a[2] + b[2])
+  end
+  if nx * ox + ny * oy + nz * oz >= 0 then return poly end
+  local flipped = {}
+  for k = #poly, 1, -1 do flipped[#flipped + 1] = poly[k] end
+  return flipped
+end
+-- The median between strips `one` and `other`, sampled along `one` at its points and every
+-- o.step m: a sample {s, gap, mid, top1, top2, k, t, hk, ht, side, back, inner1, inner2} where
+-- `other` lies beside it, false where not. Beside: the gap between their paving's edges at most
+-- o.gap m and their overlap at most o.overlap, their centre lines within o.level m of height,
+-- parallel within o.angle (|cos|; nil: any) and o.accept(sample) (nil: any). Where the median
+-- starts or ends between two samples, the last sample found there (to step / 256) is added: where
+-- `other` runs on into another way the two medians meet within 2 cm (to step / 32 a crack of
+-- ground 12 cm wide lay across the paving, and the barrier stood two ends there).
+-- top1, top2: the edges of the two (drawn, as strip.edge), mid halfway; k, t: one's chord and the
+-- fraction along it, hk, ht other's; side: the side of one that other lies on (1: left of its
+-- node order), back: other's side that one lies on; inner1, inner2: the edges' offsets.
+-- o.near(x, y): a station off it is false unread (a long way read near the tile only).
+function ROADS.medianSamples(one, other, o)
+  local pts, dist, n = one.points, one.dist, #one.points
+  local function sample(s, station)
+    local k = 1
+    while k < n - 1 and dist[k + 1] < s do k = k + 1 end
+    local t = math.max(0, math.min(1, (s - dist[k]) / math.max(EPS, dist[k + 1] - dist[k])))
+    local a, b = pts[k], pts[k + 1]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    if dx * dx + dy * dy < EPS then return nil end
+    local x, y = a[1] + dx * t, a[2] + dy * t
+    if station and o.near and not o.near(x, y) then return nil end
+    local hit = ROADS.footOn(other, x, y)
+    if not hit or math.abs(hit[3] - ((a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t)) >= o.level then return nil end
+    if o.angle and math.abs(dx * hit[6] + dy * hit[7]) < o.angle * math.sqrt((dx * dx + dy * dy) * (hit[6] ^ 2 + hit[7] ^ 2)) then
+      return nil
+    end
+    local side = (hit[1] - x) * -dy + (hit[2] - y) * dx >= 0 and 1 or -1
+    local back = (x - hit[1]) * -hit[7] + (y - hit[2]) * hit[6] >= 0 and 1 or -1
+    local hk, ht = hit[5], hit[8]
+    local inner1 = one.hw + ROADS.sideWalkOf(one, k, side, o.sidewalk)
+    local inner2 = other.hw + ROADS.sideWalkOf(other, hk, back, o.sidewalk)
+    local gap = hit[4] - inner1 - inner2
+    if gap > o.gap or gap < -o.overlap then return nil end
+    local top1, top2 = ROADS.edgeAt(one, k, t, side * inner1, 0, 0), ROADS.edgeAt(other, hk, ht, back * inner2, 0, 0)
+    local at = {s = s, gap = gap, k = k, t = t, hk = hk, ht = ht, side = side, back = back, inner1 = inner1, inner2 = inner2,
+      top1 = top1, top2 = top2, mid = {(top1[1] + top2[1]) / 2, (top1[2] + top2[2]) / 2, (top1[3] + top2[3]) / 2}}
+    if o.accept and not o.accept(at) then return nil end
+    return at
+  end
+  local stations = {}
+  for k = 1, n do stations[#stations + 1] = dist[k] end
+  for s = dist[1] + o.step, dist[n] - .01, o.step do stations[#stations + 1] = s end
+  table.sort(stations)
+  -- (the stations' places and samples in two arrays: a long way's thousand stations made no table each)
+  local ss, ats = {}, {}
+  for _, s in ipairs(stations) do
+    if #ss == 0 or s - ss[#ss] > .01 then ss[#ss + 1], ats[#ss + 1] = s, sample(s, true) or false end
+  end
+  -- where the median starts or ends between two samples: its last sample there, to step / 256
+  local samples = {}
+  for i = 1, #ss do
+    local e = ats[i]
+    if i > 1 and not ats[i - 1] ~= not e then
+      local lo, hi, valid, found = ss[i - 1], ss[i], ats[i - 1] and true or false, nil
+      for _ = 1, 8 do
+        local s = (lo + hi) / 2
+        local at = sample(s)
+        if (at and true or false) == valid then lo = s else hi = s end
+        if at then found = at end
+      end
+      if found then samples[#samples + 1] = found end
+    end
+    samples[#samples + 1] = e
+  end
+  return samples
+end
+-- A concrete barrier (ROADS.MEDIAN.barrier) along a median's middle points: run, a list of
+-- samples {s, mid} at least `least` m long. face(poly, ox, oy, oz, material) draws a face turned
+-- to (ox, oy, oz); the pieces touching rect are drawn, an end where rect holds it (half open).
+function ROADS.medianBarrier(run, rect, face, least)
+  if #run < 2 or run[#run].s - run[1].s < least then return end
+  local B, R = ROADS.MEDIAN.barrier, ROADS.deck.repeatU
+  for i = 1, #run - 1 do
+    local a, b = run[i].mid, run[i + 1].mid
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local l = math.sqrt(dx * dx + dy * dy)
+    if l > .05 and BOX.segment(rect, a, b, 1) then
+      local nx, ny = -dy / l, dx / l
+      local u0, u1 = run[i].s / R, run[i + 1].s / R
+      local function at(p, w, dz, u, v) return {p[1] + nx * w, p[2] + ny * w, p[3] + dz, u, v} end
+      for _, sg in ipairs({1, -1}) do
+        face({at(a, B.base * sg, 0, u0, 0), at(b, B.base * sg, 0, u1, 0), at(b, B.base * sg, B.toe, u1, B.toe / R),
+          at(a, B.base * sg, B.toe, u0, B.toe / R)}, nx * sg, ny * sg, 0, B.material)
+        local v = (B.height - B.toe) / R
+        face({at(a, B.base * sg, B.toe, u0, 0), at(b, B.base * sg, B.toe, u1, 0), at(b, B.top * sg, B.height, u1, v),
+          at(a, B.top * sg, B.height, u0, v)}, nx * sg, ny * sg, (B.base - B.top) / (B.height - B.toe), B.material)
+      end
+      face({at(a, B.top, B.height, u0, 0), at(b, B.top, B.height, u1, 0), at(b, -B.top, B.height, u1, 2 * B.top / R),
+        at(a, -B.top, B.height, u0, 2 * B.top / R)}, 0, 0, 1, B.material)
+    end
+  end
+  -- its two ends
+  for _, e in ipairs({{1, 2}, {#run, #run - 1}}) do
+    local p, q = run[e[1]].mid, run[e[2]].mid
+    local dx, dy = p[1] - q[1], p[2] - q[2]
+    local l = math.sqrt(dx * dx + dy * dy)
+    if l > .05 and p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
+      local nx, ny = -dy / l, dx / l
+      local function at(w, dz) return {p[1] + nx * w, p[2] + ny * w, p[3] + dz, w / R, dz / R} end
+      face({at(B.base, 0), at(B.base, B.toe), at(B.top, B.height), at(-B.top, B.height), at(-B.base, B.toe), at(-B.base, 0)},
+        dx / l, dy / l, 0, B.material)
+    end
+  end
+end
+-- Close carriageways on the ground as one road (4.12). Two one-way ways of a divided road a few
+-- metres apart (ROADS.twins stands them at one height) had a strip of verge between their lanes:
+-- grass, an edge decal down either side, a bank where the two stood apart. Where the median
+-- between their paving's edges is at most `pave` m (by class; `narrow` m for the other main
+-- classes down to `rank`) and their centre lines within `level` m, it is paved, sampled every
+-- `step` m (ROADS.medianSamples, the two parallel within `angle`). Between a motorway's or a trunk
+-- road's carriageways running opposite ways it carries a concrete barrier (ROADS.MEDIAN.barrier)
+-- at least `least` m long, stopped `clear` m short of a road or a path crossing the median at its
+-- height. A road crossing it (not a footway or a track: a zebra's paving runs on over it) leaves
+-- it unpaved where it crosses.
+-- ctx: strips, rect, segmentBins (build's), lift, sidewalk, reach (the paving is asphalt, add,
+-- that far past the tile), add(quad), emit(material, quad) (nil: not drawn), face(poly, ox, oy,
+-- oz, material) (nil: no barrier), pause. A chord's side paved along half its length or more is
+-- strip.medianSide[k][sign]: its verge gets no edge decal.
+ROADS.GROUND_MEDIAN = {pave = {motorway = 4, trunk = 4}, narrow = 1.5, rank = 3, level = .3, step = 4, angle = .94,
+  clear = 8, least = 12}
+function ROADS.groundMedians(ctx)
+  local G, B, rect, lift = ROADS.GROUND_MEDIAN, ROADS.MEDIAN.barrier, ctx.rect, ctx.lift or 0
+  local pause, bins, reach = ctx.pause or function() end, ctx.segmentBins or NONE, ctx.reach or 0
+  local cands = {}
+  for _, strip in ipairs(ctx.strips or NONE) do
+    local tags, road = strip.tags or NONE, strip.road
+    local class = LINKLESS[tags.highway or '']
+    if strip.surface and strip.edge and strip.dist and road and not road.track and #strip.points >= 2
+        and class and class == tags.highway and ROADS.oneway(tags) and not ROADS.ring(tags) then
+      local pave = G.pave[class] or (ROADS.rankOf(tags) >= G.rank and G.narrow)
+      if pave then
+        local p = strip.points[1]
+        cands[#cands + 1] = {strip = strip, pave = pave, walled = G.pave[class] ~= nil, bounds = ringBounds({strip.points}),
+          reverse = select(2, ROADS.oneway(tags)),
+          key = string.format('%s:%.2f:%.1f:%.1f', tostring(road.id), strip.start or 0, p[1], p[2])}
+      end
+    end
+  end
+  if #cands < 2 then return end
+  -- which of a pair is sampled along does not hang on the tile's order of its roads
+  table.sort(cands, function(a, b) return a.key < b.key end)
+  local function same(r, s) return r == s or (r.id ~= nil and r.id == s.id) end
+  -- m between the piece p..q and a segment, and the fraction along the segment where they come nearest
+  local function gapTo(px, py, qx, qy, seg)
+    local ax, ay, dx, dy = seg.a[1], seg.a[2], seg.dx, seg.dy
+    local ex, ey = qx - px, qy - py
+    local den = ex * dy - ey * dx
+    if math.abs(den) > EPS then
+      local u = ((ax - px) * dy - (ay - py) * dx) / den
+      local t = ((ax - px) * ey - (ay - py) * ex) / den
+      if u >= 0 and u <= 1 and t >= 0 and t <= 1 then return 0, t end
+    end
+    local t = math.max(0, math.min(1, ((px - ax) * dx + (py - ay) * dy) / seg.len2))
+    local best, bt = (px - ax - t * dx) ^ 2 + (py - ay - t * dy) ^ 2, t
+    t = math.max(0, math.min(1, ((qx - ax) * dx + (qy - ay) * dy) / seg.len2))
+    local d = (qx - ax - t * dx) ^ 2 + (qy - ay - t * dy) ^ 2
+    if d < best then best, bt = d, t end
+    local el2 = ex * ex + ey * ey
+    if el2 > EPS then
+      for t2 = 0, 1 do
+        local sx, sy = ax + dx * t2, ay + dy * t2
+        local u = math.max(0, math.min(1, ((sx - px) * ex + (sy - py) * ey) / el2))
+        d = (sx - px - u * ex) ^ 2 + (sy - py - u * ey) ^ 2
+        if d < best then best, bt = d, t2 end
+      end
+    end
+    return math.sqrt(best), bt
+  end
+  -- a road other than a and b (foot: or a path, a track) crossing the median at p (heading tx, ty)
+  -- within `half` m along it either way, r m past its edge, at its height; one running along the
+  -- median (a way it runs on into) does not cross it
+  -- (a segment in two of the bins is read once: the call's stamp on it, no table a call)
+  local stamp = 0
+  local function crossed(p, tx, ty, half, r, a, b, foot)
+    local px, py, qx, qy = p[1] - tx * half, p[2] - ty * half, p[1] + tx * half, p[2] + ty * half
+    stamp = stamp + 1
+    for bx = floor(math.min(px, qx) / 50), floor(math.max(px, qx) / 50) do
+      for by = floor(math.min(py, qy) / 50), floor(math.max(py, qy) / 50) do
+        for _, seg in ipairs(bins[(bx + 32768) * 65536 + by + 32768] or NONE) do
+          local road = seg.road
+          if seg.medianStamp ~= stamp and road and not same(road, a) and not same(road, b)
+              and (foot or (not road.track and not ROADS.foot(seg.tags or NONE))) then
+            seg.medianStamp = stamp
+            if math.abs(seg.dx * tx + seg.dy * ty) < G.angle * seg.len then
+              local d, t = gapTo(px, py, qx, qy, seg)
+              local z = (seg.a[3] or 0) + ((seg.b[3] or 0) - (seg.a[3] or 0)) * t + lift
+              if d < seg.width / 2 + r and math.abs(z - p[3]) < 2.5 then return true end
+            end
+          end
+        end
+      end
+    end
+    return false
+  end
+  -- the mapped barriers (ctx.rails: the tile's lines; a guard rail or a wall) in 50 m bins: a
+  -- median carrying one gets no barrier of ours on top of it (Kyiv's Naberezhne shose at
+  -- 50.4252, 30.5752 has its guard rail mapped down the middle)
+  local railBins = {}
+  for _, line in ipairs(ctx.rails or NONE) do
+    local pts = line.points or NONE
+    if line.kind == 'guard_rail' or (line.kind == 'fence' and (line.tags or NONE).barrier == 'wall') then
+      for k = 1, #pts - 1 do
+        local a, b = pts[k], pts[k + 1]
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        local len2 = dx * dx + dy * dy
+        if len2 > EPS then
+          local seg = {a = a, dx = dx, dy = dy, len2 = len2, len = math.sqrt(len2)}
+          for bx = floor((math.min(a[1], b[1]) - 3) / 50), floor((math.max(a[1], b[1]) + 3) / 50) do
+            for by = floor((math.min(a[2], b[2]) - 3) / 50), floor((math.max(a[2], b[2]) + 3) / 50) do
+              local key = (bx + 32768) * 65536 + by + 32768
+              local bin = railBins[key]
+              if not bin then bin = {}; railBins[key] = bin end
+              bin[#bin + 1] = seg
+            end
+          end
+        end
+      end
+    end
+  end
+  -- a mapped barrier running along the median (heading tx, ty) within half m of p
+  local function railed(p, tx, ty, half)
+    for _, seg in ipairs(railBins[(floor(p[1] / 50) + 32768) * 65536 + floor(p[2] / 50) + 32768] or NONE) do
+      if math.abs(seg.dx * tx + seg.dy * ty) >= G.angle * seg.len then
+        local t = math.max(0, math.min(1, ((p[1] - seg.a[1]) * seg.dx + (p[2] - seg.a[2]) * seg.dy) / seg.len2))
+        if (p[1] - seg.a[1] - seg.dx * t) ^ 2 + (p[2] - seg.a[2] - seg.dy * t) ^ 2 <= half * half then return true end
+      end
+    end
+    return false
+  end
+  local margin = reach + 2 * G.step
+  local function near(x, y) return x > rect[1] - margin and x < rect[3] + margin and y > rect[2] - margin and y < rect[4] + margin end
+  local pieces, covered = {}, {}
+  -- the paving along side `sign` of a strip from s0 to s1 m (either way round) on its chords
+  local function cover(strip, s0, s1, sign)
+    if s1 < s0 then s0, s1 = s1, s0 end
+    local list = covered[strip]
+    if not list then list = {}; covered[strip] = list end
+    local dist = strip.dist
+    for k = 1, #dist - 1 do
+      local length = math.min(s1, dist[k + 1]) - math.max(s0, dist[k])
+      if length > 0 then
+        local key = k * 2 + (sign > 0 and 1 or 0)
+        list[key] = (list[key] or 0) + length
+      end
+    end
+  end
+  -- m along a strip of a sample's foot on chord k at fraction t
+  local function along(strip, k, t) return strip.dist[k] + (strip.dist[k + 1] - strip.dist[k]) * t end
+  local function heading(strip, k)
+    local a, b = strip.points[k], strip.points[k + 1]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local l = math.max(EPS, math.sqrt(dx * dx + dy * dy))
+    return dx / l, dy / l
+  end
+  local function pair(one, other)
+    local s1, s2 = one.strip, other.strip
+    local r1, r2 = s1.road, s2.road
+    local samples = ROADS.medianSamples(s1, s2, {gap = math.min(one.pave, other.pave), level = G.level, overlap = 0,
+      step = G.step, angle = G.angle, sidewalk = ctx.sidewalk or 0, near = near, accept = function(at)
+        local tx, ty = heading(s1, at.k)
+        return not crossed(at.mid, tx, ty, 0, .3, r1, r2, false)
+      end})
+    local walled = ctx.face and one.walled and other.walled
+    local run = {}
+    for i, b in ipairs(samples) do
+      local a = samples[i - 1]
+      if a and b and a.gap > ROADS.MEDIAN.paved and b.gap > ROADS.MEDIAN.paved then
+        pieces[#pieces + 1] = {s1.material, ROADS.upward({a.top1, a.top2, b.top2, b.top1})}
+        cover(s1, a.s, b.s, a.side)
+        cover(s2, along(s2, a.hk, a.ht), along(s2, b.hk, b.ht), a.back)
+      end
+      local wall = false
+      if walled and b and b.gap >= 2 * B.base then
+        local tx, ty = heading(s1, b.k)
+        local ux, uy = heading(s2, b.hk)
+        -- running opposite ways: against each other in plan, unless one of them runs against its nodes
+        if (tx * ux + ty * uy < 0) ~= (one.reverse ~= other.reverse) then
+          wall = not crossed(b.mid, tx, ty, G.clear, 1, r1, r2, true) and not railed(b.mid, tx, ty, b.gap / 2 + .5)
+        end
+      end
+      if wall then
+        run[#run + 1] = b
+      else
+        ROADS.medianBarrier(run, rect, ctx.face, G.least)
+        run = {}
+      end
+    end
+    if walled then ROADS.medianBarrier(run, rect, ctx.face, G.least) end
+  end
+  for i = 1, #cands - 1 do
+    local one = cands[i]
+    local a = one.bounds
+    for j = i + 1, #cands do
+      local other = cands[j]
+      local b = other.bounds
+      local pad = one.strip.hw + other.strip.hw + math.min(one.pave, other.pave) + 2 * (ctx.sidewalk or 0) + 1
+      if a[1] - pad < b[3] and b[1] - pad < a[3] and a[2] - pad < b[4] and b[2] - pad < a[4]
+          and a[1] < rect[3] + margin and a[3] > rect[1] - margin and a[2] < rect[4] + margin and a[4] > rect[2] - margin then
+        pair(one, other)
+      end
+    end
+    if i % 8 == 0 then pause() end
+  end
+  for strip, list in pairs(covered) do
+    local dist = strip.dist
+    for key, length in pairs(list) do
+      local k, sign = floor(key / 2), key % 2 == 1 and 1 or -1
+      if dist[k + 1] and length >= .5 * (dist[k + 1] - dist[k]) then
+        strip.medianSide = strip.medianSide or {}
+        strip.medianSide[k] = strip.medianSide[k] or {}
+        strip.medianSide[k][sign] = true
+      end
+    end
+  end
+  for _, piece in ipairs(pieces) do
+    local quad = piece[2]
+    local x0, y0, x1, y1 = BOX.of(quad)
+    if BOX.hit(rect, x0, y0, x1, y1, reach) then
+      ctx.add(quad)
+      if ctx.emit and BOX.hit(rect, x0, y0, x1, y1, 0) then ctx.emit(piece[1], quad) end
+    end
+  end
+end
 function ROADS.unitedDecks(ctx)
   local M, deck, rect, lift = ROADS.MEDIAN, ROADS.deck, ctx.rect, ctx.lift or 0
   local R = deck.repeatU
@@ -4593,129 +4964,37 @@ function ROADS.unitedDecks(ctx)
     local l = math.max(EPS, math.sqrt(dx * dx + dy * dy))
     return a[1] + dx * t, a[2] + dy * t, (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t, dx / l, dy / l, k, t
   end
-  local function sideWalk(strip, k, sign)
-    local walk = strip.walk and strip.walk[k]
-    return walk and walk[sign] and ctx.sidewalk or 0
-  end
-  -- the point `off` m left of chord k's centre line at fraction t, dz0 .. dz1 m over the road
-  local function edgeAt(strip, k, t, off, dz0, dz1, u, v)
-    local p, q = strip.edge(k, off, dz0), strip.edge(k + 1, off, dz1)
-    return {p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t, p[3] + (q[3] - p[3]) * t, u, v}
-  end
-  -- counter-clockwise from above, as a carriageway's quads are
-  local function upward(quad)
-    local area = 0
-    for i = 1, #quad do
-      local a, b = quad[i], quad[i % #quad + 1]
-      area = area + a[1] * b[2] - b[1] * a[2]
-    end
-    if area >= 0 then return quad end
-    local out = {}
-    for i = #quad, 1, -1 do out[#out + 1] = quad[i] end
-    return out
-  end
-  -- a concrete barrier along the median's middle points (a run of samples)
-  local function barrier(run)
-    if #run < 2 or run[#run].s - run[1].s < M.least then return end
-    local B = M.barrier
-    for i = 1, #run - 1 do
-      local a, b = run[i].mid, run[i + 1].mid
-      local dx, dy = b[1] - a[1], b[2] - a[2]
-      local l = math.sqrt(dx * dx + dy * dy)
-      if l > .05 and BOX.segment(rect, a, b, 1) then
-        local nx, ny = -dy / l, dx / l
-        local u0, u1 = run[i].s / R, run[i + 1].s / R
-        local function at(p, w, dz, u, v) return {p[1] + nx * w, p[2] + ny * w, p[3] + dz, u, v} end
-        for _, sg in ipairs({1, -1}) do
-          ctx.face({at(a, B.base * sg, 0, u0, 0), at(b, B.base * sg, 0, u1, 0), at(b, B.base * sg, B.toe, u1, B.toe / R),
-            at(a, B.base * sg, B.toe, u0, B.toe / R)}, nx * sg, ny * sg, 0, B.material)
-          local v = (B.height - B.toe) / R
-          ctx.face({at(a, B.base * sg, B.toe, u0, 0), at(b, B.base * sg, B.toe, u1, 0), at(b, B.top * sg, B.height, u1, v),
-            at(a, B.top * sg, B.height, u0, v)}, nx * sg, ny * sg, (B.base - B.top) / (B.height - B.toe), B.material)
-        end
-        ctx.face({at(a, B.top, B.height, u0, 0), at(b, B.top, B.height, u1, 0), at(b, -B.top, B.height, u1, 2 * B.top / R),
-          at(a, -B.top, B.height, u0, 2 * B.top / R)}, 0, 0, 1, B.material)
-      end
-    end
-    -- its two ends
-    for _, e in ipairs({{1, 2}, {#run, #run - 1}}) do
-      local p, q = run[e[1]].mid, run[e[2]].mid
-      local dx, dy = p[1] - q[1], p[2] - q[2]
-      local l = math.sqrt(dx * dx + dy * dy)
-      if l > .05 and owns(p[1], p[2]) then
-        local nx, ny = -dy / l, dx / l
-        local function at(w, dz) return {p[1] + nx * w, p[2] + ny * w, p[3] + dz, w / R, dz / R} end
-        ctx.face({at(B.base, 0), at(B.base, B.toe), at(B.top, B.height), at(-B.top, B.height), at(-B.base, B.toe), at(-B.base, 0)},
-          dx / l, dy / l, 0, B.material)
-      end
-    end
-  end
+  local function sideWalk(strip, k, sign) return ROADS.sideWalkOf(strip, k, sign, ctx.sidewalk) end
   -- The median between carriageways `one` and `other` of a group (set: {members = {[strip] = true}}),
-  -- sampled along `one`: asphalt and soffit from one's deck edge to other's, and the barrier.
+  -- sampled along `one` (ROADS.medianSamples): asphalt and soffit from one's deck edge to other's,
+  -- and the barrier. A third carriageway, or another road's asphalt at its height, in the median
+  -- is no median.
   local function median(one, other, members, set)
     local depthsOne, depthsOther = ROADS.deckDepths(one, ctx.ground, lift), ROADS.deckDepths(other, ctx.ground, lift)
-    local pts, dist, n = one.points, one.dist, #one.points
-    local function sample(s)
-      local k = 1
-      while k < n - 1 and dist[k + 1] < s do k = k + 1 end
-      local t = math.max(0, math.min(1, (s - dist[k]) / math.max(EPS, dist[k + 1] - dist[k])))
-      local a, b = pts[k], pts[k + 1]
-      local dx, dy = b[1] - a[1], b[2] - a[2]
-      if dx * dx + dy * dy < EPS then return nil end
-      local x, y = a[1] + dx * t, a[2] + dy * t
-      local hit = ROADS.footOn(other, x, y)
-      if not hit or math.abs(hit[3] - ((a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t)) >= M.level then return nil end
-      -- other lies on one's side `side` (left of its node order: 1), one on other's side `back`
-      local side = (hit[1] - x) * -dy + (hit[2] - y) * dx >= 0 and 1 or -1
-      local back = (x - hit[1]) * -hit[7] + (y - hit[2]) * hit[6] >= 0 and 1 or -1
-      local hk, ht = hit[5], hit[8]
-      local inner1, inner2 = one.hw + sideWalk(one, k, side), other.hw + sideWalk(other, hk, back)
-      local gap = hit[4] - inner1 - inner2
-      if gap > M.gap or gap < -M.overlap then return nil end
-      local top1, top2 = edgeAt(one, k, t, side * inner1, 0, 0), edgeAt(other, hk, ht, back * inner2, 0, 0)
-      local mid = {(top1[1] + top2[1]) / 2, (top1[2] + top2[2]) / 2, (top1[3] + top2[3]) / 2}
-      -- a third carriageway, or another road's asphalt at its height, in the median is no median
-      for _, third in ipairs(members) do
-        if third ~= one and third ~= other then
-          local h = ROADS.footOn(third, mid[1], mid[2])
-          if h and h[4] < third.hw + .5 and math.abs(h[3] + lift - mid[3]) < M.level then return nil end
+    local samples = ROADS.medianSamples(one, other, {gap = M.gap, level = M.level, overlap = M.overlap, step = M.step,
+      sidewalk = ctx.sidewalk, accept = function(at)
+        local mid = at.mid
+        for _, third in ipairs(members) do
+          if third ~= one and third ~= other then
+            local h = ROADS.footOn(third, mid[1], mid[2])
+            if h and h[4] < third.hw + .5 and math.abs(h[3] + lift - mid[3]) < M.level then return false end
+          end
         end
+        return not (ctx.onOther and ctx.onOther(set, mid))
+      end})
+    for _, at in ipairs(samples) do
+      if at then
+        local u = at.s / R
+        at.low1 = ROADS.edgeAt(one, at.k, at.t, at.side * at.inner1, -depthsOne[at.k], -depthsOne[at.k + 1], u, 0)
+        at.low2 = ROADS.edgeAt(other, at.hk, at.ht, at.back * at.inner2, -depthsOther[at.hk], -depthsOther[at.hk + 1], u,
+          math.max(0, at.gap) / R)
       end
-      if ctx.onOther and ctx.onOther(set, mid) then return nil end
-      local u = s / R
-      return {s = s, gap = gap, mid = mid, top1 = top1, top2 = top2,
-        low1 = edgeAt(one, k, t, side * inner1, -depthsOne[k], -depthsOne[k + 1], u, 0),
-        low2 = edgeAt(other, hk, ht, back * inner2, -depthsOther[hk], -depthsOther[hk + 1], u, math.max(0, gap) / R)}
-    end
-    local stations = {}
-    for k = 1, n do stations[#stations + 1] = dist[k] end
-    for s = dist[1] + M.step, dist[n] - .01, M.step do stations[#stations + 1] = s end
-    table.sort(stations)
-    local list = {}
-    for _, s in ipairs(stations) do
-      if #list == 0 or s - list[#list].s > .01 then list[#list + 1] = {s = s, at = sample(s) or false} end
-    end
-    -- where the median starts or ends between two samples: its last sample there, to step / 32
-    local samples = {}
-    for i, e in ipairs(list) do
-      local before = list[i - 1]
-      if before and not before.at ~= not e.at then
-        local lo, hi, valid, found = before.s, e.s, before.at and true or false, nil
-        for _ = 1, 5 do
-          local s = (lo + hi) / 2
-          local at = sample(s)
-          if (at and true or false) == valid then lo = s else hi = s end
-          if at then found = at end
-        end
-        if found then samples[#samples + 1] = found end
-      end
-      if e.at then samples[#samples + 1] = e.at else samples[#samples + 1] = false end
     end
     local run = {}
     for i, b in ipairs(samples) do
       local a = samples[i - 1]
       if a and b and a.gap > M.paved and b.gap > M.paved then
-        local quad = upward({a.top1, a.top2, b.top2, b.top1})
+        local quad = ROADS.upward({a.top1, a.top2, b.top2, b.top1})
         if BOX.touch(rect, quad, 0) then
           ctx.roads.polygon(one.material, quad, 'flat')
           if ctx.waterDecks then ctx.waterDecks[#ctx.waterDecks + 1] = {poly = quad, bounds = ringBounds({quad})} end
@@ -4725,11 +5004,11 @@ function ROADS.unitedDecks(ctx)
       if b then
         run[#run + 1] = b
       else
-        barrier(run)
+        ROADS.medianBarrier(run, rect, ctx.face, M.least)
         run = {}
       end
     end
-    barrier(run)
+    ROADS.medianBarrier(run, rect, ctx.face, M.least)
   end
   for _, members in pairs(groups) do
     if #members >= 2 then
@@ -4870,7 +5149,7 @@ function ROADS.embankmentRails(ctx)
           local probe = ROADS.embankmentAt(edge, k, sign, t, hw + walk + shape.probe)
           local z = (points[k][3] or 0) + ((points[k + 1][3] or 0) - (points[k][3] or 0)) * t
           local below = ctx.dem(probe[1], probe[2])      -- nil off every source grid
-          local high = below ~= nil and z - below >= shape.height
+          local high = below ~= nil and z - below >= shape.height and not ROADS.medianPaved(strip, k, sign)
             and not ctx.crowded(p[1], p[2], strip.road, shape.clear)
           if high then
             if not path then path, from = {}, s end
@@ -17709,6 +17988,586 @@ function ROADS.span.shape(meta)
   end
 end
 
+-- Close carriageways at one height (4.12). The pack solves each way's heights down its own line
+-- over the DEM, so the two one-way ways of a divided road across a hillside stood metres apart
+-- with a few metres between them: on the H-3 at 21.3975, -157.8806 the upper carriageway stood
+-- 5.5 m over the lower across a 2 m median and its bank lay on the lower one's lane, and on Oahu
+-- 28 km of carriageway 0-4 m from its twin stood a metre or more off it. Every `step` m along a
+-- ground road (one-way, of a main class at least `rank`, no link: a slip road climbing to its
+-- bridge beside the motorway is a real climb) the nearest such road beside it (parallel within
+-- `angle` and running the other way, of the same class, layer, cutting and embankment, the median
+-- between their edges at most `gap` m and overlapping at most `overlap`) gives the step between
+-- them: Moanalua Road, a one-way street climbing to its bridge beside the Moanalua Freeway at
+-- 21.3665, -157.9042, was no carriageway of the freeway, and taken as one it stood 4 m down a
+-- 7.7 m step from the bridge's end. Past what the median may hold
+-- (nothing up to a `pave` m median, `slope` of the median's width past that) each takes half;
+-- a step over `cap` m is a structure the pack means and is left. Where a road leaves its twin the
+-- change fades at `grade` m per m (over `least` m at least). At a node the changed roads take one
+-- change (the one running on through it, else the mean of theirs, held `hold` m out of the node: a
+-- junction's plate lies there), and the other roads take it down their own network
+-- (ROADS.spreadTwins), held `hold` m and faded over `least` m. Within `approach` m (along
+-- it and the ways it runs on into) of a bridge or a tunnel the two roads are left unless both are
+-- that near one of a kind: the side lanes of Povitroflotskyi prospekt at 50.4271, 30.4646 stand
+-- 6.5 m over the through lanes climbing out of their underpass beside them; the H-3's two
+-- carriageways both come off their bridges. Chords within `region` m of the tile are read, and a
+-- changed one gets a point every `fill` m. Before liftDecks: the decks
+-- start from their approaches as they end up. Roads it changes keep their pack points
+-- (road.twinPoints): a cached cell's road is read from those on the next build.
+ROADS.TWIN = {gap = 12, overlap = 2, pave = 4, slope = .5, angle = .94, step = 4, cap = 8, grade = .03,
+  least = 40, hold = 20, rank = 3, region = 250, fill = 8, approach = 150}
+function ROADS.twins(roads, rect, pause)
+  local T = ROADS.TWIN
+  pause = pause or function() end
+  for _, road in ipairs(roads or NONE) do
+    if road.twinPoints then
+      local pts = {}
+      for i, p in ipairs(road.twinPoints) do pts[i] = {p[1], p[2], p[3]} end
+      road.points = pts
+    end
+  end
+  local cands, widest = {}, 0
+  for _, road in ipairs(roads or NONE) do
+    local tags = road.tags or NONE
+    local highway = tags.highway or ''
+    if road.points and #road.points >= 2 and not road.track and LINKLESS[highway] == highway
+      and ROADS.rankOf(tags) >= T.rank and not ROADS.bridge(tags) and not ROADS.tunnel(tags) and not ROADS.ring(tags)
+      and ROADS.oneway(tags) then
+      cands[#cands + 1] = road
+      widest = math.max(widest, (road.width or 7) / 2)
+    end
+  end
+  if #cands < 2 then return end
+  -- each candidate's length along it, and from each of its ends the metres to a bridge and to a
+  -- tunnel through the ways it runs on into (a node of one other road, or of one of its own name)
+  local ends = {}
+  for _, road in ipairs(roads) do
+    local nodes = road.nodes or NONE
+    if road.points and #road.points >= 2 and nodes[1] ~= nil then
+      for e = 1, 2 do
+        local id = tostring(nodes[e == 1 and 1 or #nodes])
+        local list = ends[id]
+        if not list then list = {}; ends[id] = list end
+        list[#list + 1] = {road = road, e = e}
+      end
+    end
+  end
+  local lengths = {}
+  local function lengthOf(road)
+    local l = lengths[road]
+    if not l then
+      l = 0
+      local pts = road.points
+      for k = 2, #pts do l = l + math.sqrt((pts[k][1] - pts[k - 1][1]) ^ 2 + (pts[k][2] - pts[k - 1][2]) ^ 2) end
+      lengths[road] = l
+    end
+    return l
+  end
+  local function spansFrom(road, e)
+    local bridge, tunnel = math.huge, math.huge
+    local cur, ce, travelled = road, e, 0
+    for _ = 1, 12 do
+      local nodes = cur.nodes or NONE
+      local id = nodes[ce == 1 and 1 or #nodes]
+      if id == nil then break end
+      local own, same, count = cur.tags or NONE, nil, 0
+      local nextRoad, nextE
+      for _, it in ipairs(ends[tostring(id)] or NONE) do
+        if it.road ~= cur then
+          local tags = it.road.tags or NONE
+          if ROADS.bridge(tags) then bridge = math.min(bridge, travelled) end
+          if ROADS.tunnel(tags) then tunnel = math.min(tunnel, travelled) end
+          count = count + 1
+          nextRoad, nextE = it.road, 3 - it.e
+          if (tags.name or tags.ref) and tags.name == own.name and tags.ref == own.ref and tags.highway == own.highway then
+            same = same == nil and it or false
+          end
+        end
+      end
+      if bridge < math.huge and tunnel < math.huge then break end
+      if count ~= 1 then
+        if not same then break end
+        nextRoad, nextE = same.road, 3 - same.e
+      end
+      travelled = travelled + lengthOf(nextRoad)
+      if travelled > T.approach or nextRoad == road then break end
+      cur, ce = nextRoad, nextE
+    end
+    return bridge, tunnel
+  end
+  local spans = {}
+  for _, road in ipairs(cands) do
+    local b1, t1 = spansFrom(road, 1)
+    local b2, t2 = spansFrom(road, 2)
+    spans[road] = {b1, t1, b2, t2, lengthOf(road)}
+  end
+  -- 'b' and/or 't' for a bridge or tunnel within `approach` m of s m along a candidate
+  local function spanNear(road, s)
+    local sp = spans[road]
+    local bridge = math.min(s + sp[1], sp[5] - s + sp[3]) <= T.approach
+    local tunnel = math.min(s + sp[2], sp[5] - s + sp[4]) <= T.approach
+    return (bridge and 'b' or '') .. (tunnel and 't' or '')
+  end
+  local function near(a, b)
+    if not rect then return true end
+    local r = T.region
+    return math.max(a[1], b[1]) > rect[1] - r and math.min(a[1], b[1]) < rect[3] + r
+      and math.max(a[2], b[2]) > rect[2] - r and math.min(a[2], b[2]) < rect[4] + r
+  end
+  local function kindOf(tags)
+    local cut = tags.cutting ~= nil and tags.cutting ~= 'no'
+    local bank = tags.embankment ~= nil and tags.embankment ~= 'no'
+    return (tags.highway or '') .. ':' .. tostring(tags.layer or '0') .. (cut and 'c' or '') .. (bank and 'e' or '')
+  end
+  -- the candidates' chords in 25 m bins, each in every bin a station of a road beside it can be in
+  local BIN, bins = 25, {}
+  local function binOf(x, y) return (math.floor(x / BIN) + 32768) * 65536 + math.floor(y / BIN) + 32768 end
+  for _, road in ipairs(cands) do
+    local pts, hw, kind = road.points, (road.width or 7) / 2, kindOf(road.tags or NONE)
+    local r = hw + T.gap + widest
+    local n = #pts
+    local s0 = 0
+    for k = 1, n - 1 do
+      local a, b = pts[k], pts[k + 1]
+      local dx, dy = b[1] - a[1], b[2] - a[2]
+      local l2 = dx * dx + dy * dy
+      local len = math.sqrt(l2)
+      if l2 > EPS and near(a, b) then
+        local e = {road = road, x = a[1], y = a[2], z0 = a[3] or 0, z1 = b[3] or 0, dx = dx, dy = dy, l2 = l2,
+          len = len, hw = hw, kind = kind, first = k == 1, last = k == n - 1, s0 = s0,
+          reverse = select(2, ROADS.oneway(road.tags or NONE))}
+        for by = math.floor((math.min(a[2], b[2]) - r) / BIN), math.floor((math.max(a[2], b[2]) + r) / BIN) do
+          for bx = math.floor((math.min(a[1], b[1]) - r) / BIN), math.floor((math.max(a[1], b[1]) + r) / BIN) do
+            local key = (bx + 32768) * 65536 + by + 32768
+            local bin = bins[key]
+            if not bin then bin = {}; bins[key] = bin end
+            bin[#bin + 1] = e
+          end
+        end
+      end
+      s0 = s0 + len
+    end
+  end
+  -- the nearest road beside (x, y), heading (tx, ty): its height there, the median's width and the
+  -- spans near it there (spanNear), or nil
+  local function beside(road, x, y, z, tx, ty, hw, kind, reverse)
+    local best, bestD, bestGap, bestE, bestS
+    for _, e in ipairs(bins[binOf(x, y)] or NONE) do
+      if e.road ~= road and e.kind == kind then
+        -- (the two headings in plan, turned where a way runs against its nodes: the other way)
+        local cos = (e.dx * tx + e.dy * ty) / e.len
+        if (e.reverse ~= reverse and -cos or cos) <= -T.angle then
+          local raw = ((x - e.x) * e.dx + (y - e.y) * e.dy) / e.l2
+          -- past a road's own ends there is no road beside; outside a corner its corner point is
+          if (raw >= 0 or not e.first) and (raw <= 1 or not e.last) then
+            local u = math.max(0, math.min(1, raw))
+            local d = math.sqrt((x - e.x - e.dx * u) ^ 2 + (y - e.y - e.dy * u) ^ 2)
+            local gap = d - hw - e.hw
+            if gap <= T.gap and gap >= -T.overlap and (not bestD or d < bestD) then
+              bestD, bestGap, best, bestE, bestS = d, gap, e.z0 + (e.z1 - e.z0) * u, e, e.s0 + e.len * u
+            end
+          end
+        end
+      end
+    end
+    if not best then return nil end
+    return best, bestGap, spanNear(bestE.road, bestS)
+  end
+  local function fade(v) return math.max(T.least, math.abs(v) / T.grade) end
+  -- each candidate's change along it: stations {s, change} and its points' changes
+  local plans = {}
+  for index, road in ipairs(cands) do
+    local pts, hw, kind = road.points, (road.width or 7) / 2, kindOf(road.tags or NONE)
+    local reverse = select(2, ROADS.oneway(road.tags or NONE))
+    local n = #pts
+    local dist = {0}
+    for k = 2, n do dist[k] = dist[k - 1] + math.sqrt((pts[k][1] - pts[k - 1][1]) ^ 2 + (pts[k][2] - pts[k - 1][2]) ^ 2) end
+    local st = {}
+    local any = false
+    for k = 1, n - 1 do
+      local a, b = pts[k], pts[k + 1]
+      local length = dist[k + 1] - dist[k]
+      if length > EPS and near(a, b) then
+        local tx, ty = (b[1] - a[1]) / length, (b[2] - a[2]) / length
+        local s = dist[k]
+        while true do
+          if #st == 0 or s - st[#st].s > .01 then
+            -- (looked at half a metre inside its segment: at a node where one twin ends and the next
+            -- begins, both lie the same distance from the node itself)
+            local inset = math.min(.5, length / 2) / length
+            local t = math.max(inset, math.min(1 - inset, (s - dist[k]) / length))
+            local x, y, z = a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t
+            local other, gap, spansThere = beside(road, x, y, z, tx, ty, hw, kind, reverse)
+            local entry = {s = s, k = k}
+            if other and spansThere == spanNear(road, s) then
+              local dz = other - z
+              local excess = math.abs(dz) - math.max(0, gap - T.pave) * T.slope
+              if math.abs(dz) <= T.cap then
+                entry.paired, entry.v = true, excess > 0 and (dz > 0 and excess or -excess) / 2 or 0
+                if entry.v ~= 0 then any = true end
+              end
+            end
+            st[#st + 1] = entry
+          end
+          if s >= dist[k + 1] - .01 then break end
+          s = math.min(dist[k + 1], (math.floor(s / T.step + 1e-6) + 1) * T.step)
+        end
+      end
+    end
+    if any then
+      -- off its twin the change fades from the nearest station beside one, either way
+      local m = #st
+      local fwd, back = {}, {}
+      local lastS, lastV
+      for i = 1, m do
+        local e = st[i]
+        if e.paired then lastS, lastV = e.s, e.v; fwd[i] = e.v
+        elseif lastV then fwd[i] = lastV * math.max(0, 1 - (e.s - lastS) / fade(lastV)) else fwd[i] = 0 end
+      end
+      lastS, lastV = nil, nil
+      for i = m, 1, -1 do
+        local e = st[i]
+        if e.paired then lastS, lastV = e.s, e.v; back[i] = e.v
+        elseif lastV then back[i] = lastV * math.max(0, 1 - (lastS - e.s) / fade(lastV)) else back[i] = 0 end
+      end
+      for i = 1, m do
+        local e = st[i]
+        e.change = e.paired and e.v or (math.abs(fwd[i]) >= math.abs(back[i]) and fwd[i] or back[i])
+      end
+      plans[road] = {st = st, dist = dist}
+    end
+    if index % 16 == 0 then pause() end
+  end
+  if next(plans) == nil then return end
+  -- the change at s m along a planned road (0 off its read chords)
+  local function changeAt(plan, s)
+    local st = plan.st
+    local lo, hi = 1, #st
+    if s < st[1].s - .01 or s > st[hi].s + .01 then return 0 end
+    while hi - lo > 1 do
+      local mid = math.floor((lo + hi) / 2)
+      if st[mid].s <= s then lo = mid else hi = mid end
+    end
+    local a, b = st[lo], st[hi]
+    if b.s - a.s < .01 then return a.change end
+    if b.k ~= a.k and b.s - a.s > T.step + .01 then return 0 end
+    return a.change + (b.change - a.change) * (s - a.s) / (b.s - a.s)
+  end
+  -- the planned roads' changes at their points, by place (a number: no string a point): a node's
+  -- change is the mean of the planned roads' there, so no road's place in the list decides it
+  local function placeKey(p) return (floor(p[1] * 10 + .5) + 16777216) * 33554432 + floor(p[2] * 10 + .5) + 16777216 end
+  local nodeSum, nodeCount, meets, throughSum, throughCount = {}, {}, {}, {}, {}
+  for _, road in ipairs(roads) do
+    local pts = road.points
+    if pts and #pts >= 2 then
+      local a, b = placeKey(pts[1]), placeKey(pts[#pts])
+      meets[a], meets[b] = (meets[a] or 0) + 1, (meets[b] or 0) + 1
+    end
+  end
+  local changed = {}
+  for _, road in ipairs(cands) do
+    local plan = plans[road]
+    if plan then
+      local pts, dist = road.points, plan.dist
+      local out, ch = {}, {}
+      for k = 1, #pts do
+        local p = pts[k]
+        local c = changeAt(plan, dist[k])
+        out[#out + 1] = {p[1], p[2], (p[3] or 0) + c}
+        ch[#out] = c
+        local key = placeKey(p)
+        nodeSum[key], nodeCount[key] = (nodeSum[key] or 0) + c, (nodeCount[key] or 0) + 1
+        if k > 1 and k < #pts then
+          if meets[key] then meets[key] = meets[key] + 1 end
+          throughSum[key], throughCount[key] = (throughSum[key] or 0) + c, (throughCount[key] or 0) + 1
+        end
+        -- a changed chord gets a point every `fill` m: its change is no straight line
+        if k < #pts then
+          local q = pts[k + 1]
+          local length = dist[k + 1] - dist[k]
+          local cq = changeAt(plan, dist[k + 1])
+          if length > T.fill * 1.5 and (math.abs(c) > .005 or math.abs(cq) > .005 or math.abs(changeAt(plan, dist[k] + length / 2)) > .005) then
+            local count = math.floor(length / T.fill)
+            for j = 1, count - 1 do
+              local f = j / count
+              local s = dist[k] + length * f
+              local cs = changeAt(plan, s)
+              out[#out + 1] = {p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f, (p[3] or 0) + ((q[3] or 0) - (p[3] or 0)) * f + cs}
+              ch[#out] = cs
+            end
+          end
+        end
+      end
+      changed[road] = {out = out, ch = ch}
+    end
+  end
+  -- A planned road ending at a node another road meets takes the node's change for `hold` m (a
+  -- junction's plate lies there, flat between its mouths) and fades to its own over `least` m (or
+  -- its length): the change of a planned road running on through the node, else the mean of theirs.
+  -- Each road's own change there was its own: on Kyiv's Nauky prospekt at 50.4218, 30.5556 two
+  -- carriageways' pieces and a ramp met a plate at three heights, 0.5 m apart.
+  local function weight(d, fade) return d <= T.hold and 1 or math.max(0, 1 - (d - T.hold) / fade) end
+  local function target(key)
+    if (meets[key] or 0) < 2 or not nodeCount[key] then return nil end
+    if throughCount[key] then return throughSum[key] / throughCount[key] end
+    return nodeSum[key] / nodeCount[key]
+  end
+  -- the planned roads' changes as they end up, by place: where the other roads take theirs
+  local sources = {}
+  for index, road in ipairs(cands) do
+    local own = changed[road]
+    if own then
+      local pts, base = road.points, own.out
+      local n = #base
+      local tA, tB = target(placeKey(pts[1])), target(placeKey(pts[#pts]))
+      local length = 0
+      local dist = {0}
+      for k = 2, n do
+        length = length + math.sqrt((base[k][1] - base[k - 1][1]) ^ 2 + (base[k][2] - base[k - 1][2]) ^ 2)
+        dist[k] = length
+      end
+      local out, fin = {}, {}
+      local fade = math.max(EPS, math.min(T.least, length))
+      -- a point where the hold ends and where the fade does, and every `fill` m between: the
+      -- change is no straight line between a road's own points (20 m apart in a pack)
+      local cuts = {}
+      for e, goal in pairs({tA or false, tB or false}) do
+        if goal then
+          for d = T.fill, math.min(length, T.hold + fade), T.fill do cuts[#cuts + 1] = e == 1 and d or length - d end
+          for _, d in ipairs({T.hold, T.hold + fade}) do
+            if d < length then cuts[#cuts + 1] = e == 1 and d or length - d end
+          end
+        end
+      end
+      table.sort(cuts)
+      local c = 1
+      for k, p in ipairs(base) do
+        local cur = own.ch[k]
+        if k > 1 then
+          -- the cuts inside the chord from point k - 1 to k, on its straight line
+          local q, d0 = base[k - 1], dist[k - 1]
+          local span = dist[k] - d0
+          local prev = own.ch[k - 1]
+          while c <= #cuts and cuts[c] < dist[k] - .01 do
+            local d = cuts[c]
+            if d > d0 + .01 and span > EPS then
+              local f = (d - d0) / span
+              local cd = prev + (cur - prev) * f
+              local wA = tA and weight(d, fade) or 0
+              local wB = tB and weight(length - d, fade) or 0
+              if wA + wB > 1 then wA, wB = wA / (wA + wB), wB / (wA + wB) end
+              local move = ((tA or 0) - cd) * wA + ((tB or 0) - cd) * wB
+              out[#out + 1] = {q[1] + (p[1] - q[1]) * f, q[2] + (p[2] - q[2]) * f,
+                (q[3] or 0) + ((p[3] or 0) - (q[3] or 0)) * f + move}
+              fin[#out] = cd + move
+            end
+            c = c + 1
+          end
+        end
+        local wA = tA and weight(dist[k], fade) or 0
+        local wB = tB and weight(length - dist[k], fade) or 0
+        if wA + wB > 1 then wA, wB = wA / (wA + wB), wB / (wA + wB) end
+        local move = ((tA or 0) - cur) * wA + ((tB or 0) - cur) * wB
+        out[#out + 1] = {p[1], p[2], (p[3] or 0) + move}
+        fin[#out] = cur + move
+      end
+      for i, q in ipairs(out) do
+        local key = placeKey(q)
+        local s = sources[key]
+        if not s then s = {0, 0, q[1], q[2]}; sources[key] = s end
+        s[1], s[2] = s[1] + fin[i], s[2] + 1
+      end
+      if not road.twinPoints then
+        local keep = {}
+        for i, q in ipairs(pts) do keep[i] = {q[1], q[2], q[3]} end
+        road.twinPoints = keep
+      end
+      road.points = out
+    end
+    if index % 64 == 0 then pause() end
+  end
+  ROADS.spreadTwins(roads, changed, sources, placeKey, pause)
+end
+
+-- The planned roads' changes (ROADS.twins) spread down the other roads: a node of theirs within
+-- `hold` + `least` m of a planned road's point, along the roads, takes the change of the nearest
+-- one, held `hold` m and faded over `least` m, and along a road between two such nodes the change
+-- goes over from the one's to the other's. Taken only at a road's own ends, the change stopped at
+-- the next node: on Kyiv's Pechersk at 50.4367, 30.5346 a yard's service road came off one taking
+-- a carriageway's change and met it 1.2 m up. `sources`: place -> {sum, count, x, y}.
+function ROADS.spreadTwins(roads, changed, sources, placeKey, pause)
+  local T = ROADS.TWIN
+  local reach = T.hold + T.least
+  local function weight(d) return d <= T.hold and 1 or math.max(0, 1 - (d - T.hold) / T.least) end
+  local G, cells = 64, {}
+  for _, s in pairs(sources) do cells[(math.floor(s[3] / G) + 32768) * 65536 + math.floor(s[4] / G) + 32768] = true end
+  local function nearSource(p)
+    local cx, cy = math.floor(p[1] / G) + 32768, math.floor(p[2] / G) + 32768
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        if cells[(cx + dx) * 65536 + cy + dy] then return true end
+      end
+    end
+    return false
+  end
+  -- the other roads' points near a source, by place
+  local at, list = {}, {}
+  for index, road in ipairs(roads) do
+    local pts = road.points
+    if not changed[road] and pts and #pts >= 2 then
+      local keys
+      for k, p in ipairs(pts) do
+        if nearSource(p) then
+          keys = keys or {}
+          local key = placeKey(p)
+          keys[k] = key
+          local here = at[key]
+          if not here then here = {}; at[key] = here end
+          here[#here + 1] = {road = road, k = k}
+        end
+      end
+      if keys then list[#list + 1] = {road = road, keys = keys} end
+    end
+    if index % 256 == 0 then pause() end
+  end
+  if #list == 0 then return end
+  -- each road's nodes (its points another road or a source shares) and its length to each point
+  local byRoad = {}
+  for _, item in ipairs(list) do
+    local pts, keys = item.road.points, item.keys
+    local dist = {0}
+    for k = 2, #pts do dist[k] = dist[k - 1] + math.sqrt((pts[k][1] - pts[k - 1][1]) ^ 2 + (pts[k][2] - pts[k - 1][2]) ^ 2) end
+    local nodes, slot = {}, {}
+    for k = 1, #pts do
+      local key = keys[k]
+      if key and (sources[key] or #at[key] >= 2) then nodes[#nodes + 1] = k; slot[k] = #nodes end
+    end
+    item.dist, item.nodes, item.slot = dist, nodes, slot
+    byRoad[item.road] = item
+  end
+  -- the nearest source of every node within `reach` along the roads (a tie: the smaller change)
+  local best, heap = {}, {}
+  local function offer(key, d, c)
+    local b = best[key]
+    if d <= reach and (not b or d < b[1] - 1e-6 or (d <= b[1] + 1e-6 and c < b[2])) then
+      best[key] = {d, c}
+      local i = #heap + 1
+      heap[i] = {d, key}
+      while i > 1 do
+        local up = math.floor(i / 2)
+        if heap[up][1] <= heap[i][1] then break end
+        heap[up], heap[i] = heap[i], heap[up]
+        i = up
+      end
+    end
+  end
+  for key, s in pairs(sources) do
+    if at[key] then offer(key, 0, s[1] / s[2]) end
+  end
+  while #heap > 0 do
+    local top = heap[1]
+    local last = table.remove(heap)
+    if #heap > 0 then
+      heap[1] = last
+      local i = 1
+      while true do
+        local l, r, m = 2 * i, 2 * i + 1, i
+        if heap[l] and heap[l][1] < heap[m][1] then m = l end
+        if heap[r] and heap[r][1] < heap[m][1] then m = r end
+        if m == i then break end
+        heap[m], heap[i] = heap[i], heap[m]
+        i = m
+      end
+    end
+    local d, key = top[1], top[2]
+    local b = best[key]
+    if d <= b[1] + 1e-9 then
+      for _, it in ipairs(at[key]) do
+        local item = byRoad[it.road]
+        local i = item.slot[it.k]
+        if i then
+          local before, after = item.nodes[i - 1], item.nodes[i + 1]
+          if before then offer(item.keys[before], d + item.dist[it.k] - item.dist[before], b[2]) end
+          if after then offer(item.keys[after], d + item.dist[after] - item.dist[it.k], b[2]) end
+        end
+      end
+    end
+  end
+  for index, item in ipairs(list) do
+    local road, dist, nodes, keys = item.road, item.dist, item.nodes, item.keys
+    local pts = road.points
+    local reached = false
+    for _, k in ipairs(nodes) do
+      local b = best[keys[k]]
+      if b and math.abs(b[2]) * weight(b[1]) > .005 then reached = true break end
+    end
+    if reached then
+      local n, length = #pts, dist[#pts]
+      -- the change s m along it between its nodes ia and ib (indices into nodes, either nil)
+      local function value(s, ia, ib)
+        local A = ia and best[keys[nodes[ia]]]
+        local B = ib and best[keys[nodes[ib]]]
+        if A and B then
+          local sA, sB = dist[nodes[ia]], dist[nodes[ib]]
+          local t = sB - sA > EPS and (s - sA) / (sB - sA) or 0
+          return (A[2] + (B[2] - A[2]) * t) * weight(math.min(A[1] + s - sA, B[1] + sB - s))
+        elseif A then return A[2] * weight(A[1] + s - dist[nodes[ia]])
+        elseif B then return B[2] * weight(B[1] + dist[nodes[ib]] - s) end
+        return 0
+      end
+      -- points every `fill` m out of a reached node and where the hold, the fade and the nearer
+      -- node change: the change is no straight line between a road's own points
+      local cuts = {}
+      for i = 0, #nodes do
+        local A = i >= 1 and best[keys[nodes[i]]]
+        local B = i < #nodes and best[keys[nodes[i + 1]]]
+        local s0, s1 = i >= 1 and dist[nodes[i]] or 0, i < #nodes and dist[nodes[i + 1]] or length
+        if A then
+          local far = math.min(s1, s0 + reach - A[1])
+          for s = s0 + T.fill, far, T.fill do cuts[#cuts + 1] = s end
+          cuts[#cuts + 1] = s0 + T.hold - A[1]
+          cuts[#cuts + 1] = far
+        end
+        if B then
+          local far = math.max(s0, s1 - reach + B[1])
+          for s = s1 - T.fill, far, -T.fill do cuts[#cuts + 1] = s end
+          cuts[#cuts + 1] = s1 - T.hold + B[1]
+          cuts[#cuts + 1] = far
+        end
+        if A and B then cuts[#cuts + 1] = (B[1] + s1 - A[1] + s0) / 2 end
+      end
+      table.sort(cuts)
+      local out = {}
+      local c, node, lastS = 1, 0, -math.huge
+      for k = 1, n do
+        local p = pts[k]
+        local q, d0 = pts[k - 1], dist[k - 1]
+        while c <= #cuts and cuts[c] < dist[k] - .01 do
+          local s = cuts[c]
+          if q and s > d0 + .01 and s > lastS + .01 then
+            local f = (s - d0) / (dist[k] - d0)
+            while node < #nodes and dist[nodes[node + 1]] <= s do node = node + 1 end
+            local v = value(s, node >= 1 and node or nil, node < #nodes and node + 1 or nil)
+            out[#out + 1] = {q[1] + (p[1] - q[1]) * f, q[2] + (p[2] - q[2]) * f, (q[3] or 0) + ((p[3] or 0) - (q[3] or 0)) * f + v}
+            lastS = s
+          end
+          c = c + 1
+        end
+        while node < #nodes and nodes[node + 1] <= k do node = node + 1 end
+        local v = value(dist[k], node >= 1 and node or nil, node < #nodes and node + 1 or nil)
+        out[#out + 1] = {p[1], p[2], (p[3] or 0) + v}
+        lastS = dist[k]
+      end
+      if not road.twinPoints then
+        local keep = {}
+        for i, q in ipairs(pts) do keep[i] = {q[1], q[2], q[3]} end
+        road.twinPoints = keep
+      end
+      road.points = out
+    end
+    if index % 64 == 0 then pause() end
+  end
+end
+
 local function liftDecks(roads, pause, realStyle)
   local bridges, spans = false, false
   for _, road in ipairs(roads or {}) do
@@ -18606,6 +19465,8 @@ local function build(cells, i, j, options)
         end
       end
     end
+    -- close carriageways at one height first: the decks start from the approaches as they end up
+    ROADS.twins(carried, rect, pause)
     ROADS.liftDecks(carried, pause, options.realStyle ~= false)
   end
   local roads, scene = collector(rect, key, 'road', pause), collector(rect, key, layerName, pause, distant and MIXED_TRIS or nil)
@@ -20105,6 +20966,14 @@ local function build(cells, i, j, options)
     end
     pause()
   end
+  -- close carriageways on the ground as one road: the median between them paved (asphalt before
+  -- the sidewalks and verges are cut by it) and a barrier on it (ROADS.groundMedians); before the
+  -- decks' and embankments' rails, which stand none on a paved median's side
+  ROADS.groundMedians({strips = strips, rect = rect, segmentBins = segmentBins, lift = lift, sidewalk = tune.sidewalk, rails = lists.lines,
+    reach = stripReach, add = addAsphalt, emit = (visualRoads or farRoads) and emitSurface or nil,
+    face = visualRoads and function(poly, ox, oy, oz, material)
+      scene.polygon(material or 'fence_wall', ROADS.facing(poly, ox, oy, oz), false)
+    end or nil, pause = pause})
   -- A bridge's deck: concrete edge faces from the road (or sidewalk) edge down to the soffit,
   -- the soffit itself, and a parapet on either side, all solid. Every face is a whole quad of
   -- its segment, clipped to the tile like the fences.
@@ -20125,17 +20994,8 @@ local function build(cells, i, j, options)
     end
     local deck = ROADS.deck
     local function face(poly, ox, oy, oz, material, whole)
-      -- turned to face (ox, oy, oz): Newell's normal of the quad
-      local nx, ny, nz = 0, 0, 0
-      for k = 1, #poly do
-        local a, b = poly[k], poly[k % #poly + 1]
-        nx, ny, nz = nx + (a[2] - b[2]) * (a[3] + b[3]), ny + (a[3] - b[3]) * (a[1] + b[1]), nz + (a[1] - b[1]) * (a[2] + b[2])
-      end
-      if nx * ox + ny * oy + nz * oz < 0 then
-        local flipped = {}
-        for k = #poly, 1, -1 do flipped[#flipped + 1] = poly[k] end
-        poly = flipped
-      end
+      -- turned to face (ox, oy, oz) (ROADS.facing)
+      poly = ROADS.facing(poly, ox, oy, oz)
       if whole then
         for k = 2, #poly - 1 do scene.triangle(material or 'fence_wall', poly[1], poly[k], poly[k + 1], false) end
       else
@@ -20382,16 +21242,8 @@ local function build(cells, i, j, options)
   if farRoads then
     local deck = ROADS.deck
     local function face(poly, ox, oy, oz, material, whole)
-      local nx, ny, nz = 0, 0, 0
-      for k = 1, #poly do
-        local a, b = poly[k], poly[k % #poly + 1]
-        nx, ny, nz = nx + (a[2] - b[2]) * (a[3] + b[3]), ny + (a[3] - b[3]) * (a[1] + b[1]), nz + (a[1] - b[1]) * (a[2] + b[2])
-      end
-      if nx * ox + ny * oy + nz * oz < 0 then
-        local flipped = {}
-        for k = #poly, 1, -1 do flipped[#flipped + 1] = poly[k] end
-        poly = flipped
-      end
+      -- turned to face (ox, oy, oz) (ROADS.facing)
+      poly = ROADS.facing(poly, ox, oy, oz)
       if whole then
         for k = 2, #poly - 1 do scene.triangle(material or 'fence_wall', poly[1], poly[k], poly[k + 1], false) end
       else
@@ -21098,7 +21950,9 @@ local function build(cells, i, j, options)
               strip.verges = strip.verges or {}
               -- (a seated verge starts at the kerb's top: where the road doubles back on itself,
               -- a hairpin or the loop at a yard's end, its own far chords cut it as any road's do)
-              strip.verges[#strip.verges + 1] = {verge, tune.seat ~= 0 and near or own, k = k, edge = walk == 0,
+              -- (none along a paved median, ROADS.groundMedians)
+              strip.verges[#strip.verges + 1] = {verge, tune.seat ~= 0 and near or own, k = k,
+                edge = walk == 0 and not ROADS.medianPaved(strip, k, sign),
                 sign = sign, outer = outer, top = top}
             end
           end

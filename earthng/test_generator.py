@@ -566,6 +566,213 @@ class GeneratorTests(unittest.TestCase):
         self.assertTrue(any(y <= 247.3 for y in tops) and any(y >= 262.7 for y in tops), tops)
         self.assertFalse([y for y in tops if 247.5 < y < 262.5], tops)
 
+    def carriageways(self, south, north, **options):
+        """The asphalt of a tile with two roads; the height of each at x along its line y."""
+        built = self.build([{'roads': [south, north] + options.pop('more', [])}], **options)
+        asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major', 'e2rf_road_worn') for t in self.triangles(built[0], kind)]
+        return lambda x, y: self.surface_at(asphalt, x, y)
+
+    def test_close_carriageways_on_the_ground_stand_at_one_height(self):
+        # The H-3 at 21.3975, -157.8806: the pack solved each one-way way over the DEM on its own
+        # line, and across the hillside the upper carriageway stood 5.5 m over the lower over a 2 m
+        # median, its bank on the lower one's lane. Two carriageways of a divided road meet halfway
+        # up to a 4 m median; past that the median may hold half its width more as a bank.
+        def way(name, y, z, reverse=False, **tags):
+            pts = line(0, y, 500, y, z)
+            nodes = [name + 'a', name + 'b']
+            if reverse:
+                pts, nodes = pts[::-1], nodes[::-1]
+            base = {'highway': 'primary', 'oneway': 'yes'}
+            return {'id': name, 'nodes': nodes, 'width': 10, 'points': pts, 'tags': {**base, **tags}}
+        at = self.carriageways(way('s', 250, 20), way('n', 262, 23, True))           # a 2 m median
+        for x in (60, 250, 440):
+            self.assertAlmostEqual(at(x, 250), 21.6, places=2)
+            self.assertAlmostEqual(at(x, 262), 21.6, places=2)
+        at = self.carriageways(way('s', 250, 20), way('n', 270, 26, True))           # a 10 m one holds 3 m
+        self.assertAlmostEqual(at(250, 250), 21.6, places=2)
+        self.assertAlmostEqual(at(250, 270), 24.6, places=2)
+        at = self.carriageways(way('s', 250, 20), way('n', 270, 22, True))           # and 2 m stays
+        self.assertAlmostEqual(at(250, 250), 20.1, places=2)
+        self.assertAlmostEqual(at(250, 270), 22.1, places=2)
+        # a way running against its nodes (oneway=-1) runs the other way as well
+        at = self.carriageways(way('s', 250, 20), way('n', 262, 23, oneway='-1'))
+        self.assertAlmostEqual(at(250, 262), 21.6, places=2)
+        # left as they are: a slip road beside its motorway (a real climb), two-way roads (a hairpin's
+        # two legs), another layer, a step a structure must hold, and two roads that are no one road's
+        # carriageways: running the same way, or of another class (Moanalua Road climbing to its bridge
+        # beside the Moanalua Freeway, 21.3665, -157.9042)
+        for south, north in ((way('s', 250, 20), way('n', 262, 23, highway='primary_link')),
+                             (way('s', 250, 20, oneway='no'), way('n', 262, 23, True, oneway='no')),
+                             (way('s', 250, 20), way('n', 262, 23, True, layer='1')),
+                             (way('s', 250, 20), way('n', 262, 30, True)),
+                             (way('s', 250, 20), way('n', 262, 23)),
+                             (way('s', 250, 20), way('n', 262, 23, True, highway='secondary'))):
+            at = self.carriageways(south, north)
+            self.assertAlmostEqual(at(250, 250), 20.1, places=2, msg=north['tags'])
+            self.assertAlmostEqual(at(250, 262), north['points'][0][2] + .1, places=2, msg=north['tags'])
+
+    def test_lanes_climbing_out_of_an_underpass_beside_the_street_keep_their_climb(self):
+        # Povitroflotskyi prospekt, 50.4271, 30.4646: the through lanes climb out of their underpass
+        # 2.7 m beside the side lanes and 6.5 m under them; only one of the two runs into a tunnel,
+        # so the two are no divided road's twins there. Two carriageways coming off bridges side by
+        # side (the H-3) are.
+        def way(name, nodes, pts, **tags):
+            return {'id': name, 'nodes': nodes, 'width': 10, 'points': pts,
+                    'tags': {'highway': 'primary', 'oneway': 'yes', **tags}}
+        ramp = [[x, 260, 20 - max(0, x - 150) * .04] for x in range(0, 301, 20)]
+        at = self.carriageways(way('s', ['sa', 'sb'], line(0, 250, 500, 250, 20)), way('r', ['ra', 'rt'], ramp),
+                               more=[way('t', ['rt', 'tb'], line(300, 260, 500, 260, 14), tunnel='yes', layer='-1')])
+        self.assertAlmostEqual(at(250, 250), 20.1, places=2)
+        self.assertAlmostEqual(at(250, 260), 16.1, places=2)
+        # both carriageways off their bridges: one height
+        deck = lambda name, nodes, y, z: way(name, nodes, line(500, y, 700, y, z), bridge='yes', layer='1')
+        at = self.carriageways(way('s', ['sa', 'sb'], line(0, 250, 500, 250, 20)), way('n', ['nb', 'na'], line(500, 262, 0, 262, 23)),
+                               more=[deck('sd', ['sb', 'sc'], 250, 20), deck('nd', ['nc', 'nb'], 262, 23)])
+        self.assertAlmostEqual(at(450, 250), 21.6, places=2)
+        self.assertAlmostEqual(at(450, 262), 21.6, places=2)
+
+    def test_a_carriageway_leaving_its_twin_fades_back_to_its_own_height(self):
+        def way(name, x0, x1, y, z, reverse=False):
+            pts = line(x0, y, x1, y, z)
+            nodes = [name + 'a', name + 'b']
+            if reverse:
+                pts, nodes = pts[::-1], nodes[::-1]
+            return {'id': name, 'nodes': nodes, 'width': 10, 'points': pts, 'tags': {'highway': 'trunk', 'oneway': 'yes'}}
+        at = self.carriageways(way('s', 0, 500, 250, 20), way('n', 150, 350, 262, 23, True))
+        self.assertAlmostEqual(at(250, 262), 21.6, places=2)
+        self.assertAlmostEqual(at(160, 250), 21.6, places=2)
+        # 1.5 m over 50 m (3 %) back to the pack's height from the last 4 m station beside the twin
+        self.assertAlmostEqual(at(125, 250), 20.8, delta=.08)
+        self.assertAlmostEqual(at(90, 250), 20.1, places=2)
+        heights = [at(x, 250) for x in range(40, 461)]
+        self.assertLess(max(abs(b - a) for a, b in zip(heights, heights[1:])), .035)
+
+    def test_a_road_meeting_a_carriageway_takes_its_new_height_at_the_node(self):
+        # a side road at a node of the lower carriageway: it starts where the carriageway now is, keeps
+        # that for 20 m (a junction's plate lies there) and fades back to its own height over 40 m
+        def way(name, nodes, pts, **tags):
+            return {'id': name, 'nodes': nodes, 'width': tags.pop('width', 10), 'points': pts,
+                    'tags': {'highway': 'primary', 'oneway': 'yes', **tags}}
+        side = way('x', ['j', 'x'], line(250, 250, 250, 0, 20), width=7, highway='secondary', oneway='no')
+        at = self.carriageways(way('s1', ['a', 'j'], line(0, 250, 250, 250, 20)),
+                               way('n', ['nb', 'na'], line(500, 262, 0, 262, 23)),
+                               more=[way('s2', ['j', 'b'], line(250, 250, 500, 250, 20)), side])
+        self.assertAlmostEqual(at(150, 250), 21.6, places=2)
+        self.assertAlmostEqual(at(250, 232), 21.6, delta=.05)
+        self.assertAlmostEqual(at(250, 210), 20.85, delta=.05)
+        self.assertAlmostEqual(at(250, 190), 20.1, places=2)
+        heights = [at(250, y) for y in range(150, 244)]
+        self.assertLess(max(abs(b - a) for a, b in zip(heights, heights[1:])), .05)
+        # and on down the roads meeting it: a yard's service road off the side road 20 m out of the
+        # node (Pechersk, Kyiv, 50.4367, 30.5346) met it 1.2 m up, where the side road was changed
+        yard = way('y', ['k', 'y'], line(250, 230, 330, 230, 20), width=5, highway='service', oneway='no')
+        short = way('x', ['j', 'x'], line(250, 250, 250, 50, 20), width=7, highway='secondary', oneway='no')
+        at = self.carriageways(way('s1', ['a', 'j'], line(0, 250, 250, 250, 20)),
+                               way('n', ['nb', 'na'], line(500, 262, 0, 262, 23)),
+                               more=[way('s2', ['j', 'b'], line(250, 250, 500, 250, 20)), short, yard])
+        self.assertAlmostEqual(at(260, 230), 21.225, delta=.05)
+        self.assertAlmostEqual(at(300, 230), 20.1, places=2)
+        heights = [at(x, 230) for x in range(255, 320)]
+        self.assertLess(max(abs(b - a) for a, b in zip(heights, heights[1:])), .05)
+        # the two pieces of the carriageway at the node beside twins 3 m and 1 m over them (Nauky
+        # prospekt, Kyiv, 50.4218, 30.5556): all three roads stand at the mean of the pieces' changes,
+        # 1 m, round the node, and the pieces come to their own past it
+        at = self.carriageways(way('s1', ['a', 'j'], line(0, 250, 250, 250, 20)),
+                               way('n1', ['n1b', 'n1a'], line(250, 262, 0, 262, 23)),
+                               more=[way('s2', ['j', 'b'], line(250, 250, 500, 250, 20)),
+                                     way('n2', ['n2b', 'n2a'], line(500, 262, 250, 262, 21)), side])
+        for x, y in ((240, 250), (260, 250), (250, 236)):
+            self.assertAlmostEqual(at(x, y), 21.1, delta=.05, msg=(x, y))
+        self.assertAlmostEqual(at(150, 250), 21.6, places=2)
+        self.assertAlmostEqual(at(350, 250), 20.6, places=2)
+
+    def test_close_carriageways_get_the_same_height_on_either_side_of_a_tile_seam(self):
+        def way(name, x0, x1, y, z, reverse=False):
+            pts = line(x0, y, x1, y, z)
+            nodes = [name + 'a', name + 'b']
+            if reverse:
+                pts, nodes = pts[::-1], nodes[::-1]
+            return {'id': name, 'nodes': nodes, 'width': 10, 'points': pts, 'tags': {'highway': 'motorway'}}
+        roads = [way('s', 0, 1000, 250, 20), way('n', 380, 640, 262, 23, True)]
+        west = self.carriageways(*roads)
+        east = self.carriageways(*roads, i=1)
+        for y in (250, 262):
+            self.assertAlmostEqual(west(450, y), 21.6, places=2)
+            self.assertAlmostEqual(west(499.9, y), east(500.1, y), places=2, msg=y)
+        self.assertAlmostEqual(east(620, 262), 21.6, places=2)
+
+    def test_close_carriageways_on_the_ground_share_a_paved_median_and_a_barrier(self):
+        # Two carriageways of a divided road a few metres apart had a strip of verge between their
+        # lanes: grass and an edge decal down either side. The median is paved, and between a
+        # motorway's or a trunk road's carriageways running opposite ways it carries a concrete
+        # barrier on its middle.
+        def way(name, y, highway='motorway', reverse=True, width=10, x1=500):
+            pts = line(0, y, x1, y, 20)
+            nodes = [name + 'a', name + 'b']
+            if reverse:
+                pts, nodes = pts[::-1], nodes[::-1]
+            return {'id': name, 'nodes': nodes, 'width': width, 'points': pts,
+                    'tags': {'highway': highway, 'oneway': 'yes', 'sidewalk': 'no'}}
+
+        def built(*roads, i=0):
+            road, scene = self.build([self.edge_cell(*roads)], i=i)[:2]
+            asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major', 'e2rf_road_worn') for t in self.triangles(road, kind)]
+            return ((lambda x, y: self.surface_at(asphalt, x, y)), list(self.triangles(scene, 'e2rf_parapet')),
+                    [p for kind in ('e2rf_edge_grass', 'e2rf_edge_dirt') for t in self.triangles(road, kind) for p in t])
+
+        at, barrier, edges = built(way('s', 250, reverse=False), way('n', 263))   # a 3 m median
+        for x in (60, 250, 440):
+            self.assertAlmostEqual(at(x, 256.5), 20.1, places=2)                  # paved across
+            self.assertAlmostEqual(self.surface_at(barrier, x, 256.5), 20.9, places=2)
+        for y in (250, 254.6, 258.4, 263):
+            self.assertIsNone(self.surface_at(barrier, 250, y), y)                 # none on the lanes
+        # the edge decals stay on the outer edges
+        self.assertTrue([p for p in edges if p[1] < 246] and [p for p in edges if p[1] > 267])
+        self.assertFalse([p for p in edges if 255.3 < p[1] < 257.7 and 20 < p[0] < 480])
+        # the same way: paved, no barrier; a trunk road's as a motorway's
+        at, barrier, _ = built(way('s', 250, reverse=False), way('n', 263, reverse=False))
+        self.assertAlmostEqual(at(250, 256.5), 20.1, places=2)
+        self.assertEqual(barrier, [])
+        at, barrier, _ = built(way('s', 250, 'trunk', reverse=False), way('n', 263, 'trunk'))
+        self.assertAlmostEqual(self.surface_at(barrier, 250, 256.5), 20.9, places=2)
+        # a median wider than 4 m stays the ground's, and so does a primary road's of 3 m; of 1 m it is paved
+        for south, north in ((way('s', 250, reverse=False), way('n', 266)),
+                             (way('s', 250, 'primary', reverse=False), way('n', 263, 'primary'))):
+            at, barrier, _ = built(south, north)
+            self.assertIsNone(at(250, (250 + north['points'][0][1]) / 2), north['tags'])
+            self.assertEqual(barrier, [])
+        at, barrier, _ = built(way('s', 250, 'primary', reverse=False), way('n', 261, 'primary'))
+        self.assertAlmostEqual(at(250, 255.5), 20.1, places=2)
+        self.assertEqual(barrier, [])
+        # a path crossing the median: the barrier stops 8 m short of it, the paving runs on
+        path = {'id': 'p', 'nodes': ['pa', 'pb'], 'width': 2, 'points': line(250, 230, 250, 285, 20),
+                'tags': {'highway': 'footway'}}
+        at, barrier, _ = built(way('s', 250, reverse=False), way('n', 263), path)
+        self.assertAlmostEqual(at(250, 256.5), 20.1, places=2)
+        for x in (230, 270):
+            self.assertAlmostEqual(self.surface_at(barrier, x, 256.5), 20.9, places=2, msg=x)
+        for x in (242, 250, 258):
+            self.assertIsNone(self.surface_at(barrier, x, 256.5), x)
+        # a guard rail mapped down the median (Naberezhne shose, Kyiv, 50.4252, 30.5752) is its barrier
+        cell = self.edge_cell(way('s', 250, reverse=False), way('n', 263))
+        cell['lines'] = [{'id': 'g', 'kind': 'guard_rail', 'tags': {'barrier': 'guard_rail'},
+                          'points': [[150, 256.5, 0], [350, 256.5, 0]]}]
+        barrier = list(self.triangles(self.build([cell])[1], 'e2rf_parapet'))
+        self.assertIsNone(self.surface_at(barrier, 250, 256.5))
+        self.assertAlmostEqual(self.surface_at(barrier, 60, 256.5), 20.9, places=2)
+        # on an embankment the guard rails stand on the outer edges: the barrier is the median's rail
+        high = [way('s', 250, reverse=False), way('n', 263)]
+        for road in high:
+            road['points'] = [[x, y, 26] for x, y, _ in road['points']]
+        rails = [p for t in self.triangles(self.build([self.edge_cell(*high)])[1], 'e2rf_clad_metal') for p in t]
+        self.assertTrue([p for p in rails if p[1] < 245] and [p for p in rails if p[1] > 268])
+        self.assertFalse([p for p in rails if 255 < p[1] < 258])
+        # on either side of a tile seam alike
+        long = (way('s', 250, reverse=False, x1=1000), way('n', 263, x1=1000))
+        west, east = built(*long), built(*long, i=1)
+        self.assertAlmostEqual(west[0](499.9, 256.5), east[0](500.1, 256.5), places=3)
+        self.assertAlmostEqual(self.surface_at(west[1], 499.9, 256.5), self.surface_at(east[1], 500.1, 256.5), places=3)
+
     def test_a_deck_beside_a_junction_stands_no_parapet_on_the_junctions_plate(self):
         # Pearl City, the H1 bridges at 21.3912, -157.9622: a deck touching another whose way has
         # a junction on it. That way's strip is cut back for the junction's plate, the plate is
