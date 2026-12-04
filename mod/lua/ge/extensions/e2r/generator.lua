@@ -1962,11 +1962,18 @@ local function collector(rect, key, layer, pause, mixed)
   -- clipping, one normal, four corners for its two triangles. A kit facade (kit.lua) is tens of
   -- thousands of these in a tile of central Kyiv.
   local function quad(kind, a, b, c, d)
-    local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
-    local vx, vy, vz = c[1] - a[1], c[2] - a[2], c[3] - a[3]
-    local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-    local len = math.sqrt(nx * nx + ny * ny + nz * nz)
-    if len < EPS then return end
+    -- (4.12) the edges and the length in a block, as in triangle(): the ten numbers of the
+    -- normal were live in this frame at every exit of the corners' welding inlined below it
+    -- (abort 34 in uvIndex's side traces); only the unit normal outlives the block
+    local nx, ny, nz
+    do
+      local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+      local vx, vy, vz = c[1] - a[1], c[2] - a[2], c[3] - a[3]
+      nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+      local len = math.sqrt(nx * nx + ny * ny + nz * nz)
+      if len < EPS then return end
+      nx, ny, nz = nx / len, ny / len, nz / len
+    end
     if hooks.swap then
       kind = hooks.swap(kind)
       if kind == false then return end
@@ -1982,7 +1989,7 @@ local function collector(rect, key, layer, pause, mixed)
         vmap = {}, nmap = {}, umap = {}, fmap = {}, tris = 0, quiet = quiet or nil}
       groups[gkey], used[material] = mesh, true
     end
-    local n = normalIndex(mesh, nx / len, ny / len, nz / len)
+    local n = normalIndex(mesh, nx, ny, nz)
     local fa, fb, fc, fd = cornerFace(mesh, a, n, 1), cornerFace(mesh, b, n, 1), cornerFace(mesh, c, n, 1), cornerFace(mesh, d, n, 1)
     local faces = mesh.faces
     local k = #faces
@@ -18713,25 +18720,37 @@ local function build(cells, i, j, options)
   -- lowered in proportion to how far each stands above target, just enough at this point: the
   -- high corner that props the surface up takes the drop, not the low one on the road. A node
   -- keeps the largest drop asked of it, so the order of the samples does not matter.
+  -- (4.12) The corners' heights live only in the blocks that read them. press() is inlined into
+  -- the loops that press (a plate's fan, a strip's offsets), whose counters are all live at an
+  -- exit, and with the three heights, the target and the excess there were 19 live numbers at
+  -- the exit of excess <= 0: more than the 16 XMM registers, abort 34, and the side trace for
+  -- it never compiled (research/perf/coal_probe.py). The same values in the same order.
   local function press(x, y, target)
     local k, u, v = lattice(x, y)
     if not k then return end
     local ka, kb, kc, wa, wb, wc
     if u >= v then ka, kb, kc, wa, wb, wc = k, k + 4096, k + 4097, 1 - u, u - v, v
     else ka, kb, kc, wa, wb, wc = k, k + 4097, k + 1, 1 - v, u, v - u end
-    local za, zb, zc = nodes[ka], nodes[kb], nodes[kc]
-    if za == nil or zb == nil or zc == nil then return end
-    local excess = wa * za + wb * zb + wc * zc - target
+    local excess
+    do
+      local za, zb, zc = nodes[ka], nodes[kb], nodes[kc]
+      if za == nil or zb == nil or zc == nil then return end
+      excess = wa * za + wb * zb + wc * zc - target
+    end
     if excess <= 0 then return end
-    local ha, hb, hc = math.max(0, za - target), math.max(0, zb - target), math.max(0, zc - target)
-    local f = excess / (wa * ha + wb * hb + wc * hc)
+    local ha, hb, hc, f
     if tune.pressEven == 2 then
       -- seated: each corner by its share of the point (the least the three can move to bring
       -- the point down). All three by the whole excess let one low driveway take the ground
       -- from under a higher one that crossed the same 25 m triangle.
       ha, hb, hc = wa, wb, wc
       f = excess / (wa * wa + wb * wb + wc * wc)
-    elseif tune.pressEven > 0 then ha, hb, hc, f = 1, 1, 1, excess end
+    else
+      local za, zb, zc = nodes[ka], nodes[kb], nodes[kc]
+      ha, hb, hc = math.max(0, za - target), math.max(0, zb - target), math.max(0, zc - target)
+      f = excess / (wa * ha + wb * hb + wc * hc)
+      if tune.pressEven > 0 then ha, hb, hc, f = 1, 1, 1, excess end
+    end
     -- unrolled: a {{k, h}, ...} list per sample was four tables of garbage
     local drop = ha * f
     if drop > (lower[ka] or 0) then lower[ka] = drop end
@@ -20742,10 +20761,11 @@ local function build(cells, i, j, options)
           for i = 0, n do
             if i % 8 == 7 then pause() end
             for j = 0, n - i do
-              local wp, wq = i / n, j / n
-              local wc = 1 - wp - wq
-              press(wc * c[1] + wp * p[1] + wq * q[1], wc * c[2] + wp * p[2] + wq * q[2],
-                wc * c[3] + wp * p[3] + wq * q[3] - tune.margin)
+              -- (the weights i / n, j / n and 1 - i / n - j / n written in place, not in locals:
+              -- three numbers fewer live at the exits of press() inlined here; the same sums)
+              press((1 - i / n - j / n) * c[1] + i / n * p[1] + j / n * q[1],
+                (1 - i / n - j / n) * c[2] + i / n * p[2] + j / n * q[2],
+                (1 - i / n - j / n) * c[3] + i / n * p[3] + j / n * q[3] - tune.margin)
             end
           end
         end
