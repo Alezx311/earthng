@@ -10028,7 +10028,8 @@ function BLD.cover(buildings, ground, far)
       if #ring >= 3 then
         for k, a in ipairs(ring) do
           local b = ring[k % #ring + 1]
-          local edge = {a, b, building}
+          -- (the fourth: BLD.hidden's stamp)
+          local edge = {a, b, building, 0}
           for bx = math.floor((math.min(a[1], b[1]) - C.gap) / C.bin), math.floor((math.max(a[1], b[1]) + C.gap) / C.bin) do
             for by = math.floor((math.min(a[2], b[2]) - C.gap) / C.bin), math.floor((math.max(a[2], b[2]) + C.gap) / C.bin) do
               local id = bx * 65536 + by
@@ -10055,17 +10056,23 @@ end
 
 -- Hidden runs of wall a -> b (inside on its left) of `building`: a sorted list of
 -- {s0, s1, z}, z the height the wall is hidden up to. Nil when nothing hides it.
+-- (4.12) An edge in several bins is taken once by a stamp on it (edge[4]), not a set a wall: the
+-- set and its growth were ~4 MB of a city tile's garbage (research/perf/alloc_lines.py) and a
+-- tenth of its 'areas' (no pause inside: the stamp cannot be another build's)
+BLD.hiddenStamp = 0
 function BLD.hidden(index, building, a, b, length, bottom)
   local C = BLD.COVER
   if not index or length < C.min then return nil end
   local ux, uy = (b[1] - a[1]) / length, (b[2] - a[2]) / length
-  local runs, seen = nil, {}
+  local runs = nil
+  local stamp = BLD.hiddenStamp + 1
+  BLD.hiddenStamp = stamp
   for bx = math.floor((math.min(a[1], b[1]) - C.gap) / C.bin), math.floor((math.max(a[1], b[1]) + C.gap) / C.bin) do
     for by = math.floor((math.min(a[2], b[2]) - C.gap) / C.bin), math.floor((math.max(a[2], b[2]) + C.gap) / C.bin) do
       for _, edge in ipairs(index.bins[bx * 65536 + by] or NONE) do
         local other = edge[3]
-        if other ~= building and not seen[edge] then
-          seen[edge] = true
+        if other ~= building and edge[4] ~= stamp then
+          edge[4] = stamp
           local c, d = edge[1], edge[2]
           local vx, vy = d[1] - c[1], d[2] - c[2]
           local lv = math.sqrt(vx * vx + vy * vy)
@@ -13237,19 +13244,27 @@ end
 -- asphalt, R.road m past the edge of a road or path at grade, R.track m past a track's.
 function VEG.groundGridSample(o, R, x, y, k)
   local G, V, F, GR = VEG.groundBlock, VEG.verge, VEG.fine, VEG.GRID
-  local z = o.ground(x, y)
+  -- (o.heightIsGround: the raster's height is o.ground's wherever it has one, at this very x, y:
+  -- VEG.groundGrid's x is groundRasters' for this k, and nothing presses the ground in between)
+  local z = o.heightIsGround and R.hz[k] == 1 and R.z[k] or o.ground(x, y)
   if o.tube and o.tube(x, y, o.raw(x, y)) then return z, GR.hole, 0 end
-  -- the lattice's normal (groundNormal's: across its own step, ~6 samples; one-sided off the DEM)
-  local w, m = R.w, R.reach
-  local xp, xm, yp, ym = R.z[k + m], R.z[k - m], R.z[k + m * w], R.z[k - m * w]
-  local hz, span = R.hz, R.span
-  local zx = (hz[k + m] == 1 and hz[k - m] == 1 and (xp - xm) / (2 * span)) or (hz[k + m] == 1 and (xp - z) / span)
-    or (hz[k - m] == 1 and (z - xm) / span) or 0
-  local zy = (hz[k + m * w] == 1 and hz[k - m * w] == 1 and (yp - ym) / (2 * span)) or (hz[k + m * w] == 1 and (yp - z) / span)
-    or (hz[k - m * w] == 1 and (z - ym) / span) or 0
-  local nz = 1 / math.sqrt(zx * zx + zy * zy + 1)
-  local asphalt, road = R.asphalt[k], R.road[k]
+  -- (the lawn first, the normal after it: the normal's numbers live in this frame through
+  -- groundLawn were more than the 16 XMM registers at its exits, and the side traces there
+  -- never compiled, abort 34, AGENTS.md)
   local wild, allowed = VEG.groundLawn(o, x, y)
+  -- the lattice's normal (groundNormal's: across its own step, ~6 samples; one-sided off the DEM)
+  local nz
+  do
+    local w, m = R.w, R.reach
+    local xp, xm, yp, ym = R.z[k + m], R.z[k - m], R.z[k + m * w], R.z[k - m * w]
+    local hz, span = R.hz, R.span
+    local zx = (hz[k + m] == 1 and hz[k - m] == 1 and (xp - xm) / (2 * span)) or (hz[k + m] == 1 and (xp - z) / span)
+      or (hz[k - m] == 1 and (z - xm) / span) or 0
+    local zy = (hz[k + m * w] == 1 and hz[k - m * w] == 1 and (yp - ym) / (2 * span)) or (hz[k + m * w] == 1 and (yp - z) / span)
+      or (hz[k - m * w] == 1 and (z - ym) / span) or 0
+    nz = 1 / math.sqrt(zx * zx + zy * zy + 1)
+  end
+  local asphalt, road = R.asphalt[k], R.road[k]
   local flag
   if wild then
     flag = type(wild) == 'number' and wild or 0
@@ -13327,6 +13342,7 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
   R.reach = math.max(1, math.min(M, floor(o.step / step + .5)))
   R.span = R.reach * step
   local height = o.height or o.ground
+  local pieces = o.asphaltPieces
   for r = 0, w - 1 do
     local y = y0 + (r - M) * step
     for c = 0, w - 1 do
@@ -13335,9 +13351,41 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
       local k = r * w + c
       if z then R.z[k], R.hz[k] = z, 1 end
       -- (on the drawn asphalt: 0, the distance transform below fills the rest)
-      if o.onAsphalt(x, y) then R.asphalt[k] = 0 end
+      if not pieces and o.onAsphalt(x, y) then R.asphalt[k] = 0 end
     end
     if pause then pause() end
+  end
+  -- (4.12) o.asphaltPieces (addAsphalt's list): each piece on the samples of its box, the test of
+  -- ROADS.onAsphaltIn on the same x, y (a piece is in every bin its box reaches, so a sample's bin
+  -- held every piece that can take it). A bin's lookup for each of a grid's ~69k samples was a
+  -- ninth of a city tile's ground grid (research/perf/stage_bench.py --profile).
+  if pieces then
+    local A = R.asphalt
+    for index, entry in ipairs(pieces) do
+      if not entry.deck then
+        local b, poly, ccw = entry.bounds, entry.poly, entry.ccw
+        local c0, c1 = math.max(0, floor((b[1] - x0) / step) + M - 1), math.min(w - 1, math.ceil((b[3] - x0) / step) + M + 1)
+        local r0, r1 = math.max(0, floor((b[2] - y0) / step) + M - 1), math.min(w - 1, math.ceil((b[4] - y0) / step) + M + 1)
+        for r = r0, r1 do
+          local y = y0 + (r - M) * step
+          if y >= b[2] and y <= b[4] then
+            for c = c0, c1 do
+              local x = x0 + (c - M) * step
+              if x >= b[1] and x <= b[3] then
+                local inside = true
+                for k = 1, #poly do
+                  local p, q = poly[k], poly[k % #poly + 1]
+                  local cross = (q[1] - p[1]) * (y - p[2]) - (q[2] - p[2]) * (x - p[1])
+                  if (ccw and cross < 0) or (not ccw and cross > 0) then inside = false; break end
+                end
+                if inside then A[r * w + c] = 0 end
+              end
+            end
+          end
+        end
+      end
+      if pause and index % 64 == 0 then pause() end
+    end
   end
   -- m to the nearest asphalt sample: a chamfer transform (steps 1 and 1.4 samples), two passes
   local A, d1, d2 = R.asphalt, step, step * 1.4142
@@ -20372,25 +20420,42 @@ local function build(cells, i, j, options)
   -- grass read one smooth field, each node sampled once (a tile: ~6.5k nodes, not a call for
   -- every one of the lawn's ~250k grass samples)
   bio.landM, bio.landB = {}, {}
-  function bio.landNear(x, y)
-    local f = VEG.land.fine
-    local gx, gy = x / f, y / f
-    local ix, iy = floor(gx), floor(gy)
-    local tx, ty = gx - ix, gy - iy
-    local M, B = bio.landM, bio.landB
-    local m, b = 0, 0
-    for c = 0, 3 do
-      local right, up = c % 2, c >= 2 and 1 or 0
-      local key = (ix + right + 524288) * 1048576 + iy + up + 524288
-      local nm = M[key]
-      if not nm then
-        nm, B[key] = bio.landAt((ix + right) * f, (iy + up) * f, VEG.land.reach)
-        M[key] = nm
+  -- (4.12) the last cell's four nodes kept: the ground grid's samples 2 m apart read one 12.5 m cell
+  -- six times running, and the four keys and eight lookups a sample were a seventh of a city tile's
+  -- ground grid (research/perf/stage_bench.py --profile). The same nodes, sums in the same order.
+  do  -- (in a block: build() is at LuaJIT's 200 locals)
+    local nearF, nearIx, nearIy, nm0, nm1, nm2, nm3, nb0, nb1, nb2, nb3
+    function bio.landNear(x, y)
+      local f = VEG.land.fine
+      local gx, gy = x / f, y / f
+      local ix, iy = floor(gx), floor(gy)
+      local tx, ty = gx - ix, gy - iy
+      if ix ~= nearIx or iy ~= nearIy or f ~= nearF then
+        local M, B = bio.landM, bio.landB
+        for c = 0, 3 do
+          local right, up = c % 2, c >= 2 and 1 or 0
+          local key = (ix + right + 524288) * 1048576 + iy + up + 524288
+          local nm = M[key]
+          if not nm then
+            nm, B[key] = bio.landAt((ix + right) * f, (iy + up) * f, VEG.land.reach)
+            M[key] = nm
+          end
+          if c == 0 then nm0, nb0 = nm, B[key] elseif c == 1 then nm1, nb1 = nm, B[key]
+          elseif c == 2 then nm2, nb2 = nm, B[key] else nm3, nb3 = nm, B[key] end
+        end
+        nearF, nearIx, nearIy = f, ix, iy
       end
-      local w = (right == 1 and tx or 1 - tx) * (up == 1 and ty or 1 - ty)
-      m, b = m + nm * w, b + B[key] * w
+      local m, b = 0, 0
+      local w = (1 - tx) * (1 - ty)
+      m, b = m + nm0 * w, b + nb0 * w
+      w = tx * (1 - ty)
+      m, b = m + nm1 * w, b + nb1 * w
+      w = (1 - tx) * ty
+      m, b = m + nm2 * w, b + nb2 * w
+      w = tx * ty
+      m, b = m + nm3 * w, b + nb3 * w
+      return m, b
     end
-    return m, b
   end
   -- raw moisture and bareness as levels: moisture -W .. W (0: the common grass, W = levels + 1:
   -- the land whole), bareness 0 .. W
@@ -21379,9 +21444,10 @@ local function build(cells, i, j, options)
   -- out before the scene's turn). A build without the road early has it in the road (finishRoad).
   -- Kept in `tune`: build() is at LuaJIT's 200 locals.
   if not distant and options.groundBlock then
-    tune.grid = VEG.groundGrid({ground = ground, height = heightAt, raw = rawHeight, step = step, coverAt = coverAt,
+    tune.grid = VEG.groundGrid({ground = ground, height = heightAt, heightIsGround = true, raw = rawHeight, step = step,
+      coverAt = coverAt,
       bio = bio, options = options, surfaceKind = surfaceKind, natural = NATURAL_GROUND, tube = ROADS.tubeAt,
-      onAsphalt = function(x, y) return ROADS.onAsphaltIn(asphaltBins, x, y) end, segments = segments,
+      onAsphalt = function(x, y) return ROADS.onAsphaltIn(asphaltBins, x, y) end, asphaltPieces = asphalt, segments = segments,
       edges = options.turf and VEG.roadEdges(strips, rect, tune, pause) or nil, fine = tune.fine, seat = tune.seat ~= 0,
       sea = sea}, rect, pause)
     mark('groundgrid')
