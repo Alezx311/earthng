@@ -153,5 +153,30 @@ class UnderDeckTests(unittest.TestCase):
         self.assertEqual(audit.rails_under(['12 20 10  22 20 10  22 20 20'], self.deck(), self.RECT), [])
 
 
+class OnRoadTests(unittest.TestCase):
+    RECT = [0., 0., 40., 40.]
+
+    def deck(self):
+        a = np.full((40, 40), np.nan)
+        a[10:30, 10:30] = 20.          # a deck 20 m wide at z 20
+        return a
+
+    def rail(self, x, y, z):
+        """A post and a step of beam: a thin rail no 1 m raster pixel's centre falls in."""
+        return f'{x} {y} {z - .3}  {x + .1} {y} {z - .3}  {x + .1} {y + .03} {z + .75}  {x} {y} {z + .43}  {x + 1.9} {y} {z + .43}  {x + 1.9} {y} {z + .75}'
+
+    def test_a_rail_on_the_deck_is_found(self):
+        self.assertEqual(audit.rails_on_road([self.rail(14.3, 20.45, 20.)], self.deck(), self.RECT), [(15., 25., 2)])
+
+    def test_a_rail_by_the_edge_under_the_deck_or_high_over_it_is_not(self):
+        self.assertEqual(audit.rails_on_road([self.rail(14.3, 10.6, 20.)], self.deck(), self.RECT), [])      # by its edge
+        self.assertEqual(audit.rails_on_road([self.rail(14.3, 20.45, 12.)], self.deck(), self.RECT), [])     # under it
+        self.assertEqual(audit.rails_on_road([self.rail(14.3, 20.45, 24.)], self.deck(), self.RECT), [])     # a gantry
+        self.assertEqual(audit.rails_on_road([self.rail(34.3, 20.45, 20.)], self.deck(), self.RECT), [])     # off it
+
+    def test_a_wall_wider_than_a_rail_is_not(self):
+        self.assertEqual(audit.rails_on_road(['12 20 20  22 20 20  22 20 21'], self.deck(), self.RECT), [])
+
+
 if __name__ == '__main__':
     unittest.main()

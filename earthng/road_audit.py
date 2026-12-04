@@ -23,6 +23,9 @@ or at a junction mouth. Piers and abutments (fence_wall) are not barriers. On ne
            carriageway, within 1 m of its height (the class names it: 'lamp point' is OSM's)
   underdeck a guard rail or fence with a carriageway passing over it, more than 4 m above its top: a
            rail standing under a bridge deck (triangles per cell, as the length column)
+  onroad   a guard rail or fence triangle standing on a carriageway, ONROAD_INNER m inside its asphalt
+           all round, at the asphalt's height (triangles per cell): the 'barrier' raster at 1 m misses
+           a 10 cm rail between its pixel centres (4.12: 40 m rails on a united deck read as 1 m2)
   step     the road's own asphalt (of the highest and lowest drawn, the one nearer the road's
            pack height) jumping by more than JUMP within a metre and not coming back within
            RETURN m: a deck end above or below its approach, seen as a wall across the road (m)
@@ -58,6 +61,8 @@ SPIKE = 3.           # m: a rail or fence triangle taller than this has a vertex
 LONGEST = 4.         # m: ... if it is no wider than this (a rail's step is 2 m; a building's wall is wider)
 UNDER = 4.           # m: a rail or fence this far under a carriageway's asphalt stands under a bridge deck (a
                      # road on an embankment is 3 to 4 m over the ground its rails stand on; a deck clears 4.5 m)
+ONROAD_INNER = 2     # pixels: asphalt this far round a rail's triangle on every side: a rail .5 m off the edge of a
+                     # road at 45 degrees has asphalt in its own pixel and the next one, not two out
 BUILDING_EDGE = 2.    # m: a tall narrow triangle this close to a building's outline is its wall, not a rail
 
 
@@ -211,6 +216,34 @@ def rails_under(texts, asphalt, rect):
     return [((cx + .5) * CELL, (cy + .5) * CELL, n) for (cx, cy), n in found.items()]
 
 
+def rails_on_road(texts, asphalt, rect):
+    """[(x, y, triangles)] per CELL of rail and fence triangles (texts: 'x y z' vertices, three to a triangle) standing on
+    a carriageway: asphalt ONROAD_INNER pixels round the triangle's middle on all four sides, its foot within a post's
+    sink of the asphalt and its top over it (a rail under a deck, a gantry over the lane or one beside the road is
+    not). Wider triangles are buildings' walls (clad_metal too), not rails."""
+    found = defaultdict(int)
+    rows, cols = asphalt.shape
+    d = ONROAD_INNER
+    for text in texts:
+        xyz = np.asarray(text.split(), dtype=float).reshape(-1, 3, 3)
+        wide = np.maximum(np.ptp(xyz[:, :, 0], axis=1), np.ptp(xyz[:, :, 1], axis=1))
+        xyz = xyz[wide < LONGEST]
+        mid = xyz.mean(1)
+        c, r = ((mid[:, 0] - rect[0]) / PIXEL).astype(int), ((mid[:, 1] - rect[1]) / PIXEL).astype(int)
+        inside = (c >= d) & (c < cols - d) & (r >= d) & (r < rows - d)
+        xyz, c, r = xyz[inside], c[inside], r[inside]
+        here = asphalt[r, c]
+        inner = np.isfinite(here)
+        for dr, dc in ((-d, 0), (d, 0), (0, -d), (0, d)):
+            inner &= np.isfinite(asphalt[r + dr, c + dc])
+        low, high = xyz[:, :, 2].min(1), xyz[:, :, 2].max(1)
+        with np.errstate(invalid='ignore'):
+            on = inner & (low >= here - .6) & (low <= here + 1.5) & (high >= here + .2) & (high <= here + 3.)
+        for x, y in xyz[on].mean(1)[:, :2]:
+            found[(int(x // CELL), int(y // CELL))] += 1
+    return [((cx + .5) * CELL, (cy + .5) * CELL, n) for (cx, cy), n in found.items()]
+
+
 _open = {}
 
 
@@ -254,7 +287,7 @@ def audit_tile(job):
                 pack.region.get('seaLevel'), lua.table_from({'far': 1} if far else {}), cover, 1)
     bad, total, names = {}, defaultdict(int), {}
     if res is None:
-        return bad, total, names, [], [], [], [], [], []
+        return bad, total, names, [], [], [], [], [], [], []
     rq.RES = PIXEL
     shape = (int(size / PIXEL),) * 2
     mats = dict(res.mats.items())
@@ -280,6 +313,7 @@ def audit_tile(job):
             rings += [r for b in (pack.source(ci, cj) or {}).get('buildings', []) for r in b.get('rings', [])]
     tall = spikes(mats['e2rf_clad_metal'], rings=rings) if mats.get('e2rf_clad_metal') else []     # not fences: a noise wall is 7 m
     under = rails_under([mats[m] for m in BARRIERS if mats.get(m)], asphalt, rect)
+    onroad = [] if far else rails_on_road([mats[m] for m in BARRIERS if mats.get(m)], asphalt, rect)
     walls = []
     if mats.get(WALL) and not far:
         wall = rq.raster(mats[WALL], rect, shape)
@@ -319,7 +353,7 @@ def audit_tile(job):
         names[rd['id']] = (tags.get('name') or tags.get('ref') or '', tags.get('highway'), tags.get('bridge') or '')
         if found:
             bad[rd['id']] = found
-    return bad, total, names, standing, tall, walls, props, jumps, under
+    return bad, total, names, standing, tall, walls, props, jumps, under, onroad
 
 
 def local(pack, lat, lon):
@@ -356,11 +390,13 @@ def main():
     tiles = [t for t in tiles if t[0] % a.stride == 0 and t[1] % a.stride == 0]
     jobs = [(str(a.pack), a.region, str(a.generator) if a.generator else None, a.far, i, j) for i, j in tiles]
     bad, total, names, standing, tall = defaultdict(list), defaultdict(int), {}, defaultdict(float), {}
-    walls, props, jumps, deck_rails = defaultdict(float), {}, {}, defaultdict(int)
+    walls, props, jumps, deck_rails, on_road = defaultdict(float), {}, {}, defaultdict(int), defaultdict(int)
     results = ProcessPoolExecutor(a.jobs).map(audit_tile, jobs, chunksize=4) if a.jobs > 1 else map(audit_tile, jobs)
-    for k, (b, t, nm, st, sp, wl, pr, jp, un) in enumerate(results):
+    for k, (b, t, nm, st, sp, wl, pr, jp, un, on) in enumerate(results):
         for x, y, n in un:
             deck_rails[(round(x), round(y))] += n
+        for x, y, n in on:
+            on_road[(round(x), round(y))] += n
         for x, y, m, rid in jp:
             key = (round(x / CELL), round(y / CELL))
             if m > jumps.get(key, (0,))[0]:
@@ -406,6 +442,10 @@ def main():
         lat, lon = pack.geo(x, y)
         rows.append({'kind': 'underdeck', 'length_m': n, 'name': '', 'class': 'rail/fence triangles under a deck', 'bridge': '',
                      'lat': round(lat, 5), 'lon': round(lon, 5), 'road': ''})
+    for (x, y), n in on_road.items():
+        lat, lon = pack.geo(x, y)
+        rows.append({'kind': 'onroad', 'length_m': n, 'name': '', 'class': 'rail/fence triangles on the asphalt', 'bridge': '',
+                     'lat': round(lat, 5), 'lon': round(lon, 5), 'road': ''})
     for m, x, y, rid in jumps.values():
         lat, lon = pack.geo(x, y)
         nm = names.get(rid, ('', '', ''))
@@ -423,7 +463,7 @@ def main():
           f"missing {count('missing')} ({100 * count('missing') / max(1, samples):.2f} %), "
           f"buried {count('buried')} ({100 * count('buried') / max(1, samples):.2f} %), {len(standing)} cells with a rail or fence on the road, "
           f"{len(tall)} cells with a rail or fence running into the ground, {len(walls)} cells with a deck wall on the road, "
-          f"{len(deck_rails)} cells with a rail or fence under a deck, "
+          f"{len(deck_rails)} cells with a rail or fence under a deck, {len(on_road)} cells with rail triangles on the asphalt, "
           f"{len(props)} props on the carriageway, {len(jumps)} steps in the asphalt, {len(rows)} findings -> {a.out}")
     for r in rows[:15]:
         print(row_line(r))

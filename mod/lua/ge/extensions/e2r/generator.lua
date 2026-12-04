@@ -2259,8 +2259,14 @@ end
 -- inside and an outside (`shell` m of concrete): where its floor lies near the surface it
 -- stands out of the ground, and seen from there the one-sided walls were holes. The portal is
 -- a head wall round the mouth, `pier` m wide either side and `brow` over it, `thick` deep.
+-- ctx.over(x, y, z, strip): the lowest road surface over (x, y) above z, or nil, roads that meet
+-- the tunnel's own ends left out. The tube and its portal
+-- stop `clear` m under it (4.12: a link's tunnel 3 m under the H1 junction at Pearl City,
+-- 21.3980, -157.9907, stood its roof 2.5 m out of the freeway, a concrete block across six
+-- lanes); strip.tubeTops keeps the tube's top over its floor at every point for ROADS.bore.
+-- step: m between the samples of a road over the tube (across a portal, a quarter of it).
 ROADS.portal = {side = .6, head = 5.2, thick = .6, shell = .4, pier = 1.6, brow = 1.3, material = 'fence_wall',
-  light = 'lens_yellow', lamp = 24, v = {.9, 1.6}}
+  light = 'lens_yellow', lamp = 24, v = {.9, 1.6}, clear = .05, step = 2}
 function ROADS.portals(ctx)
   local spec, strips, rect, face = ROADS.portal, ctx.strips or {}, ctx.rect, ctx.face
   if not face or not rect then return end
@@ -2282,6 +2288,31 @@ function ROADS.portals(ctx)
       local hw = (strip.hw or 4) + spec.side
       local out = hw + spec.shell
       local nodes = strip.road and strip.road.nodes or {}
+      -- the tube's top over its floor at each point, and its inside height: a road over a chord,
+      -- sampled every `step` m along it and five times across the tube, lowers both its ends
+      local tops, heads = {}, {}
+      for k = 1, #pts do tops[k] = spec.head + spec.shell end
+      if ctx.over then
+        for k = 1, #pts - 1 do
+          local length = math.sqrt((pts[k + 1][1] - pts[k][1]) ^ 2 + (pts[k + 1][2] - pts[k][2]) ^ 2)
+          local n = math.max(1, math.ceil(length / spec.step))
+          for _, off in ipairs({out, out / 2, 0, -out / 2, -out}) do
+            local a, b = edge(k, off, 0), edge(k + 1, off, 0)
+            for i = 0, n do
+              local t = i / n
+              local px, py, pz = a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t
+              local above = ctx.over(px, py, pz, strip)
+              if above then
+                local top = above - spec.clear - pz
+                if top < tops[k] then tops[k] = top end
+                if top < tops[k + 1] then tops[k + 1] = top end
+              end
+            end
+          end
+        end
+      end
+      for k = 1, #pts do heads[k] = math.max(0, tops[k] - spec.shell) end
+      strip.tubeTops = tops
       local function mouth(k)
         local id = k == 1 and nodes[1] or nodes[#nodes]
         return id == nil or (shared[tostring(id)] or 0) <= 1
@@ -2309,19 +2340,20 @@ function ROADS.portals(ctx)
           -- the walking strips beside the carriageway, the walls and the roof from inside
           face({l0, l1, g0, f0}, 0, 0, 1, spec.material)
           face({f1, g1, r1, r0}, 0, 0, 1, spec.material)
-          face({lift(l0, 0, u0), lift(l1, 0, u1), lift(l1, spec.head, u1), lift(l0, spec.head, u0)}, -nx, -ny, 0, spec.material)
-          face({lift(r1, 0, u1), lift(r0, 0, u0), lift(r0, spec.head, u0), lift(r1, spec.head, u1)}, nx, ny, 0, spec.material)
-          face({lift(l0, spec.head, u0, 0), lift(r0, spec.head, u0, 1), lift(r1, spec.head, u1, 1), lift(l1, spec.head, u1, 0)}, 0, 0, -1, spec.material)
+          local h0, h1 = heads[k], heads[k + 1]
+          face({lift(l0, 0, u0), lift(l1, 0, u1), lift(l1, h1, u1), lift(l0, h0, u0)}, -nx, -ny, 0, spec.material)
+          face({lift(r1, 0, u1), lift(r0, 0, u0), lift(r0, h0, u0), lift(r1, h1, u1)}, nx, ny, 0, spec.material)
+          face({lift(l0, h0, u0, 0), lift(r0, h0, u0, 1), lift(r1, h1, u1, 1), lift(l1, h1, u1, 0)}, 0, 0, -1, spec.material)
           -- and from outside, where the tube stands out of the ground
           local L0, R0, L1, R1 = edge(k, out, 0), edge(k, -out, 0), edge(k + 1, out, 0), edge(k + 1, -out, 0)
-          local top = spec.head + spec.shell
-          face({lift(L0, 0, u0), lift(L1, 0, u1), lift(L1, top, u1), lift(L0, top, u0)}, nx, ny, 0, spec.material)
-          face({lift(R1, 0, u1), lift(R0, 0, u0), lift(R0, top, u0), lift(R1, top, u1)}, -nx, -ny, 0, spec.material)
-          face({lift(L0, top, u0, 0), lift(R0, top, u0, 1), lift(R1, top, u1, 1), lift(L1, top, u1, 0)}, 0, 0, 1, spec.material)
+          local t0, t1 = tops[k], tops[k + 1]
+          face({lift(L0, 0, u0), lift(L1, 0, u1), lift(L1, t1, u1), lift(L0, t0, u0)}, nx, ny, 0, spec.material)
+          face({lift(R1, 0, u1), lift(R0, 0, u0), lift(R0, t0, u0), lift(R1, t1, u1)}, -nx, -ny, 0, spec.material)
+          face({lift(L0, t0, u0, 0), lift(R0, t0, u0, 1), lift(R1, t1, u1, 1), lift(L1, t1, u1, 0)}, 0, 0, 1, spec.material)
           local span = (strip.dist and strip.dist[k + 1] or 0) - (strip.dist and strip.dist[k] or 0)
           local lit = strip.dist and math.floor((strip.dist[k] or 0) / spec.lamp) ~= math.floor((strip.dist[k + 1] or 0) / spec.lamp)
           if lit or span >= spec.lamp then
-            local m = {(l0[1] + r1[1]) * .5, (l0[2] + r1[2]) * .5, (pts[k][3] or 0) + spec.head - .15}
+            local m = {(l0[1] + r1[1]) * .5, (l0[2] + r1[2]) * .5, (pts[k][3] or 0) + h0 - .15}
             face({{m[1] - .4, m[2], m[3]}, {m[1] + .4, m[2], m[3]}, {m[1] + .4, m[2] + .4, m[3]}, {m[1] - .4, m[2] + .4, m[3]}},
               0, 0, -1, spec.light)
           end
@@ -2341,17 +2373,32 @@ function ROADS.portals(ctx)
           -- the head wall stands just inside the mouth: its outer face is the mouth's plane
           local cx, cy = (l[1] + r[1]) / 2 + dx * spec.thick / 2, (l[2] + r[2]) / 2 + dy * spec.thick / 2
           local reach = wide / 2 + spec.pier / 2
+          -- under a road over the mouth, no higher than its tube
+          local head, top = heads[endK], z + spec.head + spec.brow
+          if ctx.over then
+            local half = wide / 2 + spec.pier
+            local n = math.max(2, math.ceil(2 * half / (spec.step / 4)))
+            for i = 0, n do
+              for _, f in ipairs({-.5, .5}) do
+                local w = -half + 2 * half * i / n
+                local above = ctx.over(cx + nx * w + dx * spec.thick * f, cy + ny * w + dy * spec.thick * f, z, strip)
+                if above then top = math.min(top, above - spec.clear) end
+              end
+            end
+          end
+          head = math.min(head, top - z)
           for _, side in ipairs({1, -1}) do
             ROADS.box(face, spec.material, cx + nx * reach * side, cy + ny * reach * side, dx, dy, spec.pier / 2, spec.thick / 2,
-              z - .5, z + spec.head, ROADS.deck.repeatU)
+              z - .5, z + head, ROADS.deck.repeatU)
           end
-          ROADS.box(face, spec.material, cx, cy, dx, dy, wide / 2 + spec.pier, spec.thick / 2, z + spec.head, z + spec.head + spec.brow,
-            ROADS.deck.repeatU)
-          local top = z + spec.head + spec.brow
-          face({{cx - nx * (wide / 2 + spec.pier) - dx * spec.thick / 2, cy - ny * (wide / 2 + spec.pier) - dy * spec.thick / 2, top},
-            {cx + nx * (wide / 2 + spec.pier) - dx * spec.thick / 2, cy + ny * (wide / 2 + spec.pier) - dy * spec.thick / 2, top},
-            {cx + nx * (wide / 2 + spec.pier) + dx * spec.thick / 2, cy + ny * (wide / 2 + spec.pier) + dy * spec.thick / 2, top},
-            {cx - nx * (wide / 2 + spec.pier) + dx * spec.thick / 2, cy - ny * (wide / 2 + spec.pier) + dy * spec.thick / 2, top}}, 0, 0, 1, spec.material)
+          if top - (z + head) >= .05 then
+            ROADS.box(face, spec.material, cx, cy, dx, dy, wide / 2 + spec.pier, spec.thick / 2, z + head, top,
+              ROADS.deck.repeatU)
+            face({{cx - nx * (wide / 2 + spec.pier) - dx * spec.thick / 2, cy - ny * (wide / 2 + spec.pier) - dy * spec.thick / 2, top},
+              {cx + nx * (wide / 2 + spec.pier) - dx * spec.thick / 2, cy + ny * (wide / 2 + spec.pier) - dy * spec.thick / 2, top},
+              {cx + nx * (wide / 2 + spec.pier) + dx * spec.thick / 2, cy + ny * (wide / 2 + spec.pier) + dy * spec.thick / 2, top},
+              {cx - nx * (wide / 2 + spec.pier) + dx * spec.thick / 2, cy - ny * (wide / 2 + spec.pier) + dy * spec.thick / 2, top}}, 0, 0, 1, spec.material)
+          end
         end
       end
       if ctx.pause then ctx.pause() end
@@ -2374,8 +2421,10 @@ function ROADS.bore(strips)
     local pts, edge = strip.points, strip.edge
     if ROADS.tunnel(strip.tags or NONE) and edge and pts and #pts >= 2 then
       local w = (strip.hw or 4) + portal.side + portal.shell - spec.inset
-      local high = portal.head + portal.shell + spec.over
+      local tops = strip.tubeTops
       for k = 1, #pts - 1 do
+        -- (the tube's own top, under a road over it: ROADS.portals)
+        local high = (tops and math.max(tops[k], tops[k + 1]) or portal.head + portal.shell) + spec.over
         local quad = {edge(k, w, 0), edge(k, -w, 0), edge(k + 1, -w, 0), edge(k + 1, w, 0)}
         for _, tri in ipairs({{quad[1], quad[2], quad[3]}, {quad[1], quad[3], quad[4]}}) do
           local a, b, c = tri[1], tri[2], tri[3]
@@ -3187,9 +3236,10 @@ end
 -- Guard rail (OSM barrier=guard_rail, and 40 m of a main road's approach to a bridge): a
 -- galvanised W-beam `beam` m tall whose top is `height` over the base, on posts every `posts` m.
 -- profile: its folds ({off the centre line, up from the beam's foot}), `thick` m deep in all.
+-- An approach rail stops `clear` m short of another road's asphalt at its height (ROADS.clearPrefix).
 ROADS.rail = {height = .75, beam = .32, thick = .1, post = .14, step = 2, posts = 4, sink = .3,
   round = 6, ease = 2, profile = {{0, 0}, {.05, .04}, {.05, .09}, {.015, .155}, {.05, .22}, {.05, .27}, {0, .32}},
-  approach = 40, offset = .5, rank = 4.5, material = 'clad_metal'}
+  approach = 40, offset = .5, rank = 4.5, clear = 1, material = 'clad_metal'}
 -- A far tile draws the surface of every road of this class (ROADS.rankOf) or above, decoration
 -- only: the far ring is ~130 tiles of the triangle budget, so service streets stay out. `clear`:
 -- how far over the coarse far ground a road's surface is kept where that ground would hide it.
@@ -3756,23 +3806,58 @@ function ROADS.besideRoads(strips, points, sidewalk)
   return runs
 end
 
+-- (4.12) the part of an approach rail's path ({x, y, z} from the bridge's end) before it first comes
+-- within clear m of the asphalt of a road other than its own and the bridge's, at its height, read
+-- every step m; its length; and whether it was cut. The rail of a short slip road onto a bridge ran on
+-- past its fork onto the next road's lanes (Makakilo Drive's overpass, 21.3425, -158.0783).
+function ROADS.clearPrefix(path, crowded, road, other, clear, step)
+  local out, length = {}, 0
+  for k = 1, #path do
+    local p = path[k]
+    if k == 1 then
+      if crowded(p[1], p[2], p[3], road, other, clear) then return out, 0, true end
+      out[1] = p
+    else
+      local a = path[k - 1]
+      local l = math.sqrt((p[1] - a[1]) ^ 2 + (p[2] - a[2]) ^ 2)
+      local n = math.max(1, math.ceil(l / step))
+      for i = 1, n do
+        local t = i / n
+        if crowded(a[1] + (p[1] - a[1]) * t, a[2] + (p[2] - a[2]) * t, a[3] + (p[3] - a[3]) * t, road, other, clear) then
+          if i > 1 then
+            t = (i - 1) / n
+            out[#out + 1] = {a[1] + (p[1] - a[1]) * t, a[2] + (p[2] - a[2]) * t, a[3] + (p[3] - a[3]) * t}
+            length = length + l * t
+          end
+          return out, length, true
+        end
+      end
+      out[#out + 1] = p
+      length = length + l
+    end
+  end
+  return out, length, false
+end
 -- Under the decks: a wall pier every deck.pier.every metres of a bridge (none where a road
 -- passes under it or the ground is within deck.pier.gap of the soffit), an abutment under each
 -- end that is no other bridge's end, and guard rails on the first rail.approach metres of a
 -- main road's plain approach to a bridge, both sides (none on a way tagged e2r:rails=register:
 -- the road register's rails are its own barrier=guard_rail ways). ctx: strips, rect, ground(x, y), face,
 -- whole (face unclipped: a pier is drawn whole by the tile its centre stands in), pause, sidewalk (m).
+-- crowded(x, y, z, road, other, clear): another road's asphalt there (ROADS.clearPrefix). Returns
+-- {[strip] = {[side] = {[end] = metres of approach rail drawn from that end}}} for
+-- ROADS.embankmentRails (or nil).
 function ROADS.substructure(ctx)
   local deck, pier, rail, rect, ground, face = ROADS.deck, ROADS.deck.pier, ROADS.rail, ctx.rect, ctx.ground, ctx.face
   local function owns(x, y) return x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] end
-  local bridgeEnds, ends = {}, {}
+  local bridgeEnds, ends, approached, bridgeAt = {}, {}, {}, {}
   for _, strip in ipairs(ctx.strips) do
     local nodes = strip.road and strip.road.nodes or NONE
     for e = 1, 2 do
       local id = nodes[e] ~= nil and tostring(nodes[e])
       if id then
         ends[id] = (ends[id] or 0) + 1
-        if ROADS.bridge(strip.tags) then bridgeEnds[id] = (bridgeEnds[id] or 0) + 1 end
+        if ROADS.bridge(strip.tags) then bridgeEnds[id], bridgeAt[id] = (bridgeEnds[id] or 0) + 1, strip.road end
       end
     end
   end
@@ -3810,7 +3895,10 @@ function ROADS.substructure(ctx)
       if sign then return hw + (walk[sign] and ctx.sidewalk or 0) end
       return hw + ((walk[1] or walk[-1]) and ctx.sidewalk or 0)
     end
-    if ROADS.bridge(strip.tags) and n >= 2 and not (strip.road and strip.road.deckGroup) then
+    if ROADS.bridge(strip.tags) and n >= 2 then
+      -- a carriageway of a deckGroup: its abutments here, its piers on the united centre line
+      -- (ROADS.unitedDecks)
+      local united = strip.road and strip.road.deckGroup
       local depths = ROADS.deckDepths(strip, ground, ctx.lift)
       -- centre, tangent and soffit height at s metres along the strip
       local function at(s)
@@ -3823,7 +3911,7 @@ function ROADS.substructure(ctx)
         return a[1] + dx * t, a[2] + dy * t, a[3] + (b[3] - a[3]) * t, dx / l, dy / l, k
       end
       local first, length = dist[1], dist[n] - dist[1]
-      if length >= pier.min then
+      if length >= pier.min and not united then
         local count = ROADS.pierSpans(length, function(f)
           local x, y, z = at(first + length * f)
           return z - ground(x, y)
@@ -3852,16 +3940,21 @@ function ROADS.substructure(ctx)
           end
         end
       end
-    elseif not ctx.far and not ROADS.tunnel(strip.tags) and ROADS.rankOf(strip.tags) >= rail.rank and n >= 2
-      and strip.tags['e2r:rails'] ~= 'register' then
+    -- (4.12) a road's approach, never a deck: a bridge of a deckGroup once fell through to here, and
+    -- both its ends read as plain approaches, so 40 m of rail stood on the deck from each end across
+    -- the other carriageway's lanes (Ko Olina's trunk_link overpass)
+    elseif not ctx.far and not ROADS.bridge(strip.tags) and not ROADS.tunnel(strip.tags)
+      and ROADS.rankOf(strip.tags) >= rail.rank and n >= 2 and strip.tags['e2r:rails'] ~= 'register' then
       for e = 1, 2 do
         local id = nodes[e] ~= nil and tostring(nodes[e])
         -- only a plain approach: the bridge and this road meet there and nothing else does
         if id and bridgeEnds[id] == 1 and ends[id] == 2 then
           local from = e == 1 and dist[1] or dist[n]
           local k0, k1, step = e == 1 and 1 or n, e == 1 and n or 1, e == 1 and 1 or -1
+          local sides = approached[strip] or {}
+          approached[strip] = sides
           for _, sign in ipairs({1, -1}) do
-            local path = {}
+            local path, drawn = {}, math.min(rail.approach, math.abs(dist[k1] - from))
             for k = k0, k1, step do
               local offset = (wide(k, sign) + rail.offset) * sign
               local gone = math.abs(dist[k] - from)
@@ -3879,13 +3972,25 @@ function ROADS.substructure(ctx)
             -- (+ side) is the path's left; from the far end it is the path's right. Posts stand
             -- away from the road.
             local behind = sign * step
-            if #path >= 2 then ROADS.guardRail({rect = rect, face = face, behind = behind, section = ctx.section}, path) end
+            if ctx.crowded then
+              local kept, length, cut = ROADS.clearPrefix(path, ctx.crowded, strip.road, bridgeAt[id], rail.clear, rail.step)
+              path = kept
+              if cut then drawn = length end
+            end
+            if #path >= 2 then
+              ROADS.guardRail({rect = rect, face = face, behind = behind, section = ctx.section}, path)
+            else
+              drawn = 0
+            end
+            sides[sign] = sides[sign] or {}
+            sides[sign][e] = drawn
           end
         end
       end
     end
     if ctx.pause then ctx.pause() end
   end
+  return approached
 end
 -- Bridge structures. OSM tags the way of a span with bridge:structure (Kyiv: 34 beams, 8 arches,
 -- 4 trusses, 3 cable-stayed among its 462 bridge ways), and every one of them was drawn as a slab
@@ -4396,11 +4501,76 @@ function ROADS.structures(plans, ctx)
     if ctx.pause then ctx.pause() end
   end
 end
--- One slab for a deckGroup: the carriageways stay separate ways, but the mesh is a single
--- soffit, a single asphalt quad and parapets only on the outer edges. Piers stand on the
--- united centre line. A mate is included only where it actually runs beside the host.
+-- One deck for a deckGroup (4.12): each carriageway is drawn as its approach is, its own lanes,
+-- marks and deck (the deck pass gives an edge no parapet where a mate lies beside it,
+-- ROADS.mateOutward), and this fills what lies between them: the median's asphalt and soffit, a
+-- concrete barrier along its middle, and piers on the united centre line. Before, one slab ran
+-- along the host, the longer bridge, taking a mate only where it ran beside it at one of its 8 m
+-- samples: where a mate's end fell between two samples, the slab's parapet ran across that mate's
+-- lanes and its end left a hole (Ko Olina, 21.3463, -158.1242), and the slab's plain asphalt took
+-- the place of both carriageways' lanes for the deck's length: the lanes changed on the bridge.
+-- gap, level: a mate is beside where the median between the two decks' edges is at most `gap` m
+-- and their heights within `level` m (the group's own test). step: m between the median's samples
+-- along a carriageway (its ends are found to step / 32). paved: the narrowest median filled.
+-- overlap: two carriageways lying more than this over each other in plan have no median (their
+-- ways are mapped one on the other). least: the shortest barrier. barrier: a concrete safety
+-- barrier, `base` and `top` m either side of its line, an upright `toe` and `height` m tall, in
+-- the buildings' concrete (a deck's own walls are fence_wall: road_audit.py finds one of those
+-- standing on asphalt as a parapet across a road).
+ROADS.MEDIAN = {gap = 12, level = 1.5, step = 4, paved = .05, overlap = 2, least = 4,
+  barrier = {base = .3, top = .1, toe = .08, height = .8, material = 'parapet'}}
+-- The foot of (x, y) on a strip's centre line: {x, y, z, distance, k, dx, dy, t} on its nearest
+-- chord k (from point k to k + 1, t along it), or nil past either end of the line. Outside a
+-- corner the foot is the corner point (a foot within its chords only had a hole there).
+function ROADS.footOn(strip, x, y)
+  local pts = strip.points
+  local first, last
+  for i = 2, #pts do
+    local a, b = pts[i - 1], pts[i]
+    if (b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2 > EPS then first = first or i; last = i end
+  end
+  if not first then return nil end
+  local best, bestD, beyond
+  for i = first, last do
+    local a, b = pts[i - 1], pts[i]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local l2 = dx * dx + dy * dy
+    if l2 > EPS then
+      local raw = ((x - a[1]) * dx + (y - a[2]) * dy) / l2
+      local t = math.max(0, math.min(1, raw))
+      local qx, qy = a[1] + dx * t, a[2] + dy * t
+      local d2 = (x - qx) ^ 2 + (y - qy) ^ 2
+      if not bestD or d2 < bestD then
+        bestD, beyond = d2, (i == first and raw < 0) or (i == last and raw > 1)
+        best = {qx, qy, (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t, 0, i - 1, dx, dy, t}
+      end
+    end
+  end
+  if beyond then return nil end
+  best[4] = math.sqrt(bestD)
+  return best
+end
+-- Whether a mate of `strip` (members: its deckGroup's strips in the tile) lies beside it outward
+-- of p, a point of its deck's edge facing (ox, oy): the median between them is
+-- ROADS.unitedDecks's, and that edge gets no parapet. p is drawn (lift: the world's), the
+-- points are not.
+function ROADS.mateOutward(strip, members, p, ox, oy, lift, sidewalk)
+  local M = ROADS.MEDIAN
+  for _, mate in ipairs(members or NONE) do
+    if mate ~= strip then
+      local hit = ROADS.footOn(mate, p[1], p[2])
+      if hit and (hit[1] - p[1]) * ox + (hit[2] - p[2]) * oy > 0 and math.abs(hit[3] + lift - p[3]) < M.level then
+        local side = (p[1] - hit[1]) * -hit[7] + (p[2] - hit[2]) * hit[6] >= 0 and 1 or -1
+        local walk = mate.walk and mate.walk[hit[5]] and mate.walk[hit[5]][side] and sidewalk or 0
+        if hit[4] - mate.hw - walk <= M.gap then return true end
+      end
+    end
+  end
+  return false
+end
 function ROADS.unitedDecks(ctx)
-  local deck, rect, lift = ROADS.deck, ctx.rect, ctx.lift or 0
+  local M, deck, rect, lift = ROADS.MEDIAN, ROADS.deck, ctx.rect, ctx.lift or 0
+  local R = deck.repeatU
   local function owns(x, y) return x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] end
   local groups = {}
   for _, strip in ipairs(ctx.strips) do
@@ -4410,28 +4580,6 @@ function ROADS.unitedDecks(ctx)
       if not list then list = {}; groups[id] = list end
       list[#list + 1] = strip
     end
-  end
-  local function project(strip, x, y)
-    local pts, best, bestD = strip.points
-    for i = 2, #pts do
-      local a, b = pts[i - 1], pts[i]
-      local dx, dy = b[1] - a[1], b[2] - a[2]
-      local l2 = dx * dx + dy * dy
-      if l2 > EPS then
-        local t = ((x - a[1]) * dx + (y - a[2]) * dy) / l2
-        if t >= 0 and t <= 1 then
-          local qx, qy = a[1] + dx * t, a[2] + dy * t
-          local ddx, ddy = x - qx, y - qy
-          local d2 = ddx * ddx + ddy * ddy
-          if not bestD or d2 < bestD then
-            bestD = d2
-            best = {qx, qy, (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t, math.sqrt(d2), i - 1,
-              dx, dy}
-          end
-        end
-      end
-    end
-    return best
   end
   local function atDist(strip, s)
     local pts, dist = strip.points, strip.dist
@@ -4449,18 +4597,156 @@ function ROADS.unitedDecks(ctx)
     local walk = strip.walk and strip.walk[k]
     return walk and walk[sign] and ctx.sidewalk or 0
   end
+  -- the point `off` m left of chord k's centre line at fraction t, dz0 .. dz1 m over the road
+  local function edgeAt(strip, k, t, off, dz0, dz1, u, v)
+    local p, q = strip.edge(k, off, dz0), strip.edge(k + 1, off, dz1)
+    return {p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t, p[3] + (q[3] - p[3]) * t, u, v}
+  end
+  -- counter-clockwise from above, as a carriageway's quads are
+  local function upward(quad)
+    local area = 0
+    for i = 1, #quad do
+      local a, b = quad[i], quad[i % #quad + 1]
+      area = area + a[1] * b[2] - b[1] * a[2]
+    end
+    if area >= 0 then return quad end
+    local out = {}
+    for i = #quad, 1, -1 do out[#out + 1] = quad[i] end
+    return out
+  end
+  -- a concrete barrier along the median's middle points (a run of samples)
+  local function barrier(run)
+    if #run < 2 or run[#run].s - run[1].s < M.least then return end
+    local B = M.barrier
+    for i = 1, #run - 1 do
+      local a, b = run[i].mid, run[i + 1].mid
+      local dx, dy = b[1] - a[1], b[2] - a[2]
+      local l = math.sqrt(dx * dx + dy * dy)
+      if l > .05 and BOX.segment(rect, a, b, 1) then
+        local nx, ny = -dy / l, dx / l
+        local u0, u1 = run[i].s / R, run[i + 1].s / R
+        local function at(p, w, dz, u, v) return {p[1] + nx * w, p[2] + ny * w, p[3] + dz, u, v} end
+        for _, sg in ipairs({1, -1}) do
+          ctx.face({at(a, B.base * sg, 0, u0, 0), at(b, B.base * sg, 0, u1, 0), at(b, B.base * sg, B.toe, u1, B.toe / R),
+            at(a, B.base * sg, B.toe, u0, B.toe / R)}, nx * sg, ny * sg, 0, B.material)
+          local v = (B.height - B.toe) / R
+          ctx.face({at(a, B.base * sg, B.toe, u0, 0), at(b, B.base * sg, B.toe, u1, 0), at(b, B.top * sg, B.height, u1, v),
+            at(a, B.top * sg, B.height, u0, v)}, nx * sg, ny * sg, (B.base - B.top) / (B.height - B.toe), B.material)
+        end
+        ctx.face({at(a, B.top, B.height, u0, 0), at(b, B.top, B.height, u1, 0), at(b, -B.top, B.height, u1, 2 * B.top / R),
+          at(a, -B.top, B.height, u0, 2 * B.top / R)}, 0, 0, 1, B.material)
+      end
+    end
+    -- its two ends
+    for _, e in ipairs({{1, 2}, {#run, #run - 1}}) do
+      local p, q = run[e[1]].mid, run[e[2]].mid
+      local dx, dy = p[1] - q[1], p[2] - q[2]
+      local l = math.sqrt(dx * dx + dy * dy)
+      if l > .05 and owns(p[1], p[2]) then
+        local nx, ny = -dy / l, dx / l
+        local function at(w, dz) return {p[1] + nx * w, p[2] + ny * w, p[3] + dz, w / R, dz / R} end
+        ctx.face({at(B.base, 0), at(B.base, B.toe), at(B.top, B.height), at(-B.top, B.height), at(-B.base, B.toe), at(-B.base, 0)},
+          dx / l, dy / l, 0, B.material)
+      end
+    end
+  end
+  -- The median between carriageways `one` and `other` of a group (set: {members = {[strip] = true}}),
+  -- sampled along `one`: asphalt and soffit from one's deck edge to other's, and the barrier.
+  local function median(one, other, members, set)
+    local depthsOne, depthsOther = ROADS.deckDepths(one, ctx.ground, lift), ROADS.deckDepths(other, ctx.ground, lift)
+    local pts, dist, n = one.points, one.dist, #one.points
+    local function sample(s)
+      local k = 1
+      while k < n - 1 and dist[k + 1] < s do k = k + 1 end
+      local t = math.max(0, math.min(1, (s - dist[k]) / math.max(EPS, dist[k + 1] - dist[k])))
+      local a, b = pts[k], pts[k + 1]
+      local dx, dy = b[1] - a[1], b[2] - a[2]
+      if dx * dx + dy * dy < EPS then return nil end
+      local x, y = a[1] + dx * t, a[2] + dy * t
+      local hit = ROADS.footOn(other, x, y)
+      if not hit or math.abs(hit[3] - ((a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t)) >= M.level then return nil end
+      -- other lies on one's side `side` (left of its node order: 1), one on other's side `back`
+      local side = (hit[1] - x) * -dy + (hit[2] - y) * dx >= 0 and 1 or -1
+      local back = (x - hit[1]) * -hit[7] + (y - hit[2]) * hit[6] >= 0 and 1 or -1
+      local hk, ht = hit[5], hit[8]
+      local inner1, inner2 = one.hw + sideWalk(one, k, side), other.hw + sideWalk(other, hk, back)
+      local gap = hit[4] - inner1 - inner2
+      if gap > M.gap or gap < -M.overlap then return nil end
+      local top1, top2 = edgeAt(one, k, t, side * inner1, 0, 0), edgeAt(other, hk, ht, back * inner2, 0, 0)
+      local mid = {(top1[1] + top2[1]) / 2, (top1[2] + top2[2]) / 2, (top1[3] + top2[3]) / 2}
+      -- a third carriageway, or another road's asphalt at its height, in the median is no median
+      for _, third in ipairs(members) do
+        if third ~= one and third ~= other then
+          local h = ROADS.footOn(third, mid[1], mid[2])
+          if h and h[4] < third.hw + .5 and math.abs(h[3] + lift - mid[3]) < M.level then return nil end
+        end
+      end
+      if ctx.onOther and ctx.onOther(set, mid) then return nil end
+      local u = s / R
+      return {s = s, gap = gap, mid = mid, top1 = top1, top2 = top2,
+        low1 = edgeAt(one, k, t, side * inner1, -depthsOne[k], -depthsOne[k + 1], u, 0),
+        low2 = edgeAt(other, hk, ht, back * inner2, -depthsOther[hk], -depthsOther[hk + 1], u, math.max(0, gap) / R)}
+    end
+    local stations = {}
+    for k = 1, n do stations[#stations + 1] = dist[k] end
+    for s = dist[1] + M.step, dist[n] - .01, M.step do stations[#stations + 1] = s end
+    table.sort(stations)
+    local list = {}
+    for _, s in ipairs(stations) do
+      if #list == 0 or s - list[#list].s > .01 then list[#list + 1] = {s = s, at = sample(s) or false} end
+    end
+    -- where the median starts or ends between two samples: its last sample there, to step / 32
+    local samples = {}
+    for i, e in ipairs(list) do
+      local before = list[i - 1]
+      if before and not before.at ~= not e.at then
+        local lo, hi, valid, found = before.s, e.s, before.at and true or false, nil
+        for _ = 1, 5 do
+          local s = (lo + hi) / 2
+          local at = sample(s)
+          if (at and true or false) == valid then lo = s else hi = s end
+          if at then found = at end
+        end
+        if found then samples[#samples + 1] = found end
+      end
+      if e.at then samples[#samples + 1] = e.at else samples[#samples + 1] = false end
+    end
+    local run = {}
+    for i, b in ipairs(samples) do
+      local a = samples[i - 1]
+      if a and b and a.gap > M.paved and b.gap > M.paved then
+        local quad = upward({a.top1, a.top2, b.top2, b.top1})
+        if BOX.touch(rect, quad, 0) then
+          ctx.roads.polygon(one.material, quad, 'flat')
+          if ctx.waterDecks then ctx.waterDecks[#ctx.waterDecks + 1] = {poly = quad, bounds = ringBounds({quad})} end
+          ctx.face({a.low1, a.low2, b.low2, b.low1}, 0, 0, -1)
+        end
+      end
+      if b then
+        run[#run + 1] = b
+      else
+        barrier(run)
+        run = {}
+      end
+    end
+    barrier(run)
+  end
   for _, members in pairs(groups) do
     if #members >= 2 then
       local host = members[1]
-      local group = {members = {}}
-      for _, strip in ipairs(members) do group.members[strip] = true end
+      local set = {members = {}}
+      for _, strip in ipairs(members) do set.members[strip] = true end
       for _, strip in ipairs(members) do
         if strip.road and strip.road.deckHost then host = strip end
+      end
+      for a = 1, #members - 1 do
+        for b = a + 1, #members do median(members[a], members[b], members, set) end
       end
       -- the deepest girder of the carriageways, deeper where the host stands high (ROADS.deckDepths)
       local girder, depths = 0, ROADS.deckDepths(host, ctx.ground, lift)
       for _, strip in ipairs(members) do girder = math.max(girder, ROADS.deckDepth(strip.tags)) end
       girder = girder - ROADS.deckDepth(host.tags)
+      -- the united deck across the host at s m along it: its edges left and right of the host's line
       local function frame(s)
         local x, y, z, tx, ty, k, t = atDist(host, s)
         local depth = girder + depths[k] + (depths[k + 1] - depths[k]) * t
@@ -4470,13 +4756,12 @@ function ROADS.unitedDecks(ctx)
         local top = z
         for _, mate in ipairs(members) do
           if mate ~= host then
-            local hit = project(mate, x, y)
-            if hit and hit[4] - host.hw - mate.hw <= 12 and math.abs(z - hit[3]) < 1.5 then
+            local hit = ROADS.footOn(mate, x, y)
+            if hit and hit[4] - host.hw - mate.hw <= M.gap and math.abs(z - hit[3]) < M.level then
               local off = (hit[1] - x) * nx + (hit[2] - y) * ny
               local mk = hit[5]
               local walkL, walkR = sideWalk(mate, mk, 1), sideWalk(mate, mk, -1)
-              local same = hit[6] * tx + hit[7] * ty >= 0
-              if not same then walkL, walkR = walkR, walkL end
+              if hit[6] * tx + hit[7] * ty < 0 then walkL, walkR = walkR, walkL end
               left = math.max(left, off + mate.hw + walkL)
               right = math.min(right, off - mate.hw - walkR)
               if hit[3] > top then top = hit[3] end
@@ -4486,58 +4771,6 @@ function ROADS.unitedDecks(ctx)
         return {x = x, y = y, z = top, tx = tx, ty = ty, nx = nx, ny = ny, left = left, right = right, s = s, depth = depth}
       end
       local length = host.dist[#host.dist] - host.dist[1]
-      local samples, s = {}, host.dist[1]
-      samples[1] = frame(s)
-      while s < host.dist[#host.dist] - .01 do
-        s = math.min(host.dist[#host.dist], s + 8)
-        samples[#samples + 1] = frame(s)
-      end
-      local function corner(sample, offset, dz, u, v)
-        return {sample.x + sample.nx * offset, sample.y + sample.ny * offset, sample.z + lift + dz, u, v}
-      end
-      for i = 1, #samples - 1 do
-        local a, b = samples[i], samples[i + 1]
-        if a.left - a.right > .2 and b.left - b.right > .2 then
-          local u0, u1 = a.s / deck.repeatU, b.s / deck.repeatU
-          local quad = {corner(a, a.left, 0), corner(a, a.right, 0), corner(b, b.right, 0), corner(b, b.left, 0)}
-          if BOX.touch(rect, quad, 0) then
-            ctx.roads.polygon(host.material, quad, 'flat')
-            if ctx.waterDecks then ctx.waterDecks[#ctx.waterDecks+1] = {poly = quad, bounds = ringBounds({quad})} end
-            ctx.face({corner(a, a.left, -a.depth, u0, 0), corner(b, b.left, -b.depth, u1, 0),
-              corner(b, b.right, -b.depth, u1, (a.left - a.right) / deck.repeatU),
-              corner(a, a.right, -a.depth, u0, (a.left - a.right) / deck.repeatU)}, 0, 0, -1)
-            for _, side in ipairs({{a.left, b.left, 1}, {a.right, b.right, -1}}) do
-              local edgeA, edgeB, outward = side[1], side[2], side[3]
-              local outerA, outerB = edgeA + deck.thick * outward, edgeB + deck.thick * outward
-              local top = deck.parapet
-              local ox, oy = a.nx * outward, a.ny * outward
-              -- in 2 m pieces, none over a slip road leaving the deck (a parapet across its mouth)
-              local pieces = 4
-              local function line(f, offA, offB, dz, v)
-                -- dz == nil: the soffit's edge, whose depth runs from a's to b's
-                local p, q = corner(a, offA, dz or -a.depth, u0, v), corner(b, offB, dz or -b.depth, u1, v)
-                return {p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f, p[3] + (q[3] - p[3]) * f, p[4] + (q[4] - p[4]) * f, v}
-              end
-              local free = {}
-              for s = 1, pieces do free[s] = not (ctx.onOther and ctx.onOther(group, line((s - .5) / pieces, edgeA, edgeB, 0, 0))) end
-              local s = 1
-              while s <= pieces do
-                if free[s] then
-                  local e = s
-                  while e < pieces and free[e + 1] do e = e + 1 end
-                  local f0, f1 = (s - 1) / pieces, e / pieces
-                  ROADS.parapet(ctx.face, function(w, dz, f, v)
-                    return line(f, edgeA + (outerA - edgeA) * w, edgeB + (outerB - edgeB) * w, dz, v)
-                  end, nil, f0, f1, ox, oy, (a.depth + b.depth) / 2)
-                  s = e + 1
-                else
-                  s = s + 1
-                end
-              end
-            end
-          end
-        end
-      end
       local below, pier = nil, deck.pier
       local function roadUnder(x, y)
         if not below then
@@ -4568,14 +4801,7 @@ function ROADS.unitedDecks(ctx)
         end
         return false
       end
-      local bridgeEnds = {}
-      for _, strip in ipairs(ctx.strips) do
-        local nodes = strip.road and strip.road.nodes or NONE
-        for e = 1, 2 do
-          local id = nodes[e] ~= nil and tostring(nodes[e])
-          if id and ROADS.bridge(strip.tags) then bridgeEnds[id] = (bridgeEnds[id] or 0) + 1 end
-        end
-      end
+      -- piers on the united centre line; each carriageway's abutments are its own (ROADS.substructure)
       if length >= pier.min then
         local count = ROADS.pierSpans(length, function(f)
           local sample = frame(host.dist[1] + length * f)
@@ -4595,23 +4821,6 @@ function ROADS.unitedDecks(ctx)
           end
         end
       end
-      local nodes = host.road and host.road.nodes or NONE
-      for e = 1, 2 do
-        local id = nodes[e] ~= nil and tostring(nodes[e])
-        if id and bridgeEnds[id] == 1 then
-          local sample = frame(e == 1 and host.dist[1] + pier.thick / 2 or host.dist[#host.dist] - pier.thick / 2)
-          local across = (sample.left - sample.right) / 2 + deck.thick
-          local mid = (sample.left + sample.right) / 2
-          local x = sample.x + sample.nx * mid
-          local y = sample.y + sample.ny * mid
-          local z = sample.z + lift - sample.depth
-          local zg = ctx.ground(x, y)
-          if owns(x, y) and z - zg > .1 then
-            ROADS.box(ctx.whole or ctx.face, 'fence_wall', x, y, sample.tx, sample.ty, across, pier.thick / 2, zg - pier.sink, z + .05,
-              deck.repeatU, ctx)
-          end
-        end
-      end
     end
     if ctx.pause then ctx.pause() end
   end
@@ -4620,7 +4829,9 @@ end
 -- e2r:rails=register): where the road stands `height` m over the raw DEM `probe` m out from its
 -- edge for at least `run` m, a rail `rail.offset` m off the edge (sidewalk included). A rail
 -- stops `clear` m short of any other road (a slip road, a junction). ctx: strips, rect, dem(x, y),
--- crowded(x, y, road), face, sidewalk, pause.
+-- crowded(x, y, road), face, sidewalk, pause, approached (ROADS.substructure's: a road end with an
+-- approach rail on that side; there this rail starts where that one ends, 4.12: both drew the same
+-- 40 m, two rails in one place and two sets of breakaway sections).
 ROADS.embankment = {height = 3, probe = 8, run = 30, step = 4, clear = 1}
 -- the point `offset` m out on side `sign`, `t` along chord k (4.12: not a closure made at every
 -- 4 m step, bytecode FNEW, which the game's JIT does not compile)
@@ -4638,12 +4849,20 @@ function ROADS.embankmentRails(ctx)
         and ROADS.rankOf(tags) >= rail.rank and tags['e2r:rails'] ~= 'register' and dist[n] >= shape.run then
       for _, sign in ipairs({1, -1}) do
         local paths, path, from = {}, nil, 0
-        local function close(s)
-          if path and #path >= 2 and s - from >= shape.run then paths[#paths + 1] = path end
+        -- from the end of an approach rail at either end, the last sample on it exactly; a run that
+        -- carries such a rail on counts its metres too (it is one rail)
+        local skip = ctx.approached and ctx.approached[strip] and ctx.approached[strip][sign] or NONE
+        local s0, s1 = skip[1] or 0, dist[n] - (skip[2] or 0)
+        local function close(s, tail)
+          local length = s - from + (from <= s0 and skip[1] or 0) + (tail and skip[2] or 0)
+          if path and #path >= 2 and length >= shape.run then paths[#paths + 1] = path end
           path = nil
         end
         local k = 1
-        for s = 0, dist[n], shape.step do
+        local count = math.floor((s1 - s0) / shape.step)
+        local last = (skip[2] or 0) > 0 and s1 - (s0 + count * shape.step) > .01 and count + 1 or count
+        for i = 0, last do
+          local s = i > count and s1 or s0 + i * shape.step
           while k < n - 1 and dist[k + 1] < s do k = k + 1 end
           local t = math.max(0, math.min(1, (s - dist[k]) / math.max(EPS, dist[k + 1] - dist[k])))
           local walk = (strip.walk[k] or NONE)[sign] and ctx.sidewalk or 0
@@ -4660,7 +4879,7 @@ function ROADS.embankmentRails(ctx)
             close(s)
           end
         end
-        close(dist[n])
+        close(s1, true)
         for _, rails in ipairs(paths) do
           ROADS.guardRail({rect = ctx.rect, face = ctx.face, behind = sign, beside = ctx.dem, section = ctx.section}, rails)
         end
@@ -17904,25 +18123,8 @@ local function liftDecks(roads, pause, realStyle)
           for k, z in ipairs(want) do m.points[k][3] = z end
         end
       end
-      -- The united slab runs along the host and takes a mate only where it runs beside it: a
-      -- deck sticking out past the host's end would have neither slab nor (its own are
-      -- suppressed in a group) asphalt and soffit, a hole with the lane marks floating over it.
-      -- Such a group stays separate decks, each whole.
-      local loose = false
-      for _, i in ipairs(list) do
-        if i ~= host then
-          local m = meta[i]
-          local length = m.dist[#m.dist]
-          local samples = math.max(1, math.ceil(length / 4))
-          for k = 0, samples do
-            local x, y = pointAt(m, length * k / samples)
-            if not project(meta[host], x, y) then loose = true; break end
-          end
-        end
-      end
-      if loose then
-        for _, i in ipairs(list) do meta[i].road.deckGroup, meta[i].road.deckHost = nil, nil end
-      end
+      -- (A mate sticking out past the host's end once left the group, while one slab ran along the
+      -- host. Each carriageway draws its own deck, whole: ROADS.unitedDecks fills the median only.)
     end
     pause()
   end
@@ -19761,10 +19963,13 @@ local function build(cells, i, j, options)
       end
       ROADS.fillKerbs(walk, dist, tune.walkFill)
       -- start: metres of the road cut off before points[1] (street props keep the road's lattice);
-      -- joints: its ends that run on into the next way (no junction there)
+      -- joints: its ends that run on into the next way (no junction there); nodeA, nodeB: the
+      -- road's ends where a junction's plate took its last metres (the deck pass reads the plate
+      -- as this road's surface)
       local strip = {road = road, points = points, normals = normals, hw = hw, tags = tags, dist = dist,
         surface = surfaceRoad, material = material, grade = grade, sides = sides, walk = walk,
-        start = cuts and cuts[1] or 0, joints = joints, taper = tune.taper ~= 0 and ROADS.taper(joints, dist, hw) or nil}
+        start = cuts and cuts[1] or 0, joints = joints, taper = tune.taper ~= 0 and ROADS.taper(joints, dist, hw) or nil,
+        nodeA = cuts and cuts[1] > 0 and full[1] or nil, nodeB = cuts and cuts[2] > 0 and full[#full] or nil}
       strips[#strips + 1] = strip
       trimmed[road] = points
       -- the lean at every point (ROADS.FALL), per metre left of the centre line, and the length
@@ -19862,7 +20067,7 @@ local function build(cells, i, j, options)
         local bx0, by0, bx1, by1 = BOX.of(quad)
         if BOX.hit(rect, bx0, by0, bx1, by1, stripReach) then
           if surfaceRoad or ROADS.bridge(tags) then addAsphalt(quad, strip, k, not surfaceRoad) end
-          if drawn(strip) and BOX.hit(rect, bx0, by0, bx1, by1, 0) and (farRoads or not road.deckGroup) then
+          if drawn(strip) and BOX.hit(rect, bx0, by0, bx1, by1, 0) then
             if bands then
               ROADS.laneQuads(roads.polygon, bands, edge, k, ups, laneKind, material,
                 (strip.start + dist[k]) / ROADS.LANE.metres, (strip.start + dist[k + 1]) / ROADS.LANE.metres,
@@ -19904,23 +20109,19 @@ local function build(cells, i, j, options)
   -- the soffit itself, and a parapet on either side, all solid. Every face is a whole quad of
   -- its segment, clipped to the tile like the fences.
   if visualRoads then
-    -- A grouped carriageway whose mate missed this tile keeps the ordinary deck. The pair
-    -- itself is drawn once, below, so the two asphalt strips do not z-fight in the median.
-    local groupCount = {}
+    -- A deckGroup's carriageways (ROADS.unitedDecks) each draw their own deck here, with no
+    -- parapet where a mate lies beside them; one whose mate missed this tile is a plain bridge.
+    local groupStrips = {}
     for _, strip in ipairs(strips) do
       local id = strip.road and strip.road.deckGroup
-      if id then groupCount[id] = (groupCount[id] or 0) + 1 end
+      if id then
+        local list = groupStrips[id] or {}
+        groupStrips[id], list[#list + 1] = list, strip
+      end
     end
     for _, strip in ipairs(strips) do
       local id = strip.road and strip.road.deckGroup
-      if id and groupCount[id] < 2 then
-        local points, edge, hw = strip.points, strip.edge, strip.hw
-        for k = 1, #points - 1 do
-          local quad = {edge(k, hw), edge(k, -hw), edge(k + 1, -hw), edge(k + 1, hw)}
-          if BOX.touch(rect, quad, 0) then roads.polygon(strip.material, quad, 'flat') end
-        end
-        strip.road.deckGroup = nil
-      end
+      if id and #groupStrips[id] < 2 then strip.road.deckGroup = nil end
     end
     local deck = ROADS.deck
     local function face(poly, ox, oy, oz, material, whole)
@@ -19948,19 +20149,25 @@ local function build(cells, i, j, options)
     -- wide in Kyiv) overlap in plan: each one's parapet stood on the other's carriageway and
     -- stopped the car. A side whose parapet line lies on another strip's surface at the deck's
     -- height (within 1.5 m) gets no parapet or edge face; the two decks read as one.
+    -- (4.12) A strip cut back for a junction's plate runs on to its node here: the plate is drawn
+    -- after the decks and is no strip's, and a deck beside a junction stood its parapet on the
+    -- plate's asphalt (Pearl City, the H1 bridges at 21.3912, -157.9622: 15 m of wall along a lane).
     local deckBins = {}
-    for _, other in ipairs(strips) do
-      local pts = other.points
-      for k = 1, #pts - 1 do
-        local a, b = pts[k], pts[k + 1]
-        local reach = other.hw + tune.sidewalk + 1
-        for by = floor((math.min(a[2], b[2]) - reach) / 50), floor((math.max(a[2], b[2]) + reach) / 50) do
-          for bx = floor((math.min(a[1], b[1]) - reach) / 50), floor((math.max(a[1], b[1]) + reach) / 50) do
-            local bin = deckBins[bx * 65536 + by] or {}
-            deckBins[bx * 65536 + by], bin[#bin + 1] = bin, {other, k}
-          end
+    local function binSegment(other, a, b, k)
+      local reach = other.hw + tune.sidewalk + 1
+      for by = floor((math.min(a[2], b[2]) - reach) / 50), floor((math.max(a[2], b[2]) + reach) / 50) do
+        for bx = floor((math.min(a[1], b[1]) - reach) / 50), floor((math.max(a[1], b[1]) + reach) / 50) do
+          local bin = deckBins[bx * 65536 + by] or {}
+          deckBins[bx * 65536 + by], bin[#bin + 1] = bin, {other, k, a, b}
         end
       end
+    end
+    for _, other in ipairs(strips) do
+      local pts = other.points
+      local n = #pts
+      for k = 1, n - 1 do binSegment(other, pts[k], pts[k + 1], k) end
+      if n >= 2 and other.nodeA then binSegment(other, other.nodeA, pts[1], 1) end
+      if n >= 2 and other.nodeB then binSegment(other, pts[n], other.nodeB, n - 1) end
     end
     -- The way a deck carries on as, at a node where the two meet and nothing else does, is no
     -- other carriageway beside it: the last 2 m of a parapet lie within reach of that way's first
@@ -20002,7 +20209,7 @@ local function build(cells, i, j, options)
       for _, entry in ipairs(deckBins[floor(p[1] / 50) * 65536 + floor(p[2] / 50)] or NONE) do
         local other, k = entry[1], entry[2]
         if other ~= own and not (own.members and own.members[other]) and not joined(own, other) then
-          local a, b = other.points[k], other.points[k + 1]
+          local a, b = entry[3], entry[4]
           local dx, dy = b[1] - a[1], b[2] - a[2]
           local len2 = dx * dx + dy * dy
           if len2 > EPS then
@@ -20017,10 +20224,42 @@ local function build(cells, i, j, options)
       end
       return false
     end
+    -- the lowest road surface over (x, y) more than .5 m above z, a junction's plate included as
+    -- the roads' own (ROADS.portals: a tunnel's tube stops under it). A road that meets own (a
+    -- tunnel strip) at one of its nodes runs on from its mouth at its floor and is not over it:
+    -- within its end's reach of a steep mouth it read as a roof a few dm over the floor.
+    local function surfaceOver(x, y, z, own)
+      local best
+      local mine = own and own.road and own.road.nodes or NONE
+      for _, entry in ipairs(deckBins[floor(x / 50) * 65536 + floor(y / 50)] or NONE) do
+        local other, k, a, b = entry[1], entry[2], entry[3], entry[4]
+        local nodes = other.road and other.road.nodes or NONE
+        local meets = false
+        for e = 1, 2 do
+          local id = nodes[e]
+          if id ~= nil and (id == mine[1] or id == mine[2]) then meets = true end
+        end
+        if not ROADS.tunnel(other.tags) and not meets then
+          local dx, dy = b[1] - a[1], b[2] - a[2]
+          local len2 = dx * dx + dy * dy
+          if len2 > EPS then
+            local t = math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / len2))
+            local d = math.sqrt((x - a[1] - t * dx) ^ 2 + (y - a[2] - t * dy) ^ 2)
+            local side = (x - a[1]) * -dy + (y - a[2]) * dx >= 0 and 1 or -1
+            if d < other.hw + (other.walk[k][side] and tune.sidewalk or 0) + .5 then
+              local zz = (a[3] or 0) + t * ((b[3] or 0) - (a[3] or 0)) + lift
+              if zz > z + .5 and (not best or zz < best) then best = zz end
+            end
+          end
+        end
+      end
+      return best
+    end
     for _, strip in ipairs(strips) do
-      if ROADS.bridge(strip.tags) and not (strip.road and strip.road.deckGroup) then
+      if ROADS.bridge(strip.tags) then
         local points, edge, hw = strip.points, strip.edge, strip.hw
         local depths = ROADS.deckDepths(strip, ground, lift)
+        local mates = strip.road and strip.road.deckGroup and groupStrips[strip.road.deckGroup]
         for k = 1, #points - 1 do
           if BOX.segment(rect, points[k], points[k + 1], hw + tune.sidewalk + 1) then
             local u0, u1 = strip.dist[k] / deck.repeatU, strip.dist[k + 1] / deck.repeatU
@@ -20036,13 +20275,15 @@ local function build(cells, i, j, options)
               local ox, oy = -dy * sign, dx * sign
               -- Piece by piece (~2 m): only the stretch over another carriageway goes. A slip road
               -- leaving the deck, or a deck beside it, covers part of a segment; judged whole (2 of 3
-              -- samples) the parapet stood across the mouth, a barrier across the road.
+              -- samples) the parapet stood across the mouth, a barrier across the road. Nor the stretch
+              -- facing a mate of the deckGroup: the median between them is ROADS.unitedDecks's.
               local a0, b0 = edge(k, outer), edge(k + 1, outer)
               local n = math.max(1, math.ceil(math.sqrt((b0[1] - a0[1]) ^ 2 + (b0[2] - a0[2]) ^ 2) / 2))
               local free = {}
               for s = 1, n do
                 local f = (s - .5) / n
-                free[s] = not onOtherSurface(strip, {a0[1] + (b0[1] - a0[1]) * f, a0[2] + (b0[2] - a0[2]) * f, a0[3] + (b0[3] - a0[3]) * f})
+                local p = {a0[1] + (b0[1] - a0[1]) * f, a0[2] + (b0[2] - a0[2]) * f, a0[3] + (b0[3] - a0[3]) * f}
+                free[s] = not onOtherSurface(strip, p) and not (mates and ROADS.mateOutward(strip, mates, p, ox, oy, lift, tune.sidewalk))
               end
               -- a point of the parapet line at fraction f of the segment, with its texture u
               local function along(offset, dz, f, v)
@@ -20086,10 +20327,27 @@ local function build(cells, i, j, options)
       scene.railSections = scene.railSections or {}
       scene.railSections[#scene.railSections + 1] = {shape, x, y, z, yaw, pitch}
     end or nil
-    ROADS.substructure({strips = strips, rect = rect, ground = ground, face = face, whole = whole, pause = pause,
-      sidewalk = tune.sidewalk, lift = lift, asphaltBins = options.realStyle ~= false and asphaltBins, section = scene.railSection, free = structureFree})
+    -- another road's asphalt within clear m of (x, y), its surface within 2.5 m of z (a road under a deck's
+    -- end does not stop its approach's rail), but `road` and `other` (ROADS.clearPrefix)
+    local function crowdedLevel(x, y, z, road, other, clear)
+      for _, segment in ipairs(segmentBins[(floor(x / 50) + 32768) * 65536 + floor(y / 50) + 32768] or NONE) do
+        if segment.road ~= road and segment.road ~= other then
+          local a, b = segment.a, segment.b
+          local t = math.max(0, math.min(1, ((x - a[1]) * segment.dx + (y - a[2]) * segment.dy) / math.max(EPS, segment.len2)))
+          local ex, ey = x - a[1] - t * segment.dx, y - a[2] - t * segment.dy
+          local r = segment.width / 2 + clear
+          if ex * ex + ey * ey < r * r and math.abs((a[3] or 0) + t * ((b[3] or 0) - (a[3] or 0)) + lift - z) < 2.5 then
+            return true
+          end
+        end
+      end
+      return false
+    end
+    local approached = ROADS.substructure({strips = strips, rect = rect, ground = ground, face = face, whole = whole, pause = pause,
+      sidewalk = tune.sidewalk, lift = lift, asphaltBins = options.realStyle ~= false and asphaltBins, section = scene.railSection, free = structureFree,
+      crowded = crowdedLevel})
     ROADS.structures(plans, {rect = rect, face = face, ground = ground, pause = pause})
-    ROADS.portals({strips = strips, rect = rect, face = face, pause = pause})
+    ROADS.portals({strips = strips, rect = rect, face = face, pause = pause, over = surfaceOver})
     -- the land is cut out of the tubes: what is drawn from here on (the ground's lattice, the
     -- verges, the covers and the collision's ground)
     do
@@ -20104,7 +20362,7 @@ local function build(cells, i, j, options)
       end
     end
     ROADS.embankmentRails({strips = strips, rect = rect, dem = #terrain > 0 and demAt or nil, face = face, pause = pause, sidewalk = tune.sidewalk,
-      section = scene.railSection,
+      section = scene.railSection, approached = approached,
       crowded = function(x, y, road, clear)
         for _, segment in ipairs(segmentBins[(floor(x / 50) + 32768) * 65536 + floor(y / 50) + 32768] or NONE) do
           if segment.road ~= road then

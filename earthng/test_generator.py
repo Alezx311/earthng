@@ -487,9 +487,14 @@ class GeneratorTests(unittest.TestCase):
         asphalt, walls = built([bridge('s', 250), bridge('n', 262)])
         self.assertAlmostEqual(self.surface_at(asphalt, 200, 256), 20.1, places=2)  # the gap is paved
         self.assertIsNotNone(self.surface_at(walls, 200, 256))                        # one soffit across it
+        barrier = list(self.triangles(self.build([{'roads': [bridge('s', 250), bridge('n', 262)]}])[1], 'e2rf_parapet'))
+        self.assertAlmostEqual(self.surface_at(barrier, 200, 256), 20.9, places=2)  # and a barrier on it
+        self.assertIsNone(self.surface_at(barrier, 200, 255.5))
         tops = [p[1] for t in walls for p in t if all(abs(q[2] - 20.55) < .02 for q in t)]
         self.assertTrue(any(y < 247 for y in tops) and any(y > 265 for y in tops), tops)
         self.assertFalse([y for y in tops if 250 < y < 262], tops)
+        for y in (247, 250, 253, 259, 262, 265):                                     # none on the lanes
+            self.assertLess(self.surface_at(walls, 200, y), 20.1, y)
         # a converging ramp is not one deck: the wide end keeps a hole between the soffits
         asphalt, walls = built([bridge('s', 250), bridge('n', 290, 258)])
         self.assertIsNone(self.surface_at(walls, 40, 268))
@@ -499,11 +504,95 @@ class GeneratorTests(unittest.TestCase):
         tops = [p[1] for t in walls for p in t if all(abs(q[2] - 20.55) < .02 for q in t)]
         self.assertTrue(any(250 < y < 258 for y in tops) and any(272 < y < 280 for y in tops), tops)
 
+    def test_side_by_side_bridges_get_no_approach_rails_on_their_deck(self):
+        # Ko Olina (21.3463, -158.1242): two one-way trunk_link bridges, one deck (deckGroup). A grouped bridge
+        # skipped the substructure's deck branch and fell through to the approaches', where both its ends read
+        # as plain approaches: 40 m of guard rail stood on the deck from each end, across the lanes.
+        def road(name, x0, x1, y, bridge, reverse):
+            pts = line(x0, y, x1, y, 20)
+            nodes = [f'{name}{x0}', f'{name}{x1}']
+            if reverse:
+                pts, nodes = pts[::-1], nodes[::-1]
+            tags = {'highway': 'trunk_link', 'oneway': 'yes', 'sidewalk': 'no'}
+            if bridge:
+                tags.update({'bridge': 'yes', 'layer': '1'})
+            return {'id': f'{name}{x0}', 'nodes': nodes, 'width': 6, 'tags': tags, 'points': pts}
+        roads = []
+        for name, y, reverse in (('s', 250, False), ('n', 260, True)):
+            roads += [road(name, 100, 200, y, False, reverse), road(name, 200, 300, y, True, reverse),
+                      road(name, 300, 400, y, False, reverse)]
+        metal = list(self.triangles(self.build([{'roads': roads}])[1], 'e2rf_clad_metal'))
+        self.assertTrue([t for t in metal if all(p[0] < 200 for p in t)])                  # the approaches keep theirs
+        self.assertTrue([t for t in metal if all(p[0] > 300 for p in t)])
+        self.assertEqual([t for t in metal if all(201 < p[0] < 299 for p in t)], [])     # none on the deck
+
+    def test_a_united_deck_has_no_wall_across_a_carriageway_and_no_hole_at_its_ends(self):
+        # Ko Olina (21.3463, -158.1242): two one-way trunk_link bridges 10 m apart, the shorter starting 3 m
+        # and ending 11 m inside the longer. One slab ran along the longer and took the other only at its 8 m samples:
+        # where the shorter one's end fell between two, the slab's parapet ran across its lanes and the
+        # slab's end left a hole before its approach. Each carriageway is now drawn whole as its approach
+        # is; the median between them is paved and carries a concrete barrier.
+        def road(name, x0, x1, y, bridge, reverse):
+            pts = line(x0, y, x1, y, 20)
+            nodes = [f'{name}{x0}', f'{name}{x1}']
+            if reverse:
+                pts, nodes = pts[::-1], nodes[::-1]
+            tags = {'highway': 'trunk_link', 'oneway': 'yes', 'sidewalk': 'no'}
+            if bridge:
+                tags.update({'bridge': 'yes', 'layer': '1'})
+            return {'id': f'{name}{x0}', 'nodes': nodes, 'width': 6, 'tags': tags, 'points': pts}
+        roads = [road('s', 100, 200, 250, False, False), road('s', 200, 300, 250, True, False),
+                 road('s', 300, 400, 250, False, False),
+                 road('n', 100, 203, 260, False, True), road('n', 203, 289, 260, True, True),
+                 road('n', 289, 400, 260, False, True)]
+        built = self.build([{'roads': roads}])
+        asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major') for t in self.triangles(built[0], kind)]
+        walls = list(self.triangles(built[1], 'e2rf_fence_wall'))
+        for y in (247.4, 250, 252.6, 257.4, 260, 262.6):
+            for x in range(110, 391):
+                top = self.surface_at(asphalt, x, y)
+                self.assertIsNotNone(top, (x, y))                                       # no hole
+                wall = self.surface_at(walls, x, y)
+                self.assertTrue(wall is None or wall < top + .05, (x, y, wall, top))   # nothing stands on it
+        # the median: paved where both decks run, a concrete barrier on its middle, none past the shorter one
+        barrier = list(self.triangles(built[1], 'e2rf_parapet'))
+        self.assertAlmostEqual(self.surface_at(asphalt, 250, 255), 20.1, places=2)
+        self.assertAlmostEqual(self.surface_at(barrier, 250, 255), 20.9, places=2)
+        self.assertIsNone(self.surface_at(barrier, 295, 255))
+        for y in (247.4, 250, 252.6, 257.4, 260, 262.6):
+            self.assertIsNone(self.surface_at(barrier, 250, y), y)
+        # parapets on the outer edges only (a kerb wall stands on the deck's outer .3 m)
+        tops = [p[1] for t in walls for p in t if all(abs(q[2] - 20.55) < .02 for q in t) and all(210 < q[0] < 280 for q in t)]
+        self.assertTrue(any(y <= 247.3 for y in tops) and any(y >= 262.7 for y in tops), tops)
+        self.assertFalse([y for y in tops if 247.5 < y < 262.5], tops)
+
+    def test_a_deck_beside_a_junction_stands_no_parapet_on_the_junctions_plate(self):
+        # Pearl City, the H1 bridges at 21.3912, -157.9622: a deck touching another whose way has
+        # a junction on it. That way's strip is cut back for the junction's plate, the plate is
+        # drawn after the decks and is no strip's, and the touching deck stood 15 m of parapet
+        # along a lane of the plate. A cut strip now runs on to its node for the parapet's test.
+        def deck(name, nodes, pts, width, kind):
+            return {'id': name, 'nodes': nodes, 'width': width, 'points': pts,
+                    'tags': {'highway': kind, 'oneway': 'yes', 'bridge': 'yes', 'layer': '1', 'sidewalk': 'no'}}
+        for gap in (0, -1):
+            for branch in ([[250, 250, 20], [330, 200, 20], [400, 100, 20]], [[250, 250, 20], [250, 50, 20]]):
+                roads = [deck('e1', ['a', 'j'], line(0, 250, 250, 250, 20), 8, 'trunk'),
+                         deck('e2', ['j', 'b'], line(250, 250, 500, 250, 20), 8, 'trunk'),
+                         deck('c', ['c', 'd'], line(500, 258 + gap, 0, 258 + gap, 20), 8, 'trunk'),
+                         deck('r', ['j', 'r'], branch, 7, 'trunk_link')]
+                built = self.build([{'roads': roads}])
+                asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major') for t in self.triangles(built[0], kind)]
+                walls = list(self.triangles(built[1], 'e2rf_fence_wall'))
+                for x in range(220, 281):
+                    for y in (253 + gap, 253.5 + gap, 254 + gap, 254.25 + gap, 254.5 + gap):
+                        top, wall = self.surface_at(asphalt, x, y), self.surface_at(walls, x, y)
+                        self.assertIsNotNone(top, (gap, x, y))
+                        self.assertTrue(wall is None or wall < top + .05, (gap, branch[-1], x, y, wall, top))
+
     def test_staggered_carriageway_bridges_leave_no_hole_past_the_longer_ones_end(self):
-        # The united slab runs along the host, the longer bridge, and takes the other only where it
-        # runs beside it; a deck sticking out past the host's end had its own asphalt suppressed and
-        # no slab: a hole with the lane markings floating over it (Tallinna ringtee, 59.3126,
-        # 24.7376). Such a pair stays two decks, each whole.
+        # A deck sticking out past the other's end had its own asphalt suppressed and no slab (the
+        # slab ran along the longer one only): a hole with the lane markings floating over it
+        # (Tallinna ringtee, 59.3126, 24.7376). Each carriageway is drawn whole.
         def bridge(name, x0, x1, y):
             return {'id': name, 'nodes': [name + 'a', name + 'b'], 'width': 8,
                     'tags': {'highway': 'trunk', 'oneway': 'yes', 'bridge': 'yes', 'layer': '1', 'sidewalk': 'no'},
@@ -832,6 +921,47 @@ class GeneratorTests(unittest.TestCase):
         self.assertTrue(wall)
         self.assertLess(min(wall), 21)                                # the posts reach the bank
 
+    def test_an_approach_rail_stops_short_of_another_roads_lanes_at_its_height(self):
+        # Makakilo Drive (21.3425, -158.0783): a slip road's rail onto its bridge ran back past the fork onto the
+        # next road's lanes. Another road beside the approach at its height cuts the rail on that side; one
+        # passing 6 m under it does not.
+        def rails(z):
+            bridge = {'id': 'b', 'nodes': ['a', 'b'], 'width': 8, 'points': [[250, 250, 10], [500, 250, 10]],
+                      'tags': {'highway': 'trunk', 'bridge': 'yes', 'sidewalk': 'no'}}
+            approach = {'id': 'r', 'nodes': ['c', 'a'], 'width': 8, 'points': [[100, 250, 10], [250, 250, 10]],
+                        'tags': {'highway': 'trunk', 'sidewalk': 'no'}}
+            other = {'id': 'o', 'nodes': ['o1', 'o2'], 'width': 8, 'points': [[150, 259, z], [228, 259, z]],
+                     'tags': {'highway': 'residential', 'sidewalk': 'no'}}
+            metal = list(self.triangles(self.build([{'roads': [bridge, approach, other]}])[1], 'e2rf_clad_metal'))
+            left = [p[0] for t in metal for p in t if all(253 < q[1] < 256 for q in t)]
+            right = [p[0] for t in metal for p in t if all(244 < q[1] < 247 for q in t)]
+            return left, right
+        left, right = rails(10)
+        self.assertAlmostEqual(min(right), 210, delta=.2)            # the other side keeps its 40 m
+        self.assertTrue(left)
+        self.assertGreater(min(left), 228)                            # stopped short of the other road
+        left, right = rails(4)
+        self.assertAlmostEqual(min(left), 210, delta=.2)             # a road under it is no reason to stop
+
+    def test_an_approach_on_a_high_bank_gets_one_rail_not_two(self):
+        # the approach rail (40 m from the bridge's end) and the embankment's drew the same line twice: the
+        # embankment's now starts where the approach's ends, one rail along all of it
+        terrain = {'rect': [0, 0, 500, 500], 'nx': 2, 'ny': 2, 'heights': [20] * 4}
+        tags = {'highway': 'trunk_link', 'oneway': 'yes', 'sidewalk': 'no'}
+        approach = {'id': 'r', 'nodes': ['a', 'b'], 'width': 6, 'tags': tags, 'points': line(0, 250, 300, 250, 24)}
+        bridge = {'id': 'k', 'nodes': ['b', 'c'], 'width': 6, 'tags': {**tags, 'bridge': 'yes', 'layer': '1'},
+                  'points': line(300, 250, 400, 250, 24)}
+        metal = list(self.triangles(self.build([{'roads': [approach, bridge], 'terrain': terrain}])[1], 'e2rf_clad_metal'))
+        # the beam's faces on the left side: its folds lie between .43 and .75 m over the road
+        beam = [t for t in metal if all(24.42 < p[2] < 24.76 and 252 < p[1] < 255 for p in t)]
+
+        def per_metre(x0, x1):
+            return sum(1 for t in beam if all(x0 <= p[0] < x1 for p in t)) / (x1 - x0)
+        near, far = per_metre(264, 296), per_metre(200, 232)        # on the approach's 40 m, and past it
+        self.assertGreater(far, 0)
+        self.assertLess(near / far, 1.3, (near, far))
+        self.assertTrue([t for t in beam if all(255 < p[0] < 265 for p in t)])    # no gap where they meet
+
     def test_a_vertical_lip_is_a_puncture_and_a_grade_is_not(self):
         self.assertTrue(self.generator.seamLip(0.05, 0.05))
         self.assertFalse(self.generator.seamLip(0.05, 0.5))
@@ -954,6 +1084,34 @@ class GeneratorTests(unittest.TestCase):
         # and the tube is there: a floor to drive on, walls, a roof
         drive = [t for material in ('e2rf_road', 'e2rf_road_major', 'e2rf_road_worn') for t in self.triangles(scene, material)]
         self.assertAlmostEqual(self.surface_at(drive, 250, 250), floor, delta=.05)
+
+    def test_a_tunnels_tube_stops_under_a_road_over_it(self):
+        # Pearl City, 21.3980, -157.9907: a link's tunnel 3 m under the H1 junction stood the roof of
+        # its 5.6 m tube out of the freeway, a concrete block across six lanes. The tube and its
+        # portal stop under the road over them; the tube's mouth by its own approach stays whole.
+        n = 26
+        flat = {'rect': [0, 0, 500, 500], 'nx': n, 'ny': n, 'heights': [20.] * (n * n)}
+        roads = [{'id': 'w', 'nodes': ['w', 'a'], 'width': 8, 'points': line(0, 250, 150, 250, 20), 'tags': {'highway': 'secondary'}},
+                 {'id': 't', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'secondary', 'tunnel': 'yes', 'layer': '-1'},
+                  'points': [[150, 250, 20], [200, 250, 15], [300, 250, 15], [350, 250, 20]]},
+                 {'id': 'e', 'nodes': ['b', 'e'], 'width': 8, 'points': line(350, 250, 500, 250, 20), 'tags': {'highway': 'secondary'}},
+                 {'id': 'x', 'nodes': ['x', 'y'], 'width': 10, 'points': line(250, 0, 250, 500, 20), 'tags': {'highway': 'primary'}}]
+        road, scene = self.build([{'roads': roads, 'terrain': flat}])[:2]
+        asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major') for t in self.triangles(road, kind)]
+        over = [t for t in asphalt if min(p[2] for p in t) > 19]
+        walls = list(self.triangles(scene, 'e2rf_fence_wall'))
+        for x in range(246, 255):
+            for y in range(240, 261, 2):
+                top, wall = self.surface_at(over, x, y), self.surface_at(walls, x, y)
+                self.assertIsNotNone(top, (x, y))
+                self.assertTrue(wall is None or wall < top + .05, (x, y, wall, top))
+        # the tunnel is still there under it: a floor, and a roof over the floor more than 4.5 m up
+        floor = [t for t in asphalt if max(p[2] for p in t) < 19]
+        self.assertAlmostEqual(self.surface_at(floor, 250, 250), 15.1, delta=.05)
+        roof = self.surface_at(walls, 250, 250)
+        self.assertTrue(roof is not None and 19.6 < roof < 20.1, roof)
+        # its mouths keep their head walls over the ground
+        self.assertGreater(max(p[2] for t in walls for p in t if p[0] < 200 and abs(p[1] - 250) < 8), 24)
 
     def test_a_decks_dip_is_filled_and_a_tunnel_runs_under_the_line_between_its_ends(self):
         pause = self.lua.eval('function() end')

@@ -170,6 +170,25 @@ class RoadLaneTests(unittest.TestCase):
         self.assertIn(249.9, centres)
         self.assertIn(250.1, centres)
 
+    def test_a_united_decks_carriageways_keep_their_lanes(self):
+        # Two one-way bridges side by side are one deck (deckGroup): its slab was one plain quad across
+        # both, so for the deck's length the lanes of both carriageways gave way to plain asphalt (Ko
+        # Olina, 21.3463, -158.1242: the lanes changed on the bridge). Each keeps the sheet its approach
+        # has; only the median between them is plain.
+        def way(name, y, reverse):
+            road = self.road(8, {'highway': 'primary', 'lanes': '2', 'oneway': 'yes', 'bridge': 'yes', 'layer': '1'},
+                             y=y, x0=0, x1=400, id=name, nodes=[name + 'a', name + 'b'])
+            if reverse:
+                road['points'], road['nodes'] = road['points'][::-1], road['nodes'][::-1]
+            return road
+        manifest = self.build([{'roads': [way('s', 250, False), way('n', 262, True)]}])[0]
+        # a one-way primary's shoulders: .75 m on its right, .25 m on its left (ROADS.shoulders)
+        self.assertEqual(self.lanes_across(manifest, ('e2rf_road_major_lane',), x=200),
+                         [(246.75, 253.75), (258.25, 265.25)])
+        # the shoulders, and the median from one deck's edge to the other's
+        self.assertEqual(self.lanes_across(manifest, ('e2rf_road_major',), x=200),
+                         [(246.0, 246.75), (253.75, 254.0), (254.0, 258.0), (258.0, 258.25), (265.25, 266.0)])
+
     def test_other_packs_and_distant_tiles_keep_the_plain_asphalt(self):
         road = self.road(7, {'highway': 'tertiary', 'lanes': '2'})
         cells = [{'roads': [road]}]
