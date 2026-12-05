@@ -29,10 +29,12 @@ EarthNG 1.1 includes the planet inside **EarthNG.exe**. Try generating a map of 
 place on Earth: your hometown, a favourite road, or somewhere you have always wanted
 to drive. Existing country packs can also be used alongside the installed planet.
 
-**Proving ground.** [Release v1.1.0](https://github.com/Alezx311/earthng/releases/tag/v1.1.0)
+**Proving ground.** [Release v1.1.9](https://github.com/Alezx311/earthng/releases/tag/v1.1.9)
 has **earthng_polygon.zip**: a made-up island at Point Nemo where every 500 m tile shows one
 theme (road classes, ground covers, buildings, relief), ringed by mountains, desert, snow, mud and jungle, a block of
-bridges and tunnels, and Supporters' Alley. EarthNG.exe installs it with the planet while
+bridges and tunnels, and Supporters' Alley. North of it a world tour passes a different city
+every 100 m, 200 cities from Kharkiv to Cape Town, each with its own climate, buildings and a
+town sign in the local language. EarthNG.exe installs it with the planet while
 **Proving ground** is ticked under the mod's row, and **install now** in that row adds it to
 a planet you already have; or copy it into your `mods` folder next to the planet
 yourself. Restart the game and land on the island (48.89° S, 123.36° W). The pause
