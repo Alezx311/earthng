@@ -31,7 +31,7 @@ _KEEP = []
 FLORA_MANIFEST = '/art/shapes/earthng/flora/flora.json'
 
 
-def runtime(pack, flora=None):
+def runtime(pack, flora=None, climate=None):
     """A LuaJIT with the mod's modules over one pack. The pack's files are Lua strings and its
     JSON Lua tables before anything is built: a landing runs in coroutines, and a coroutine that
     called back into Python (a timer, a file check) crashed the interpreter about every other
@@ -49,7 +49,12 @@ def runtime(pack, flora=None):
 
     names = archive.namelist()
     g = lua.globals()
-    g.files = lua.table_from({'/' + n: archive.read(n) for n in names if not n.endswith('/')})
+    files = {'/' + n: archive.read(n) for n in names if not n.endswith('/')}
+    if climate:
+        # the planet's climate grid (earthng/build_climate.py: out/climate/<version>), where biome.lua reads it
+        for f in Path(climate).glob('*.bin'):
+            files['/earthng/planet/climate/' + f.name] = f.read_bytes()
+    g.files = lua.table_from(files)
     jsons = {'/' + n: convert(json.loads(archive.read(n))) for n in names if n.endswith('.json')}
     if flora:
         # the flora pack as the game mounts it: its manifest at its own path (its shapes count
@@ -64,9 +69,11 @@ def runtime(pack, flora=None):
         for k, x in pairs(v) do out[k] = copy(x) end
         return out
       end
-      -- the game's own content (stock trees, props) counts as present, as in the game
+      -- the game's own content (stock trees, props) and the planet's art (the houses' library)
+      -- count as present, as in the game
       FS = {fileExists = function(_, p)
           return files[p] ~= nil or p:sub(1, 8) == '/levels/' or p:sub(1, 5) == '/art/' or p:sub(1, 8) == '/assets/'
+            or p:sub(1, 12) == '/e2r_stream/'
         end,
         findFiles = function() return copy(manifests) end}
       jsonReadFile = function(p) return copy(jsons[p]) end
@@ -90,7 +97,8 @@ def runtime(pack, flora=None):
       require = function(name) return mods[name:match('[^/]+$')] end
     ''')
     load = lua.eval('function(source, name) return assert(load(source, "@" .. name))() end')
-    for name in ('biome', 'universe', 'flora', 'lab', 'countries', 'coordinates', 'cellformat', 'kit_cells', 'kit', 'generator',
+    for name in ('tour', 'biome', 'universe', 'flora', 'lab', 'countries', 'coordinates', 'cellformat', 'kit_cells', 'kit',
+                 'house_lib', 'houses', 'generator',
                  'quality', 'manual', 'manual_editor', 'native'):
         g.mods[name] = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
         if name == 'biome':

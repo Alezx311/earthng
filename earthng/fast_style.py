@@ -338,6 +338,14 @@ KINDS['poi_marks_dark'] = ('poi_marks', [.03, .03, .035, 1], 'METAL', 1.0, 'wall
 POI_MARKS_REF = 110
 for _kind in ('poi_marks', 'poi_marks_dark'):
     EXTRA[_kind] = {'alphaTest': True, 'alphaRef': POI_MARKS_REF, 'castShadows': False}
+# The world tour's town signs (tour_names_art.py, generator.lua SIGNS.drawTown): each stop's name in
+# its own script, drawn whole, cut by opacity like the letters; white or dark ink by the country's board
+TEXTURES['tour_names'] = {'baseColorMap': f'{ART}/real/tour_names.color.png', 'opacityMap': f'{ART}/real/tour_names_o.data.png'}
+KINDS['tour_names'] = ('tour_names', [.96, .96, .94, 1], 'METAL', 1.0, 'wall')
+KINDS['tour_names_dark'] = ('tour_names', [.03, .03, .035, 1], 'METAL', 1.0, 'wall')
+TOUR_NAMES_REF = 110
+for _kind in ('tour_names', 'tour_names_dark'):
+    EXTRA[_kind] = {'alphaTest': True, 'alphaRef': TOUR_NAMES_REF, 'castShadows': False}
 # covers in the asphalt (generator.lua ROADS.covers): the Italy manhole sheet and the grid
 # drain, cut by their opacity like the lines; drawn only where the game has these maps
 TEXTURES['manhole'] = _maps('/assets/materials/baked_props/italy_ground_parts', 't_manhole_01_decal', 'b', 'nm', 'r', 'ao', 'o')
@@ -465,6 +473,7 @@ TINT.update({_k: _v[1] for _k, _v in RUTS.items()})
 TINT['glyphs_dark'] = [.03, .03, .035, 1]
 TINT['glyphs_red'] = [.72, .08, .06, 1]
 TINT['poi_marks_dark'] = [.03, .03, .035, 1]
+TINT['tour_names_dark'] = [.03, .03, .035, 1]
 TINT.update({_k: [_c / 255 for _c in _rgb] + [1] for _k, _rgb in RAILINGS.items()})
 # Lines as East Coast paints them. The edge grass tint was set from linear means but acts as an
 # sRGB factor (_factor below); in game it sits at .9 of the verge, so it stays. The dirt edge is

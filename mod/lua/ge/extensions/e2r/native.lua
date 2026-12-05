@@ -17,6 +17,26 @@ do
   -- the worlds a tile can be rebuilt as (universe.lua)
   local okU, universes = pcall(require, 'ge/extensions/e2r/universe')
   M.universes = okU and type(universes) == 'table' and type(universes.get) == 'function' and universes or nil
+  -- the proving ground's world tour: a city of the world every 100 m of one road (tour.lua)
+  local okT, tour = pcall(require, 'ge/extensions/e2r/tour')
+  M.TOUR = okT and type(tour) == 'table' and type(tour.slice) == 'function' and tour or nil
+end
+-- The world tour as the region's pack has it (country.polygon.tour, earthng/proving_tour.py), nil
+-- elsewhere.
+function M.tourOf(r)
+  local c = r and r.country
+  local plan = c and type(c.polygon) == 'table' and c.polygon or nil
+  return M.TOUR and plan and M.TOUR.valid(plan.tour) and plan.tour or nil
+end
+-- A tile of the usual size on the tour's road: {slice = the stops it reaches (60 m round it), stop =
+-- the one at its middle}; nil off the road.
+function M.tourTile(r, i, j, size)
+  local spec = M.tourOf(r)
+  if not spec then return nil end
+  local x0, y0 = i * size, j * size
+  local slice = M.TOUR.slice(spec, x0, y0, x0 + size, y0 + size, 60)
+  local stop = slice and M.TOUR.middle(slice, x0, y0, x0 + size, y0 + size)
+  return stop and {slice = slice, stop = stop} or nil
 end
 -- the far view's colour maps, draped over the horizon tiles once far.lua has loaded them
 local okFarModule, farModule = pcall(require, 'ge/extensions/e2r/far')
@@ -1819,6 +1839,11 @@ local function buildTile(key, wanted)
     labTune = merged
   end
   local baseLook = universe and universes.look(universe, r.data.look) or r.data.look
+  -- On the world tour: the tile's own look, country and latitude are its middle stop's; each
+  -- building, fence and 100 m of land are their own stop's (generator.lua BLD.tour, biome.lua).
+  local tourAt = size == r.data.tileSize and not wanted.horizon and not wanted.vista
+    and M.tourTile(r, wanted.i, wanted.j, size) or nil
+  if tourAt and type(tourAt.stop.look) == 'table' and not universe then baseLook = tourAt.stop.look end
   local climate = universes and knob.climate and universes.climate(knob.climate) or (universe and universe.climate) or nil
   local function density(name)
     if knob[name] ~= nil then return knob[name] end
@@ -1908,9 +1933,11 @@ local function buildTile(key, wanted)
       -- a vista block's edge at 100 m (4x faster, its skirts hide the seam with the 25 m horizon)
       terrainStep = wanted.vista and 100 or nil,
       farStep = 100, adaptiveFar = not wanted.horizon, horizonStep = wanted.step or 100,
-      latitude = r.data.geo and r.data.geo[4], geo = r.data.geo, nature = r.data.nature,
+      latitude = tourAt and tourAt.stop.lat or (r.data.geo and r.data.geo[4]),
+      geo = tourAt and M.TOUR.geo(r.data.geo, tourAt.slice) or r.data.geo, nature = r.data.nature,
       look = lab and lab.lookOf(baseLook, labScope) or baseLook,
-      country = r.country and r.country.id, realStyle = realStyle,
+      country = tourAt and tourAt.stop.country or (r.country and r.country.id), realStyle = realStyle,
+      tour = tourAt and tourAt.slice or nil,
       tune = labTune, kit = switch(knob.kit, kitFirst), yard = yardFirst,
       climate = climate, swap = universe and universes.swapper(universe) or nil,
       floraZone = knob.floraZone ~= 'auto' and knob.floraZone or (universe and universe.flora) or nil,
@@ -1920,7 +1947,8 @@ local function buildTile(key, wanted)
       kitWall = knob.kitWall ~= 'auto' and knob.kitWall or nil,
       houseStyle = knob.houseStyle ~= 'auto' and knob.houseStyle or nil,
       houseCountry = knob.houseCountry ~= 'auto' and knob.houseCountry or nil,
-      leftHand = generator.keepsLeft and generator.keepsLeft(r.country and r.country.id, r.data.look) or nil,
+      -- (the tour's road keeps one side all its length: its lanes go on from tile to tile)
+      leftHand = not tourAt and generator.keepsLeft and generator.keepsLeft(r.country and r.country.id, r.data.look) or nil,
       seaLevel = finite(r.data.seaLevel) and r.data.seaLevel or nil,
       maxTrees = density('maxTrees'), maxFarTrees = tune.maxFarTrees, maxGrass = density('maxGrass'),
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
@@ -3067,7 +3095,7 @@ M.mode = function() return MODE.name end
 M.placeAt = function(x, y)
   if not active or not BIOME or not BIOME.available() then return nil end
   local r = active.region
-  local geo = r.data.geo
+  local geo = M.geoOf(r)
   if not geo or not finite(x) or not finite(y) then return nil end
   local lab, universes = M.lab, M.universes
   if lab then
@@ -3084,9 +3112,23 @@ end
 -- nil before a landing or where the region has no geo.
 M.lonlatAt = function(x, y)
   if not active or not BIOME then return nil end
-  local geo = active.region.data.geo
+  local geo = M.geoOf(active.region)
   if not geo or not finite(x) or not finite(y) then return nil end
   return BIOME.lonlat(geo, x, y)
+end
+-- the region's geographic affine, the world tour's answering for its road (one copy a region)
+M.geoOf = function(r)
+  local geo = r and r.data and r.data.geo
+  if not geo then return nil end
+  local spec = M.tourOf(r)
+  if not spec then return geo end
+  if r.tourGeo == nil or r.tourGeo.tour ~= spec then r.tourGeo = M.TOUR.geo(geo, spec) end
+  return r.tourGeo
+end
+-- the world tour's stop at a point (the lab's card, the location line), nil off its road
+M.tourStopAt = function(x, y)
+  local spec = active and M.tourOf(active.region)
+  return spec and M.TOUR.at(spec, x, y) or nil
 end
 -- The tile under a point of the landing's frame (the car when no point is given): its key, the
 -- lab's name for it and its indices; nil before a landing.

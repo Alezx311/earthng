@@ -286,6 +286,24 @@ class RoadSignTests(unittest.TestCase):
         letters = list(self.h.triangles(scene, 'e2rf_glyphs_dark'))
         self.assertEqual({round(max(p[2] for p in t) - min(p[2] for p in t), 3) for t in letters}, {.34})
 
+    def test_a_name_in_letters_the_atlas_lacks_signs_its_english_name(self):
+        # (5.12) a Greek name drew only spaces: the board said nothing
+        road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'residential'},
+                'points': [[100, 250, 10], [250, 250, 10], [400, 250, 10]]}
+        def letters(**tags):
+            node = {'id': 's', 'kind': 'traffic_sign', 'pos': [250, 250, 10],
+                    'tags': {'traffic_sign': 'city_limit', 'direction': 'forward', **tags}}
+            return len(self.drawn([road], [node])[1])
+        self.assertEqual(letters(name='Αθήνα'), 0)
+        self.assertGreater(letters(name='Αθήνα', **{'name:en': 'Athens'}), 0)
+        self.assertGreater(letters(name='Буча', **{'name:en': 'Bucha'}), 0)
+        # a letter or two short keeps its own name: Köln is no Cologne
+        scene = self.h.build([{'roads': [road], 'points': [{'id': 's', 'kind': 'traffic_sign', 'pos': [250, 250, 10],
+                              'tags': {'traffic_sign': 'city_limit', 'direction': 'forward', 'name': 'Köln',
+                                       'name:en': 'Cologne'}}]}], 0, 0, terrainStep=100, maxTrees=0, maxGrass=0,
+                             propSpacing=0, experimentalDetail=True)[1]
+        self.assertEqual(len(list(self.h.triangles(scene, 'e2rf_glyphs_dark'))), 3 * 2)
+
     def test_a_bend_out_of_town_is_warned_of_on_its_own_side(self):
         # east, then round to the north: a left-hander for who drives it east
         points = [[10, 100, 10], [200, 100, 10], [320, 100, 10], [370, 125, 10], [395, 170, 10], [400, 240, 10], [400, 480, 10]]

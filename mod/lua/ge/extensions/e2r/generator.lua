@@ -6899,7 +6899,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
             local dir, key = forward and 1 or -1, point.id .. (index > 1 and (':' .. index) or '')
             if kind == 'speed' then addLimit(road, at, dir, key, limit, tostring(tags.maxspeed or ''):find('mph', 1, true) ~= nil)
             elseif kind == 'town' then
-              if tags.name then add('town', road, at, dir, key, nil, tags.name) end
+              if tags.name then add('town', road, at, dir, key, nil, SIGNS.townName(tags)) end
             else add(kind, road, at, dir, key) end
             handled[road] = handled[road] or {}
             handled[road][forward and 2 or 1] = true
@@ -7937,6 +7937,33 @@ function BLD.blockOf(country)
   return BLD.blockIds[id] or BLD.blockIds[id:match('^[^-]+') or '']
 end
 
+-- The proving ground's world tour (tour.lua): where a point of the road stands on the Earth, and
+-- the stop a building stands in (its outline's middle). BLD.tour is the tile's slice of the road.
+do
+  local ok, tour = pcall(require, 'ge/extensions/e2r/tour')
+  BLD.TOUR = ok and type(tour) == 'table' and tour or nil
+end
+function BLD.lonlat(geo, x, y)
+  if geo.tour and BLD.TOUR then
+    local lon, lat = BLD.TOUR.lonlat(geo.tour, x, y)
+    if lon then return lon, lat end
+  end
+  local dx, dy = x - geo[1], y - geo[2]
+  return geo[3] + geo[5] * dx + geo[6] * dy, geo[4] + geo[7] * dx + geo[8] * dy
+end
+function BLD.tourOf(rings)
+  local ring = type(rings) == 'table' and rings[1]
+  if not BLD.tour or type(ring) ~= 'table' or #ring == 0 then return nil end
+  local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+  for _, p in ipairs(ring) do
+    if p[1] < x0 then x0 = p[1] end
+    if p[1] > x1 then x1 = p[1] end
+    if p[2] < y0 then y0 = p[2] end
+    if p[2] > y1 then y1 = p[2] end
+  end
+  return BLD.TOUR.at(BLD.tour, (x0 + x1) / 2, (y0 + y1) / 2)
+end
+
 -- 'a 2 b 1' -> {'a', 'a', 'b'}; for a house list, the {upper bound, kind} of BLD.walls.
 function BLD.words(spec)
   local out = {}
@@ -8235,9 +8262,9 @@ function BLD.houseScope(options, look)
   -- place's own, one style for every house
   local region = H.region(look.block or BLD.packBlock, options.houseCountry or options.country)
   local one = options.houseStyle and H.styles[options.houseStyle] or nil
-  if not region and not one then return nil end
+  if not region and not one and not BLD.tour then return nil end
   local geo = type(options.geo) == 'table' and tonumber(options.geo[8]) and VEG.biome ~= nil and VEG.biome.available() and options.geo or nil
-  return {H = H, region = region, one = one, geo = geo, places = {},
+  return {H = H, region = region, one = one, geo = geo, places = {}, stops = {}, country = options.houseCountry,
     climate = geo and type(options.climate) == 'table' and VEG.biome.forcedAt and options.climate or nil,
     kit = BLD.kit ~= nil and BLD.kit.enabled(options)}
 end
@@ -8250,8 +8277,20 @@ function BLD.houseStyle(building, h)
   if scope.one then return scope.one end
   local p = building.rings and building.rings[1] and building.rings[1][1]
   local x, y, place = p and p[1], p and p[2], nil
+  -- on the world tour: the stop's own lists (the lab's country still wins), its place per 100 m
+  local region, stop = scope.region, BLD.tourNow
+  if stop and not scope.country then
+    region = scope.stops[stop]
+    if region == nil then
+      region = scope.H.region(stop.block, stop.country) or false
+      scope.stops[stop] = region
+    end
+    region = region or nil
+  end
+  if not region then return nil end
   if scope.geo and x then
-    local k = (floor(x / 500) + 32768) * 65536 + floor(y / 500) + 32768
+    local size = stop and 100 or 500
+    local k = (floor(x / size) + 32768) * 65536 + floor(y / size) + 32768
     place = scope.places[k]
     if place == nil then
       if scope.climate then place = VEG.biome.forcedAt(scope.climate, scope.geo, x, y)
@@ -8260,7 +8299,7 @@ function BLD.houseStyle(building, h)
       scope.places[k] = place
     end
   end
-  return scope.H.pick(scope.region, place or nil, h, x, y)
+  return scope.H.pick(region, place or nil, h, x, y)
 end
 
 -- A flat-roofed house of a style (dress.shape 'flat'): its roof's kind, or nil for any other
@@ -8496,7 +8535,10 @@ local function wallMaterial(building, look, height, footprint)
   local region = BLD.region(look)
   local house = not tags.e2r_part and BLD.house(tags, height, h, region, building)
   if house then return house end
-  if material == 'glass' or b == 'office' or b == 'commercial' or b == 'retail' or b == 'hotel' or tags.office then
+  -- (5.12) a shop, an office or a hotel OSM says is built of brick or plaster keeps that wall: a
+  -- shophouse row of George Town or Hanoi drew office ribbon windows
+  local masonry = material == 'brick' or material == 'plaster' or material == 'stucco'
+  if material == 'glass' or (not masonry and (b == 'office' or b == 'commercial' or b == 'retail' or b == 'hotel' or tags.office)) then
     local family = height > 20 and {'off_blue', 'off_green', 'off_grey', 'off_ribbon'} or {'off_ribbon', 'off_ribbon_dark'}
     return 'wall_' .. family[h % #family + 1]
   end
@@ -14675,6 +14717,74 @@ function SIGNS.drawTown(mesh, x, y, z, yaw, name)
   end
   SIGNS.word(mesh, ink, T, chars, size, -w / 2 + B.pad, -.045, B.z + (B.height - size) / 2, 1)
 end
+-- A town sign's name in letters the glyph atlas has: a name in another script (Greek, Georgian,
+-- Arabic) left only spaces on the board, so its English name where OSM has one. A name of the
+-- atlas's own script short of a letter or two (Köln, Łódź) keeps its own.
+function SIGNS.townName(tags)
+  local name, en = tags.name, tags['name:en']
+  if not en or en == name then return name end
+  local function missing(text)
+    local n, all = 0, 0
+    for _, cell in ipairs(BLD.glyphs((tostring(text):gsub('%s', '')))) do
+      if cell < 0 then n = n + 1 end
+      all = all + 1
+    end
+    return n, all
+  end
+  local lost, letters = missing(name)
+  if lost * 2 > letters and missing(en) == 0 then return en end
+  return name
+end
+-- The world tour's town sign (5.12, the user: larger, and the name in the town's own language,
+-- every one said it in Ukrainian): the stop's names drawn whole (earthng/tour_names_art.py,
+-- tour_names_lib.lua: a cell of the atlas, the share of its width the letters take) on a board of
+-- the stop's own country's colours (signstyle.lua). false without the atlas or off the road: the
+-- glyph sign then.
+SIGNS.tourTown = {z = 2.2, height = 1.2, pad = .11, least = 2}
+do
+  local ok, lib = pcall(require, 'ge/extensions/e2r/tour_names_lib')
+  SIGNS.tourNames = ok and type(lib) == 'table' and type(lib.cells) == 'table' and lib or nil
+  SIGNS.tourStyles = {}
+end
+function SIGNS.drawTourTown(mesh, x, y, z, yaw)
+  local lib, stop = SIGNS.tourNames, BLD.TOUR.at(BLD.tour, x, y)
+  local cell = lib and stop and lib.cells[stop.id]
+  if not cell then return false end
+  local style = SIGNS.tourStyles[stop.id]
+  if style == nil then
+    local S = SIGNS.styles
+    style = S and (S.FAMILIES[tostring(stop.iso)] or S.family(stop.country, stop.look, stop.lat, stop.lon)) or false
+    SIGNS.tourStyles[stop.id] = style
+  end
+  local look = style and style.town or SIGNS.style.town or NONE
+  local board, rim = look[1] or 'sign_white', look[3]
+  local ink = look[2] == 'glyphs' and 'tour_names' or 'tour_names_dark'
+  local B, T = SIGNS.tourTown, SOLID.frame(x, y, z, -yaw)
+  local fh = B.height - 2 * B.pad
+  local fw = fh * lib.aspect * cell[2]
+  local w = math.max(B.least, fw + 2 * B.pad)
+  SOLID.box(mesh, 'yard', YARD.cell.metal, T, -w / 2 + .12, -.03, 0, -w / 2 + .2, .03, B.z + B.height)
+  SOLID.box(mesh, 'yard', YARD.cell.metal, T, w / 2 - .2, -.03, 0, w / 2 - .12, .03, B.z + B.height)
+  SOLID.box(mesh, board, 0, T, -w / 2, -.04, B.z, w / 2, -.02, B.z + B.height)
+  if rim then
+    local r, e, y0 = .05, .06, -.0405
+    local ink2 = rim == 'glyphs_dark' and 'sign_black' or rim == 'glyphs' and 'sign_white' or rim
+    for _, q in ipairs({{-w / 2 + e, B.z + e, w / 2 - e, B.z + e + r}, {-w / 2 + e, B.z + B.height - e - r, w / 2 - e, B.z + B.height - e},
+        {-w / 2 + e, B.z + e, -w / 2 + e + r, B.z + B.height - e}, {w / 2 - e - r, B.z + e, w / 2 - e, B.z + B.height - e}}) do
+      SIGNS.flat(mesh, ink2, T, {{q[1], q[2]}, {q[3], q[2]}, {q[3], q[4]}, {q[1], q[4]}}, y0)
+    end
+  end
+  -- the cell's middle share, row 0 at the atlas's top (stored flipped, as the glyphs)
+  local col, row, half = cell[1] % lib.per, math.floor(cell[1] / lib.per), cell[2] / 2
+  local u0, u1 = (col + .5 - half) / lib.per, (col + .5 + half) / lib.per
+  local v0, v1 = 1 - (row + 1) / lib.rows, 1 - row / lib.rows
+  local z0 = B.z + B.pad
+  local a, b = T(-fw / 2, -.045, z0), T(fw / 2, -.045, z0)
+  local d, e = T(fw / 2, -.045, z0 + fh), T(-fw / 2, -.045, z0 + fh)
+  mesh.polygon(ink, {{a[1], a[2], a[3], u0, v0}, {b[1], b[2], b[3], u1, v0}, {d[1], d[2], d[3], u1, v1},
+    {e[1], e[2], e[3], u0, v1}}, false)
+  return true
+end
 -- The two streets of a crossing on one pole: the blade across the approach names the street
 -- ahead, the one along it this street; each reads from both sides.
 SIGNS.blades = {z = 3.1, height = .38, size = .28, least = .16, width = 3.2, pad = .1, gap = .44}
@@ -19668,6 +19778,10 @@ local function build(cells, i, j, options)
   -- mark(name): the stage that just ended (the road quality bench times them)
   local mark = options.mark or function() end
   local look = type(options.look) == 'table' and options.look or NONE
+  -- the proving ground's world tour (tour.lua): a building, a fence, a house takes the look block
+  -- and the country of the stop it stands in (BLD.tourNow), the rest of the tile the tile's own
+  BLD.tour, BLD.tourNow = BLD.TOUR and BLD.TOUR.valid(options.tour) and options.tour or nil, nil
+  if BLD.tour then look = BLD.TOUR.look(look, BLD) end
   BLD.packBlock = BLD.blockOf(options.country)
   BLD.hsNow = BLD.houseScope(options, look)
   BLD.neutral = BLD.neutralSigns(lists, options.country)
@@ -19676,8 +19790,7 @@ local function build(cells, i, j, options)
   if SIGNS.styles then
     local geo, lat, lon = options.geo, nil, nil
     if type(geo) == 'table' and tonumber(geo[8]) then
-      local dx, dy = (rect[1] + rect[3]) / 2 - geo[1], (rect[2] + rect[4]) / 2 - geo[2]
-      lat, lon = geo[4] + geo[7] * dx + geo[8] * dy, geo[3] + geo[5] * dx + geo[6] * dy
+      lon, lat = BLD.lonlat(geo, (rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2)
     end
     SIGNS.style, SIGNS.iso = SIGNS.styles.family(options.signCountry or options.country, look, lat, lon)
     SIGNS.lon = lon
@@ -20354,9 +20467,8 @@ local function build(cells, i, j, options)
     local k = (bx + 32768) * 65536 + by + 32768
     local z = bio.zones[k]
     if z == nil then
-      local geo, cx, cy = options.geo, (bx + .5) * 100, (by + .5) * 100
-      local lon = geo[3] + geo[5] * (cx - geo[1]) + geo[6] * (cy - geo[2])
-      local lat = geo[4] + geo[7] * (cx - geo[1]) + geo[8] * (cy - geo[2])
+      local cx, cy = (bx + .5) * 100, (by + .5) * 100
+      local lon, lat = BLD.lonlat(options.geo, cx, cy)
       -- (not the region's zone under a climate that is given: a desert laid over Kyiv is not a
       -- forest-steppe)
       z = bio.givenZone or (not bio.given and F.zone(lon, lat, rawHeight(cx, cy) - bio.sea, cx, cy)) or false
@@ -23286,6 +23398,7 @@ local function build(cells, i, j, options)
     end
     local rings, tags = building.rings or {}, building.tags or {}
     local exterior = cleanRing(rings[1])
+    BLD.tourNow = BLD.tour and BLD.tourOf(rings) or nil
     if #exterior >= 3 and not tags.e2r_outline and ringsTouch(rings, rect)
       and not (shops.city3d and shops.city3d.replaced[tostring(building.id)]) then
       local span = shops.cover and BLD.spanOf(shops.cover, building) or BLD.span(building, ground, options.far)
@@ -23390,6 +23503,8 @@ local function build(cells, i, j, options)
         dress.kitWin, dress.kitDoor = BLD.kit.house(look.block or BLD.packBlock, h)
       end
       if dress then plinth = not distant and not lifted and dress.plinth end
+      -- (the world tour's census, earthng/tour_census.py: what each stop's buildings became)
+      if BLD.tourLog and BLD.tourNow then BLD.tourLog(BLD.tourNow, kind, dress and dress.style, tags, height) end
       -- Grammar v0, near tiles at Balanced and above: cornice, porch, one balcony, chimney.
       if dress and not options.far and BLD.mass(options.detail) then
         dress.mass = true
@@ -23604,7 +23719,7 @@ local function build(cells, i, j, options)
           scene.polygon(BLD.smallPlan.roof, tri, true)
         end
       elseif options.far or open or not BLD.pitchedRoof(scene, rings, tags, top, base, kind, height,
-          BLD.smallPlan and BLD.smallPlan.roof or BLD.roof(tags, h, postsoviet, BLD.region(look), dress), dress) then
+          BLD.smallPlan and BLD.smallPlan.roof or BLD.roof(tags, h, BLD.tourNow and BLD.tourNow.block == 'postsoviet' or (not BLD.tourNow and postsoviet), BLD.region(look), dress), dress) then
         -- (a styled house's flat roof lies inside its parapet: BLD.flatTop, BLD.houseParapet)
         for _, tri in ipairs(triangulate(rings, pause, rect)) do
           -- (4.12) a triangle's three corners as statements: a loop of three steps a roof never
@@ -23643,6 +23758,7 @@ local function build(cells, i, j, options)
     end
     pause()
   end
+  BLD.tourNow = nil
   mark('buildings')
   -- A fence or wall as a thin box that follows the drawn ground: a knot every fenceStep metres
   -- (one quad per OSM segment, its ends alone on the ground, sank metres into a hump between
@@ -23650,6 +23766,7 @@ local function build(cells, i, j, options)
   -- Concrete for walls and concrete/brick/stone fences, chain link for the rest (fast.add_fence).
   local function fence(line)
     local tags = line.tags or NONE
+    BLD.tourNow = BLD.tour and BLD.tourOf({line.points}) or nil
     local kind, concrete, scale = BLD.fenceKind(tags, hash(tostring(line.id or tags.e2r_of or #(line.points or NONE))), BLD.region(look))
     local height = math.min(3, number(tags.height, concrete and 2 or 1.6))
     local half = (concrete and tune.wallThick or tune.fenceThick) / 2
@@ -24333,7 +24450,9 @@ local function build(cells, i, j, options)
           elseif kind == 'limit' then
             SIGNS.drawLimit(sceneDecor, x, y, z, yaw, request.value[1], request.value[2])
           elseif kind == 'town' then
-            SIGNS.drawTown(sceneDecor, x, y, z, yaw, request.value)
+            if not (BLD.tour and SIGNS.drawTourTown(sceneDecor, x, y, z, yaw)) then
+              SIGNS.drawTown(sceneDecor, x, y, z, yaw, request.value)
+            end
           elseif kind == 'names' then
             SIGNS.drawNames(sceneDecor, x, y, z, yaw, request.value[1], request.value[2])
           elseif kind == 'rail' then
@@ -26013,6 +26132,9 @@ M.triangulate = triangulate
 M.clip = clip
 -- the defaults of options.tune, for the lab's sliders (lab.lua bind)
 M.TUNE = TUNE
+-- f(stop, wall kind, house style, tags, height) for every building of a world tour's stop
+-- (earthng/tour_census.py); nil: none
+function M.tourLog(f) BLD.tourLog = f end
 -- ERI: the road patches' parts, for their tests (earthng/test_roads_v2.py)
 M.ERI = {FILLET = ROADS.FILLET, CLUSTER = ROADS.CLUSTER, fillKerbs = ROADS.fillKerbs, ringInsets = ROADS.ringInsets}
 M.EDGE_MAPS = EDGE_MAPS

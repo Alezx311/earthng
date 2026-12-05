@@ -71,7 +71,10 @@ class PlanTests(unittest.TestCase):
                 parent[a] = parent[parent[a]]
                 a = parent[a]
             return a
-        roads = [(ids, tag) for ids, tag in self.plan.ways if tag.get('highway') in DRIVABLE and tag.get('area') != 'yes']
+        # (the world tour's roads are a net of their own on their own island: test_proving_tour)
+        tour = ground.tour_outline()[1]
+        roads = [(ids, tag) for ids, tag in self.plan.ways if tag.get('highway') in DRIVABLE and tag.get('area') != 'yes'
+                 and min(self.plan.points[n][1] for n in ids) < tour]
         for ids, _ in roads:
             for n in ids[1:]:
                 parent[find(n)] = find(ids[0])
@@ -86,7 +89,7 @@ class PlanTests(unittest.TestCase):
         named = {tag['name'].split(' ', 1)[0] for _, tag in roads if tag.get('name', '')[:1].isalpha()}
         # every tile with a subject has its avenue in the net (N1 and its copies: the off-road track)
         missing = [name for name, tile in self.plan.tiles.items()
-                   if tile['zone'] != 'wild' and name not in named and tile['title'] != 'Бездоріжжя']
+                   if tile['zone'] not in ('wild', 'tour') and name not in named and tile['title'] != 'Бездоріжжя']
         self.assertEqual(missing, [])
 
     def test_no_road_lies_on_another(self):
@@ -131,11 +134,11 @@ class PlanTests(unittest.TestCase):
         catalogue = self.plan.catalogue()
         text = json.dumps(catalogue, ensure_ascii=False)
         self.assertLess(len(text.encode('utf8')), 700_000)
-        self.assertEqual([b['id'] for b in catalogue['blocks']], ['main', 'mountains', 'desert', 'snow', 'mud', 'jungle', 'spans', 'thanks'])
+        self.assertEqual([b['id'] for b in catalogue['blocks']], ['main', 'mountains', 'desert', 'snow', 'mud', 'jungle', 'spans', 'thanks', 'tour'])
         self.assertEqual((catalogue['blocks'][0]['cols'], catalogue['blocks'][0]['rows']),
                          ([ground.COLS[0], ground.COLS[-1]], [ground.ROWS[0], ground.ROWS[-1]]))
         self.assertEqual(catalogue['zones'][0]['id'], 'studio')
-        self.assertEqual([z['id'] for z in catalogue['zones']][-7:], ['mountains', 'desert', 'snow', 'mud', 'jungle', 'spans', 'thanks'])
+        self.assertEqual([z['id'] for z in catalogue['zones']][-8:], ['mountains', 'desert', 'snow', 'mud', 'jungle', 'spans', 'thanks', 'tour'])
         tile = next(t for t in catalogue['tiles'] if t['code'] == 'D7')
         self.assertEqual((tile['i'], tile['j'], tile['zone'], tile['block']), (-4, 1, 'town', 'main'))
         self.assertNotIn('universe', tile)
@@ -287,7 +290,10 @@ class UniverseTests(unittest.TestCase):
                 parent[a] = parent[parent[a]]
                 a = parent[a]
             return a
-        roads = [(ids, tag) for ids, tag in self.plan.ways if tag.get('highway') in DRIVABLE and tag.get('area') != 'yes']
+        # (the world tour's roads are a net of their own on their own island: test_proving_tour)
+        tour = ground.tour_outline()[1]
+        roads = [(ids, tag) for ids, tag in self.plan.ways if tag.get('highway') in DRIVABLE and tag.get('area') != 'yes'
+                 and min(self.plan.points[n][1] for n in ids) < tour]
         for ids, _ in roads:
             for n in ids[1:]:
                 parent[find(n)] = find(ids[0])

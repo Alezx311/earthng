@@ -202,7 +202,17 @@ end
 
 -- The place at a point of a region frame: geo is the pack's affine (x0, y0, lon0, lat0,
 -- dlon/dx, dlon/dy, dlat/dx, dlat/dy), good to ~200 m over a region, plenty for climate.
+-- geo.tour: the proving ground's world tour (tour.lua), where a point of the road stands in its
+-- stop's city.
+local okTour, TOUR = pcall(require, 'ge/extensions/e2r/tour')
+if not okTour or type(TOUR) ~= 'table' then TOUR = nil end
+M.TOUR = TOUR
 function M.lonlat(geo, x, y)
+  local tour = geo.tour
+  if tour and TOUR then
+    local lon, lat = TOUR.lonlat(tour, x, y)
+    if lon then return lon, lat end
+  end
   local dx, dy = x - geo[1], y - geo[2]
   return geo[3] + geo[5] * dx + geo[6] * dy, geo[4] + geo[7] * dx + geo[8] * dy
 end

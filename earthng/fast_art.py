@@ -26,6 +26,7 @@ import fast_tone
 import kit_art
 import poi_art
 import street_art
+import tour_names_art
 import fast_photo as photo
 import fast_style as style
 
@@ -103,6 +104,7 @@ FLAT = {   # kind: (toon colour, model colour)
     'sign_blue': ((10, 66, 148), (10, 66, 148)), 'sign_black': ((12, 12, 14), (12, 12, 14)),
     'glyphs_red': ((184, 22, 16), (184, 22, 16)),
     'poi_marks': ((240, 240, 236), (240, 240, 236)), 'poi_marks_dark': ((10, 10, 12), (10, 10, 12)),
+    'tour_names': ((240, 240, 236), (240, 240, 236)), 'tour_names_dark': ((10, 10, 12), (10, 10, 12)),
     'paint_red': ((184, 30, 24), (220, 220, 220)), 'fascia': ((30, 32, 35), (200, 200, 200)),
     'patch': ((52, 52, 54), (180, 180, 180)),
     'wire': ((40, 40, 42), (190, 190, 190)), 'roof_gold': ((212, 170, 60), (230, 230, 230)),
@@ -806,6 +808,10 @@ def prebuild(distributable=False):
         stamp = shared / 'real' / 'flags.version'
         if (not stamp.exists() or stamp.read_text() != flag_art.VERSION) and flag_art.build(shared / 'real'):
             to_dds(shared / 'real')
+        # and the world tour's town signs (tour_names_art, generator.lua SIGNS.drawTown)
+        stamp = shared / 'real' / 'tour_names.version'
+        if (not stamp.exists() or stamp.read_text() != tour_names_art.VERSION) and tour_names_art.build(shared / 'real'):
+            to_dds(shared / 'real')
         # and the drawn facades and plain sheets
         stamp = shared / 'real' / 'facade.version'
         if not stamp.exists() or stamp.read_text() != FACADE_ART_VERSION + own_tag():
@@ -884,6 +890,7 @@ def build(r, game_assets=True):
     glyph_art(r / 'real')
     poi_art.build(r / 'real')
     flag_art.build(r / 'real')
+    tour_names_art.build(r / 'real')
     # the PO-2 concrete fence: one 2.5 m x 2 m slab... laid over a 2.5 m repeat, the slab in the
     # lower 0.8 of it (fences are 2 m tall), upside down like the facades
     slab = Image.open(photo.TEXTURES / 'panelka_fence/albedo.jpg').convert('RGB')
@@ -976,7 +983,9 @@ MIP_REFS = {'chainlink_o.data.png': style.CHAINLINK_MIP_REF, 'line_o.data.png': 
             # the signs' letters: a box filter thins their strokes away from the 16 px level on
             'glyphs_o.data.png': style.EXTRA['glyphs']['alphaRef'],
             # and the points of interest's pictograms, for the same reason
-            'poi_marks_o.data.png': style.POI_MARKS_REF}
+            'poi_marks_o.data.png': style.POI_MARKS_REF,
+            # and the world tour's town signs, drawn whole (tour_names_art)
+            'tour_names_o.data.png': style.TOUR_NAMES_REF}
 # The yard atlas (generator.lua YARD.cell keeps the same order): playground paint, wood, metal,
 # sand, container screens and the yellow of the hemisphere bollards.
 YARD_COLOURS = [(196, 52, 40), (236, 188, 40), (46, 108, 186), (62, 148, 70), (228, 118, 40), (146, 104, 62),

@@ -66,11 +66,19 @@ BLOCKS = (
     {'id': 'spans', 'prefix': 'BR', 'title': 'Мости й тунелі', 'titleEn': 'Bridges and tunnels', 'tiles': (8, 13, 6, 12), 'universe': None},
     # (one tile of the ring road's corridor, at its north-west corner: the wall of supporters, proving_thanks.py)
     {'id': 'thanks', 'prefix': 'TY', 'title': 'Алея подяки', 'titleEn': 'Supporters’ wall', 'tiles': (-8, -7, 5, 6), 'universe': None},
+    # (an island of its own north of this one, one row of tiles: the world tour, proving_tour.py;
+    # its tiles are numbered from the west, WT-01 .. WT-40)
+    {'id': 'tour', 'prefix': 'WT', 'title': 'Світова траса', 'titleEn': 'World tour', 'tiles': (-20, 20, 14, 15), 'universe': None,
+     'island': 'tour', 'numbered': True},
 )
 BLOCK = {b['id']: b for b in BLOCKS}
-# the land every block stands on, in metres: the coastline runs SHORE outside it
-LAND = (min(b['tiles'][0] for b in BLOCKS) * TILE, min(b['tiles'][2] for b in BLOCKS) * TILE,
-        max(b['tiles'][1] for b in BLOCKS) * TILE, max(b['tiles'][3] for b in BLOCKS) * TILE)
+# the land every block of the main island stands on, in metres: the coastline runs SHORE outside it
+LAND = (min(b['tiles'][0] for b in BLOCKS if not b.get('island')) * TILE, min(b['tiles'][2] for b in BLOCKS if not b.get('island')) * TILE,
+        max(b['tiles'][1] for b in BLOCKS if not b.get('island')) * TILE, max(b['tiles'][3] for b in BLOCKS if not b.get('island')) * TILE)
+# The world tour's road (proving_tour.py): west to east along y, a stop every step metres from x0 to
+# x1; its island is the road's band of depth metres each side, the coastline shore outside that,
+# round corners of the given radius. The strait to the main island is ~400 m of sea.
+TOUR = {'x0': -10000., 'x1': 10000., 'y': 7250., 'step': 100., 'depth': 160., 'shore': 300., 'corner': 450.}
 # The sun the island is lit by (world.lua reads the manifest's 'sun'): Kyiv's, which the look is
 # tuned to. Point Nemo's own June noon stands 18 degrees over the horizon: long shadows all day.
 SUN = (50.45, 30.52)
@@ -105,6 +113,8 @@ def code(i, j):
     b = block_of(i, j)
     if b is None:
         raise ValueError(f'tile {i}, {j} is in no block')
+    if b.get('numbered'):
+        return f"{b['prefix']}-{i - b['tiles'][0] + 1:02d}"
     name = f"{chr(65 + i - b['tiles'][0])}{j - b['tiles'][2] + 1}"
     return f"{b['prefix']}-{name}" if b['prefix'] else name
 
@@ -116,14 +126,27 @@ def tags(spec='', **more):
     return out
 
 
-def inland(x, y):
-    """Metres from the coastline, positive on land: the island is a rectangle with round corners,
-    SHORE outside the land of its blocks."""
+def rounded_inside(x, y, rect, r):
+    """Metres inside a rectangle with round corners of radius r (negative outside)."""
     import numpy as np
-    cx, cy = (LAND[0] + LAND[2]) / 2, (LAND[1] + LAND[3]) / 2
-    hx, hy = (LAND[2] - LAND[0]) / 2 + SHORE, (LAND[3] - LAND[1]) / 2 + SHORE
-    qx, qy = np.abs(x - cx) - (hx - CORNER), np.abs(y - cy) - (hy - CORNER)
-    return CORNER - (np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0))
+    cx, cy = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+    hx, hy = (rect[2] - rect[0]) / 2, (rect[3] - rect[1]) / 2
+    qx, qy = np.abs(x - cx) - (hx - r), np.abs(y - cy) - (hy - r)
+    return r - (np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0))
+
+
+def tour_outline():
+    """The world tour island's coastline as (west, south, east, north), radius TOUR['corner']."""
+    d = TOUR['shore']
+    return (TOUR['x0'] - d, TOUR['y'] - TOUR['depth'] - d, TOUR['x1'] + d, TOUR['y'] + TOUR['depth'] + d)
+
+
+def inland(x, y):
+    """Metres from the coastline, positive on land: the main island is a rectangle with round
+    corners, SHORE outside the land of its blocks; the world tour's island lies north of it."""
+    import numpy as np
+    main = rounded_inside(x, y, (LAND[0] - SHORE, LAND[1] - SHORE, LAND[2] + SHORE, LAND[3] + SHORE), CORNER)
+    return np.maximum(main, rounded_inside(x, y, tour_outline(), TOUR['corner']))
 
 
 def smooth(t):
@@ -355,8 +378,10 @@ class Plan:
                  for z in self.zones]
         blocks = [{'id': b['id'], 'title': b['title'], 'titleEn': b['titleEn'], 'universe': b['universe'],
                    'cols': [b['tiles'][0], b['tiles'][1] - 1], 'rows': [b['tiles'][2], b['tiles'][3] - 1]} for b in BLOCKS]
+        import proving_tour
         import proving_zones
-        return {'tile': TILE, 'blocks': blocks, 'zones': zones, 'tiles': tiles, 'themes': proving_zones.themes()}
+        return {'tile': TILE, 'blocks': blocks, 'zones': zones, 'tiles': tiles, 'themes': proving_zones.themes(),
+                'tour': proving_tour.catalogue()}
 
 
 def make_plan():
@@ -372,7 +397,9 @@ def make_plan():
 def draw(plan, path, size=4200):
     """The plan as a picture: every way by its main tag, the tile grid and the codes."""
     from PIL import Image, ImageDraw
-    west, south, east, north = LAND[0] - SHORE - 150, LAND[1] - SHORE - 150, LAND[2] + SHORE + 150, LAND[3] + SHORE + 150
+    tw, ts, te, tn = tour_outline()
+    west, south = min(LAND[0] - SHORE, tw) - 150, min(LAND[1] - SHORE, ts) - 150
+    east, north = max(LAND[2] + SHORE, te) + 150, max(LAND[3] + SHORE, tn) + 150
     scale = size / (east - west)
     image = Image.new('RGB', (size, round((north - south) * scale)), (36, 78, 110))
     pen = ImageDraw.Draw(image)

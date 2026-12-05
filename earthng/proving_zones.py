@@ -1610,6 +1610,9 @@ THEMES = {
                'розкладає їх у колонки й росте разом зі списком.',
                'A wall with the names of the people who support EarthNG. The names are in the planet’s supporters.lua: '
                'the board lays them out in columns and grows with the list.'),
+    'tour': ('Світова траса', 'World tour',
+             'Пряма дорога крізь 200 міст світу, нове місто кожні 100 м: клімат, рослини, хати й стіни — як у ньому.',
+             'A straight road through 200 cities of the world, a new one every 100 m: climate, plants, houses and walls as there.'),
     'wild': ('Земля всесвіту', 'The universe’s own land',
              'Рельєф і природа, заради яких блок існує: тут видно клімат, підміну матеріалів і фізику ґрунту всесвіту.',
              'The relief and nature the block exists for: the universe’s climate, swapped materials and ground physics show here.'),
@@ -1649,3 +1652,5 @@ def build(plan):
     proving_spans.build(plan)
     import proving_thanks
     proving_thanks.build(plan)
+    import proving_tour
+    proving_tour.build(plan)

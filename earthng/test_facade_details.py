@@ -131,6 +131,21 @@ class FacadeDetailTests(unittest.TestCase):
                 if abs(y - 100) < .2:
                     self.assertFalse(156 < x < 164, (x, y))
 
+    def test_a_shop_of_brick_or_plaster_keeps_its_wall(self):
+        """(5.12) building=retail (commercial, office, hotel) named brick or plaster is that wall,
+        not an office's ribbon windows; untagged or concrete it stays an office front."""
+        def walls(material):
+            b = self.block(material, 12)
+            b['tags']['building'] = 'retail'
+            if material is None:
+                del b['tags']['building:material']
+            scene = self.build([b])[1]
+            return {m.material for _, m in self.h.meshes(scene) if m.material.startswith('e2rf_wall_')}
+        self.assertTrue(all(m.startswith('e2rf_wall_brk') for m in walls('brick')), walls('brick'))
+        self.assertTrue(all(m.startswith('e2rf_wall_pls') for m in walls('plaster')), walls('plaster'))
+        for material in (None, 'concrete'):
+            self.assertTrue(all(m.startswith('e2rf_wall_off') for m in walls(material)), (material, walls(material)))
+
     def test_balcony_stacks_on_khrushchovkas(self):
         ring = [[100, 100], [220, 100], [220, 112], [100, 112]]
         off = self.build([self.block('brick', 15, ring=ring)])[1]
