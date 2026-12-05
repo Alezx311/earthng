@@ -49,6 +49,11 @@ RULES = (
     ('pave', re.compile(r'^(sidewalk|curb|footway$|trodden|yard$|paved$|track$|manhole|drain)')),
     ('prop', re.compile(r'^(ac_unit|dish|door_|pipe|win_|rail$)')),
 )
+# kinds whose rendered colour is set outright (sRGB, map mean x factor): a footpath's trodden earth
+# is a dry soil's brown. Its photo is a grey dusty path, and toned as paving (its class: the caps)
+# it was as light as a sidewalk: on a wood's floor the paths of Holosiiv read as white strips
+# (5.12). palette.lua takes it on by place as the soil.
+FIXED = {'trodden': (116, 102, 84)}
 _MEANS = None
 # kind -> the cover class of ground_targets.json whose colour it takes
 SATELLITE = {'ground': 'ground', 'meadow': 'meadow', 'park': 'park', 'orchard': 'orchard', 'scrub': 'scrub',
@@ -166,5 +171,5 @@ def factor(kind, stage):
         f = [float(x) for x in f.split()]
     f = list(f) + [1] * (4 - len(f))
     rgb = [max(m[i], 1e-4) * _lin(f[i]) for i in range(3)]
-    t = target(rgb, cls, kind)
+    t = [_lin(c / 255) for c in FIXED[kind]] if kind in FIXED else target(rgb, cls, kind)
     return [round(min(_enc(t[i] / max(m[i], 1e-4)), 1.6), 3) for i in range(3)] + [f[3]]

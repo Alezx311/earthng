@@ -2665,6 +2665,53 @@ ROADS.feet = {footway = true, path = true, pedestrian = true, cycleway = true, s
 function ROADS.foot(tags)
   return ROADS.feet[tags.highway or ''] == true
 end
+-- A footpath's material by its surface: trodden earth on an unpaved one (and on a path, track or
+-- bridleway that names none), asphalt, paving tiles otherwise (fast_style.path_kind). A footway
+-- tagged dirt or ground was drawn as paving tiles: the woods of Holosiiv had white slabs (5.12).
+ROADS.unpaved = {unpaved = true, dirt = true, ground = true, earth = true, grass = true, sand = true, gravel = true,
+  fine_gravel = true, compacted = true, mud = true, wood = true}
+ROADS.earthPaths = {path = true, track = true, bridleway = true}
+function ROADS.pathMaterial(tags)
+  local surface = tags.surface
+  if ROADS.unpaved[surface or ''] or (surface == nil and ROADS.earthPaths[tags.highway or '']) then return 'trodden' end
+  if surface == 'asphalt' or tags.highway == 'cycleway' then return 'footway_asphalt' end
+  return 'footway'
+end
+-- The offsets of a path's pieces from its line, half wide: {starts, ends}, each piece's at its two
+-- ends ({x, y}, the left side; the right is the negative). Two pieces meet on their mitre, so a
+-- bend has no notch on its outside and no lap on its inside (each piece cut square left both: a
+-- path in the woods of Holosiiv broke at every bend, 5.12); a turn sharper than MITRE_TURN keeps
+-- square ends (its mitre would reach far past the path). A piece of no length has none.
+ROADS.MITRE_TURN = 120
+function ROADS.pathJoints(points, half)
+  local normal = {}
+  for k = 1, #points - 1 do
+    local dx, dy = points[k + 1][1] - points[k][1], points[k + 1][2] - points[k][2]
+    local l = math.sqrt(dx * dx + dy * dy)
+    if l > EPS then normal[k] = {-dy / l, dx / l} end
+  end
+  local starts, ends = {}, {}
+  local least = math.cos(math.rad(ROADS.MITRE_TURN / 2))
+  local last
+  for k = 1, #points - 1 do
+    local q = normal[k]
+    if q then
+      starts[k], ends[k] = {q[1] * half, q[2] * half}, {q[1] * half, q[2] * half}
+      local p = last and normal[last]
+      if p then
+        local mx, my = p[1] + q[1], p[2] + q[2]
+        local ml2 = mx * mx + my * my
+        -- (the cosine of half the turn is half the sum's length)
+        if math.sqrt(ml2) / 2 >= least then
+          local s = 2 * half / ml2
+          ends[last], starts[k] = {mx * s, my * s}, {mx * s, my * s}
+        end
+      end
+      last = k
+    end
+  end
+  return starts, ends
+end
 -- Is (x, y) under the water of this tile's cells (ROADS.waters, set at the top of a build)?
 function ROADS.wet(x, y)
   for _, water in ipairs(ROADS.waters) do
@@ -23671,18 +23718,16 @@ local function build(cells, i, j, options)
       end
     end
     if not distant then
+      local starts, ends
+      if line.kind == 'path' then starts, ends = ROADS.pathJoints(points, number(tags.width, 2) / 2) end
       for index = 1, #points - 1 do
         local a, b = points[index], points[index + 1]
-        local dx, dy = b[1] - a[1], b[2] - a[2]
-        local length = math.sqrt(dx * dx + dy * dy)
-        if length > EPS then
-          if line.kind == 'path' then
-            local width = number(tags.width, 2) / 2
-            local nx, ny = -dy / length * width, dx / length * width
-            local material = tags.surface == 'asphalt' and 'footway_asphalt' or tags.highway == 'path' and 'trodden' or 'footway'
-            local poly = {{a[1] + nx, a[2] + ny}, {a[1] - nx, a[2] - ny}, {b[1] - nx, b[2] - ny}, {b[1] + nx, b[2] + ny}}
-            drape(material, poly, .04)
-          end
+        local na, nb = starts and starts[index], ends and ends[index]
+        if na and nb then
+          local material = ROADS.pathMaterial(tags)
+          local poly = {{a[1] + na[1], a[2] + na[2]}, {a[1] - na[1], a[2] - na[2]}, {b[1] - nb[1], b[2] - nb[2]},
+            {b[1] + nb[1], b[2] + nb[2]}}
+          drape(material, poly, .04)
         end
         if index % 32 == 0 then pause() end
       end

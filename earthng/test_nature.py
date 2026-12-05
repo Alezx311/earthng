@@ -289,6 +289,34 @@ class Runtime(unittest.TestCase):
         self.assertFalse(list(self.g.triangles(track, 'e2rf_trodden')))
         self.assertFalse(list(self.g.triangles(track, 'e2rf_road')))
 
+    def test_a_footpath_is_drawn_in_its_surface(self):
+        # a footway in a wood tagged dirt is trodden earth, not paving tiles (Holosiiv, 5.12)
+        for tags, material in (({'highway': 'footway', 'surface': 'dirt'}, 'e2rf_trodden'),
+                               ({'highway': 'footway', 'surface': 'ground'}, 'e2rf_trodden'),
+                               ({'highway': 'path'}, 'e2rf_trodden'),
+                               ({'highway': 'path', 'surface': 'paving_stones'}, 'e2rf_footway'),
+                               ({'highway': 'footway'}, 'e2rf_footway'),
+                               ({'highway': 'footway', 'surface': 'asphalt'}, 'e2rf_footway_asphalt'),
+                               ({'highway': 'cycleway'}, 'e2rf_footway_asphalt')):
+            cell = {'lines': [{'id': 't', 'kind': 'path', 'tags': tags, 'points': [[0, 250, 10], [500, 250, 10]]}]}
+            path = self.g.build([cell])[1]          # (a path is draped in the tile's scene)
+            self.assertTrue(list(self.g.triangles(path, material)), (tags, material))
+            for other in {'e2rf_trodden', 'e2rf_footway', 'e2rf_footway_asphalt'} - {material}:
+                self.assertFalse(list(self.g.triangles(path, other)), (tags, other))
+
+    def test_a_paths_bend_has_no_notch(self):
+        # a left turn: the outside of the bend (below and right of the corner) is paved through
+        cell = {'lines': [{'id': 't', 'kind': 'path', 'tags': {'highway': 'path'},
+                           'points': [[100, 250, 10], [250, 250, 10], [250, 400, 10]]}]}
+        tris = list(self.g.triangles(self.g.build([cell])[1], 'e2rf_trodden'))
+        self.assertIsNotNone(self.g.surface_at(tris, 250.7, 249.3))
+        self.assertIsNotNone(self.g.surface_at(tris, 200, 250.5))
+        self.assertIsNone(self.g.surface_at(tris, 251.5, 248.5))
+        # a turn back on itself keeps square ends: no spike out past the corner
+        cell['lines'][0]['points'] = [[100, 250, 10], [250, 250, 10], [100, 252, 10]]
+        tris = list(self.g.triangles(self.g.build([cell])[1], 'e2rf_trodden'))
+        self.assertIsNone(self.g.surface_at(tris, 253, 251))
+
     def test_track_edges_follow_cross_slope(self):
         cell = {'terrain': dict(terrain(), heights=[0, 0, 120, 120]),
                 'lines': [{'id': 't', 'kind': 'path', 'tags': {'highway': 'track', 'surface': 'dirt'},

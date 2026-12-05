@@ -107,6 +107,7 @@ class PaletteLuaTests(unittest.TestCase):
         self.assertEqual(key('e2rfar_tex_12_7'), 'farmap')
         self.assertEqual(key('e2rTurf_m_grass_green_short_01'), 'blades')
         self.assertEqual(key('e2rf_cut_dry3'), 'dry')
+        self.assertEqual(key('e2rf_trodden'), 'soil')     # a footpath's earth is the place's soil
         self.assertIsNone(key('m_tree_oak'))
         self.assertEqual(self.P.scaled('1 1 1 0.5', self.lua.table_from([1, 1, 1])), '1.0000 1.0000 1.0000 0.5')
         # half the light is 0.7354 as the engine reads a factor

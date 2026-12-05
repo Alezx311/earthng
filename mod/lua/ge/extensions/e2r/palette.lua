@@ -171,7 +171,7 @@ M.MESH = {
   {'^e2rf_cut_dry', 'dry'}, {'^e2rf_fade_dry', 'dry'}, {'^e2rf_dry_grass$', 'dry'}, {'^e2rf_grass_dry$', 'dry'},
   {'^e2rf_steppe$', 'dry'},
   {'^e2rf_cut_earth', 'soil'}, {'^e2rf_fade_earth', 'soil'}, {'^e2rf_earth$', 'soil'}, {'^e2rf_bare_ground$', 'soil'},
-  {'^e2rf_edge_dirt$', 'soil'},
+  {'^e2rf_edge_dirt$', 'soil'}, {'^e2rf_trodden$', 'soil'},
   {'^e2rf_cut_lush', 'lush'}, {'^e2rf_fade_lush', 'lush'}, {'^e2rf_grass_lush$', 'lush'},
   {'^e2rf_cut_grass', 'grass'}, {'^e2rf_fade_grass', 'grass'}, {'^e2rf_ground$', 'grass'}, {'^e2rf_verge$', 'grass'},
   {'^e2rf_edge_grass$', 'grass'}, {'^e2rf_road_track$', 'grass'},

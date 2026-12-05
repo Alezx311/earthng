@@ -534,6 +534,13 @@ class BuildingStyleTests(unittest.TestCase):
         for name, top in (('e2rf_sidewalk', .29), ('e2rf_curb', .29), ('e2rf_roof_metal', .37), ('e2rf_hw_white', .51)):
             self.assertGreater(albedo(raw, name)[0], top + .1, name)
             self.assertLessEqual(albedo(real, name)[0], top, name)
+        # a footpath's trodden earth is a soil's brown, half a sidewalk's light (fast_tone.FIXED)
+        light, _ = albedo(real, 'e2rf_trodden')
+        self.assertLess(light, .16)
+        f, m = real['e2rf_trodden'], means[tone.key(real['e2rf_trodden']['baseColorMap'])]
+        r, g, b = (tone._enc(m[i] * tone._lin(float(x))) for i, x in enumerate(f['baseColorFactor'].split()[:3]))
+        self.assertGreater(r, g)
+        self.assertGreater(g, b)
         # house paints and grass lose their loudness, glass towers and road paint keep their colour
         for name in ('e2rf_hw_render_ochre', 'e2rf_hw_yellow', 'e2rf_ground', 'e2rf_scrub', 'e2rf_orchard'):
             # (open land is the colour it has from above, fast_tone.SATELLITE: scrub is .35 there)
