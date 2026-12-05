@@ -463,6 +463,13 @@ local ZONES = {
     wet = {{'date_palm', 80}, {'acacia', 20}},
     under = {{'opuntia', 50}, {'agave', 50}},
   },
+  -- the deserts of the Old World: the Sahara's and Arabia's acacia and date palm, no saguaro
+  -- (the prickly pear and the agave of the Maghreb's hedges)
+  desert_east = {conifer = 0, world = true, floor = false,
+    broadleaf = {{'acacia', 66}, {'date_palm', 34}},
+    wet = {{'date_palm', 80}, {'acacia', 20}},
+    under = {{'acacia', 40}, {'opuntia', 34}, {'agave', 26}},
+  },
   mediterranean = {conifer = .3, world = true, floor = 'steppe',
     conifer_stand = {{'stone_pine', 56}, {'cypress', 26}, {'olive', 10}, {'oak', 8}},
     broadleaf = {{'olive', 36}, {'oak', 30}, {'cypress', 12}, {'stone_pine', 12}, {'ash', 10}},
@@ -636,9 +643,22 @@ function M.zoneOwn(zone)
   ownZones[zone] = {models = models, own = total > 0 and own >= .6 * total}
   return ownZones[zone].own
 end
+-- The zones are a climate's woods in the Old World. Elsewhere the generator's own sets of the
+-- climate are nearer (generator.lua bio.species): Australia's eucalyptus; the American dry
+-- steppe's juniper and pine (Reno's sagebrush hills stood with Ukraine's steppe oaks, 5.12);
+-- an American desert north of the saguaro's Sonora (~35.5° N: the Mojave, the Great Basin)
+-- its shrubs and juniper. An Old World desert has no saguaro either.
+M.SAGUARO_NORTH = 35.5
 function M.worldZone(place)
   local zone = place and M.WORLD[place.group]
-  if not zone or not M.zoneOwn(zone) then return nil end
+  if not zone then return nil end
+  if place.australia then return nil end
+  if place.west and place.group == 'steppe' then return nil end
+  if place.group == 'desert' then
+    if not place.west then zone = 'desert_east'
+    elseif abs(place.lat or 0) > M.SAGUARO_NORTH then return nil end
+  end
+  if not M.zoneOwn(zone) then return nil end
   return zone
 end
 
@@ -745,7 +765,8 @@ end
 M.ZONE_NAMES = {{'polissia', 'Полісся', 'Polissia'}, {'foreststeppe', 'Лісостеп', 'Forest-steppe'}, {'steppe', 'Степ', 'Steppe'},
   {'carpathians', 'Карпати', 'Carpathians'}, {'crimea', 'Гірський Крим', 'Crimean mountains'},
   {'temperate', 'Помірний ліс', 'Temperate wood'}, {'taiga', 'Тайга', 'Taiga'}, {'tropics', 'Вологі тропіки', 'Rainforest'},
-  {'savanna', 'Савана', 'Savanna'}, {'desert', 'Пустеля', 'Desert'}, {'mediterranean', 'Середземномор’я', 'Mediterranean'}}
+  {'savanna', 'Савана', 'Savanna'}, {'desert', 'Пустеля', 'Desert'},
+  {'desert_east', 'Пустеля Старого Світу', 'Old World desert'}, {'mediterranean', 'Середземномор’я', 'Mediterranean'}}
 function M.zoneChoices() return M.ZONE_NAMES end
 
 -- Every shape of the pack, sorted (the cook run of earthng/flora_cook.py loads them all).

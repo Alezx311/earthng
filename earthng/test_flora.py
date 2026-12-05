@@ -253,6 +253,23 @@ class WorldTest(unittest.TestCase):
         # another climate's trees are still not there
         self.assertIsNone(self.flora.worldZone(self.place('desert')))
 
+    def test_a_dry_climates_zone_is_the_old_worlds(self):
+        self.pack('oak', 'ash', 'maple', 'elm', 'poplar', 'linden', 'pine', 'saguaro', 'acacia', 'date_palm', 'opuntia',
+                  'agave')
+        place = self.lua.eval('function(group, west, lat, australia) return {group = group, west = west, lat = lat, '
+                              'australia = australia} end')
+        # Ukraine's and Kazakhstan's steppe: the steppe's woods; Reno's and Australia's: the old sets
+        self.assertEqual(self.flora.worldZone(place('steppe', False, 48)), 'steppe')
+        self.assertIsNone(self.flora.worldZone(place('steppe', True, 39.5)))
+        self.assertIsNone(self.flora.worldZone(place('steppe', False, -31, True)))
+        # Arizona's desert has the saguaro, Nevada's and the Sahara's not
+        self.assertEqual(self.flora.worldZone(place('desert', True, 33.4)), 'desert')
+        self.assertIsNone(self.flora.worldZone(place('desert', True, 36.2)))
+        self.assertEqual(self.flora.worldZone(place('desert', False, 24)), 'desert_east')
+        stand = self.flora.stand(self.lua.eval("{zone = 'desert_east', e = 300, lon = 10}"), 40, 60)
+        trees = Counter(self.flora.tree(stand, k / 300, .5)[0] for k in range(300))
+        self.assertNotIn('saguaro', trees)
+
     def test_a_rainforest_is_its_canopy_with_bananas_and_tree_ferns_under_it(self):
         self.pack('rubber_tree', 'mango', 'breadfruit', 'coconut_palm', 'banana', 'tree_fern', 'bamboo', 'monstera')
         stand = self.flora.stand(self.q('tropics', None), 40, 60)

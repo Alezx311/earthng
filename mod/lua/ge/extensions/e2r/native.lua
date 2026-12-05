@@ -3080,6 +3080,14 @@ M.placeAt = function(x, y)
   end
   return BIOME.at(geo, x, y)
 end
+-- The longitude and latitude of a point of the landing's frame (the region's affine, ~200 m);
+-- nil before a landing or where the region has no geo.
+M.lonlatAt = function(x, y)
+  if not active or not BIOME then return nil end
+  local geo = active.region.data.geo
+  if not geo or not finite(x) or not finite(y) then return nil end
+  return BIOME.lonlat(geo, x, y)
+end
 -- The tile under a point of the landing's frame (the car when no point is given): its key, the
 -- lab's name for it and its indices; nil before a landing.
 M.tileAt = function(x, y)

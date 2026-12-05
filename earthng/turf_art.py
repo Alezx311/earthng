@@ -41,12 +41,15 @@ MAPS = {'b': (96, 104, 70), 'nm': (128, 128, 255), 'r': (236, 236, 236), 'ao': (
 # the grass is every player's; the land's is theirs who switch it on.
 # The colours are a temperate meadow's and wood's seen from above: grass three ways, two wood
 # floors, and the bare grounds apart in hue as well as in value.
+# A wood's floor is darker than its litter is in the sun: from above it is seen in its crowns'
+# shade, which the block does not have (5.12: 76 66 48 and 90 72 50 read as bright ochre through
+# a wood's gaps at Holosiiv; now a shaded litter with the herbs' green in it).
 LAND_SET = 'e2rLandTextureSet'
 LAND_LEVEL = 'east_coast_usa'
 LAND = {
     'None': ('Dirt', (104, 90, 70)), 'Grass': ('Grass', (82, 96, 54)), 'Lush': ('Grass2', (66, 92, 46)),
     'Dry': ('dirt_grass', (114, 112, 70)), 'Crop': ('dirt_grass', (148, 132, 84)),
-    'Forest': ('forest_floor', (76, 66, 48)), 'Pine': ('forest_floor', (90, 72, 50)), 'Verge': ('Grass', (92, 98, 60)),
+    'Forest': ('forest_floor', (58, 54, 38)), 'Pine': ('forest_floor', (68, 58, 42)), 'Verge': ('Grass', (92, 98, 60)),
     'Rock': ('ROCK', (120, 118, 114)), 'Rocky': ('RockyDirt', (112, 100, 84)), 'Sand': ('Dirt', (192, 174, 134)),
     'Mud': ('Mud', (78, 66, 52)), 'Scree': ('rocks_large', (128, 124, 116)), 'Worn': ('dirt_grass', (118, 104, 74)),
 }

@@ -1,0 +1,540 @@
+-- The colours of the land by place (5.12, the user: the vegetation and the ground were the same
+-- green everywhere). The planet's land is toned to one place: the drawn ground's layers, the
+-- ground meshes (fast_tone: Sentinel-2 round Kyiv), the far view's classes and the grass's tint.
+-- Here every place gets its own: palette_lib.lua (earthng/palette.py) holds measured palettes of
+-- reference places (Sentinel-2 colour by land cover class, summer photos of the place), and the
+-- place under the car takes the nearest ones of its own climate, or its climate class's.
+--
+-- A palette is a set of sRGB colours by key (grass, lush, dry, crop, soil, floor, needles,
+-- forest, meadow, park, orchard, scrub, wetland, sand, rock, blades, farmap). What the game draws is the
+-- planet's colour times the gain of its key, linear, a channel: gain = palette / base, where the
+-- base palette is the one the planet was toned to. Kyiv's place is thus the planet as it was.
+--
+-- Applied without a new planet, at run time:
+--  * the drawn ground's layers (turf.lua, e2rLand*): each layer's flat base map is a 256 px PNG
+--    written to the profile (e2r_world/land/) and swapped in by TerrainBlock:updateMaterial,
+--    ~11 ms a call in game (dev session 5.12), every layer that moved in one call;
+--  * the ground meshes' materials (e2rf_<kind>), the far view's class materials (e2rfar_*), its
+--    colour maps (e2rfar_tex_*, e2rf_farmap_*) and the tinted grass (e2rTurf_*): baseColorFactor,
+--    which the engine reads as sRGB, set on the live material and reloaded (~2 ms each).
+local M = {}
+
+local floor, min, max, sqrt, abs = math.floor, math.min, math.max, math.sqrt, math.abs
+
+local okLib, LIB = pcall(require, 'ge/extensions/e2r/palette_lib')
+if not okLib or type(LIB) ~= 'table' then LIB = {base = {}, places = {}} end
+M.LIB = LIB
+
+M.KEYS = {'grass', 'lush', 'dry', 'crop', 'soil', 'floor', 'needles', 'forest', 'meadow', 'park', 'orchard', 'scrub',
+  'wetland', 'sand', 'rock', 'blades', 'farmap'}
+-- a key a palette does not name takes another's gain
+M.FALLBACK = {lush = 'grass', meadow = 'grass', park = 'meadow', orchard = 'meadow', scrub = 'meadow', wetland = 'meadow',
+  floor = 'soil', needles = 'floor', dry = 'grass', crop = 'grass', blades = 'grass', farmap = 'grass', forest = 'grass',
+  sand = 'soil', rock = 'soil'}
+-- how far a reference place's palette reaches (km): past it only places of the same climate class
+-- count, by their class's mean
+M.REACH = 700
+M.NEAR = 40          -- km: closer than this a reference place is the place itself
+-- a reference place of another climate class counts this much (of the same group / of another)
+M.SAME_GROUP, M.OTHER_GROUP = .5, .12
+M.CHANGE = 5         -- sRGB units: a palette nearer than this to the one in force is not applied
+M.EVERY = 6          -- s between two looks at the place
+-- (a desert's sand against Vytachiv's summer grass is 5 times as light in red, linear)
+M.GAIN_MIN, M.GAIN_MAX = .15, 8
+
+-- --- colour ------------------------------------------------------------------------------------
+
+local function lin(c)
+  c = c / 255
+  return c <= .04045 and c / 12.92 or ((c + .055) / 1.055) ^ 2.4
+end
+local function enc(c)
+  c = max(0, c)
+  return c <= .0031308 and 12.92 * c or 1.055 * c ^ (1 / 2.4) - .055
+end
+M.lin, M.enc = lin, enc
+-- a factor as the engine reads it (sRGB 0..1) to linear and back
+local function flin(f) return f <= .04045 and f / 12.92 or ((f + .055) / 1.055) ^ 2.4 end
+M.flin = flin
+
+-- Pure: a palette's colour of a key (sRGB 0-255), with the fallbacks; nil when nothing names it.
+function M.colour(pal, key)
+  local seen = 0
+  while key and seen < 6 do
+    local c = pal and pal[key]
+    if type(c) == 'table' then return c end
+    key, seen = M.FALLBACK[key], seen + 1
+  end
+  return nil
+end
+
+-- Pure: the linear gain {r, g, b} of a key in a palette against the base palette.
+function M.gainOf(pal, key, base)
+  base = base or LIB.base
+  local c, b = M.colour(pal, key), M.colour(base, key)
+  if not (c and b) then return {1, 1, 1} end
+  local g = {}
+  for i = 1, 3 do
+    g[i] = min(M.GAIN_MAX, max(M.GAIN_MIN, lin(c[i]) / max(lin(b[i]), 1e-4)))
+  end
+  return g
+end
+
+-- Pure: the blend of palettes {pal, weight}: linear mean of every key any of them names.
+function M.blend(list)
+  local out, total = {}, 0
+  for _, e in ipairs(list) do total = total + e[2] end
+  if total <= 0 then return nil end
+  for _, key in ipairs(M.KEYS) do
+    local acc, w = {0, 0, 0}, 0
+    for _, e in ipairs(list) do
+      local c = M.colour(e[1], key)
+      if c then
+        for i = 1, 3 do acc[i] = acc[i] + lin(c[i]) * e[2] end
+        w = w + e[2]
+      end
+    end
+    if w > 0 then
+      out[key] = {floor(enc(acc[1] / w) * 255 + .5), floor(enc(acc[2] / w) * 255 + .5), floor(enc(acc[3] / w) * 255 + .5)}
+    end
+  end
+  return out
+end
+
+-- Pure: the largest difference of two palettes over their keys, sRGB units.
+function M.distance(a, b)
+  if not a or not b then return math.huge end
+  local d = 0
+  for _, key in ipairs(M.KEYS) do
+    local x, y = M.colour(a, key), M.colour(b, key)
+    if x and y then
+      for i = 1, 3 do d = max(d, abs(x[i] - y[i])) end
+    elseif x or y then
+      d = max(d, 255)
+    end
+  end
+  return d
+end
+
+-- --- the place -----------------------------------------------------------------------------------
+
+local function km(lon1, lat1, lon2, lat2)
+  local p = math.pi / 180
+  local dl, dp = (lon2 - lon1) * p, (lat2 - lat1) * p
+  local a = math.sin(dp / 2) ^ 2 + math.cos(lat1 * p) * math.cos(lat2 * p) * math.sin(dl / 2) ^ 2
+  return 6371 * 2 * math.asin(min(1, sqrt(a)))
+end
+M.km = km
+
+-- Pure: the palette of a place: lon, lat and its climate (biome.lua's place: class, group).
+-- Reference places within REACH, weighted by 1 / (d² + NEAR²), times SAME_GROUP for another class
+-- of the place's group and OTHER_GROUP for another group (a climate border is then a turn of the
+-- weights, not a cut); none within reach: the mean of the reference places of its climate class,
+-- then of its group; then the base. Returns the palette and a label of what it is made of.
+function M.at(lon, lat, place, lib)
+  lib = lib or LIB
+  local places = lib.places or {}
+  local class = type(place) == 'table' and place.class or nil
+  local group = type(place) == 'table' and place.group or nil
+  local near, label = {}, {}
+  for _, p in ipairs(places) do
+    local d = km(lon, lat, p.lon, p.lat)
+    if d <= (p.reach or M.REACH) then
+      local w = 1 / (d * d + M.NEAR * M.NEAR)
+      if class and p.class ~= class then w = w * (p.group == group and M.SAME_GROUP or M.OTHER_GROUP) end
+      near[#near + 1] = {p.colours, w, p.id, d}
+    end
+  end
+  if #near > 0 then
+    table.sort(near, function(a, b) return a[2] > b[2] end)
+    for k = 1, min(3, #near) do label[#label + 1] = near[k][3] end
+    return M.blend(near), table.concat(label, '+')
+  end
+  for _, field in ipairs({'class', 'group'}) do
+    local want = field == 'class' and class or group
+    if want then
+      local same = {}
+      for _, p in ipairs(places) do
+        if p[field] == want then same[#same + 1] = {p.colours, 1, p.id} end
+      end
+      if #same > 0 then return M.blend(same), field .. ':' .. tostring(want) end
+    end
+  end
+  return lib.base, 'base'
+end
+
+-- --- the game ------------------------------------------------------------------------------------
+
+-- material families: name pattern -> key (the first that matches)
+M.MESH = {
+  {'^e2rf_farmland', 'crop'},
+  {'^e2rf_cut_dry', 'dry'}, {'^e2rf_fade_dry', 'dry'}, {'^e2rf_dry_grass$', 'dry'}, {'^e2rf_grass_dry$', 'dry'},
+  {'^e2rf_steppe$', 'dry'},
+  {'^e2rf_cut_earth', 'soil'}, {'^e2rf_fade_earth', 'soil'}, {'^e2rf_earth$', 'soil'}, {'^e2rf_bare_ground$', 'soil'},
+  {'^e2rf_edge_dirt$', 'soil'},
+  {'^e2rf_cut_lush', 'lush'}, {'^e2rf_fade_lush', 'lush'}, {'^e2rf_grass_lush$', 'lush'},
+  {'^e2rf_cut_grass', 'grass'}, {'^e2rf_fade_grass', 'grass'}, {'^e2rf_ground$', 'grass'}, {'^e2rf_verge$', 'grass'},
+  {'^e2rf_edge_grass$', 'grass'}, {'^e2rf_road_track$', 'grass'},
+  {'^e2rf_meadow$', 'meadow'}, {'^e2rf_heath$', 'meadow'}, {'^e2rf_tundra$', 'meadow'},
+  {'^e2rf_park$', 'park'}, {'^e2rf_orchard$', 'orchard'}, {'^e2rf_vineyard$', 'orchard'},
+  {'^e2rf_scrub$', 'scrub'}, {'^e2rf_wetland$', 'wetland'},
+  -- the far view: its classes, the woods' sides and the colour maps of the regions
+  {'^e2rfar_grass$', 'grass'}, {'^e2rfar_farmland$', 'crop'}, {'^e2rfar_meadow$', 'meadow'},
+  {'^e2rfar_forest$', 'forest'}, {'^e2rfar_canopy', 'forest'}, {'^e2rfar_orchard$', 'orchard'},
+  {'^e2rfar_park$', 'park'}, {'^e2rfar_wetland$', 'wetland'}, {'^e2rfar_bare$', 'sand'}, {'^e2rfar_scrub$', 'scrub'},
+  {'^e2rfar_rock$', 'rock'}, {'^e2rfar_tex_', 'farmap'}, {'^e2rf_farmap_', 'farmap'}, {'^e2rf_far_tree', 'forest'},
+  -- the engine's grass in the land's tone (turf.lua tintedMaterial)
+  {'^e2rTurf_', 'blades'},
+}
+-- the drawn ground's layers (turf.lua M.LAYERS order) -> key
+M.LAYER_KEY = {e2rLandNone = 'soil', e2rLandGrass = 'grass', e2rLandLush = 'lush', e2rLandDry = 'dry',
+  e2rLandCrop = 'crop', e2rLandForest = 'floor', e2rLandPine = 'needles', e2rLandVerge = 'grass',
+  e2rLandRock = 'rock', e2rLandRocky = 'soil', e2rLandSand = 'sand', e2rLandMud = 'soil', e2rLandScree = 'rock',
+  e2rLandWorn = 'soil'}
+
+function M.keyOf(name)
+  for _, rule in ipairs(M.MESH) do
+    if name:find(rule[1]) then return rule[2] end
+  end
+  return nil
+end
+
+-- Pure: a factor string "r g b a" times a linear gain, as the engine reads factors (sRGB).
+function M.scaled(factor, gain)
+  local f = {}
+  for v in tostring(factor or ''):gmatch('[-%d.eE]+') do f[#f + 1] = tonumber(v) end
+  for i = 1, 4 do f[i] = f[i] or 1 end
+  local out = {}
+  for i = 1, 3 do out[i] = string.format('%.4f', enc(flin(f[i]) * gain[i])) end
+  out[4] = string.format('%g', f[4])
+  return table.concat(out, ' ')
+end
+
+-- Pure: a PNG of one flat colour (sRGB 0-255), size x size, 8-bit RGB, its deflate stream stored
+-- (no compression: ~197 KB at 256 px). The engine reads a terrain layer's base map through its
+-- bitmap loader, which takes PNG and not DDS (dev session 5.12: "unable to find registration for
+-- extension [dds]").
+local crcTable
+local function crc32(parts, bitlib)
+  local band, bxor, rshift, bnot = bitlib.band, bitlib.bxor, bitlib.rshift, bitlib.bnot
+  if not crcTable then
+    crcTable = {}
+    for i = 0, 255 do
+      local c = i
+      for _ = 1, 8 do
+        if band(c, 1) == 1 then c = bxor(rshift(c, 1), 0xEDB88320) else c = rshift(c, 1) end
+      end
+      crcTable[i] = c
+    end
+  end
+  local c = 0xFFFFFFFF
+  for _, s in ipairs(parts) do
+    for i = 1, #s do
+      c = bxor(crcTable[band(bxor(c, s:byte(i)), 0xFF)], rshift(c, 8))
+    end
+  end
+  c = bnot(c)
+  if c < 0 then c = c + 4294967296 end
+  return c
+end
+local function be32(v) return string.char(floor(v / 16777216) % 256, floor(v / 65536) % 256, floor(v / 256) % 256, v % 256) end
+local function chunk(kind, data, bitlib)
+  return be32(#data) .. kind .. data .. be32(crc32({kind, data}, bitlib))
+end
+function M.flatPng(c, size, bitlib)
+  size = size or 256
+  bitlib = bitlib or bit
+  local px = string.char(c[1], c[2], c[3])
+  local first = '\0' .. string.rep(px, size)
+  local rest = '\2' .. string.rep('\0', size * 3)          -- filter 2 (Up): a row like the one above
+  local raw = first .. string.rep(rest, size - 1)
+  -- zlib: header, stored blocks of at most 65535 bytes, Adler-32
+  local z = {'\120\1'}
+  local n, pos = #raw, 1
+  while pos <= n do
+    local len = min(65535, n - pos + 1)
+    local final = pos + len > n and 1 or 0
+    z[#z + 1] = string.char(final, len % 256, floor(len / 256), (65535 - len) % 256, floor((65535 - len) / 256))
+    z[#z + 1] = raw:sub(pos, pos + len - 1)
+    pos = pos + len
+  end
+  local a, b = 1, 0
+  -- (Adler-32 of a few runs: the first row, then rows of zeros after their filter byte)
+  for i = 1, #first do a = (a + first:byte(i)) % 65521; b = (b + a) % 65521 end
+  for _ = 1, size - 1 do
+    a = (a + 2) % 65521; b = (b + a) % 65521
+    b = (b + a * size * 3) % 65521
+  end
+  z[#z + 1] = be32(b * 65536 + a)
+  local ihdr = be32(size) .. be32(size) .. '\8\2\0\0\0'
+  return '\137PNG\r\n\26\n' .. chunk('IHDR', ihdr, bitlib) .. chunk('IDAT', table.concat(z), bitlib)
+    .. chunk('IEND', '', bitlib)
+end
+
+local S = {orig = {}, set = {}, layerOrig = {}, layerIndex = {}, layerColour = {}, current = nil, label = nil, at = nil,
+  todo = nil, list = nil, scanAt = nil, stats = {applied = 0, materials = 0, layers = 0, ms = 0, worstMs = 0}}
+M.S = S
+M.stats = S.stats
+
+local function gains(pal)
+  local g = {}
+  for _, key in ipairs(M.KEYS) do g[key] = M.gainOf(pal, key) end
+  return g
+end
+
+-- Pure: two factor strings within a thousandth a channel
+local function numbers(s)
+  local f = {}
+  for v in tostring(s or ''):gmatch('[-%d.eE]+') do f[#f + 1] = tonumber(v) end
+  return f
+end
+function M.same(a, b)
+  local x, y = numbers(a), numbers(b)
+  for i = 1, 4 do
+    if abs((x[i] or 1) - (y[i] or 1)) > 1e-3 then return false end
+  end
+  return true
+end
+
+-- Pure: a palette moved from `cur` toward `target` by at most `step` sRGB units on its largest
+-- difference (the whole palette by the same share, linear); the target itself when it is closer.
+function M.toward(cur, target, step)
+  if not cur then return target end
+  local d = M.distance(cur, target)
+  if d <= step then return target end
+  local t = step / d
+  return M.blend({{cur, 1 - t}, {target, t}})
+end
+
+-- the materials of the families above, found by a scan of the scene's materials (names kept; a
+-- scan at most every SCAN s: the list of every material's name is a few thousand strings)
+M.SCAN = 4
+local keyCache = {}
+local function candidates(now)
+  if S.list and S.scanAt and now and now - S.scanAt < M.SCAN then return S.list end
+  S.scanAt = now
+  local list = {}
+  if scenetree and scenetree.findClassObjects then
+    for _, name in ipairs(scenetree.findClassObjects('Material') or {}) do
+      if name:sub(1, 3) == 'e2r' then
+        local key = keyCache[name]
+        if key == nil then
+          key = M.keyOf(name) or false
+          -- a far map in the land's real colour (Sentinel-2, s2_colour.py) is the place already
+          if key == 'farmap' then
+            local m = scenetree.findObject(name)
+            local map = m and m:getField('baseColorMap', 0) or ''
+            if map:find('%.s2%.') then key = false end
+          end
+          keyCache[name] = key
+        end
+        if key then list[#list + 1] = name end
+      end
+    end
+  end
+  S.list = list
+  return list
+end
+M.candidates = candidates
+
+-- one material to the palette in force: its own factor (as its maker set it) times its key's gain.
+-- A factor that is not the one set here was set by its maker (a new material, or one loaded again
+-- from its file): that is its own factor from now on. Returns whether it was changed.
+local function applyOne(name, g)
+  local m = scenetree.findObject(name)
+  if not m then return false end
+  local cur, set = m:getField('baseColorFactor', 0), S.set[name]
+  if not (set and M.same(cur, set)) then S.orig[name] = cur end
+  local want = M.scaled(S.orig[name], g[keyCache[name]])
+  S.set[name] = want
+  if M.same(cur, want) then return false end
+  m:setField('baseColorFactor', 0, want)
+  pcall(function() m:flush() end)
+  pcall(function() m:reload() end)
+  return true
+end
+
+-- the factor a material made now should have (far.lua, turf.lua): its own times its key's gain
+function M.factorFor(name, factor)
+  local key = M.keyOf(name)
+  if not key or not S.gains then return factor end
+  return M.scaled(factor, S.gains[key])
+end
+
+-- the layer's base map for a colour: written once a colour
+local written = {}
+local function layerMap(layer, c)
+  local file = string.format('e2r_world/land/%s_%02x%02x%02x.png', layer, c[1], c[2], c[3])
+  if not written[file] then
+    local ok = pcall(function() writeFile(file, M.flatPng(c)) end)
+    if not ok then return nil end
+    written[file] = true
+  end
+  return '/' .. file
+end
+
+-- the layers' colours of a palette's gains (sRGB): each layer's planet colour times its key's gain
+function M.layerColours(g)
+  local out = {}
+  for layer, key in pairs(M.LAYER_KEY) do
+    local base = LIB.layers and LIB.layers[layer]
+    if base then
+      local c = {}
+      for i = 1, 3 do c[i] = min(255, floor(enc(lin(base[i]) * g[key][i]) * 255 + .5)) end
+      out[layer] = c
+    end
+  end
+  return out
+end
+
+-- every layer whose colour moved: its map written (one file a frame: ~2 ms and 200 KB each), then
+-- all set and the block told once (the engine builds the block's texture array again for any one
+-- layer it is told of: the cost is the call, ~11 ms with every layer changed)
+M.LAYER_CHANGE = 3     -- sRGB units: a layer nearer than this to what it shows keeps its map
+local function writeOne(it)
+  local mat = scenetree.findObject(it.layer)
+  if mat and not S.layerOrig[it.layer] then S.layerOrig[it.layer] = mat:getField('baseColorBaseTex', 0) end
+  it.path = layerMap(it.layer, it.colour)
+end
+local function swapLayers(items)
+  local tb = scenetree.findObject(M.BLOCK or 'e2rTurf')
+  local last
+  for _, it in ipairs(items) do
+    local mat = scenetree.findObject(it.layer)
+    if mat then
+      if not S.layerOrig[it.layer] then S.layerOrig[it.layer] = mat:getField('baseColorBaseTex', 0) end
+      local path = it.path
+      if path and mat:getField('baseColorBaseTex', 0) ~= path then
+        mat:setField('baseColorBaseTex', 0, path)
+        S.layerIndex[it.layer] = it.index
+        S.stats.layers = S.stats.layers + 1
+        last = it
+      end
+      S.layerColour[it.layer] = it.colour
+    end
+  end
+  if last and tb and tb.updateMaterial then
+    pcall(function() tb:updateMaterial(last.index, last.layer) end)
+  end
+end
+
+-- the work of a palette, a little a frame: the layers' files one a frame, the layers in one call,
+-- then the materials by BUDGET_MS a frame
+M.BUDGET_MS = 1.5
+local function stepWork()
+  local todo = S.todo
+  if not todo then return false end
+  local t0 = os.clock()
+  local phase
+  if todo.layers and todo.w <= #todo.layers then
+    phase = 'write'
+    writeOne(todo.layers[todo.w])
+    todo.w = todo.w + 1
+  elseif todo.layers then
+    phase = 'swap'
+    swapLayers(todo.layers)
+    todo.layers = nil
+  else
+    phase = 'materials'
+    local list, g = todo.materials, todo.gains
+    while todo.k <= #list do
+      if applyOne(list[todo.k], g) then S.stats.materials = S.stats.materials + 1 end
+      todo.k = todo.k + 1
+      if (os.clock() - t0) * 1000 >= M.BUDGET_MS then break end
+    end
+    if todo.k > #list then S.todo = nil end
+  end
+  local ms = (os.clock() - t0) * 1000
+  local st = S.stats
+  st.ms = st.ms + ms
+  st.worstMs = max(st.worstMs, ms)
+  st.worst = st.worst or {}
+  st.worst[phase] = max(st.worst[phase] or 0, ms)
+  return S.todo ~= nil
+end
+
+-- Put a palette in force: the layers next frame (those that moved), the materials over the frames
+-- after it. layerNames: the block's layer names in order (turf.lua M.LAYERS through M.layerName).
+-- A layer is always the library's colour times the gain, the base palette's too: the library's
+-- colours are the land's (palette.py reads turf_art.LAND), and a planet built before they
+-- changed shows the new ones all the same.
+function M.apply(pal, label, layerNames)
+  S.current, S.label = pal, label
+  S.gains = gains(pal)
+  local colours = M.layerColours(S.gains)
+  local layers = {}
+  for k, name in ipairs(layerNames or {}) do
+    local c, was = colours[name], S.layerColour[name]
+    if c and (not was or max(abs(c[1] - was[1]), abs(c[2] - was[2]), abs(c[3] - was[3])) >= M.LAYER_CHANGE) then
+      layers[#layers + 1] = {layer = name, index = k - 1, colour = c}
+    end
+  end
+  S.todo = {layers = #layers > 0 and layers or nil, w = 1, materials = candidates(nil), k = 1, gains = S.gains}
+  S.stats.applied = S.stats.applied + 1
+  S.stats.label = label
+end
+
+-- Every frame from world.lua: the clock, the car's point in the landing's frame and the block's
+-- layer names. A look every EVERY s, through M.where(x, y) -> lon, lat, climate (world.lua sets
+-- it; nil: not known); a palette that differs by CHANGE or more is moved toward by DRIFT at a
+-- look, so a border of climates is a slow turn of colour, not a jump.
+M.DRIFT = 10
+function M.step(now, x, y, layerNames)
+  if S.todo then return stepWork() end
+  if not M.where or (S.at and now - S.at < M.EVERY) then return false end
+  S.at = now
+  local lon, lat, place = M.where(x, y)
+  if not (lon and lat) then return false end
+  local target, label = M.at(lon, lat, place)
+  if not target then return false end
+  if S.current and M.distance(target, S.current) < M.CHANGE then return false end
+  M.apply(M.toward(S.current, target, S.current and M.DRIFT or 255), label, layerNames)
+  return true
+end
+
+-- A new landing: the palette is chosen again at once (no drift), the materials found anew.
+function M.reset()
+  S.current, S.label, S.at, S.todo, S.list, S.scanAt = nil, nil, nil, nil, nil, nil
+  S.layerColour = {}
+  keyCache = {}
+end
+
+-- Materials made after the palette (a region's far map, the grass's tinted copies): the gains in
+-- force. world.lua calls this every few seconds; a scan of names and a look at each, nothing set
+-- where nothing is new.
+function M.refresh(now)
+  if not S.gains or S.todo then return 0 end
+  local n = 0
+  for _, name in ipairs(candidates(now)) do
+    if applyOne(name, S.gains) then n = n + 1 end
+  end
+  S.stats.materials = S.stats.materials + n
+  return n
+end
+
+-- Everything as the planet has it, at once: the materials' own factors, the layers' own maps (the
+-- developer's loop before a swap; the palette switched off).
+function M.restore()
+  for name, orig in pairs(S.orig) do
+    local m = scenetree.findObject(name)
+    if m and S.set[name] and M.same(m:getField('baseColorFactor', 0), S.set[name]) then
+      m:setField('baseColorFactor', 0, orig)
+      pcall(function() m:flush() end)
+      pcall(function() m:reload() end)
+    end
+  end
+  local tb = scenetree.findObject(M.BLOCK or 'e2rTurf')
+  local last
+  for layer, path in pairs(S.layerOrig) do
+    local mat = scenetree.findObject(layer)
+    if mat and mat:getField('baseColorBaseTex', 0) ~= path then
+      mat:setField('baseColorBaseTex', 0, path)
+      if S.layerIndex[layer] then last = layer end
+    end
+  end
+  if last and tb and tb.updateMaterial then pcall(function() tb:updateMaterial(S.layerIndex[last], last) end) end
+  S.orig, S.set, S.layerOrig, S.layerIndex = {}, {}, {}, {}
+  M.reset()
+end
+
+return M

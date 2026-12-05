@@ -186,7 +186,8 @@ class TurfSetTests(unittest.TestCase):
     def test_every_set_grows_every_layer_at_speed(self):
         # (nothing grows on the bare layers: the bare ground and the two rock slopes)
         layers = set(self.turf.LAYERS.values()) - set(self.turf.BARE.keys())
-        self.assertEqual(len(list(self.turf.SETS.keys())), 10)
+        # (ten climates' sets and the American dry steppe's, basin: 5.12)
+        self.assertEqual(len(list(self.turf.SETS.keys())), 11)
         for name, defs in self.turf.SETS.items():
             rows = list(defs.values())
             self.assertEqual({d.layer for d in rows if not d.still}, layers, name)

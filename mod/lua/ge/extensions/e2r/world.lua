@@ -68,6 +68,7 @@ M.breakaway = require('ge/extensions/e2r/breakaway')   -- the shapes of what bre
 M.driven = require('ge/extensions/e2r/driven')   -- the roads the player has driven (driven.lua)
 M.winguard = require('ge/extensions/e2r/winguard')   -- widget windows stay on the game screen (winguard.lua)
 M.waterfx = require('ge/extensions/e2r/waterfx')     -- the water's look by the weather (waterfx.lua)
+M.palette = require('ge/extensions/e2r/palette')     -- the land's colours by place (palette.lua)
 M.far = NATIVE and require('ge/extensions/e2r/far') or nil   -- the land to the horizon (far.lua)
 -- The tile workers (workers.lua): near tiles are built in the Lua VMs of bodiless vehicles, off
 -- this thread, and come back as compiled shapes (Knowledge/docs/FAST_TILES.md). M.poolSize: how
@@ -473,6 +474,8 @@ local function land(why)
   if M.navigator then M.navigator.clear() end   -- the old route is in the old region's frame
   if M.compass and M.compass.clear then M.compass.clear() end
   if M.signals then M.signals.clear() end
+  -- a new place takes its own colours at once, not by drifting from the last one's (palette.lua)
+  if M.palette and M.palette.reset then M.palette.reset() end
   S.location = nil
   S.landSeq = request({type = 'land', lat = S.marker.lat, lon = S.marker.lon})
   S.landAt = S.now
@@ -2024,6 +2027,34 @@ function LIMIT.turfPlace(p)
   if ok then
     T.setPlace(T.setOf(place))
     result.turfSet = T.placeSet or 'temperate'
+  end
+end
+
+-- The land's colours by the place under the car (palette.lua): a look every few seconds, its work
+-- a little a frame; the materials made since (a region's far map, the grass's copies) every 5 s.
+function LIMIT.palettePlace(p)
+  local P = M.palette
+  if not (P and NATIVE and native.lonlatAt and p) or M.paletteOff then return end
+  if not P.where then
+    P.where = function(x, y)
+      local ok, lon, lat = pcall(native.lonlatAt, x, y)
+      if not ok or not lon then return nil end
+      local okPlace, place = pcall(native.placeAt, x, y)
+      return lon, lat, okPlace and place or nil
+    end
+  end
+  local T = detail.turf
+  if not S.paletteNames and T and T.LAYERS and T.layerName then
+    S.paletteNames = {}
+    for k, name in ipairs(T.LAYERS) do S.paletteNames[k] = T.layerName(name) end
+    P.BLOCK = T.NAME
+  end
+  local label = P.S.label
+  P.step(S.now, p.x, p.y, S.paletteNames)
+  if P.S.label ~= label then result.palette = P.S.label end
+  if not P.S.todo and S.now - (S.paletteRefreshAt or 0) >= 5 then
+    S.paletteRefreshAt = S.now
+    P.refresh(S.now)
   end
 end
 
@@ -7884,6 +7915,9 @@ function M.onClientEndMission()
   -- the real-colour sheets' materials went with the level (s2.lua), and the grass's block (turf.lua)
   pcall(function() require('ge/extensions/e2r/s2').reset() end)
   if detail.turf then detail.turf.reset() end
+  -- the land's colours are chosen again at the next landing (its materials are new ones)
+  if M.palette and M.palette.reset then M.palette.reset() end
+  S.paletteNames = nil
   LIMIT.lodRestore()
   if NATIVE then native.refresh() end
   if S.ocean then pcall(function() S.ocean:delete() end); S.ocean = nil end
@@ -9104,6 +9138,7 @@ function M.tick(dt)
       -- the engine's grass follows the car on its hidden block (turf.lua), in the plants of the
       -- climate the car is in
       LIMIT.turfPlace(p)
+      LIMIT.palettePlace(p)
       if S.state == 'driving' then LIMIT.lodStep(vel and vel:length() or 0) end
       -- (the landing: the block gathers and patches with a larger budget, turf.lua M.LANDING)
       if detail.turf then detail.turf.landing = S.state ~= 'driving' end

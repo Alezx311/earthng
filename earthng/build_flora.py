@@ -38,6 +38,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 import flora_cook  # noqa: E402
 import flora_mesh  # noqa: E402
+import flora_tint  # noqa: E402
 import folimesh  # noqa: E402
 
 DATA = ROOT / 'data' / 'flora'
@@ -117,9 +118,11 @@ def blocks(manifest):
     return out
 
 
-def pack_zip(pack, out):
+def pack_zip(pack, out, changed=None):
     """The pack folder as a mod ZIP: art/ at its root. A texture goes in as its DDS alone where
-    it has one (the game reads `name.color.dds` for a material's `name.color.png`)."""
+    it has one (the game reads `name.color.dds` for a material's `name.color.png`). changed:
+    {path in the pack: bytes} that go in instead of the folder's file (flora_tint.plan)."""
+    changed = changed or {}
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_suffix('.zip.tmp')
@@ -131,10 +134,10 @@ def pack_zip(pack, out):
             stored = src.suffix.lower() in ('.png', '.jpg')
             # one date for every file, as in the game's own archives: a shape newer than its
             # compiled copy or its imposter is cooked again
-            entry = zipfile.ZipInfo(src.relative_to(pack).as_posix(), date_time=STAMP)
+            rel = src.relative_to(pack).as_posix()
+            entry = zipfile.ZipInfo(rel, date_time=STAMP)
             entry.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
-            with src.open('rb') as data:
-                z.writestr(entry, data.read())
+            z.writestr(entry, changed[rel] if rel in changed else src.read_bytes())
     temporary.replace(out)
     return out
 
@@ -146,7 +149,15 @@ def main():
     parser.add_argument('--reserve', type=int, default=0, help='downloads to leave on the balance')
     parser.add_argument('--no-hero', action='store_true', help="leave every model's level 0 out (a lighter pack)")
     parser.add_argument('--out', type=Path, default=ROOT / 'out' / 'flora' / ZIP)
+    parser.add_argument('--zip-only', action='store_true', help='zip the pack folder as it is built (no conversion)')
+    parser.add_argument('--no-tint', action='store_true', help="the atlases' own leaf colours (flora_tint.py)")
     a = parser.parse_args()
+    if a.zip_only:
+        pack = DATA / a.region
+        changed = {} if a.no_tint else flora_tint.plan(pack)
+        print(f'tint: {len(changed)} files')
+        print(pack_zip(pack, a.out, changed))
+        return
     if a.fetch:
         try:
             folimesh.fetch(folimesh.Client(), a.region, a.fetch, a.reserve)
@@ -158,7 +169,9 @@ def main():
     listing = a.out.with_name('blocks.json')
     a.out.parent.mkdir(parents=True, exist_ok=True)
     listing.write_text(json.dumps(blocks(manifest), indent=1, ensure_ascii=False), encoding='utf8')
-    print(pack_zip(pack, a.out))
+    changed = {} if a.no_tint else flora_tint.plan(pack)
+    print(f'tint: {len(changed)} files')
+    print(pack_zip(pack, a.out, changed))
     print(listing)
 
 

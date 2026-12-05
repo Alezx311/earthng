@@ -333,6 +333,24 @@ M.SETS = {
     D('nettles', 'Nettles_01', FO, .2, STILL), D('italyFloor', 'weed_04', FO, .5, STILL), D('forest', 'Weed2', FO, .3, STILL),
     D('hirochi', 'small_grass_close', PI, .3, S('small_grass_pine')),
   },
+  -- The American dry steppe (the Great Basin, the Colorado Plateau, the high plains): sagebrush
+  -- and dry bunches over bare ground, no flowers in drifts (Reno's hills stood with the
+  -- steppe's red poppies, 5.12); green only where it is watered.
+  basin = {
+    D('hirochi', 'small_grass_close', G, 1.2), D('italy', 'small_grass_dry_close', G, 3),
+    D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
+    D('hirochi', 'long_grass_distant', LU, 1.3, LONG('long_grass_distant_lush')),
+    D('wcusa', 'grass_dry_1', DR, .7), D('utah', 'Dry_grass_clump', DR, .3), D('utah', 'grey_bush', DR, .3),
+    D('valley', 'dirt_bush_dry', DR, .4),
+    CROP,
+    D('floor', 'Forest_weed', FO, .6), D('italyFloor', 'shrub_grass_02', FO, .8),
+    D('wcusa', 'forest_grass', PI, 6), D('utah', 'Weed', PI, .08, N('Weed_pine')),
+    D('italy2', 'medium_grass_dry_close', G, .8, STILL),
+    D('hirochi', 'medium_grass_close', LU, 1, S('medium_grass_lush')), D('wet', 'wet_weed_01', LU, .1, STILL),
+    D('italy4', 'long_dry_grass', DR, .8, STILL), D('valley', 'dirt_plant_dry', DR, .3, STILL),
+    D('utah', 'plants', DR, .2, STILL), D('utah', 'pebbles', DR, .15, STILL),
+    D('italyFloor', 'weed_04', FO, .5, STILL),
+  },
   -- The Mediterranean: dry and green grass together, flowers in drifts, low shrubs on the slopes.
   mediterranean = {
     D('italy', 'small_grass_green_close', G, 1.2), D('italy', 'small_grass_dry_close', G, 3),
@@ -430,7 +448,7 @@ M.VERGE = {
     D('italy2', 'medium_grass_dry_close', 'e2rTurfVerge', .8, N('medium_dry_verge')),
     D('hirochi', 'small_grass_close', 'e2rTurfVerge', .8, N('small_grass_verge')),
     D('italy3', 'weed_03', 'e2rTurfVerge', 1, S('weed_verge')), D('italy2', 'flowers_03', 'e2rTurfVerge', 1.2, S('flowers_verge'))},
-  drySets = {steppe = true, mediterranean = true, pacific = true, desert = true, savanna = true},
+  drySets = {steppe = true, basin = true, mediterranean = true, pacific = true, desert = true, savanna = true},
 }
 for name, defs in pairs(M.SETS) do
   for _, d in ipairs(M.VERGE.drySets[name] and M.VERGE.dry or M.VERGE.green) do defs[#defs + 1] = d end
@@ -445,6 +463,7 @@ function M.setOf(place)
   if type(place) ~= 'table' then return 'temperate' end
   local g = place.group
   if g == 'mediterranean' then return place.west and 'pacific' or 'mediterranean' end
+  if g == 'steppe' and place.west then return 'basin' end
   if g == 'temperate' or g == nil then
     if place.class == 14 then return 'subtropic' end
     if place.class == 15 or place.class == 16 then return 'atlantic' end
@@ -1036,10 +1055,19 @@ local SKIP = {name = true, class = true, persistentId = true, __parent = true, p
   internalName = true, canSave = true}
 local RADIUS = {radius = true, dissolveRadius = true, shapeCullRadius = true}
 
+-- A stock definition's billboards drawn smaller (by its name): the screen-space ambient
+-- occlusion darkens the ground under a billboard's whole square, not only under its leaves, and
+-- Hirochi's Forest_weed, whose herbs fill a seventh of their square at 0.3-0.5 m, stood every
+-- herb of a wood on a dark square (Holosiiv, 5.12; on Hirochi's dark floor it hardly shows).
+-- At Weed2's size (0.15-0.3) it is the shade at a herb's foot. Shadows are not it: it stays
+-- with them off and goes with the SSAO.
+M.SIZE = {Forest_weed = .55}
+
 -- Pure: the setField calls {field, index, value} that make a stock definition on `layer`, its
 -- element count times `share`, its radii times `dist`.
 function M.fieldsFor(def, layer, share, dist, null)
   local calls = {}
+  local size = M.SIZE[def.name]
   for k, v in pairs(def) do
     if not SKIP[k] and v ~= null then
       if k == 'maxElements' then v = max(1, floor((tonumber(v) or 0) * share + .5)) end
@@ -1052,6 +1080,7 @@ function M.fieldsFor(def, layer, share, dist, null)
       if v ~= nil and v ~= null then
         -- every type the stock definition grows somewhere grows on our layer
         if k == 'layer' then v = (v ~= '' and layer or '') end
+        if size and (k == 'sizeMin' or k == 'sizeMax') and tonumber(v) then v = tonumber(v) * size end
         calls[#calls + 1] = {k, i - 1, fieldValue(v)}
       end
     end

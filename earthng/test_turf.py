@@ -258,6 +258,34 @@ class TurfTests(unittest.TestCase):
         self.assertNotIn(('name', 0), got)
         self.assertNotIn(('position', 0), got)
 
+    def test_a_sparse_herbs_billboards_are_drawn_smaller(self):
+        null = object()
+        types = [self.lua.table_from({'layer': 'forest_floor', 'sizeMin': .3, 'sizeMax': .5}) for _ in range(2)]
+        stock = self.lua.table_from({'name': 'Forest_weed', 'class': 'GroundCover', 'maxElements': 1000,
+                                     'Types': self.lua.table_from(types)})
+        got = {(c[1], c[2]): c[3] for c in self.turf.fieldsFor(stock, 'e2rTurfPine', 1, 1, null).values()}
+        # the SSAO's square under each herb: Weed2's size, not 0.3-0.5 m
+        self.assertAlmostEqual(float(got[('sizeMin', 1)]), .165)
+        self.assertAlmostEqual(float(got[('sizeMax', 0)]), .275)
+        self.assertEqual(got[('layer', 1)], 'e2rTurfPine')
+        other = self.lua.table_from({'name': 'Weed2', 'class': 'GroundCover', 'Types': self.lua.table_from(
+            [self.lua.table_from({'layer': 'Forest', 'sizeMax': .3})])})
+        got = {(c[1], c[2]): c[3] for c in self.turf.fieldsFor(other, 'e2rTurfPine', 1, 1, null).values()}
+        self.assertAlmostEqual(float(got[('sizeMax', 0)]), .3)
+
+    def test_the_american_dry_steppe_has_its_own_set(self):
+        place = self.lua.eval('function(group, west) return {group = group, west = west} end')
+        self.assertEqual(self.turf.setOf(place('steppe', True)), 'basin')
+        self.assertEqual(self.turf.setOf(place('steppe', False)), 'steppe')
+        # every set's definitions come from a known level, and the basin has no flowers in drifts
+        for name, defs in self.turf.SETS.items():
+            for d in defs.values():
+                self.assertIsNotNone(self.turf.SOURCES[d.source], (name, d.source))
+        srcs = {d.src for d in self.turf.SETS.basin.values() if d.layer != 'e2rTurfVerge'}
+        self.assertFalse({s for s in srcs if 'flower' in s.lower()})
+        # its roadside is the dry lands'
+        self.assertIn('small_dry_verge', {d.name for d in self.turf.SETS.basin.values()})
+
     def test_off_or_without_the_levels_layers_the_lawn_keeps_its_tufts(self):
         tile = self.lua.table()
         self.turf.readyState = False

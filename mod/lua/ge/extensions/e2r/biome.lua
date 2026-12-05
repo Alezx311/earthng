@@ -158,7 +158,7 @@ local function placeOf(class, raw, lon, lat)
   local palms = group == 'rainforest' or group == 'savanna'
     or ((class == 4 or class == 6) and alat < 38) or (class == 8 and alat < 44) or (class == 9 and alat < 40)
     or ((class == 11 or class == 14) and alat < 32)
-  p = {class = class, group = group, raw = raw, west = west, south = lat < 0,
+  p = {class = class, group = group, raw = raw, west = west, south = lat < 0, lat = floor((lat + 90) * 10) / 10 - 90,
     hot = class == 4 or class == 6 or class <= 3,
     australia = lon > 112 and lon < 155 and lat < -10 and lat > -45,
     treeline = treeline, snowline = max(treeline + 300, snowline), palms = palms,
