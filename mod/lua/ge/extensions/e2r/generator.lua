@@ -602,6 +602,14 @@ end
 -- floor: the parks that read as woods. `share`: the part of the wood's own outline that must
 -- lie in a park.
 VEG.parkWood = {chance = 2, share = .6, samples = 24}
+-- The inside of a wood (5.12, the user: denser deep in): a forest lattice point more than `road`
+-- m from a road's edge, outside a village and a park and in a wet enough climate, keeps `thin`
+-- of the lattice instead of VEG.thin (the points VEG.thin keeps among them), and the ones VEG.thin
+-- left out are planted on their own cap, `share` of the tile's, after the tile's trees: the cap
+-- spread a wood's crowns over its edges and its depth alike, about 24 a hectare at Balanced, and
+-- the depth read as a park. From the road a wood stays its first `road` m as it was (the trunks
+-- the 23.11 third took out). Near tiles only: a far tile stays a prefix of the near one.
+VEG.deep = {thin = 2 / 3, road = 20, share = 1}
 -- Open land (ground without a mapped cover, and meadows) is not one sheet of grass: it dries on
 -- slopes and ridges, the more the more a slope faces the sun, grows lush in hollows, and is bare
 -- loam where it is steep (build(): bio.landAt). The relief reads by it. A ProceduralMesh has no
@@ -24597,6 +24605,26 @@ local function build(cells, i, j, options)
     -- again, and residential land plants only inside groves (VEG.grove below).
     local spacingOf = {forest = forestSpacing, park = 14, residential = 16, orchard = 13, scrub = 12, heath = 16}
     local townChance = {park = .5, orchard = .45}
+    -- the inside of a wood (VEG.deep): its lattice points past VEG.thin, planted on their own cap
+    -- (on bio: this function is at Lua's 200 locals)
+    bio.deeper, bio.deepShare = {}, distant and 0 or optNum('deepTrees', VEG.deep.share, 0, 4)
+    -- whether a road's edge lies within r m of x, y (r up to the 50 m of segmentBins: a segment
+    -- that near has its nearest point in this bin or the next, and is binned there)
+    function bio.roadWithin(x, y, r)
+      local bx, by = floor(x / 50), floor(y / 50)
+      for ix = bx - 1, bx + 1 do
+        for iy = by - 1, by + 1 do
+          for _, segment in ipairs(segmentBins[(ix + 32768) * 65536 + iy + 32768] or NONE) do
+            local a = segment.a
+            local t = math.max(0, math.min(1, ((x - a[1]) * segment.dx + (y - a[2]) * segment.dy) / segment.len2))
+            if (x - a[1] - t * segment.dx) ^ 2 + (y - a[2] - t * segment.dy) ^ 2 < (segment.width / 2 + r) ^ 2 then
+              return true
+            end
+          end
+        end
+      end
+      return false
+    end
     -- Open woodland of dry mountains (pinyon and juniper on Nevada's ranges): from 1500 m under
     -- the tree line, fully 900 m under it, thinning out to the line.
     function bio.woodland(p, e)
@@ -25005,24 +25033,31 @@ local function build(cells, i, j, options)
                 end
                 -- A wood drawn over a village (Hatne's houses stand in an 11 ha forest polygon)
                 -- thins round the houses to a sixth, its crowns kept off them like yard trees.
-                local wooded = false
+                local wooded, deep = false, kind == 'forest' and not owner.parkWood
                 if kind == 'forest' then
                   local built = builtAt(x, y, true)   -- houses only: a park wood among blocks stays a wood
                   if built > VEG.gardenFrom then
-                    wooded = true
+                    wooded, deep = true, false
                     chance = chance * (1 - .85 * math.min(1, (built - VEG.gardenFrom) / .02))
                   end
                   -- a forest polygon of a dry climate is open woodland (a National Forest over
                   -- Nevada's sagebrush), a riverside grove keeps a quarter
                   local p = bio.on and bio.at(x, y)
-                  if p and p.arid then chance = chance * math.max(.25, bio.woodland(p, rawHeight(x, y) - bio.sea)) end
+                  if p and p.arid then
+                    deep = false
+                    chance = chance * math.max(.25, bio.woodland(p, rawHeight(x, y) - bio.sea))
+                  end
                 end
                 -- a park's own wood (VEG.parkWoods): more of the park's trees than its lawns have
                 if owner.parkWood then chance = VEG.parkWood.chance end
                 -- (scrub and heath are bushes: the thinning is the trees')
-                if VEG.kept(keyHash(4, position), chance, (kind == 'scrub' or kind == 'heath') and 1 or nil) then
+                local hash4 = keyHash(4, position)
+                if VEG.kept(hash4, chance, (kind == 'scrub' or kind == 'heath') and 1 or nil) then
                   candidates[#candidates + 1] = {x=x, y=y, hash=h, key=position, kind=kind, tags=owner.tags or NONE,
                     wooded=wooded}
+                elseif deep and bio.deepShare > 0 and VEG.kept(hash4, chance, VEG.deep.thin)
+                    and not bio.roadWithin(x, y, VEG.deep.road) then
+                  bio.deeper[#bio.deeper + 1] = {x=x, y=y, hash=h, key=position, kind=kind, tags=owner.tags or NONE}
                 end
               end
             end
@@ -25337,6 +25372,9 @@ local function build(cells, i, j, options)
         for material in pairs(bio.cards.used) do scene.used[material] = true end
       end
     end
+    -- the inside of a wood (VEG.deep): after the tile's trees, a far tile stays their prefix; even
+    -- turns, so the inside's border 20 m from a road is not a wall of crowns
+    if #bio.deeper > 0 and maxTrees > 0 then spread(bio.deeper, floor(maxTrees * bio.deepShare), 25, bio.accept, false) end
     -- the rest of a wood's lattice, for a car that stands in it (VEG.layers.fill)
     if bio.flora and not distant and options.fill ~= false and maxTrees > 0 then
       local rest = {}
@@ -25344,6 +25382,9 @@ local function build(cells, i, j, options)
         local c = candidates[index]
         if not c.seen and c.kind == 'forest' and not c.wooded then rest[#rest + 1] = c end
         if index % 256 == 0 then pause() end
+      end
+      for index = 1, #bio.deeper do
+        if not bio.deeper[index].seen then rest[#rest + 1] = bio.deeper[index] end
       end
       bio.fill = true
       spread(rest, floor(maxTrees * VEG.layers.fill.share), 25, bio.accept, true)

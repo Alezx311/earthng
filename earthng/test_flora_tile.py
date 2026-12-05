@@ -95,11 +95,40 @@ class FloraTileTest(unittest.TestCase):
         items = self.trees(self.statics(cell, maxTrees=600))
         base = [i for i in items if not i.fill]
         fill = [i for i in items if i.fill]
-        self.assertEqual(len(base), 600)
+        # the tile's 600 and, no road near, as many inside the wood (VEG.deep)
+        self.assertEqual(len(base), 1200)
         self.assertEqual(len(fill), 1200)
         self.assertEqual(len({(i.pos[1], i.pos[2]) for i in items}), len(items), 'no point is planted twice')
         self.assertFalse(any(i.fill for i in self.statics(cell, layer=2, far=True, maxTrees=600)))
         self.assertFalse(any(i.fill for i in self.statics(cell, maxTrees=600, fill=False)))
+
+    def test_a_wood_is_denser_inside_than_along_its_road(self):
+        road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'tertiary'},
+                'points': [[250, -50, 120], [250, 550, 120]]}
+        cell = {'terrain': terrain(), 'areas': [patch('forest')], 'roads': [road]}
+        key = lambda i: (i.shape, round(i.pos[1], 3), round(i.pos[2], 3), round(i.scale, 4))
+
+        def planted(**options):
+            return [i for i in self.trees(self.statics(cell, maxTrees=600, fill=False, **options))]
+        dense, before = planted(), planted(deepTrees=0)
+        self.assertEqual(len(before), 600)
+        self.assertEqual(len(dense), 1200)
+        self.assertEqual(len({(i.pos[1], i.pos[2]) for i in dense}), len(dense), 'no point is planted twice')
+        # within VEG.deep.road (20 m) of the road's edge the wood is the tile's trees as they were
+        edge = lambda items: {key(i) for i in items if abs(i.pos[1] - 250) < 4 + 20}
+        self.assertEqual(edge(dense), edge(before))
+        # past it about twice as many
+        inside = lambda items: sum(1 for i in items if abs(i.pos[1] - 250) > 4 + 20)
+        self.assertGreater(inside(dense), 1.8 * inside(before))
+        # a far tile is what it was, and a prefix of the near one
+        far = [key(i) for i in self.statics(cell, layer=2, far=True, maxTrees=600)]
+        self.assertEqual(far, [key(i) for i in self.statics(cell, layer=2, far=True, maxTrees=600, deepTrees=0)])
+        self.assertTrue(set(far) <= {key(i) for i in dense})
+
+    def test_a_park_wood_gets_no_denser_inside(self):
+        park = {'terrain': terrain(), 'areas': [patch('park'), patch('forest', (100, 100, 400, 400))]}
+        trees = lambda cell, **o: len(self.trees(self.statics(cell, maxTrees=600, fill=False, **o)))
+        self.assertEqual(trees(park), trees(park, deepTrees=0))
 
     def test_under_the_canopy_stand_shrubs_young_trees_and_deadwood(self):
         cell = {'terrain': terrain(), 'areas': [patch('forest', tags={'leaf_type': 'needleleaved'})]}

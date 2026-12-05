@@ -222,15 +222,24 @@ class TreeTests(unittest.TestCase):
 
     def test_a_wood_keeps_a_third_of_its_lattice(self):
         # 9 ha at the default 5 m step: 3600 lattice points, .8 to 1 of them a tree before
-        trees = self.trees(self.scene([area('forest', (100, 100, 400, 400))]), 'forest')
+        trees = self.trees(self.scene([area('forest', (100, 100, 400, 400))], deepTrees=0), 'forest')
         self.assertLess(len(trees), 2400)                           # the cap of this test is not reached
         self.assertAlmostEqual(len(trees) / 3240, 1 / 3, delta=.04)
 
+    def test_inside_far_from_roads_a_wood_keeps_two_thirds(self):
+        # (5.12, the user: denser deep in; VEG.deep) no road in the tile: the whole wood is inside
+        trees = self.trees(self.scene([area('forest', (100, 100, 400, 400))]), 'forest')
+        self.assertAlmostEqual(len(trees) / 3240, 2 / 3, delta=.05)
+
     def test_the_default_cap_is_the_top_presets(self):
-        scene = self.generator.build(self.table([{'areas': [area('forest', (0, 0, 500, 500))],
-                                                  'terrain': {'rect': [-500, -500, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [120] * 4}}]),
-                                     0, 0, self.table({'relief': False, 'land': False}))[1]
-        self.assertEqual(len(self.trees(scene)), 800)
+        def planted(**options):
+            scene = self.generator.build(self.table([{'areas': [area('forest', (0, 0, 500, 500))],
+                                                      'terrain': {'rect': [-500, -500, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [120] * 4}}]),
+                                         0, 0, self.table({'relief': False, 'land': False, **options}))[1]
+            return len(self.trees(scene))
+        self.assertEqual(planted(deepTrees=0), 800)
+        # and as many again inside the wood, on their own cap (VEG.deep.share)
+        self.assertEqual(planted(), 1600)
 
     def test_the_far_tile_plants_a_prefix_of_the_thinned_wood(self):
         near = {(round(i.pos[1], 2), round(i.pos[2], 2)) for i in self.trees(self.scene([area('forest', (0, 0, 500, 500))]))}
