@@ -4,6 +4,52 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.1.9 updated (2026-12-06): planet 1.1.9.1 and the world tour's proving ground in v1.1.9
+
+The same release, `v1.1.9`, with EarthNG.exe, `EarthNG.json` and the Linux package rebuilt and
+`earthng_polygon.zip` added. What changed is the world tour on the proving ground
+(97d4746: 200 cities, a new one every 100 m, town signs in the local language) and the palette
+stutter fix (7b56ae0: the ground's layers change only while the car is calm, materials two a
+frame). The app keeps version 1.1.9, and the planet is 1.1.9.1 (264f908). An exe of 1.1.9 sees
+another sha256 in `EarthNG.json` and answers `rebuilt`. After that update, the service finds an
+installed 1.1.9 planet different from 1.1.9.1 and replaces it. `addons.json` points the polygon
+row at this release, and its size differs from the v1.1.0 pack, so an installed one is replaced.
+Both decisions were checked with `app_service` (`app_update_decision`: `rebuilt` for the 5.12
+exe, `current` for this one, `newer` for 1.1.8).
+
+- Planet 1.1.9.1 built with `build_mod.build(…, 'en')` from a clean `git archive 264f908 mod`:
+  505 135 184 bytes, sha256 1074cda5…, CRC check clean. Against the 1.1.9 planet it adds only
+  `tour.lua`, `tour_names_lib.lua` and the two `tour_names` DDS files. It equals the test planet
+  of the tour runs (`out/polygon/planet-names`, the run-e build) except for line ends and the
+  manifest's version. The same file is installed in the owner's game (backups in
+  `out/polygon/live-backup-1206`).
+- `earthng_polygon.zip`: `proving_ground.py` at 97d4746, 1 022 271 bytes, sha256 232e6409…, 43
+  members. It equals the pack of the tour runs except for the index's source stamp.
+- EarthNG.exe 1.1.9 (`prepare_app.py --planet …`, from 264f908): 649 452 906 bytes, sha256
+  665b8ed0…; BUILD_INFO 1.1.9 / planet 1.1.9.1. The runtime was unpacked from the trailer into a
+  scratch folder with spaces: payload digest OK, bundled planet byte-equal, `addons.json` names
+  the v1.1.9 polygon. The service answered `status`, `set_game_folder`, `ready_packs` and
+  `projects`.
+- `EarthNG-linux-x86_64.tar.gz`: built by the `Linux package` workflow at d4c4c06 (the runtime
+  of 264f908; only a test differs). On Linux, Python discover gave 1922 OK (6 skipped), `cargo test`
+  37 OK, and the smoke job on a bare Ubuntu 20.04 passed. `Tests` (Windows) passed too. Repacked
+  locally with the planet above (byte-equal): 713 716 121 bytes, sha256 943e3c0b…, BUILD_INFO
+  1.1.9 / planet 1.1.9.1 / source d4c4c06, Python 3.13.18, `addons.json` with the v1.1.9 polygon.
+- Python discover locally: 1922 tests at 264f908, two failures. `test_knock` step time
+  (1.3 ms against 0.5) failed while the planet and the pack were being built beside it, and
+  passes alone. `test_prepare_app` asked for a three-number planet version; d4c4c06 allows a
+  fourth number. Both pass now. Tests that only check the tour: `test_proving_tour` (17),
+  `test_road_signs`, `test_palette`.
+- Swapped with `out/release-1.1.9-update/publish_update.py`. Each asset was uploaded as
+  `new-<name>`, its digest compared, then the old one deleted and the new one renamed.
+  `EarthNG.json` went right after the exe, and the Linux package last. The release JSON from before
+  is in `backup/release-before.json`. The public links answer with the new sizes, and
+  `releases/latest/download/EarthNG.json` serves the new manifest. The notes have an
+  "Updated 6 December" section, the polygon download and the new SHA-256 lines.
+- Not run: the window's swap of the exe, an install of the planet by the exe from the release, a
+  clean Windows profile and BeamNG 0.39. The owner has not driven 1.1.9.1 itself: it equals the
+  run-e build, which was driven in the test profile.
+
 ## 1.1.9, release v1.1.9 (2026-12-05): EarthNG.exe, the Linux package and the flora pack from 88094ae
 
 A release of its own, `v1.1.9` (latest, tag on 88094ae): `EarthNG.exe`, `EarthNG.json`,
