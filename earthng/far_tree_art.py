@@ -6,8 +6,9 @@ crown on a bare trunk), a spruce. A tree stands in the middle of its cell, its f
 cell's bottom edge, and fills the cell's height; the card is as wide as it is tall.
 
 Drawn, not photographed: the planet ships no model of the game's or of the flora pack. The
-colours are those of the near trees' crowns in the sun (the flora pack's, measured off a frame), so the far
-wood and the near one are one colour where they meet.
+colours are albedo with the crown's own shade in it: the game lights a card whole, its normal up,
+so the far wood comes out as dark as the near one where they meet (in the sun's colours of v2 the
+cards stood out light lime against the woods, far-look-2).
 
     .venv/Scripts/python.exe earthng/far_tree_art.py out/far-trees      # the two PNGs, to look at
 """
@@ -18,12 +19,14 @@ import sys
 import numpy as np
 from PIL import Image
 
-VERSION = '2'      # 2: the crowns as light as the near trees' in the sun (look-wood: the cards read a darker wood)
+VERSION = '3'      # 3: the leaves' albedo, not a crown in the sun: the game lights the card itself, its normal up
+                   # (far-look-2, 5.12: from 150 m the cards read (160, 195, 128) by woods of (65, 75, 60))
 CELL = 256            # px a cell; the sheet is 4 cells wide
 CELLS = ('broad', 'tall', 'pine', 'spruce')
-# crown colours (sRGB): dark, mid, lit; the trunk
-LEAF = ((54, 78, 34), (96, 134, 58), (146, 182, 88))
-NEEDLE = ((42, 66, 36), (74, 110, 54), (114, 152, 80))
+# crown colours (sRGB): dark, mid, lit; the trunk. A crown's own shade is in them: a card is lit as
+# the ground is, whole, where a model's leaves face every way and shade one another
+LEAF = ((30, 44, 20), (52, 74, 32), (80, 104, 48))
+NEEDLE = ((24, 38, 22), (40, 60, 30), (62, 86, 44))
 BARK = {'broad': (62, 54, 44), 'tall': (150, 148, 140), 'pine': (112, 82, 62), 'spruce': (58, 46, 38)}
 
 
