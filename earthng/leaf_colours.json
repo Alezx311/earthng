@@ -1,5 +1,5 @@
 {
- "note": "The crown colour of each species of the flora pack in summer daylight, sRGB 0-255 (earthng/flora_tint.py). FoliMesh's leaf atlases are one green for nearly every species (about 95 121 62), so a wood of oak, birch, pine and alder read as one colour (the user, 5.12). These are the species' own colours relative to one another, from their descriptions in forestry and botany (birch and larch light and yellow, alder, spruce and fir dark, pine, juniper and poplar grey or blue, willow and olive silvery, oak olive): what a forester tells apart from a hill, not a measurement of any one tree. Their mean is near the atlases', so a wood as a whole is about as light as before. A species not named keeps its atlas (the flowering shrubs: their atlases are mostly blossom).",
+ "note": "The crown colour of each species of the flora pack in summer daylight, sRGB 0-255 (earthng/flora_tint.py). FoliMesh's leaf atlases are one green for nearly every species (about 95 121 62), so a wood of oak, birch, pine and alder read as one colour (the user, 5.12). These are the species' own colours relative to one another, from their descriptions in forestry and botany (birch and larch light and yellow, alder, spruce and fir dark, pine, juniper and poplar grey or blue, willow and olive silvery, oak olive): what a forester tells apart from a hill, not a measurement of any one tree. Their mean is near the atlases', so a wood as a whole is about as light as before. A species not named keeps its atlas (the flowering shrubs: their atlases are mostly blossom). Then measured: species_refs.py's summer crowns in Commons photos (research/palette/leaf_from_refs.py) moved what stands out of the photos' noise in both masks: beech and elm greyer, poplar darker, willow and sage lighter and greyer (5.12); 'described' keeps their colours from the descriptions.",
  "shade": {
   "light": 0.1,
   "tilt": 0.06,
@@ -8,18 +8,18 @@
  "species": {
   "oak": [80, 104, 50],
   "oak_young": [88, 114, 54],
-  "beech": [84, 118, 48],
+  "beech": [83, 100, 66],
   "birch": [116, 142, 62],
   "birch_young": [118, 146, 64],
   "linden": [102, 130, 58],
   "maple": [90, 122, 54],
   "ash": [86, 112, 58],
-  "elm": [78, 102, 52],
+  "elm": [78, 92, 62],
   "hornbeam": [84, 112, 52],
   "alder": [64, 88, 46],
   "aspen": [106, 132, 68],
-  "poplar": [84, 108, 68],
-  "willow": [116, 130, 88],
+  "poplar": [68, 87, 55],
+  "willow": [114, 125, 93],
   "chestnut": [76, 104, 48],
   "walnut": [90, 114, 60],
   "plane": [96, 124, 62],
@@ -55,6 +55,13 @@
   "pandan": [92, 118, 64],
   "bamboo": [108, 136, 62],
   "tree_fern": [82, 114, 52],
+  "sage": [132, 143, 117]
+ },
+ "described": {
+  "beech": [84, 118, 48],
+  "elm": [78, 102, 52],
+  "poplar": [84, 108, 68],
+  "willow": [116, 130, 88],
   "sage": [118, 128, 104]
  }
 }
