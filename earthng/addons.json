@@ -1,6 +1,6 @@
 {
   "schema": "earthng-addons-v1",
-  "release": "v1.1.0",
+  "release": "v1.1.9",
   "addons": [
     {
       "id": "polygon",
@@ -12,9 +12,9 @@
     {
       "id": "flora",
       "file": "earthng_flora.zip",
-      "url": "https://github.com/Alezx311/earthng/releases/download/v1.1.0/earthng_flora.zip",
-      "size": 273937290,
-      "sha256": "338c45186e7c81757195ac9353d78e4a510a1b63e710d167b2e1ff35a2b0c566"
+      "url": "https://github.com/Alezx311/earthng/releases/download/v1.1.9/earthng_flora.zip",
+      "size": 273911885,
+      "sha256": "70273ae057772c44f2081473fc9dea72f365796efb68c9e0a43d9f60669e0049"
     }
   ]
 }
