@@ -67,10 +67,11 @@ option "Model detail by speed" turns it off.
 
 ## The flora pack (FoliMesh)
 
-The ready pack is **earthng_flora.zip** in [release v1.1.0](https://github.com/Alezx311/earthng/releases/tag/v1.1.0):
-106 models of 90 species and forms. EarthNG.exe (and the Linux package) installs it with the
-planet while **Flora** is ticked under the mod's row, after checking its size and SHA-256;
-**install now** adds it to a planet you already have. Or copy it into `mods/` beside the 1.1
+The ready pack is **earthng_flora.zip** in [release v1.1.9](https://github.com/Alezx311/earthng/releases/tag/v1.1.9):
+106 models of 90 species and forms, each species in its crown colour (`earthng/flora_tint.py`).
+EarthNG.exe (and the Linux package) installs it with the planet while **Flora** is ticked under
+the mod's row, after checking its size and SHA-256, and replaces an older build of it;
+**install now** adds it to a planet you already have. Or copy it into `mods/` beside the
 planet yourself. Restart the game if it is open. The rest of this section is for building a
 pack of your own.
 
@@ -159,8 +160,8 @@ game's shading.
 The FoliMesh licence forbids redistributing the models as files or putting them in an open
 repository (section 4). The models therefore live only in `data/` (not in Git) and in the
 built mod archive, which carries a `NOTICE.txt`: the models are licensed for use inside EarthNG
-and are not to be extracted or redistributed apart from it. The pack in release v1.1.0 is
-published on the reading that a BeamNG mod ZIP is the game build or engine archive the licence
+and are not to be extracted or redistributed apart from it. The packs in releases v1.1.0 and
+v1.1.9 are published on the reading that a BeamNG mod ZIP is the game build or engine archive the licence
 allows; FoliMesh has not been asked to confirm it. Read [the licence](https://folimesh.com/license)
 before you publish a pack you built.
 

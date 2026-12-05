@@ -4,6 +4,44 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.1.9, release v1.1.9 (2026-12-05): EarthNG.exe, the Linux package and the flora pack from 88094ae
+
+A release of its own, `v1.1.9` (latest, tag on 88094ae): `EarthNG.exe`, `EarthNG.json`,
+`EarthNG-linux-x86_64.tar.gz` and `earthng_flora.zip`. It covers everything since 1.1.8: land
+and leaves coloured by place, denser woods inside, footpaths by surface, industrial areas paved
+only round their buildings, the far tree cards in a crown's shade, and pack building in one pass
+with exact road heights (Ukraine ~3 h 10 min -> ~37.5 min without downloads). `addons.json`
+points the flora row at v1.1.9; the proving ground stays the v1.1.0 asset.
+
+- Planet 1.1.9 built with `build_mod.build(…, 'en')` from a clean `git archive 88094ae mod`:
+  504 540 198 bytes, sha256 dc9c0bc9…, CRC check clean. It equals the test planet of the far-view
+  stills (`out/planet-far`, `out/far-look-5`) except for line ends and the manifest's version. It
+  is not a release asset, because the exe and the Linux package carry it.
+- EarthNG.exe 1.1.9 (`prepare_app.py --planet …`): 648 761 818 bytes, sha256 30ed0208…; BUILD_INFO
+  1.1.9 / planet 1.1.9 / source 88094ae. The runtime was unpacked from the exe's trailer into a
+  scratch folder with spaces: payload digest OK, bundled planet byte-equal, its `addons.json`
+  names the v1.1.9 flora, and the service answered `status`, `set_game_folder`, `ready_packs` and
+  `projects`. Nothing was installed.
+- `earthng_flora.zip`: `build_flora.py --zip-only` at 88094ae, 273 911 885 bytes, sha256
+  70273ae0…, byte-equal to the pack installed in the owner's game on 5.12 (species tints,
+  `flora_tint.py`). Its size differs from the v1.1.0 pack, so the service replaces an installed
+  one. The proving ground in `mods` here is another local build (same size, other sha256), so
+  the catalog keeps the v1.1.0 row.
+- `EarthNG-linux-x86_64.tar.gz`: built by the `Linux package` workflow at 88094ae. The first
+  attempt failed on `test_tls` alone (network unreachable on the runner); the rerun passed:
+  `cargo test` OK, Python discover 1902 OK (6 skipped), smoke on a bare Ubuntu 20.04 OK. Repacked
+  locally with the planet above (byte-equal): 713 058 691 bytes, sha256 9f93c990…, BUILD_INFO
+  1.1.9 / planet 1.1.9 / source 88094ae, Python 3.13.18.
+- `Tests` (Windows) passed at 88094ae. Locally, Python discover gave 1902 tests at c9dfb10 with
+  two `test_mapbuilder` errors (the place build is one `pack` job now); both tests were updated and
+  pass.
+- Published with `out/release-1.1.9/publish_1_1_9.py`: a draft first, with each asset's GitHub
+  digest compared to the local file, then published as latest. The public links answer with the
+  files' sizes, and `releases/latest/download/EarthNG.json` serves the 1.1.9 manifest.
+- Not run: a pack built with the exe from start to end, the window's swap of the exe, a clean
+  Windows profile, BeamNG 0.39, and a drive on the release planet (the far-view stills were taken
+  from the same Lua on the test planet).
+
 ## 1.1.8, release v1.1.8 (2026-12-04): EarthNG.exe and the Linux package from 8e3c6bb
 
 A release of its own, `v1.1.8` (latest, tag on 8e3c6bb): `EarthNG.exe`, `EarthNG.json` and
