@@ -337,7 +337,7 @@ class GroundTests(unittest.TestCase):
     def test_fields_take_the_soil_detail_and_other_covers_keep_their_own(self):
         field = {'id': 'f', 'kind': 'farmland', 'tags': {'landuse': 'farmland'},
                  'rings': [[[0, 0, 0], [500, 0, 0], [500, 240, 0], [0, 240, 0]]]}
-        paved = {'id': 'p', 'kind': 'paved', 'tags': {'landuse': 'industrial'},
+        paved = {'id': 'p', 'kind': 'paved', 'tags': {'landuse': 'commercial'},
                  'rings': [[[0, 300, 0], [500, 300, 0], [500, 500, 0], [0, 500, 0]]]}
         cell = {'areas': [field, paved], 'terrain': {'rect': [-500, -500, 1500, 1500], 'nx': 5, 'ny': 5, 'heights': [20.0] * 25}}
         road, scene = self.build([cell], s2=self.options())[:2]

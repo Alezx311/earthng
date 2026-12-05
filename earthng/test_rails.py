@@ -407,6 +407,28 @@ class GeneratorTests(unittest.TestCase):
         self.assertTrue(self.corners(layers, 'e2rf_paved'))
         self.assertFalse(self.corners(layers, 'e2rf_ballast'))
 
+    def test_an_industrial_yard_is_paved_only_round_its_sheds(self):
+        # (5.12) a works' land was all concrete: Trypillia's ash fields were a 5 km grey slab
+        ring = [[0, 150], [500, 150], [500, 480], [0, 480], [0, 150]]
+        works = {'id': 'w', 'kind': 'paved', 'tags': {'landuse': 'industrial'}, 'rings': [ring]}
+        shed = {'id': 's', 'height': 9, 'tags': {'building': 'industrial'},
+                'rings': [[[20, 200], [110, 200], [110, 300], [20, 300], [20, 200]]]}
+        layers = self.build(areas=[works], buildings=[shed])
+        paved = self.corners(layers, 'e2rf_paved')
+        self.assertTrue(paved)
+        self.assertLess(max(p[0] for p in paved), 300)   # none at the far end, 200 m past the shed
+        self.assertTrue([p for p in self.corners(layers, 'e2rf_bare_ground') if p[0] > 300])
+        # no shed at all: no concrete; a car park on industrial land stays paved
+        self.assertFalse(self.corners(self.build(areas=[works]), 'e2rf_paved'))
+        lot = dict(works, tags={'landuse': 'industrial', 'amenity': 'parking'})
+        self.assertTrue(self.corners(self.build(areas=[lot]), 'e2rf_paved'))
+        # a far tile reads the cover itself (surfaceKind): the slab was its 'paved' triangles
+        terrain = {'rect': [-500, -500, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [20] * 4}
+        far = self.g.build(self.table([{'areas': [works], 'roads': [STREET], 'terrain': terrain}]), 0, 0,
+                           self.table({'far': True, 'terrainStep': 100, 'maxTrees': 0}))[2]
+        self.assertTrue(self.corners([far], 'e2rf_bare_ground'))
+        self.assertFalse(self.corners([far], 'e2rf_paved'))
+
     def test_tracks_make_no_collision(self):
         collision = self.lua.execute((ROOT / 'mod/lua/ge/extensions/e2r/collision.lua').read_text(encoding='utf8'))
         for kind in ('track', 'rail', 'rail_side', 'ballast'):

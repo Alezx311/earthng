@@ -3158,6 +3158,26 @@ function FIELD.of(area, kind)
   end
   return crop
 end
+-- (5.12) An industrial area is concrete where it is built up and the waste ground of a works
+-- elsewhere: earth and weeds. All of one was paved ('paved' in the pack), and a power station's
+-- 5 x 1 km of ash fields (Trypillia, far-look-3) stood to the horizon as one light grey slab.
+-- FIELD.yard: such an area's kind, 'yard' (a car park mapped as industrial land stays paved).
+-- FIELD.yardAt: 'paved' where the built-up share round a point (builtAt, 150 m) is over
+-- built[2], the rest under built[1], a noisy mix between; of the rest, `earth` of it is bare
+-- earth and the other the climate's own ground.
+FIELD.works = {landuse = {industrial = true}, built = {.03, .12}, size = 70, seed = 71, earth = .45}
+CLAIM.yard = CLAIM.paved
+function FIELD.yard(area, kind)
+  local tags = area.tags or NONE
+  if kind == 'paved' and FIELD.works.landuse[tags.landuse or ''] and not tags.amenity then return 'yard' end
+  return kind
+end
+function FIELD.yardAt(x, y, share)
+  local W = FIELD.works
+  local t = (share - W.built[1]) / (W.built[2] - W.built[1])
+  if t >= 1 or (t > 0 and RELIEF.noise(x, y, W.size, W.seed) < t) then return 'paved' end
+  return RELIEF.noise(x, y, W.size / 2, W.seed + 2) < W.earth and 'bare_ground' or 'ground'
+end
 -- a deck's concrete: its edge face reaches depth under the road, a parapet height over it.
 -- Piers: a wall every `every` m of a bridge at least `min` long, `across` of the half width,
 -- `thick` along the road, kept `clear` m off any road under it; abutments `thick` deep.
@@ -20479,9 +20499,16 @@ local function build(cells, i, j, options)
   end
   local NATURAL_GROUND = {ground = true, forest = true, meadow = true, scrub = true, heath = true, bare_ground = true,
     bare_rock = true, scree = true, beach = true, park = true, farmland = false}
+  local builtAt   -- (below: the built-up share, which an industrial yard reads)
   local function surfaceKind(x, y, kind)
-    kind = kind or coverAt(x, y)
+    if not kind then
+      -- (a far tile's ground reads the cover here: an industrial area is a yard there too)
+      local area
+      kind, area = coverAt(x, y)
+      if area then kind = FIELD.yard(area, kind) end
+    end
     if kind == 'residential' then kind = 'ground' end
+    if kind == 'yard' then kind = FIELD.yardAt(x, y, builtAt(x, y)) end
     local p = bio.on and NATURAL_GROUND[kind] and bio.at(x, y)
     if p then
       local e = rawHeight(x, y) - bio.sea
@@ -20586,7 +20613,7 @@ local function build(cells, i, j, options)
     return share
   end
   -- built-up share round (x, y); low: only the houses' and sheds'
-  local function builtAt(x, y, low)
+  function builtAt(x, y, low)
     local bins, cache = low and lowBins or builtBins, low and lowShare or builtShare
     local fx, fy = x / BUILT_BIN - .5, y / BUILT_BIN - .5
     local gx, gy = floor(fx), floor(fy)
@@ -22640,7 +22667,9 @@ local function build(cells, i, j, options)
     -- its grass edges are the ground's own sheet and lands (VEG.land): no grass drape over grass
     -- (options.groundBlock: the land's covers are the terrain block's layers, not meshes over it)
     if CLAIM[kind] and not (((area.tags or NONE).source or ''):find('worldcover', 1, true)) and ringsTouch(area.rings, rect) then
-      drapeRings(FIELD.of(area, RAIL.cover(area)), area.rings, .025, kind == 'meadow' and not bio.landOff,
+      -- (a yard's pieces of earth and weeds at its edge are the ground's own land too)
+      local cover = FIELD.of(area, FIELD.yard(area, RAIL.cover(area)))
+      drapeRings(cover, area.rings, .025, (kind == 'meadow' or cover == 'yard') and not bio.landOff,
         options.groundBlock and not VEG.groundBlock.drawn[kind])
     end
     pause()
