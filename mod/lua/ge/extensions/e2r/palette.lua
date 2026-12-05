@@ -389,7 +389,10 @@ end
 
 -- every layer whose colour moved: its map written (one file a frame: ~2 ms and 200 KB each), then
 -- all set and the block told once (the engine builds the block's texture array again for any one
--- layer it is told of: the cost is the call, ~11 ms with every layer changed)
+-- layer it is told of: ~11 ms of the call, and then 440-875 ms of the next frame's render, the
+-- world tour's drive 5.12, out/polygon/tour-run/b: every stall of it). So the block is told only
+-- while M.calm is true (world.lua: the landing, or a car that stands): a palette met while driving
+-- holds its layers (S.held) until then, its materials applied at once.
 M.LAYER_CHANGE = 3     -- sRGB units: a layer nearer than this to what it shows keeps its map
 local function writeOne(it)
   local mat = scenetree.findObject(it.layer)
@@ -418,9 +421,26 @@ local function swapLayers(items)
   end
 end
 
--- the work of a palette, a little a frame: the layers' files one a frame, the layers in one call,
--- then the materials by BUDGET_MS a frame
+-- the work of a palette, a little a frame: the layers' files one a frame, the materials by
+-- BUDGET_MS and at most PER_FRAME a frame (a reload's own cost comes in the next render: by ~20 a
+-- frame those frames were 100-360 ms, 1.6 s once, the tour's drive 5.12), the layers held for M.calm
 M.BUDGET_MS = 1.5
+M.PER_FRAME = 2
+M.calm = true
+-- the frame after a phase (the engine's own work of a swap or a reload comes in the next render):
+-- its wall time, the most by phase (S.stats.after) and the last few (S.stats.afterLog)
+local function afterPhase()
+  if not S.phase then return end
+  local ms = (os.clock() - S.phaseAt) * 1000
+  local st = S.stats
+  st.after = st.after or {}
+  st.after[S.phase] = max(st.after[S.phase] or 0, ms)
+  if ms > 50 then
+    st.afterLog = st.afterLog or {}
+    if #st.afterLog < 60 then st.afterLog[#st.afterLog + 1] = string.format('%s %.0f', S.phase, ms) end
+  end
+  S.phase = nil
+end
 local function stepWork()
   local todo = S.todo
   if not todo then return false end
@@ -430,17 +450,22 @@ local function stepWork()
     phase = 'write'
     writeOne(todo.layers[todo.w])
     todo.w = todo.w + 1
-  elseif todo.layers then
+  elseif todo.layers and M.calm then
     phase = 'swap'
     swapLayers(todo.layers)
     todo.layers = nil
   else
+    -- (layers met while driving wait for a calm moment: S.held, M.step)
+    if todo.layers then S.held, todo.layers = todo.layers, nil end
     phase = 'materials'
-    local list, g = todo.materials, todo.gains
+    local list, g, reloads = todo.materials, todo.gains, 0
     while todo.k <= #list do
-      if applyOne(list[todo.k], g) then S.stats.materials = S.stats.materials + 1 end
+      if applyOne(list[todo.k], g) then
+        S.stats.materials = S.stats.materials + 1
+        reloads = reloads + 1
+      end
       todo.k = todo.k + 1
-      if (os.clock() - t0) * 1000 >= M.BUDGET_MS then break end
+      if reloads >= M.PER_FRAME or (os.clock() - t0) * 1000 >= M.BUDGET_MS then break end
     end
     if todo.k > #list then S.todo = nil end
   end
@@ -450,6 +475,7 @@ local function stepWork()
   st.worstMs = max(st.worstMs, ms)
   st.worst = st.worst or {}
   st.worst[phase] = max(st.worst[phase] or 0, ms)
+  S.phase, S.phaseAt = phase, os.clock()
   return S.todo ~= nil
 end
 
@@ -459,7 +485,7 @@ end
 -- colours are the land's (palette.py reads turf_art.LAND), and a planet built before they
 -- changed shows the new ones all the same.
 function M.apply(pal, label, layerNames)
-  S.current, S.label = pal, label
+  S.current, S.label, S.held = pal, label, nil
   S.gains = gains(pal)
   local colours = M.layerColours(S.gains)
   local layers = {}
@@ -480,7 +506,15 @@ end
 -- look, so a border of climates is a slow turn of colour, not a jump.
 M.DRIFT = 10
 function M.step(now, x, y, layerNames)
+  afterPhase()
   if S.todo then return stepWork() end
+  if S.held and M.calm then
+    swapLayers(S.held)
+    S.held = nil
+    S.stats.heldSwaps = (S.stats.heldSwaps or 0) + 1
+    S.phase, S.phaseAt = 'swap', os.clock()
+    return true
+  end
   if not M.where or (S.at and now - S.at < M.EVERY) then return false end
   S.at = now
   local lon, lat, place = M.where(x, y)
@@ -494,7 +528,7 @@ end
 
 -- A new landing: the palette is chosen again at once (no drift), the materials found anew.
 function M.reset()
-  S.current, S.label, S.at, S.todo, S.list, S.scanAt = nil, nil, nil, nil, nil, nil
+  S.current, S.label, S.at, S.todo, S.list, S.scanAt, S.held = nil, nil, nil, nil, nil, nil, nil
   S.layerColour = {}
   keyCache = {}
 end
@@ -502,14 +536,13 @@ end
 -- Materials made after the palette (a region's far map, the grass's tinted copies): the gains in
 -- force. world.lua calls this every few seconds; a scan of names and a look at each, nothing set
 -- where nothing is new.
+-- (as the palette's own work: PER_FRAME reloads a frame; all in one frame was a stall when a
+-- region's far maps came in)
 function M.refresh(now)
   if not S.gains or S.todo then return 0 end
-  local n = 0
-  for _, name in ipairs(candidates(now)) do
-    if applyOne(name, S.gains) then n = n + 1 end
-  end
-  S.stats.materials = S.stats.materials + n
-  return n
+  local list = candidates(now)
+  S.todo = {materials = list, k = 1, gains = S.gains}
+  return #list
 end
 
 -- Everything as the planet has it, at once: the materials' own factors, the layers' own maps (the

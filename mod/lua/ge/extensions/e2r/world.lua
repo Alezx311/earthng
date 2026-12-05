@@ -2032,9 +2032,15 @@ end
 
 -- The land's colours by the place under the car (palette.lua): a look every few seconds, its work
 -- a little a frame; the materials made since (a region's far map, the grass's copies) every 5 s.
-function LIMIT.palettePlace(p)
+-- The drawn ground's layers change only while calm: the landing, or a car slower than CALM_SPEED
+-- for CALM_S (the block's texture array built again stalls the next frame 0.4-0.9 s).
+LIMIT.paletteCalm = {speed = 2, s = 1.5}
+function LIMIT.palettePlace(p, vel)
   local P = M.palette
   if not (P and NATIVE and native.lonlatAt and p) or M.paletteOff then return end
+  local C = LIMIT.paletteCalm
+  if S.state ~= 'driving' or not vel or vel:length() >= C.speed then S.paletteMovedAt = S.now end
+  P.calm = S.state ~= 'driving' or S.now - (S.paletteMovedAt or S.now) >= C.s
   if not P.where then
     P.where = function(x, y)
       local ok, lon, lat = pcall(native.lonlatAt, x, y)
@@ -9138,7 +9144,7 @@ function M.tick(dt)
       -- the engine's grass follows the car on its hidden block (turf.lua), in the plants of the
       -- climate the car is in
       LIMIT.turfPlace(p)
-      LIMIT.palettePlace(p)
+      LIMIT.palettePlace(p, vel)
       if S.state == 'driving' then LIMIT.lodStep(vel and vel:length() or 0) end
       -- (the landing: the block gathers and patches with a larger budget, turf.lua M.LANDING)
       if detail.turf then detail.turf.landing = S.state ~= 'driving' end
@@ -9179,6 +9185,7 @@ function M.tick(dt)
       M.fillStep(p, S.now)
       result.detailMs = detailTimer:stop()
       if detail.turf then result.turf = detail.turf.stats end
+      if M.palette then result.paletteStats = M.palette.stats end
       result.liveGrass, result.liveRocks = detailStream.count.grass, detailStream.count.rock
       if gate and not allowed and not changed then gate:yield() end
     end

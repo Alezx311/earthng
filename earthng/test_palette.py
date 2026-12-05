@@ -113,6 +113,51 @@ class PaletteLuaTests(unittest.TestCase):
         # half the light is 0.7354 as the engine reads a factor
         self.assertEqual(self.P.scaled('1 1 1 1', self.lua.table_from([.5, .5, .5])).split()[0], '0.7354')
 
+    def test_layers_wait_for_a_calm_car_and_reloads_are_few_a_frame(self):
+        # (5.12, the world tour's drive: the block's texture array built again stalled the next
+        # frame 0.4-0.9 s, every palette met while driving; ~20 reloads a frame 100-360 ms)
+        self.lua.execute('''
+          E2R_T = {updates = 0, reloads = 0, mats = {}}
+          local function mat(name)
+            local m = {f = {baseColorFactor = '1 1 1 1', baseColorBaseTex = '/old.png'}}
+            function m:getField(k) return self.f[k] end
+            function m:setField(k, _, v) self.f[k] = v end
+            function m:flush() end
+            function m:reload() E2R_T.reloads = E2R_T.reloads + 1 end
+            E2R_T.mats[name] = m
+          end
+          for k = 1, 12 do mat('e2rf_cut_dry' .. k) end
+          mat('e2rLandGrass'); mat('e2rLandSand')
+          local block = {updateMaterial = function() E2R_T.updates = E2R_T.updates + 1 end}
+          scenetree = {findObject = function(n) return n == 'e2rTurf' and block or E2R_T.mats[n] end,
+            findClassObjects = function()
+              local out = {}
+              for n in pairs(E2R_T.mats) do out[#out + 1] = n end
+              return out
+            end}
+          writeFile = function() end
+        ''')
+        P, T = self.P, self.lua.eval('E2R_T')
+        P.reset()
+        names = self.lua.table_from(['e2rLandGrass', 'e2rLandSand'])
+        far = self.lua.eval("function(P) local d, best = 0, nil for _, p in ipairs(P.LIB.places) do "
+                            "local x = P.distance(P.LIB.base, p.colours) if x > d then d, best = x, p end end return best end")(P)
+        P.calm = False
+        P.apply(far.colours, 'test', names)
+        for _ in range(40):
+            before = T.reloads
+            P.step(0, 0, 0, names)
+            self.assertLessEqual(T.reloads - before, P.PER_FRAME)
+        self.assertEqual(T.updates, 0)
+        self.assertGreater(T.reloads, 0)
+        self.assertIsNotNone(P.S.held)
+        P.calm = True
+        P.step(0, 0, 0, names)
+        self.assertEqual(T.updates, 1)
+        self.assertIsNone(P.S.held)
+        self.lua.execute('scenetree, writeFile, E2R_T = nil, nil, nil')
+        P.reset()
+
     def test_a_layers_map_is_a_png_of_its_colour(self):
         # the PNG's bytes as numbers (lupa would read the string as UTF-8)
         png = self.lua.eval('function(P, c, n) local s, t = P.flatPng(c, n), {} '
