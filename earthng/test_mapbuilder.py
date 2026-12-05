@@ -247,7 +247,17 @@ class BuildLifecycleTests(unittest.TestCase):
                     return
                 job = json.loads(Path(command[command.index('--job') + 1]).read_text(encoding='utf-8'))
                 jobs.append(job)
-                if job['command'] == 'index':
+                if job['command'] == 'pack':
+                    # one job: the index and the export (country_fetch.PACK_JOB); the stream says
+                    # when its last region is indexed
+                    emit('region index complete')
+                    # the photos and the map come in the background, as build_country waits for them
+                    deadline = time.time() + 10
+                    while not Path(job['extras']).exists() and time.time() < deadline:
+                        time.sleep(.01)
+                    Path(job['result']).write_text(json.dumps({'archive': str(root / 'pack.zip'), 'regions': []}),
+                                                   encoding='utf-8')
+                elif job['command'] == 'index':
                     Path(job['result']).write_text('[]', encoding='utf-8')
                 else:
                     Path(job['result']).write_text(str(root / 'pack.zip'), encoding='utf-8')
@@ -263,13 +273,14 @@ class BuildLifecycleTests(unittest.TestCase):
             self.assertTrue(commands)
             self.assertFalse(any('osm_tiles_country.py' in str(part) for command in commands for part in command))
             self.assertEqual([part for command in commands for part in command if str(part).endswith('--job')],
-                             ['--job', '--job'])
+                             ['--job'])
             self.assertEqual([name for name, seconds in events if seconds is None], list(timing.STAGES))
             self.assertTrue(all(seconds >= 0 for _, seconds in events if seconds is not None))
-            export = next(job for job in jobs if job['command'] == 'export')
+            export = next(job for job in jobs if job['command'] == 'pack')
             self.assertTrue(export['rich_data'])
             self.assertTrue(export['require_far'])
-            self.assertEqual(export['photo_index'], 'offline-photo-index.json')
+            extras = json.loads(Path(export['extras']).read_text(encoding='utf-8'))
+            self.assertEqual(extras['photo_index'], 'offline-photo-index.json')
             self.photo_build.assert_called_once()
             self.assertEqual(export['experiments'], {'detail': True, 'shopfront': True})
 
@@ -293,7 +304,8 @@ class BuildLifecycleTests(unittest.TestCase):
             def fake_step(command, emit=None, cancel=None):
                 job = json.loads(Path(command[command.index('--job') + 1]).read_text(encoding='utf-8'))
                 jobs.append(job)
-                Path(job['result']).write_text('[]' if job['command'] == 'index' else str(root / 'pack.zip'), encoding='utf-8')
+                Path(job['result']).write_text(json.dumps({'archive': str(root / 'pack.zip'), 'regions': []}),
+                                               encoding='utf-8')
 
             def build(**flags):
                 jobs.clear()
@@ -303,7 +315,7 @@ class BuildLifecycleTests(unittest.TestCase):
                         patch.object(country_fetch, 'install_zip', return_value=root / 'installed.zip'):
                     country_fetch.build_place({'id': 'test', 'name': 'Test', 'pbf': 'unused'}, root,
                                               root=root, emit=lambda _: None, **flags)
-                return [c['source'] for c in next(j for j in jobs if j['command'] == 'export')['credits']]
+                return [c['source'] for c in next(j for j in jobs if j['command'] == 'pack')['credits']]
             # the LiDAR burnt by an earlier build is still in the cache: credited without the flag
             self.assertEqual(len(build()), 1)
             self.assertIn('Maa- ja Ruumiamet', build()[0])

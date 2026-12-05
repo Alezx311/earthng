@@ -238,7 +238,12 @@ impl Dem {
     pub fn sample_with(&mut self, xy: &[[f64; 2]], smooth: bool, missing: bool, single: bool, out: &mut [f64])
                        -> Result<(), DemError> {
         let mut finite = true;
-        for (p, o) in xy.iter().zip(out.iter_mut()) {
+        // The points in the order of 2 km squares along a Z curve: a road profile's stations
+        // come by segment, all over a region, and read in that order they decoded the same
+        // tiles again and again past the cache (13.6 of the 30 s of a region's solve).
+        // Every point's height is its own: the order changes only which missing tile is named.
+        for &k in &locality(xy) {
+            let (p, o) = (xy[k], &mut out[k]);
             *o = match self.height(p[0], p[1], smooth, single) {
                 Err(DemError::Missing(_)) if missing => f64::NAN,
                 other => other?,
@@ -352,6 +357,31 @@ fn despike(values: &[f64], centre: usize, spike: f64) -> f64 {
     sorted.sort_unstable_by(|a, b| a.total_cmp(b));
     let (c, m) = (values[centre], sorted[12]);
     if (c - m).abs() > spike { m } else { c }
+}
+
+/// Indices of points ordered by the Z-order key of their 2 km square (few points: as given).
+fn locality(xy: &[[f64; 2]]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..xy.len()).collect();
+    if xy.len() < 4096 {
+        return order;
+    }
+    let square = |v: f64| -> u32 {
+        // a local frame reaches ~±200 km: shifted to stay positive, clamped for stray points
+        ((v / 2048.0).floor() + 32768.0).clamp(0.0, 65535.0) as u32
+    };
+    let spread = |mut v: u64| -> u64 {
+        v &= 0xffff;
+        v = (v | (v << 8)) & 0x00ff_00ff;
+        v = (v | (v << 4)) & 0x0f0f_0f0f;
+        v = (v | (v << 2)) & 0x3333_3333;
+        (v | (v << 1)) & 0x5555_5555
+    };
+    let key: Vec<u64> = xy
+        .iter()
+        .map(|p| if p[0].is_finite() && p[1].is_finite() { spread(square(p[0]) as u64) | (spread(square(p[1]) as u64) << 1) } else { u64::MAX })
+        .collect();
+    order.sort_by_key(|&k| key[k]);
+    order
 }
 
 #[cfg(test)]

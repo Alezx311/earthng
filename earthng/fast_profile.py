@@ -28,6 +28,7 @@ node where one road only carries on as another (a bridge's abutment, a tunnel's 
 split for its name): held inside a segment alone, the road broke at each of them.
 """
 import math
+import os
 
 import numpy as np
 
@@ -72,6 +73,9 @@ GRADE_DEFAULT, GRADE_PASSES, STIFF_MAX = .08, 4, 30.
 # A deck dipping this far between two higher parts of itself is filled to their level (brim) and
 # the solve runs again, SAG_PASSES times at most, the weight of a sagging station SAG_WEIGHT.
 SAG_TOL, SAG_PASSES, SAG_WEIGHT = .3, 3, 30.
+# The system solved exactly (sparse Cholesky in earthng_native.dll) rather than by conjugate gradients
+# to tol; EARTHNG_PROFILE_EXACT=0 keeps CG (the heights of packs before 5.12.2026).
+EXACT = os.environ.get('EARTHNG_PROFILE_EXACT', '1').strip() not in ('0', 'no', 'off', 'false')
 
 
 def crossings(pos, seg_of, same, upper, lower, widths, levels):
@@ -661,20 +665,42 @@ def solve(segments, sample, iterations=400, tol=1e-3, emit=None):
     cv, cw = (va, vb1, vb2), (np.ones(len(va)), -(1 - pt), -pt)
     trip, coef = (ta, tb, tc), (1., -2., 1.)
 
+    # Every assemble has the same entries (only their values change with the grade and sag
+    # passes): the first sorts them, the rest sum the new values in that order (python_csr's
+    # stable order and reduceat, so the same bits as csr gives; Kyiv sorted 20 M entries 20 times)
+    pattern = {}
+
     def assemble():
         g = ce * stiff
-        rows = [np.arange(nvar), ea, eb, ea, eb]
-        cols = [np.arange(nvar), ea, eb, eb, ea]
         vals = [mw, g, g, -g, -g]
         for i in range(3):
             for j in range(3):
-                rows.append(cv[i]); cols.append(cv[j]); vals.append(COUPLE * cw[i] * cw[j])
+                vals.append(COUPLE * cw[i] * cw[j])
         for i in range(3):
             for j in range(3):
-                rows.append(trip[i]); cols.append(trip[j]); vals.append(ct * coef[i] * coef[j])
-        ptr, col, data = csr(np.concatenate(rows), np.concatenate(cols), np.concatenate(vals), nvar)
-        diag0 = np.bincount(np.repeat(np.arange(nvar), np.diff(ptr)), np.where(
-            col == np.repeat(np.arange(nvar), np.diff(ptr)), data, 0.), nvar)
+                vals.append(ct * coef[i] * coef[j])
+        vals = np.concatenate(vals)
+        if not pattern:
+            rows = [np.arange(nvar), ea, eb, ea, eb]
+            cols = [np.arange(nvar), ea, eb, eb, ea]
+            for i in range(3):
+                for j in range(3):
+                    rows.append(cv[i]); cols.append(cv[j])
+            for i in range(3):
+                for j in range(3):
+                    rows.append(trip[i]); cols.append(trip[j])
+            rows, cols = np.concatenate(rows), np.concatenate(cols)
+            ptr, col, data = csr(rows, cols, vals, nvar)
+            key = rows * nvar + cols
+            order = np.argsort(key, kind='stable')
+            key = key[order]
+            rowof = np.repeat(np.arange(nvar), np.diff(ptr))
+            pattern.update(order=order, start=np.flatnonzero(np.r_[True, key[1:] != key[:-1]]), ptr=ptr, col=col,
+                           rowof=rowof, diagonal=col == rowof)
+        else:
+            ptr, col = pattern['ptr'], pattern['col']
+            data = np.add.reduceat(vals[pattern['order']], pattern['start'])
+        diag0 = np.bincount(pattern['rowof'], np.where(pattern['diagonal'], data, 0.), nvar)
         return ptr, col, data, diag0
     ptr, col, data, diag0 = assemble()
 
@@ -705,9 +731,22 @@ def solve(segments, sample, iterations=400, tol=1e-3, emit=None):
                 out += np.bincount(v, g * c, nvar)
         return out
 
+    # The exact minimum by sparse Cholesky (direct.rs) where the library has it: conjugate gradients
+    # from zero to a residual of tol stopped short of it, the heights depending on the start (a warm
+    # start moved them by up to 9.4 m). One analysis serves every pass; CG stays the fallback.
+    direct = [None if native is None or not EXACT else False]
+
     def cg(b):
         if native is not None:
-            return native.cg(native.system(ptr, col, data, diag0, xv, xc, active, CLEAR_WEIGHT), b, iterations, tol)
+            system = native.system(ptr, col, data, diag0, xv, xc, active, CLEAR_WEIGHT)
+            if direct[0] is False:
+                direct[0] = native.direct(system)
+            if direct[0] is not None:
+                solved = direct[0].solve(system, b)
+                if solved is not None:
+                    return solved[0], 0, solved[1]
+                direct[0] = None
+            return native.cg(system, b, iterations, tol)
         diag = diag0 + sum(np.bincount(v, CLEAR_WEIGHT * active * c * c, nvar) for c, v in zip(xc, xv))
         x = np.zeros(nvar); r = b.copy(); z = r / diag; p = z.copy(); rz = r @ z
         step = np.empty(nvar)
@@ -748,8 +787,15 @@ def solve(segments, sample, iterations=400, tol=1e-3, emit=None):
                 # a low crossing joins the set; an active one aims higher by what it still lacks
                 # The aim stops CLEAR_EXTRA m over the first one: a crossing whose lower road is tied to
                 # the deck (an interchange's ramps) would otherwise chase it up a hill.
+                was_aim, was_active = aim, active
                 aim = np.minimum(np.where(active > 0, aim + np.maximum(short, 0), clear), ceiling)
                 active = np.where(short > CLEAR_TOL, 1., active)
+                # The next pass would solve the same system (the same springs aiming at the same
+                # heights; an idle spring's aim is taken afresh when it joins) and so give the same
+                # heights: the passes left change nothing. Kyiv's 12 crossings that never get
+                # their clearance ran all 13 passes in each of 20 grade and sag passes.
+                if np.array_equal(active, was_active) and np.array_equal(aim[active > 0], was_aim[active > 0]):
+                    break
             h = dem + x
             grade = np.abs(h[eb] - h[ea]) / el
             over = grade > edge_max + .002
@@ -786,7 +832,7 @@ def solve(segments, sample, iterations=400, tol=1e-3, emit=None):
         emit(f'profile: {nvar} stations, {len(va)} close station-edge pairs, {decked} bridge crossings and {len(xa) - decked} underpasses '
              f'({low} short of clearance{worst}), {steep} edges over their grade after {grade_pass} grade passes, '
              f'{sagging} of {len(decks)} bridges sagging after {sag_pass} passes, '
-             f'{its} CG iterations, residual {residual:.1e}')
+             f'{f"{its} CG iterations" if its else "exact solve"}, residual {residual:.1e}')
     h = dem + x
     hs = h[ids]
     bounds = np.r_[run, len(s)]

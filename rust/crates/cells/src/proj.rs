@@ -4,7 +4,8 @@
 //! nanometres).
 
 use std::ffi::{CString, c_char, c_double, c_int, c_void};
-use std::path::Path;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -136,4 +137,29 @@ impl Drop for Forward {
             (a.proj_context_destroy)(self.ctx);
         }
     }
+}
+
+thread_local! {
+    /// The transforms this thread has made, newest last: a long-lived `serve` process builds
+    /// scene after scene in one frame, and making the transform (proj.db lookups) cost more than
+    /// many a small tile's whole scene.
+    static FORWARDS: RefCell<Vec<(String, PathBuf, Forward)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// f with the transform EPSG:4326 -> crs, made once per thread (the same pipeline as a new one).
+pub fn with_forward<R>(crs: &str, data: &Path, f: impl FnOnce(&Forward) -> Result<R>) -> Result<R> {
+    FORWARDS.with(|cell| {
+        let mut list = cell.borrow_mut();
+        let at = match list.iter().position(|(c, d, _)| c == crs && d == data) {
+            Some(k) => k,
+            None => {
+                if list.len() >= 4 {
+                    list.remove(0);
+                }
+                list.push((crs.to_string(), data.to_path_buf(), Forward::new(crs, data)?));
+                list.len() - 1
+            }
+        };
+        f(&list[at].2)
+    })
 }

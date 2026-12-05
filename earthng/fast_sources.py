@@ -24,7 +24,7 @@ import shapely
 from shapely.geometry import LineString, MultiPoint, Point
 from shapely.ops import transform
 
-VERSION = 'fast-33'         # source index cache: a pin's kind keys and facts (fast_style.PIN_TAGS)
+VERSION = 'fast-34'         # source index cache: road heights by the exact profile solve (fast_profile.EXACT)
 GEOMETRY = 'fast-33'         # mesh/material semantics; bump to reject tiles built by older code
 TILE = 500.0
 ROAD_LIFT = 0.12            # road surface over its profile (the ground mesh sits 0.25 under the DEM)
@@ -369,7 +369,11 @@ def source_identity(source, dem, point=None, box=None):
         w, s, e, n = index['package_box']
         index = dict(index, centre=[round((w + e) / 2, 6), round((s + n) / 2, 6)])
     index = dict(index, frame=Frame.at(*index['centre']).spec())
-    h = hashlib.sha256(VERSION.encode() + json.dumps(index, sort_keys=True).encode())
+    # CG heights (EARTHNG_PROFILE_EXACT=0) are another index: regions of both side by side would
+    # step at their seams
+    import fast_profile
+    h = hashlib.sha256(VERSION.encode() + (b'' if fast_profile.EXACT else b'-cg')
+                       + json.dumps(index, sort_keys=True).encode())
     for x, y in dem_tiles(index['package_box']):
         # the z12 tile and its z13 children (a local DEM burnt finer, est_dem)
         for zoom, a, b in [(12, x, y)] + [(13, 2 * x + i, 2 * y + j) for i in (0, 1) for j in (0, 1)]:

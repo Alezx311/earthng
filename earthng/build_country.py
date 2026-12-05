@@ -21,6 +21,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+import time
 import zipfile
 import zlib
 
@@ -535,9 +536,17 @@ def _coast_tiles(store, rect):
     """The OSM tiles _coastlines(store, ...) reads for _coast(store, rect, ...), in their order."""
     reach = COAST_BAND + 50
     w, s, e, n = store.frame.geo_bbox([rect[0] - reach, rect[1] - reach, rect[2] + reach, rect[3] + reach])
-    return [key for key, entry in getattr(store, 'source_index', {}).get('tiles', {}).items()
-            if not (entry['coverage'][2] < w or entry['coverage'][0] > e
-                    or entry['coverage'][3] < s or entry['coverage'][1] > n)]
+    # the index's coverages as one array, kept on the store: a loop over every tile of the index
+    # for each cell was a third of a native country cell's time (6.5 ms of the cell's 19)
+    tiles = getattr(store, 'source_index', {}).get('tiles', {})
+    cached = getattr(store, '_coast_index', None)
+    if cached is None or cached[0] is not tiles:
+        keys = list(tiles)
+        cover = np.array([tiles[key]['coverage'] for key in keys], dtype=float).reshape(-1, 4)
+        cached = store._coast_index = (tiles, keys, cover)
+    _, keys, cover = cached
+    near = ~((cover[:, 2] < w) | (cover[:, 0] > e) | (cover[:, 3] < s) | (cover[:, 1] > n))
+    return [keys[k] for k in np.flatnonzero(near)]
 
 
 def _native_cells(store, cells, include):
@@ -660,8 +669,25 @@ def _worker_store(directory):
 
 
 def _worker_block(task):
-    directory, key, cells = task
-    return key, _finish_block(_worker_store(directory), cells, _WORKER.get('include'))
+    directory, key, cells, *scenes = task
+    store = _worker_store(directory)
+    store.scene_dir = scenes[0] if scenes else None
+    return key, _finish_block(store, cells, _WORKER.get('include'))
+
+
+# EARTHNG_COUNTRY_SCENES=0 keeps a country's blocks in Python (the reference for the native ones).
+COUNTRY_SCENES = os.environ.get('EARTHNG_COUNTRY_SCENES', '1').strip() not in ('0', 'no', 'off', 'false')
+
+
+def _country_scenes():
+    """A new scene folder for a region of a whole-country export, or None where its blocks stay
+    in Python. Native cells read their raw OSM tiles from scenes on disk (Store.scene_dir): a
+    country's cells went to Python only because its workers kept the scenes in memory, ~3 times
+    slower a cell (docs/MAPBUILDER_RS.md, "Клітинки нативно")."""
+    import native_tool
+    if not COUNTRY_SCENES or native_tool.tool() is None:
+        return None
+    return tempfile.mkdtemp(prefix='earthng-scenes-')
 
 
 def _worker_part(task):
@@ -866,8 +892,11 @@ def _region_begin(country_id, region, bbox, emit, landcover=(), include=None, ca
                 futures.append(executor.submit(_worker_part, (str(directory), key, cells, scenes)))
                 futures[-1].block = key
         elif executor is not None:
-            # four neighbouring blocks to a worker at a time: they share raw OSM tiles (SCENES)
-            futures = [executor.submit(_worker_run, [(str(directory), key, cells) for key, cells in tasks[k:k + 4]])
+            # four neighbouring blocks to a worker at a time: they share raw OSM tiles (SCENES).
+            # With the native tool the tiles also go once into this region's scene folder, so the
+            # blocks compile in Rust as a city's do (the same bytes)
+            scenes = _country_scenes()
+            futures = [executor.submit(_worker_run, [(str(directory), key, cells, scenes) for key, cells in tasks[k:k + 4]])
                        for k in range(0, len(tasks), 4)]
         else:
             futures = None
@@ -1076,10 +1105,16 @@ def build_country(country_id, title, version, regions, out, bbox=None, emit=prin
         cover_meta = provenance(landcover)
     if bbox is not None:
         _bounds(bbox, 'local export bbox')
+    stream = isinstance(regions, RegionStream)
+    if stream and jobs <= 1:
+        regions = grid_regions(regions.source, regions.dem, regions.work, emit=emit, cancel=cancel)
+        stream = False
     identifiers = []
-    for region in regions:
+    for region in (() if stream else regions):
         directory, _, given = _region_spec(region)
         identifiers.append(given or _source_meta(directory)['id'].replace('_', '-'))
+    if stream:
+        identifiers = list(regions.ids)
     if len(identifiers) != len(set(identifiers)):
         raise ValueError('duplicate region id after slug normalization')
     if section is not None:
@@ -1098,8 +1133,18 @@ def build_country(country_id, title, version, regions, out, bbox=None, emit=prin
             # region's last blocks left most workers idle)
             from concurrent.futures import ProcessPoolExecutor
             import multiprocessing
-            executor = ProcessPoolExecutor(jobs, multiprocessing.get_context('spawn'),
+            cores = os.cpu_count() or jobs
+            # with the index beside it the export may grow to the cores once the index is done
+            # (_Shared.end_index); a pool starts its processes only as tasks come
+            workers = max(jobs, cores - 1) if stream else jobs
+            executor = ProcessPoolExecutor(workers, multiprocessing.get_context('spawn'),
                                            initializer=_worker_init, initargs=(landcover, include))
+            if stream:
+                # the index in its own pool beside the export's, both under one count of cores
+                index_pool, index_workers = regions.index_pool()
+                executor = _Shared(executor, max(jobs, cores), index_pool, index_workers,
+                                   export_slots=jobs, export_most=workers)
+                regions.shared = executor
         with zipfile.ZipFile(temporary, 'w', allowZip64=True) as archive:
             entries = []
 
@@ -1135,6 +1180,12 @@ def build_country(country_id, title, version, regions, out, bbox=None, emit=prin
                 for region in regions:
                     if _stopped(cancel):
                         raise InterruptedError('build stopped')
+                    if region is None:
+                        # the next region's index is not ready yet: write the begun one meanwhile
+                        if begun is not None:
+                            previous, begun = begun, None
+                            end(*previous)
+                        continue
                     saved = _load_part(parts / _part_key(region, *settings))
                     if saved is not None:
                         if begun is not None:
@@ -1169,11 +1220,21 @@ def build_country(country_id, title, version, regions, out, bbox=None, emit=prin
                     if failed:
                         # Stop or an error: queued blocks are dropped and running ones killed, as
                         # Pool.terminate() did; waiting on them took 40 s after a Stop.
+                        if isinstance(executor, _Shared):
+                            executor.terminate()
                         for process in list((getattr(executor, '_processes', None) or {}).values()):
                             process.terminate()
                     executor.shutdown(wait=True, cancel_futures=True)
             if not entries:
                 raise ValueError('no region has landable cells')
+            if stream:
+                # regions finish in any order: the pack lists them in grid order, as before
+                entries.sort(key=lambda entry: regions.order.get(entry['id'], len(regions.order)))
+            # the map and the photos are made beside the regions (build_place): waited for here
+            if callable(map_data):
+                map_data = map_data()
+            if callable(photo_index):
+                photo_index = photo_index()
             provenance = {'source': 'OpenStreetMap contributors', 'license': 'ODbL-1.0'}
             snapshots = {entry['sourceId']: {key: entry[key] for key in ('sourceId', 'sourceDate') if key in entry}
                          for entry in entries}
@@ -1372,37 +1433,19 @@ def grid_regions(source, dem, work, step=None, emit=print, cancel=None, jobs=Non
     """Cover a whole OSM package: one source index per grid box of step degrees, with its own
     frame at the box centre, so the car stays within ~80 km of its origin. A package small
     enough to index whole stays one region."""
-    step = step or GRID_STEP
-    index = json.loads((Path(source) / 'index.json').read_bytes())
-    name = re.sub(r'[^a-z0-9-]+', '-', Path(source).name.lower()).strip('-')
     if _stopped(cancel):
         raise InterruptedError('build stopped')
-    if len(index['tiles']) <= sources.WINDOW_TILES:
+    name, cores, index = grid_plan(source, step)
+    if cores is None:
         directory, _ = sources.prepare(source, Path(work) / 'fast-index', dem, emit=emit)
         return [{'dir': directory, 'core': index['package_box'], 'id': name}]
-    dx, dy = step
-    boxes = set()
-    for entry in index['tiles'].values():
-        c = entry['cell']
-        if not entry.get('ways'):
-            continue
-        for bx in range(math.floor((c[0]+1e-9)/dx), math.floor((c[2]-1e-9)/dx) + 1):
-            for by in range(math.floor((c[1]+1e-9)/dy), math.floor((c[3]-1e-9)/dy) + 1):
-                boxes.add((bx, by))
-    cores = [[round(bx*dx, 6), round(by*dy, 6), round((bx+1)*dx, 6), round((by+1)*dy, 6)] for bx, by in sorted(boxes)]
     # Each region's road profile is one single-threaded solve (Ukraine: 101 regions, ~1.5 h in a
     # row at a third of the CPU), so regions are indexed side by side; finished ones are cached.
     workers = jobs or index_jobs(len(cores))
     found = {}
     if workers > 1 and len(cores) > 1:
         from concurrent.futures import ProcessPoolExecutor, as_completed
-        # The heaviest regions first (Kyiv's took 7 min): started last, one of them alone kept the
-        # other workers idle. Weight: the ways of the tiles under the region's window.
-        def weight(core):
-            w, s, e, n = core[0]-PAD[0], core[1]-PAD[1], core[2]+PAD[0], core[3]+PAD[1]
-            return sum(t.get('ways', 0) for t in index['tiles'].values()
-                       if t['cell'][0] < e and t['cell'][2] > w and t['cell'][1] < n and t['cell'][3] > s)
-        order = sorted(range(len(cores)), key=lambda n: -weight(cores[n]))
+        order = _heavy_first(cores, index)
         with ProcessPoolExecutor(workers, initializer=_index_worker, initargs=(workers,)) as pool:
             futures = {pool.submit(_index_box, source, work, dem, cores[n]): n for n in order}
             for done, future in enumerate(as_completed(futures), 1):
@@ -1425,10 +1468,229 @@ def grid_regions(source, dem, work, step=None, emit=print, cancel=None, jobs=Non
     for n, core in enumerate(cores):
         if found.get(n) is None:
             continue
-        lon, lat = core[0], core[1]
-        rid = f"{'e' if lon >= 0 else 'w'}{abs(round(lon*10)):04d}-{'n' if lat >= 0 else 's'}{abs(round(lat*10)):03d}"
-        regions.append({'dir': found[n], 'core': core, 'id': rid})
+        regions.append({'dir': found[n], 'core': core, 'id': grid_id(core)})
     return regions
+
+
+def grid_plan(source, step=None):
+    """(name, cores, tile index) of an OSM package: its grid boxes of step degrees that hold
+    ways, in grid order, or cores None for a package small enough to index whole."""
+    step = step or GRID_STEP
+    index = json.loads((Path(source) / 'index.json').read_bytes())
+    name = re.sub(r'[^a-z0-9-]+', '-', Path(source).name.lower()).strip('-')
+    if len(index['tiles']) <= sources.WINDOW_TILES:
+        return name, None, index
+    dx, dy = step
+    boxes = set()
+    for entry in index['tiles'].values():
+        c = entry['cell']
+        if not entry.get('ways'):
+            continue
+        for bx in range(math.floor((c[0]+1e-9)/dx), math.floor((c[2]-1e-9)/dx) + 1):
+            for by in range(math.floor((c[1]+1e-9)/dy), math.floor((c[3]-1e-9)/dy) + 1):
+                boxes.add((bx, by))
+    return name, [[round(bx*dx, 6), round(by*dy, 6), round((bx+1)*dx, 6), round((by+1)*dy, 6)]
+                  for bx, by in sorted(boxes)], index
+
+
+def grid_id(core):
+    lon, lat = core[0], core[1]
+    return f"{'e' if lon >= 0 else 'w'}{abs(round(lon*10)):04d}-{'n' if lat >= 0 else 's'}{abs(round(lat*10)):03d}"
+
+
+def _heavy_first(cores, index):
+    """Positions of cores, the heaviest region first (Kyiv's took 7 min: started last, it alone
+    kept the other workers idle). Weight: the ways of the tiles under the region's window."""
+    def weight(core):
+        w, s, e, n = core[0]-PAD[0], core[1]-PAD[1], core[2]+PAD[0], core[3]+PAD[1]
+        return sum(t.get('ways', 0) for t in index['tiles'].values()
+                   if t['cell'][0] < e and t['cell'][2] > w and t['cell'][1] < n and t['cell'][3] > s)
+    return sorted(range(len(cores)), key=lambda n: -weight(cores[n]))
+
+
+class _Shared:
+    """One scheduler over the index pool and the export pool: at most `slots` tasks in the two
+    together, index tasks first up to the index pool's size, export blocks in the rest, each
+    queue in the order it was given. The export of a region starts as soon as its index is
+    there, on the cores the index leaves (Ukraine 1.12: the index held 8 of 16 cores for 53 min
+    and the export waited for all of it). submit(fn, *args) is the export's, as an executor's."""
+
+    def __init__(self, export_pool, slots, index_pool=None, index_slots=0, export_slots=None, export_most=None):
+        import collections
+        import threading
+        self.pools = {'export': export_pool, 'index': index_pool}
+        # export_slots: the export's share while the index runs (sized to the memory free at the
+        # start); export_most: the export pool's processes, which it may use all of once the index
+        # is done and its processes are gone (Ukraine 5.12: 6 of 16 cores for the hour after an
+        # index of 11 min, 17 GB free)
+        self.caps = {'export': export_slots or slots, 'index': index_slots}
+        self.export_most = export_most or self.caps['export']
+        self.slots = slots
+        self.queues = {'export': collections.deque(), 'index': collections.deque()}
+        self.running = {'export': 0, 'index': 0}
+        self.lock = threading.Lock()
+        self.closed = False
+
+    def submit(self, fn, *args, kind='export'):
+        from concurrent.futures import Future
+        future = Future()
+        with self.lock:
+            if self.closed:
+                raise RuntimeError('the build pools are shut down')
+            self.queues[kind].append((future, fn, args))
+        self._pump()
+        return future
+
+    def _next(self):
+        for kind in ('index', 'export'):
+            while (self.queues[kind] and self.running[kind] < self.caps[kind]
+                   and self.running['export'] + self.running['index'] < self.slots):
+                future, fn, args = self.queues[kind].popleft()
+                if future.set_running_or_notify_cancel():
+                    self.running[kind] += 1
+                    return kind, future, fn, args
+        return None
+
+    def _pump(self):
+        import functools
+        while True:
+            with self.lock:
+                item = None if self.closed else self._next()
+            if item is None:
+                return
+            kind, future, fn, args = item
+            try:
+                real = self.pools[kind].submit(fn, *args)
+            except BaseException as exc:      # noqa: BLE001 - handed to the future
+                with self.lock:
+                    self.running[kind] -= 1
+                future.set_exception(exc)
+                continue
+            real.add_done_callback(functools.partial(self._done, future, kind))
+
+    def _done(self, future, kind, real):
+        with self.lock:
+            self.running[kind] -= 1
+            last = kind == 'index' and not self.running['index'] and not self.queues['index']
+        if last:
+            # the index's last region: its pool goes now, not when the export asks for the
+            # last region (the stream hands them over one by one, an hour later)
+            self.end_index()
+        if real.cancelled():
+            from concurrent.futures import CancelledError
+            future.set_exception(CancelledError())
+        elif real.exception() is not None:
+            future.set_exception(real.exception())
+        else:
+            future.set_result(real.result())
+        self._pump()
+
+    def end_index(self):
+        """The index is complete: its pool's processes go (their memory is the export's), and
+        the export takes the cores the memory free now allows (an export worker peaks near 0.7 GB
+        with its serve process)."""
+        with self.lock:
+            pool, self.pools['index'] = self.pools['index'], None
+        if pool is None:
+            return
+        pool.shutdown(wait=False)
+        import sysmem
+        with self.lock:
+            self.caps['export'] = max(self.caps['export'], min(self.export_most, sysmem.jobs(0.9)))
+        self._pump()
+
+    def terminate(self):
+        for pool in self.pools.values():
+            for process in list((getattr(pool, '_processes', None) or {}).values()):
+                process.terminate()
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        with self.lock:
+            self.closed = True
+            queued = [item[0] for queue in self.queues.values() for item in queue]
+            for queue in self.queues.values():
+                queue.clear()
+        for future in queued:
+            future.cancel()
+        for pool in self.pools.values():
+            if pool is not None:
+                pool.shutdown(wait=wait, cancel_futures=cancel_futures)
+
+
+class RegionStream:
+    """The grid regions of an OSM package for build_country, each handed over as soon as its
+    index is ready (in the order they finish; the pack keeps grid order). Iterating yields a
+    region, or None once while the next one is still being indexed, so the export writes the
+    region it has begun meanwhile. len() and ids are the planned regions."""
+
+    def __init__(self, source, dem, work, emit=print, cancel=None, step=None):
+        self.source, self.dem, self.work, self.emit, self.cancel = str(source), dem, work, emit, cancel
+        self.name, self.cores, self.index = grid_plan(source, step)
+        self.ids = [self.name] if self.cores is None else [grid_id(core) for core in self.cores]
+        self.order = {rid: n for n, rid in enumerate(self.ids)}
+        self.shared = None
+        self.found = []
+
+    def __len__(self):
+        return len(self.ids)
+
+    def index_pool(self):
+        """(pool, workers) for the index, or (None, 0) for a package indexed whole."""
+        if self.cores is None:
+            return None, 0
+        from concurrent.futures import ProcessPoolExecutor
+        workers = index_jobs(len(self.cores))
+        return ProcessPoolExecutor(workers, initializer=_index_worker, initargs=(workers,)), workers
+
+    def __iter__(self):
+        from concurrent.futures import FIRST_COMPLETED, wait
+        if self.cores is None:
+            directory, _ = sources.prepare(self.source, Path(self.work) / 'fast-index', self.dem, emit=self.emit)
+            region = {'dir': directory, 'core': self.index['package_box'], 'id': self.name}
+            self.found.append(region)
+            yield region
+            return
+        import functools
+        import threading
+        shared = self.shared
+        futures = {shared.submit(_index_box, self.source, self.work, self.dem, self.cores[n], kind='index'): n
+                   for n in _heavy_first(self.cores, self.index)}
+        # progress as each index finishes, not as the export takes its region (that lags the
+        # index by up to the whole export, and the build's stage stayed 'Region index' meanwhile)
+        count, lock = [0], threading.Lock()
+
+        def finished(n, future):
+            if future.cancelled() or future.exception() is not None:
+                return
+            with lock:
+                count[0] += 1
+                k = count[0]
+            skipped = future.result()[1]
+            self.emit(f'index {k}/{len(self.cores)}: {self.cores[n]}' + (f' skipped: {skipped}' if skipped else ''))
+            if k == len(self.cores):
+                self.emit('region index complete')
+        for future, n in futures.items():
+            future.add_done_callback(functools.partial(finished, n))
+        pending = set(futures)
+        try:
+            while pending:
+                ready, pending = wait(pending, timeout=.5, return_when=FIRST_COMPLETED)
+                if _stopped(self.cancel):
+                    raise InterruptedError('build stopped')
+                if not ready:
+                    yield None
+                    continue
+                for future in sorted(ready, key=lambda f: futures[f]):
+                    n = futures[future]
+                    directory, _ = future.result()
+                    if directory is not None:
+                        region = {'dir': directory, 'core': self.cores[n], 'id': self.ids[n]}
+                        self.found.append(region)
+                        yield region
+        finally:
+            for future in pending:
+                future.cancel()
+            shared.end_index()
 
 
 def index_jobs(count):
@@ -1492,7 +1754,7 @@ def run_job(path):
             regions = grid_regions(job['sources'], job['dem'], job['work'])
         destination.write_text(json.dumps([_region_record(region) for region in regions]), encoding='utf-8')
         return
-    if command == 'export':
+    if command in ('export', 'pack'):
         import fast_style
         previous_pois = fast_style.POIS
         previous_env = os.environ.get('EARTHNG_POIS')
@@ -1501,12 +1763,20 @@ def run_job(path):
                 # Spawned export workers import fast_style afresh and inherit this environment.
                 os.environ['EARTHNG_POIS'] = '1'
                 fast_style.POIS = True
+            if command == 'pack':
+                # index and export in one job (RegionStream); the map and the photos come from
+                # the caller's background work through the extras file, waited for at the end
+                regions = RegionStream(job['sources'], job['dem'], job['work'])
+                extras = _Extras(job.get('extras'))
+                map_data, photo_index = (lambda: extras.get('map_data')), (lambda: extras.get('photo_index'))
+            else:
+                regions = [_revive_region(region) for region in job['regions']]
+                map_data, photo_index = job.get('map_data'), job.get('photo_index')
             archive = build_country(
-                job['id'], job['title'], job['version'],
-                [_revive_region(region) for region in job['regions']], job['out'],
+                job['id'], job['title'], job['version'], regions, job['out'],
                 jobs=job.get('jobs') or 1, landing=job.get('landing'), look=job.get('look'),
-                include=job.get('include'), map_data=job.get('map_data'), section=job.get('section'),
-                photo_index=job.get('photo_index'), require_far=job.get('require_far', False),
+                include=job.get('include'), map_data=map_data, section=job.get('section'),
+                photo_index=photo_index, require_far=job.get('require_far', False),
                 real_colour=job.get('real_colour', False),
                 credits=job.get('credits') or (), experiments=job.get('experiments'))
         finally:
@@ -1515,9 +1785,38 @@ def run_job(path):
                 os.environ.pop('EARTHNG_POIS', None)
             else:
                 os.environ['EARTHNG_POIS'] = previous_env
-        destination.write_text(str(archive), encoding='utf-8')
+        if command == 'pack':
+            found = regions.found if isinstance(regions, RegionStream) else regions
+            destination.write_text(json.dumps({'archive': str(archive),
+                                               'regions': [_region_record(region) for region in found]}),
+                                   encoding='utf-8')
+        else:
+            destination.write_text(str(archive), encoding='utf-8')
         return
     raise ValueError(f'unknown build job {command}')
+
+
+class _Extras:
+    """What a pack job waits for at its end: a JSON file {"map_data", "photo_index"} (or
+    {"error"}) that the caller writes when its background work is done. No file named: none."""
+
+    def __init__(self, path):
+        self.path, self.value = (Path(path) if path else None), None
+
+    def get(self, key):
+        if self.path is None:
+            return None
+        while self.value is None:
+            if self.path.is_file():
+                try:
+                    self.value = json.loads(self.path.read_text(encoding='utf-8'))
+                except ValueError:
+                    pass                        # being written
+            if self.value is None:
+                time.sleep(.5)
+        if 'error' in self.value:
+            raise RuntimeError(self.value['error'])
+        return self.value.get(key)
 
 
 def main():

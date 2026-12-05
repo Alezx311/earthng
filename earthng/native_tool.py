@@ -24,7 +24,81 @@ def tool():
     return None
 
 
-LIBRARY = 'earthng_native.dll' if os.name == 'nt' else 'libearthng_native.so'
+# One long-lived `earthng-mapbuilder serve` per process for scenes and cell compiles: a process,
+# GEOS, PROJ and its transform per tile and per block cost ~40 ms a call, a small tile's scene
+# itself 30-50. EARTHNG_SERVE=0 starts one process a call as before.
+SERVE = os.environ.get('EARTHNG_SERVE', '1').strip() not in ('0', 'no', 'off', 'false')
+_serve = {}
+
+
+def _serve_ask(op, out, payload):
+    """The serve process's answer {"said": ...} or {"error": ...} to one request, or None where
+    there is no serve process (switched off, an older executable, or it died: the caller then
+    starts one process for this call)."""
+    import json
+    import struct
+    import subprocess
+    import threading
+    if not SERVE:
+        return None
+    lock = _serve.setdefault('lock', threading.Lock())
+    with lock:
+        proc = _serve.get('proc')
+        if proc is None or proc.poll() is not None:
+            exe = tool()
+            if exe is None or _serve.get('broken') == str(exe):
+                return None
+            profile = os.environ.get('EARTHNG_SCENE_PROFILE') or os.environ.get('EARTHNG_CELLS_PROFILE')
+            try:
+                proc = subprocess.Popen([str(exe), '--threads', '1', 'serve'], stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=None if profile else subprocess.DEVNULL,
+                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            except OSError:
+                _serve['broken'] = str(exe)
+                return None
+            _serve['proc'] = proc
+            if not _serve.get('atexit'):
+                import atexit
+                atexit.register(_serve_close)
+                _serve['atexit'] = True
+        header = json.dumps({'op': op, 'out': str(out)}).encode('utf-8')
+        try:
+            proc.stdin.write(struct.pack('<I', len(header)) + header + struct.pack('<I', len(payload)) + payload)
+            proc.stdin.flush()
+            size = proc.stdout.read(4)
+            if len(size) < 4:
+                raise OSError('serve ended')
+            n = struct.unpack('<I', size)[0]
+            data = proc.stdout.read(n)
+            if len(data) < n:
+                raise OSError('serve ended')
+            return json.loads(data)
+        except (OSError, ValueError):
+            # an executable without `serve` exits at once on the unknown command
+            _serve['broken'] = str(tool())
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            _serve.pop('proc', None)
+            return None
+
+
+def _serve_close():
+    """End the serve process: its loop stops at the end of its input."""
+    proc = _serve.pop('proc', None)
+    if proc is None:
+        return
+    try:
+        proc.stdin.close()
+        proc.wait(timeout=5)
+    except Exception:
+        proc.kill()
+        proc.wait()
+    proc.stdout.close()
+
+
+LIBRARY ='earthng_native.dll' if os.name == 'nt' else 'libearthng_native.so'
 _kernels = []
 
 
@@ -87,6 +161,15 @@ class Kernels:
             lib.earthng_write_index.restype = ctypes.c_int32
             lib.earthng_float_repr.argtypes = [ctypes.c_double, ctypes.c_char_p, ctypes.c_size_t]
             lib.earthng_float_repr.restype = ctypes.c_size_t
+        # the exact solve (rust/crates/kernels direct.rs), absent from an older library
+        self.has_direct = hasattr(lib, 'earthng_direct_new')
+        if self.has_direct:
+            lib.earthng_direct_new.argtypes = [ctypes.POINTER(System)]
+            lib.earthng_direct_new.restype = P
+            lib.earthng_direct_solve.argtypes = [P, ctypes.POINTER(System), P, P, ctypes.POINTER(ctypes.c_double)]
+            lib.earthng_direct_solve.restype = ctypes.c_int32
+            lib.earthng_direct_free.argtypes = [P]
+            lib.earthng_direct_free.restype = None
         self.has_split = hasattr(lib, 'earthng_split_roads')
         if self.has_split:
             lib.earthng_split_roads.argtypes = [ctypes.c_size_t, P, ctypes.c_size_t, P, P, P]
@@ -225,6 +308,15 @@ class Kernels:
         self.lib.earthng_crossings_take(handle, a.ctypes.data, b.ctypes.data, u.ctypes.data, t.ctypes.data)
         return a, b, u, t
 
+    def direct(self, system):
+        """The exact solve of systems with system's pattern and crossings (Direct), or None
+        (an older library, or the analysis failed)."""
+        if not self.has_direct:
+            return None
+        s, _ = system
+        handle = self.lib.earthng_direct_new(self.ctypes.byref(s))
+        return Direct(self, handle) if handle else None
+
     def cg(self, system, b, iterations, tol):
         import numpy as np
         s, _ = system
@@ -234,6 +326,31 @@ class Kernels:
         self.lib.earthng_profile_cg(self.ctypes.byref(s), b.ctypes.data, int(iterations), float(tol), x.ctypes.data,
                                     self.ctypes.byref(its), self.ctypes.byref(residual))
         return x, its.value, residual.value
+
+
+class Direct:
+    """A profile system's symbolic Cholesky analysis in earthng_native.dll (direct.rs): solve
+    factorises the system as it stands and solves it exactly."""
+
+    def __init__(self, kernels, handle):
+        self.kernels, self.lib, self.handle = kernels, kernels.lib, handle
+
+    def __del__(self):
+        if self.handle:
+            self.lib.earthng_direct_free(self.handle)
+            self.handle = None
+
+    def solve(self, system, b):
+        """(x, relative residual), or None when the system does not fit the analysis or the
+        factor fails."""
+        import numpy as np
+        s, _ = system
+        b = np.ascontiguousarray(b, dtype=np.float64)
+        x = np.empty(s.nvar)
+        residual = self.kernels.ctypes.c_double()
+        status = self.lib.earthng_direct_solve(self.handle, self.kernels.ctypes.byref(s), b.ctypes.data, x.ctypes.data,
+                                               self.kernels.ctypes.byref(residual))
+        return (x, residual.value) if status == 0 else None
 
 
 class Dem:
@@ -448,14 +565,22 @@ def compile_cells(config, cells):
                                                for i, j, leaves, *coast in cells])
     with tempfile.TemporaryDirectory(prefix='earthng-cells-') as folder:
         path, out = Path(folder) / 'task.json', Path(folder) / 'cells.bin'
-        path.write_text(json.dumps(task), encoding='utf-8')
-        result = subprocess.run([str(exe), '--threads', '1', 'compile', str(path), '--out', str(out)],
-                                capture_output=True, text=True, encoding='utf-8',
-                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        if result.returncode:
-            raise RuntimeError(f'native cells failed: {result.stderr.strip()[-2000:]}')
+        body = json.dumps(task).encode('utf-8')
+        answer = _serve_ask('compile', out, body)
+        if answer is not None:
+            if 'error' in answer:
+                raise RuntimeError(f"native cells failed: {answer['error'][-2000:]}")
+            said = answer.get('said', '')
+        else:
+            path.write_bytes(body)
+            result = subprocess.run([str(exe), '--threads', '1', 'compile', str(path), '--out', str(out)],
+                                    capture_output=True, text=True, encoding='utf-8',
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            if result.returncode:
+                raise RuntimeError(f'native cells failed: {result.stderr.strip()[-2000:]}')
+            said = result.stderr.strip()
         if os.environ.get('EARTHNG_CELLS_PROFILE'):
-            print(result.stderr.strip())
+            print(said)
         data = out.read_bytes()
     done, left, at = {}, {}, 0
     while at < len(data):
@@ -596,6 +721,14 @@ def build_scene(store, entry, out):
             'rules': _scene_parts['rules'], 'venues': _scene_parts['venues']}
     data = json.dumps(task, ensure_ascii=False).encode('utf-8')
     stdin = struct.pack('<I', len(data)) + data + scene_areas(pbf)
+    answer = _serve_ask('scene', out, stdin)
+    if answer is not None:
+        if 'error' in answer:
+            return 'native scene failed: ' + answer['error'][-500:]
+        said = answer.get('said', '').strip()
+        if os.environ.get('EARTHNG_SCENE_PROFILE'):
+            print(entry['file'], said)
+        return None if said.startswith('ok') else said.removeprefix('python ').strip()
     result = subprocess.run([str(exe), '--threads', '1', 'scene', '--out', str(out)], input=stdin,
                             capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     said = result.stdout.decode('utf-8', 'replace').strip()

@@ -12,6 +12,7 @@ use std::slice;
 use rayon::prelude::*;
 
 pub mod crossings;
+pub mod direct;
 pub mod solve;
 pub mod split;
 pub mod index;
@@ -353,6 +354,57 @@ pub unsafe extern "C" fn earthng_profile_cg(system: *const System, b: *const f64
         *residual = res;
     }
     0
+}
+
+/// The exact solve of a profile system: a handle holding its symbolic analysis (pattern and
+/// fill-reducing order, every crossing's block included), or null when the analysis fails.
+///
+/// # Safety
+/// As earthng_profile_matvec.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn earthng_direct_new(system: *const System) -> *mut direct::Direct {
+    unsafe {
+        let (a, _, sp) = parts(&*system);
+        match direct::Direct::new(&a, &sp) {
+            Ok(d) => Box::into_raw(Box::new(d)),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }
+}
+
+/// x of the system as it stands (its values and active springs), factorised anew: 0, or 1 when
+/// the system does not fit the analysis, 2 when the factor fails (not positive definite).
+///
+/// # Safety
+/// `handle` from earthng_direct_new; the rest as earthng_profile_cg.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn earthng_direct_solve(handle: *const direct::Direct, system: *const System, b: *const f64, x: *mut f64,
+                                              residual: *mut f64) -> i32 {
+    unsafe {
+        let s = &*system;
+        let (a, _, sp) = parts(s);
+        let d = &*handle;
+        if !d.fits(&a, &sp) {
+            return 1;
+        }
+        match d.solve(&a, &sp, view(b, s.nvar)) {
+            Ok((sol, res)) => {
+                slice::from_raw_parts_mut(x, s.nvar).copy_from_slice(&sol);
+                *residual = res;
+                0
+            }
+            Err(_) => 2,
+        }
+    }
+}
+
+/// # Safety
+/// `handle` from earthng_direct_new, freed once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn earthng_direct_free(handle: *mut direct::Direct) {
+    if !handle.is_null() {
+        unsafe { drop(Box::from_raw(handle)) };
+    }
 }
 
 /// fast_profile.crossings over n stations (pos n x 2; same n - 1; the rest n). Returns a handle

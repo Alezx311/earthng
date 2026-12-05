@@ -538,7 +538,7 @@ pub fn build(task: &SceneTask, areas: Vec<Area>) -> Result<Outcome> {
             ys.push(p[1]);
         });
     }
-    proj::Forward::new(&task.crs, &task.proj_data)?.transform(&mut xs, &mut ys)?;
+    proj::with_forward(&task.crs, &task.proj_data, |f| f.transform(&mut xs, &mut ys))?;
     stage("proj");
     let [cx, cy] = task.origin;
     let mut out = Vec::with_capacity(64 << 20);

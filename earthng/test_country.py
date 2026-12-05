@@ -608,3 +608,43 @@ class BlockPartsTests(unittest.TestCase):
             whole = country._pack({binary.slot(*c): b'%d' % c[0] for c in cells}, {binary.slot(*c): 1 for c in cells})
         self.assertEqual(merged[(0, 0)], whole)
         self.assertEqual(len(merged[(1, 0)][1]), 64)
+
+
+class SharedSchedulerTests(unittest.TestCase):
+    def test_the_export_keeps_its_share_while_the_index_runs_then_takes_the_cores(self):
+        from concurrent.futures import ThreadPoolExecutor
+        lock, now, most = threading.Lock(), [0], {'during': 0, 'after': 0}
+        index_done = threading.Event()
+        gate = threading.Event()
+
+        def index_task():
+            gate.wait(5)
+            return 'index'
+
+        def export_task():
+            with lock:
+                now[0] += 1
+                key = 'after' if index_done.is_set() else 'during'
+                most[key] = max(most[key], now[0])
+            threading.Event().wait(.05)
+            with lock:
+                now[0] -= 1
+            return 'block'
+
+        export_pool, index_pool = ThreadPoolExecutor(4), ThreadPoolExecutor(1)
+        shared = country._Shared(export_pool, 5, index_pool, 1, export_slots=1, export_most=4)
+        with patch('sysmem.jobs', return_value=8):
+            first = shared.submit(index_task, kind='index')
+            second = shared.submit(index_task, kind='index')
+            blocks = [shared.submit(export_task) for _ in range(6)]
+            threading.Event().wait(.2)
+            index_done.set()
+            gate.set()
+            self.assertEqual((first.result(5), second.result(5)), ('index', 'index'))
+            blocks += [shared.submit(export_task) for _ in range(16)]
+            self.assertEqual({f.result(5) for f in blocks}, {'block'})
+        shared.shutdown()
+        self.assertEqual(most['during'], 1)
+        self.assertIsNone(shared.pools['index'], 'the index pool goes with its last task')
+        self.assertEqual(shared.caps['export'], 4)
+        self.assertGreater(most['after'], 1)

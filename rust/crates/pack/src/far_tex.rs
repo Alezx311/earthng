@@ -297,7 +297,17 @@ fn ground(class: u8, x: f64, y: f64, sub: f64) -> [f32; 3] {
             let t = (0.5 + 0.5 * fbm(x, y, 140.0, 57)) as f32;
             mix(rgb([110, 122, 80]), rgb([66, 90, 50]), t * 0.8)
         }
-        PAVED => mix(rgb([136, 134, 128]), rgb([112, 110, 106]), (0.5 + 0.5 * fbm(x, y, 160.0, 59)) as f32),
+        PAVED => {
+            // an industrial, commercial or railway yard between its roofs (drawn on top): concrete
+            // and asphalt, gravel and packed earth, weedy lots. One grey over it all made a power
+            // station's 5 x 1 km site with its ash fields a slab of concrete across the far view
+            // (Trypillia, far-look-2, 5.12)
+            let hard = mix(rgb([136, 134, 128]), rgb([112, 110, 106]), (0.5 + 0.5 * fbm(x, y, 160.0, 59)) as f32);
+            let earth = mix(rgb([152, 140, 114]), rgb([128, 120, 100]), (0.5 + 0.5 * fbm(x, y, 90.0, 60)) as f32);
+            let c = mix(hard, earth, (0.5 + 2.2 * fbm(x, y, 260.0, 62)).clamp(0.0, 1.0) as f32);
+            let weeds = (2.6 * fbm(x, y, 120.0, 64) - 0.1).clamp(0.0, 0.75) as f32;
+            mix(c, rgb([94, 108, 64]), weeds)
+        }
         PARK => mix(rgb([58, 88, 46]), rgb([86, 112, 58]), (0.5 + 0.5 * fbm(x, y, 140.0, 61)) as f32),
         WETLAND => mix(rgb([86, 102, 70]), rgb([70, 88, 72]), (0.5 + 0.5 * fbm(x, y, 180.0, 63)) as f32),
         BARE => mix(rgb([196, 182, 146]), rgb([170, 156, 124]), (0.5 + 0.5 * fbm(x, y, 240.0, 65)) as f32),
@@ -368,9 +378,19 @@ fn fill(rings: &[Vec<[f64; 2]>], x0: f64, y0: f64, sub: f64, g: usize, mut put: 
 /// The texels of cell (i, j) (`size` metres, `tstep` a texel). `origin`: the region frame's
 /// projected origin, for patterns that agree across regions; `sea`: the region's sea level.
 pub fn albedo(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option<f64>, origin: [f64; 2]) -> CellTex {
+    albedo_with(cell, i, j, size, tstep, sea, origin, SUB)
+}
+
+/// albedo with `subs` x `subs` subsamples a texel (5.12: 2 in a pack, a quarter of the work of
+/// SUB's 4 x 4 for a map the game shows at most 4096 texels a side). The relief and the slope
+/// are taken once a texel, at its centre: the ground they read is the far raster's 200 m grid.
+#[allow(clippy::too_many_arguments)]
+pub fn albedo_with(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option<f64>, origin: [f64; 2],
+                   subs: usize) -> CellTex {
+    let ns = subs.max(1);
     let k = (size / tstep).round() as usize;
-    let g = k * SUB;
-    let sub = tstep / SUB as f64;
+    let g = k * ns;
+    let sub = tstep / ns as f64;
     let (x0, y0) = (i as f64 * size, j as f64 * size);
     // cover class of every sample: areas are partitioned, the first that holds a point wins
     let mut class = vec![NONE; g * g];
@@ -401,12 +421,12 @@ pub fn albedo(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option
     }
     let mut rgb_out = vec![[0.0f32; 3]; k * k];
     let mut rough = vec![0.0f32; k * k];
-    let weight = 1.0 / (SUB * SUB) as f32;
+    let weight = 1.0 / (ns * ns) as f32;
     // the relief as an aerial photo shows it: steep banks and gullies read darker (their own
     // shade and the scrub on them), whatever the sun of the moment does to the coarse mesh
     let slope = |a: usize, b: usize| -> f32 {
-        let (x, y) = ((a as f64 + 0.5) * sub, (b as f64 + 0.5) * sub);
-        let d = sub;
+        let (x, y) = ((a as f64 + 0.5) * tstep, (b as f64 + 0.5) * tstep);
+        let d = tstep;
         let gx = grid_height(cell, size, (x + d).min(size), y) - grid_height(cell, size, (x - d).max(0.0), y);
         let gy = grid_height(cell, size, x, (y + d).min(size)) - grid_height(cell, size, x, (y - d).max(0.0));
         ((gx * gx + gy * gy).sqrt() / (2.0 * d)) as f32
@@ -417,7 +437,7 @@ pub fn albedo(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option
     // grass, open to the sky) and a gully darker (its own shade, wetter and wooded), whatever the
     // hour: no sun's side is painted, so the map does not argue with the game's light.
     let relief = |a: usize, b: usize| -> f32 {
-        let (x, y) = ((a as f64 + 0.5) * sub, (b as f64 + 0.5) * sub);
+        let (x, y) = ((a as f64 + 0.5) * tstep, (b as f64 + 0.5) * tstep);
         let at = |px: f64, py: f64| grid_height(cell, size, px.clamp(0.0, size), py.clamp(0.0, size));
         let r = RELIEF_R;
         let round = (at(x + r, y) + at(x - r, y) + at(x, y + r) + at(x, y - r)
@@ -425,14 +445,18 @@ pub fn albedo(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option
             + at(x + r * 0.7, y - r * 0.7) + at(x - r * 0.7, y - r * 0.7)) / 8.0;
         (at(x, y) - round) as f32
     };
+    // per texel (a, b of the texel grid)
+    let slopes: Vec<f32> = (0..k * k).map(|n| slope(n % k, n / k)).collect();
+    let reliefs: Vec<f32> = (0..k * k).map(|n| relief(n % k, n / k)).collect();
     for b in 0..g {
         for a in 0..g {
             let at = b * g + a;
+            let texel = (b / ns) * k + a / ns;
             let c = if roof[at] > 0 {
                 roofs[roof[at] as usize - 1]
             } else {
                 let (x, y) = (origin[0] + x0 + (a as f64 + 0.5) * sub, origin[1] + y0 + (b as f64 + 0.5) * sub);
-                let s = if matches!(class[at], WATER | SEA | SNOW) { 0.0 } else { slope(a, b) };
+                let s = if matches!(class[at], WATER | SEA | SNOW) { 0.0 } else { slopes[texel] };
                 // unmapped land and fields on a slope are not ploughed (30.11): a mountain's open
                 // side was painted as crop fields with their tree belts and tracks. From STEEP_FIELD
                 // on it is grass, as a meadow is
@@ -446,7 +470,7 @@ pub fn albedo(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option
                         c = mix(c, ground(ROCK, x, y, sub), t * (0.45 + 0.55 * patchy));
                     }
                     c = scale(c, 1.0 - 0.22 * (s / 0.45).min(1.0));
-                    let up = relief(a, b);
+                    let up = reliefs[texel];
                     let k = if up >= 0.0 { RIDGE_LIGHT * (up / RELIEF_M).min(1.0) } else { -GULLY_DARK * (-up / RELIEF_M).min(1.0) };
                     c = scale(c, 1.0 + k);
                     // the land's slow swings of colour: soils, wetness, haze of a summer afternoon
@@ -458,12 +482,12 @@ pub fn albedo(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: Option
                 }
                 c
             };
-            let t = &mut rgb_out[(b / SUB) * k + a / SUB];
+            let t = &mut rgb_out[(b / ns) * k + a / ns];
             t[0] += c[0] * weight;
             t[1] += c[1] * weight;
             t[2] += c[2] * weight;
             let r = if roof[at] > 0 { 0.8 } else if matches!(class[at], WATER | SEA) { 0.12 } else { 0.95 };
-            rough[(b / SUB) * k + a / SUB] += r * weight;
+            rough[(b / ns) * k + a / ns] += r * weight;
         }
     }
     // roads: their width times the length inside each texel, as a share of the texel

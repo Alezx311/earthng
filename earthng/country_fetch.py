@@ -1097,6 +1097,9 @@ def _build_rest(place, mods, root, look, include, jobs, landing, emit, cancel, s
     if cancel is not None and cancel.is_set():
         raise InterruptedError('build stopped')
     work = Path(root) / 'out' / 'world'
+    if section is None and PACK_JOB:
+        return _pack_rest(place, mods, root, look, include, jobs, landing, emit, cancel, stage, slug_id, tiles,
+                          index, map_data, map_job, road_register, dem, work)
     emit('region index')
     with stage('Region index'):
         # The index pool dies in the detached Map Builder window. A section is the same
@@ -1151,6 +1154,90 @@ def _build_rest(place, mods, root, look, include, jobs, landing, emit, cancel, s
         installed = install_zip(archive, mods, slug_id, section and section['id'], cancel=cancel)
     emit(f'installed {installed}')
     forget_old_index(work, tiles.name + (f"_{section['id']}" if section else ''), regions, emit)
+    return installed
+
+
+# A whole country's index and export as one job (build_country RegionStream): a region's export
+# starts once its index is there, on the cores the index leaves. EARTHNG_PACK_JOB=0: two jobs.
+PACK_JOB = os.environ.get('EARTHNG_PACK_JOB', '1').strip() not in ('0', 'no', 'off', 'false')
+
+
+def _credits(index, dem, road_register):
+    """The optional sources' credits a pack carries (build_country.CREDITS)."""
+    credits = []
+    if road_register:
+        import est_roads
+        credits.append(est_roads.CREDIT)
+    if (Path(dem) / 'est' / 'burnt.json').is_file():
+        import est_dem
+        import fast_dem
+        land = est_dem.credit(fast_dem.audit(index, dem), dem)
+        if land:
+            credits.append(land)
+    return credits
+
+
+def _pack_rest(place, mods, root, look, include, jobs, landing, emit, cancel, stage, slug_id, tiles, index,
+               map_data, map_job, road_register, dem, work):
+    """Index, export and install of a whole country with the index and the export in one job.
+    The map imagery and the map detail run beside it from the first second; the job waits for
+    them only to write them at its end (they stood before the cells: 6-14 min for Ukraine)."""
+    import contextlib
+    import sysmem
+    import threading
+    out = Path(root) / 'out' / 'country-setup'
+    credits = _credits(index, dem, road_register)
+    extras = work / 'pack-extras.json'
+    extras.unlink(missing_ok=True)
+
+    def background():
+        try:
+            import build_area_photos
+            photo_index = build_area_photos.build(index['package_box'], Path(root) / 'data' / 'map-imagery', emit, cancel)
+            if map_job is not None:
+                map_job.join()
+            value = {'photo_index': str(photo_index), 'map_data': None if map_data is None else str(map_data)}
+        except BaseException as exc:          # noqa: BLE001 - the job raises it at its end
+            value = {'error': f'{type(exc).__name__}: {exc}'}
+        written = extras.with_suffix('.tmp')
+        written.write_text(json.dumps(value), encoding='utf-8')
+        os.replace(written, extras)
+    work.mkdir(parents=True, exist_ok=True)
+    helper = threading.Thread(target=background, daemon=True)
+    helper.start()
+    emit('region index')
+    emit(f"building earthng_{slug_id}.zip, block {look['block']}")
+    ensure_space(out, 2 * sum(t.get('bytes', 0) for t in index.get('tiles', {}).values()) + 2**28, 'The export')
+    result_path = work / 'pack-result.json'
+    stages = contextlib.ExitStack()
+    stages.enter_context(stage('Region index'))
+
+    def seen(line):
+        emit(line)
+        # RegionStream says when the last region is indexed: the rest is the export
+        if line.strip() == 'region index complete' and stages is not None:
+            stages.close()
+            stages.enter_context(stage('Export'))
+    try:
+        run_build_job({'command': 'pack', 'sources': str(tiles), 'dem': str(dem), 'extras': str(extras),
+                       'id': slug_id, 'title': place['name'], 'version': '0.4.0',
+                       'out': str(out), 'jobs': jobs or sysmem.jobs(1.5), 'landing': landing,
+                       'look': look, 'include': include,
+                       # Same mapped POIs and runtime details as the Kyiv oblast experiment.
+                       'rich_data': True, 'experiments': {'detail': True, 'shopfront': True},
+                       'require_far': True, 'work': str(work), 'result': str(result_path), 'credits': credits,
+                       'section': None},
+                      seen, cancel)
+        result = json.loads(result_path.read_text(encoding='utf-8'))
+    finally:
+        stages.close()
+    archive, regions = Path(result['archive']), result['regions']
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError('build stopped; completed ZIP retained, not installed')
+    with stage('Install'):
+        installed = install_zip(archive, mods, slug_id, None, cancel=cancel)
+    emit(f'installed {installed}')
+    forget_old_index(work, tiles.name, regions, emit)
     return installed
 
 
