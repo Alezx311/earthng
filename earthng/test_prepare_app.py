@@ -94,7 +94,9 @@ class PrepareAppTests(unittest.TestCase):
         self.assertIn('app/ui/index.html', files)
         self.assertIn('app/ui/vendor/leaflet/leaflet.js', files)
         self.assertTrue(any(n.startswith('mod/lua/') for n in files))
-        self.assertRegex(info['planetVersion'], r'^\d+\.\d+\.\d+$')
+        # the app's version, or a planet rebuilt within its release (1.1.9.1 on 6.12: the service
+        # replaces an installed planet whose version differs, not only an older one)
+        self.assertRegex(info['planetVersion'], r'^\d+\.\d+\.\d+(\.\d+)?$')
 
 
     def test_runtime_has_every_script_the_pipeline_starts(self):
