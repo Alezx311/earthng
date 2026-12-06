@@ -37,6 +37,18 @@ class PackTests(unittest.TestCase):
         self.assertIsNone(style.line_kind({'railway': 'platform', 'area': 'yes'}))
         self.assertEqual(style.ground_kind({'railway': 'platform', 'public_transport': 'platform'}), 'paved')
         self.assertIsNone(style.ground_kind({'railway': 'platform', 'area': 'no'}))
+        # a metro station's platform under the street is nothing on the ground (6.12: Kyiv's
+        # Akademmistechko stood as a slab across the junction over it)
+        for more in ({'location': 'underground'}, {'layer': '-2'}, {'level': '-1'}, {'tunnel': 'yes'}, {'layer': ' - 1'}):
+            with self.subTest(more=more):
+                self.assertTrue(style.buried(more))
+                self.assertIsNone(style.ground_kind(dict({'railway': 'platform', 'subway': 'yes'}, **more)))
+                self.assertIsNone(style.line_kind(dict({'railway': 'platform'}, **more)))
+        for more in ({}, {'layer': '0'}, {'layer': '1'}, {'level': '0'}, {'tunnel': 'no'}, {'covered': 'yes'}, {'layer': '-'}):
+            with self.subTest(more=more):
+                self.assertFalse(style.buried(more))
+                self.assertEqual(style.ground_kind(dict({'railway': 'platform'}, **more)), 'paved')
+                self.assertEqual(style.line_kind(dict({'railway': 'platform'}, **more)), 'platform')
         # a pier mapped as an area is its own kind (generator.lua SCATTER.pierArea; issue #45),
         # a pier way is a line
         self.assertEqual(style.ground_kind({'man_made': 'pier', 'area': 'yes', 'highway': 'footway'}), 'pier')

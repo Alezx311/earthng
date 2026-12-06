@@ -325,6 +325,23 @@ class ScatterTests(unittest.TestCase):
         self.assertEqual(done, {'platform': 1})
         self.assertFalse(self.yard(scene, lambda p: abs(p[2] - (top + .01)) < .001))
 
+    def test_a_platform_under_the_ground_raises_nothing_on_the_street(self):
+        # Kyiv's Akademmistechko (6.12): the metro station's platform, mapped where it lies on the
+        # map, stood as a concrete slab across the junction over it
+        tags = {'railway': 'platform', 'public_transport': 'platform', 'subway': 'yes', 'covered': 'yes'}
+        for more in ({'location': 'underground'}, {'layer': '-2'}, {'level': '-1'}, {'tunnel': 'yes'}, {'layer': ' -1;0'}):
+            with self.subTest(more=more):
+                platform = {'id': 'pl', 'kind': 'paved', 'tags': dict(tags, **more), 'rings': box(100, 202, 300, 208)}
+                line = {'id': 'pll', 'kind': 'platform', 'tags': dict(tags, **more), 'points': [[100, 230, 0], [200, 230, 0]]}
+                scene, done = self.build({'areas': [platform], 'lines': [line, self.RAIL]})
+                self.assertEqual(done, {})
+                self.assertFalse(self.yard(scene, lambda p: True))
+        # a covered one on the ground, a station on the surface, a layer over it: slabs as before
+        for more in ({}, {'layer': '0'}, {'layer': '1'}, {'level': '0'}, {'tunnel': 'no'}, {'location': 'overground'}):
+            with self.subTest(more=more):
+                platform = {'id': 'pl', 'kind': 'paved', 'tags': dict(tags, **more), 'rings': box(100, 202, 300, 208)}
+                self.assertEqual(self.build({'areas': [platform]})[1], {'platform': 1})
+
     def test_a_platform_mapped_as_a_line_is_a_strip_along_it(self):
         line = {'id': 'pll', 'kind': 'platform', 'tags': {'railway': 'platform', 'width': '5'},
                 'points': [[100, 204.5, 0], [200, 204.5, 0], [260, 230, 0]]}

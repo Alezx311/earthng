@@ -78,6 +78,21 @@ fn up(t: &impl Get) -> bool {
     t.get("layer").unwrap_or("0").split(';').next().unwrap_or("0").trim().parse::<i64>().map(|l| l >= 1).unwrap_or(false)
 }
 
+/// fast_style.buried: under the ground by its own tags (its location, a tunnel, a layer or a
+/// level below zero)
+fn buried(t: &impl Get) -> bool {
+    if is(t.get("location"), "underground") || !none_or_no(t.get("tunnel")) {
+        return true;
+    }
+    ["layer", "level"].iter().any(|k| {
+        // a minus and a digit at the start of the value, spaces aside
+        t.get(k)
+            .and_then(|v| v.trim_start().strip_prefix('-'))
+            .and_then(|v| v.trim_start().chars().next())
+            .is_some_and(|c| c.is_ascii_digit())
+    })
+}
+
 /// `tags.get(k) in (None, 'no')`, osmium style
 fn none_or_no(v: Option<&str>) -> bool {
     matches!(v, None | Some("no"))
@@ -257,7 +272,8 @@ impl Rules {
             return Some("playground");
         }
         if is(t.get("railway"), "platform") && t.get("area") != Some("no") {
-            return Some("paved");
+            // (a metro station's, under the street: nothing on the ground)
+            return if buried(t) { None } else { Some("paved") };
         }
         if is(t.get("man_made"), "pier") && is(t.get("area"), "yes") {
             return Some("pier");
@@ -345,7 +361,7 @@ impl Rules {
         if is(t.get("man_made"), "pier") && t.get("area") != Some("yes") {
             return Some("pier");
         }
-        if is(t.get("railway"), "platform") && t.get("area") != Some("yes") {
+        if is(t.get("railway"), "platform") && t.get("area") != Some("yes") && !buried(t) {
             return Some("platform");
         }
         if is(t.get("power"), "minor_line") {
@@ -528,5 +544,17 @@ mod tests {
         assert!(nova_poshta_branch("novaposhtano1"));
         assert!(!nova_poshta_branch("новапошта"));
         assert!(!nova_poshta_branch("novapostha1"));
+    }
+
+    #[test]
+    fn buried_things() {
+        let tags = |pairs: &[(&str, &str)]| Tags(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        for pairs in [[("location", "underground")], [("layer", "-2")], [("level", "-1")], [("tunnel", "yes")], [("layer", " - 1")]] {
+            assert!(buried(&tags(&pairs)), "{pairs:?}");
+        }
+        for pairs in [[("layer", "0")], [("layer", "1")], [("level", "0")], [("tunnel", "no")], [("covered", "yes")], [("layer", "-")]] {
+            assert!(!buried(&tags(&pairs)), "{pairs:?}");
+        }
+        assert!(!buried(&tags(&[])));
     }
 }

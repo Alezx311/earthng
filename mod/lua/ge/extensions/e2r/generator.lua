@@ -17905,6 +17905,17 @@ end
 SCATTER.PLATFORM = {height = .55, most = 1.5, least = .15, width = 4, widest = 15, near = 3, sink = .3,
   coping = .4, line = {.55, .65}, lift = .01}
 
+-- A platform under the ground (6.12): a metro station's is mapped where it lies on the map, and
+-- its slab was raised on the street over it, a concrete block 14 m by 68 across a junction
+-- (Kyiv's Akademmistechko, under Palladina and Yefremova). Under the ground by its own tags: its
+-- location, a tunnel, a layer or a level below zero (fast_style.buried: a pack built since gives
+-- it no paved ground either). A covered one on the ground stays.
+function SCATTER.buried(tags)
+  if tags.location == 'underground' then return true end
+  if tags.tunnel ~= nil and tags.tunnel ~= 'no' then return true end
+  return tostring(tags.layer or ''):match('^%s*%-%s*%d') ~= nil or tostring(tags.level or ''):match('^%s*%-%s*%d') ~= nil
+end
+
 function SCATTER.platformHeight(tags)
   local P = SCATTER.PLATFORM
   local h = tonumber(tostring(tags.height or ''):match('^[%d%.]+'))
@@ -18108,7 +18119,8 @@ SCATTER.rules = {
     {name = 'pier', how = 'pier', when = function(area, tags) return area.kind == 'pier' end},
     {name = 'track', how = 'track', when = function(area, tags) return tags.leisure == 'track' end},
     {name = 'pool', how = 'pool', when = function(area, tags) return area.kind == 'pool' end},
-    {name = 'platform', how = 'platform', when = function(area, tags) return tags.railway == 'platform' end},
+    {name = 'platform', how = 'platform',
+      when = function(area, tags) return tags.railway == 'platform' and not SCATTER.buried(tags) end},
     {name = 'stands', how = 'stadium', when = function(area, tags) return tags.leisure == 'stadium' end},
     {name = 'pitch', how = 'pitch', when = function(area, tags) return tags.leisure == 'pitch' end},
     {name = 'graves', how = 'lattice', du = 3.6, dv = 2.4, jitter = .25, keep = .86, edge = 1.6, clear = 1.4, flip = false,
@@ -18125,7 +18137,8 @@ SCATTER.rules = {
       when = function(line, tags) return line.kind == 'hedge' end},
     {name = 'pier', how = 'pier',
       when = function(line, tags) return line.kind == 'pier' or tags.man_made == 'pier' end},
-    {name = 'platform', how = 'platform', when = function(line, tags) return line.kind == 'platform' end},
+    {name = 'platform', how = 'platform',
+      when = function(line, tags) return line.kind == 'platform' and not SCATTER.buried(tags) end},
   },
 }
 SCATTER.rules.lines[1].shape = YARD.hedge

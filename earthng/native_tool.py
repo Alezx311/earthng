@@ -612,7 +612,7 @@ def proj_library():
 # The Python sources rust/crates/cells (rules.rs, scenebuild.rs) mirrors: when one of them
 # changes, rules_fingerprint() no longer equals RULES and every scene is read in Python again
 # until the Rust side follows (test_native_tool says so).
-RULES = '7a317eab72cd4f20'
+RULES = '4dfc8421848c97c9'
 
 
 def rules_fingerprint():
@@ -625,7 +625,7 @@ def rules_fingerprint():
     import retail
     import venues
     functions = (retail._key, retail._recognized, retail._named.__wrapped__, retail.post_type, retail.kind,
-                 retail.brand, retail.enriched, fast_style.ground_kind, fast_style.rail_tags, fast_style.line_kind,
+                 retail.brand, retail.enriched, fast_style.ground_kind, fast_style.buried, fast_style.rail_tags, fast_style.line_kind,
                  fast_style.point_kind, fast_style.pin_category, fast_style.pin_tags, fast_style.pin_inside, fast_style.pin_site_tags, fast_style.poi, fast_style.point_keys, nature.ground_kind,
                  fast_sources.number, fast_sources.lifted, fast_sources.link_parts, fast_sources.Store.build_scene,
                  fast_sources.write_scene, venues.point_tags)

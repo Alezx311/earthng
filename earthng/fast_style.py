@@ -620,6 +620,8 @@ def ground_kind(tags):
     if tags.get('leisure') == 'playground':
         return 'playground'           # a yard's sandpit and swings (generator.lua YARD.playground)
     if tags.get('railway') == 'platform' and tags.get('area') != 'no':
+        if buried(tags):
+            return None               # a metro station's, under the street: nothing on the ground
         return 'paved'                # its slab: generator.lua SCATTER.platform
     if tags.get('man_made') == 'pier' and tags.get('area') == 'yes':
         return 'pier'                 # its deck on piles: generator.lua SCATTER.pierArea (issue #45)
@@ -676,6 +678,20 @@ def up(tags):
         return False
 
 
+def buried(tags):
+    """True for a thing mapped under the ground by its own tags: its location, a tunnel, a layer or
+    a level below zero. A metro station's platform lies on the map where the street is: it is no
+    paved ground and no slab there (generator.lua SCATTER.buried; Kyiv's Akademmistechko stood as a
+    concrete block across Palladina and Yefremova)."""
+    if tags.get('location') == 'underground' or tags.get('tunnel') not in (None, 'no'):
+        return True
+    for key in ('layer', 'level'):
+        value = str(tags.get(key) or '').lstrip()
+        if value.startswith('-') and value[1:].lstrip()[:1] in tuple('0123456789'):
+            return True
+    return False
+
+
 def rail_tags(tags):
     """The RAIL_TAGS of a track way, as a plain dict."""
     return {k: tags.get(k) for k in RAIL_TAGS if tags.get(k) is not None}
@@ -713,7 +729,7 @@ def line_kind(tags):
     # the generator lays a deck on piles along either (YARD.scatter)
     if tags.get('man_made') == 'pier' and tags.get('area') != 'yes':
         return 'pier'
-    if tags.get('railway') == 'platform' and tags.get('area') != 'yes':
+    if tags.get('railway') == 'platform' and tags.get('area') != 'yes' and not buried(tags):
         return 'platform'
     # a street's own wires. The main grid (power=line, its towers, substations) stays off the map
     if tags.get('power') == 'minor_line':
