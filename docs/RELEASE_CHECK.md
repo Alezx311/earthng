@@ -40,6 +40,10 @@ asset (the same bytes are also in v1.2.0 for a download by hand).
 - Published with `out/release-1.2.0/publish.py`: a draft first, each asset's GitHub digest and
   size checked against the local file, then published; the public links serve the local sizes
   and `releases/latest/download/EarthNG.json` serves the 1.2.0 manifest.
+- The flora packs with Collada were deleted from releases v1.1.9 (70273ae0…) and v1.1.0
+  (338c4518…) on the owner's word, each checked by asset id and digest first
+  (`out/release-1.2.0/drop_old_flora.py`); their notes now point at the v1.2.0 pack. An EarthNG.exe
+  older than 1.2 gets a warning in place of the flora pack; the planet and the map still install.
 - Not checked: EarthNG.exe was not run on a clean Windows profile, and the in-app update from
   1.1.9 to 1.2.0 was not walked through. The owner has not driven the 1.2.0 planet.
 

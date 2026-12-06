@@ -175,7 +175,8 @@ level of detail. The game loads `<name>.cdae` for a `<name>.dae` it does not fin
 
 FoliMesh wrote on 5.12.2026 that the packs of releases v1.1.0 and v1.1.9 had the `.dae` beside
 the compiled shapes, against section 4(b), and offered to confirm in writing the pack without
-them, with the credit "Vegetation created with FoliMesh" and the link kept. Read
+them, with the credit "Vegetation created with FoliMesh" and the link kept. Those two packs were removed from their
+releases on 6.12.2026, and release v1.2.0 carries the pack without `.dae`. Read
 [the licence](https://folimesh.com/license) before you publish a pack you built.
 
 ## Checks
