@@ -11633,13 +11633,20 @@ end
 -- Shop fronts (fast_storefront.py): a bay of `bay` m in the atlas, a class's window and door side
 -- by side, `per` cells a row. Under `least` m of room (a hillside's raised ground) there is none.
 -- The atlas's rows 4-7 are the same fronts without words (fast_storefront.NEUTRAL_POSTERS).
-BLD.FRONT = {bay = 3, per = 4, rows = 8, neutral = 16, least = 2, classes = {pharmacy = 1, bank = 2, cafe = 3, restaurant = 3, fast_food = 3, ice_cream = 3,
+BLD.FRONT = {bay = 3, per = 4, rows = 8, neutral = 16, least = 2, more = 100, classes = {pharmacy = 1, bank = 2, cafe = 3, restaurant = 3, fast_food = 3, ice_cream = 3,
   bar = 4, pub = 4, car_repair = 5, tyres = 6, car_wash = 7}}
 
+-- The class of a shop's front: one of the drawn ones (fast_storefront.py), else one of the planet's
+-- own by what the shop sells (pin_lib.fronts: clothes, flowers, books...; BLD.FRONT.more and up),
+-- else the plain shop's
 function BLD.shopClass(tags)
   local F = BLD.FRONT.classes
   tags = tags or NONE
-  return F[tags.amenity or ''] or F[tags.shop or ''] or 0
+  local class = F[tags.amenity or ''] or F[tags.shop or '']
+  if class then return class end
+  local more = BLD.pinHas('fronts') and BLD.pinLib.fronts.classes
+  class = more and (more[tags.shop or ''] or more[tags.amenity or ''])
+  return class and BLD.FRONT.more + class or 0
 end
 
 function BLD.shopName(tags)
@@ -11740,13 +11747,17 @@ function BLD.shopFront(scene, a, b, length, s0, s1, z0, z1, base, class)
   local bays = math.max(1, math.floor((s1 - s0) / F.bay + .5))
   local width, door, top = (s1 - s0) / bays, math.ceil(bays / 2), math.min(z1, base + F.bay)
   if top - base < F.least then return end
+  -- a class of the planet's own atlas (BLD.shopClass): a wordless front, the same in every country
+  local P = class and class >= F.more and BLD.pinLib.fronts or nil
+  local per, rows, material = P and P.cols or F.per, P and P.rows or F.rows, P and 'pin_front' or 'storefront'
   for n = 1, bays do
-    local cell = (class or 0) * 2 + (n == door and 1 or 0) + (BLD.neutral and F.neutral or 0)
-    local col, row = cell % F.per, math.floor(cell / F.per)
-    local u0, u1 = (col + .004) / F.per, (col + .996) / F.per
-    local function v(z) return (row + 1 - math.max(.004, math.min(.996, (z - base) / F.bay))) / F.rows end
+    local cell = P and (class - F.more) * 2 + (n == door and 1 or 0)
+      or (class or 0) * 2 + (n == door and 1 or 0) + (BLD.neutral and F.neutral or 0)
+    local col, row = cell % per, math.floor(cell / per)
+    local u0, u1 = (col + .004) / per, (col + .996) / per
+    local function v(z) return (row + 1 - math.max(.004, math.min(.996, (z - base) / F.bay))) / rows end
     local x0, x1 = s0 + (n - 1) * width, s0 + n * width
-    scene.polygon('storefront', {wallPoint(a, b, length, x0, .06, z0, u0, v(z0)), wallPoint(a, b, length, x1, .06, z0, u1, v(z0)),
+    scene.polygon(material, {wallPoint(a, b, length, x0, .06, z0, u0, v(z0)), wallPoint(a, b, length, x1, .06, z0, u1, v(z0)),
       wallPoint(a, b, length, x1, .06, top, u1, v(top)), wallPoint(a, b, length, x0, .06, top, u0, v(top))}, false)
   end
 end
@@ -11850,6 +11861,16 @@ function BLD.shopSites(shops, lists, rect, scene, ground, segmentBins, pause)
       local key = math.floor(p[1] / 100) * 65536 + math.floor(p[2] / 100)
       shops.points[key] = shops.points[key] or {}
       table.insert(shops.points[key], {pos = p, cell = sign, kind = 'pin', name = name, class = 0, plain = true})
+      any = true
+    end
+    -- a mapped shop the planet has a front for (BLD.shopClass: clothes, flowers, books...): the
+    -- wordless front of what it sells on the wall nearest it, its own name over it where it has one
+    local class = not name and p and poi.kind == 'pin' and not (poi.tags or NONE).e2r_in and BLD.shopClass(poi.tags)
+    if class and class >= BLD.FRONT.more then
+      local key = math.floor(p[1] / 100) * 65536 + math.floor(p[2] / 100)
+      shops.points[key] = shops.points[key] or {}
+      table.insert(shops.points[key], {pos = p, cell = BLD.pinLib.fronts.bands[class - BLD.FRONT.more] or BLD.SHOP.more,
+        kind = 'pin', name = BLD.pinName(poi.tags), id = tostring(poi.id), class = class, plain = true, front = true})
       any = true
     end
   end
@@ -12114,7 +12135,7 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
   local shown, parts = {}, {}
   if own then shown[own] = true end
   for _, poi in ipairs(points) do
-    local key = poi.plain and 'pin:' .. poi.name or poi.cell
+    local key = poi.plain and 'pin:' .. (poi.name or poi.id) or poi.cell
     if not shown[key] then shown[key], parts[#parts + 1] = true, poi end
   end
   local small = footprint <= W.area and height <= W.height and not S.homes[tags.building or 'yes']
@@ -12165,7 +12186,7 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
               BLD.shopPhoto(scene, a, b, length, s0, s0 + gw, base + .4, base + .4 + gh, .06, photo.glass)
             end
           end
-        elseif not info.plain then
+        elseif not info.plain or info.front then
           BLD.shopFront(scene, a, b, length, length * (1 - W.front) / 2, length * (1 + W.front) / 2, bottom, glass,
             BLD.frontFloor(a, b, length, length / 2, base, ground), info.class)
         end
@@ -12228,24 +12249,28 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
       local a, b, length = best.a, best.b, best.length
       local chars, size
       if not BLD.shopBranded(poi.cell) then chars, size = BLD.signFit(poi.name, math.min(length, P.most) - .6, (z1 - z0) * S.letters) end
-      if chars or not poi.plain then
+      if chars or not poi.plain or poi.front then
       local bay = BLD.FRONT.bay
       local span = math.min(length, bay * math.max(2, math.ceil(((chars and #chars * size * BLD.PLATE.aspect or h * aspect) + P.margin) / bay)))
       local s = math.max(span / 2, math.min(length - span / 2, bestT * length))
       local under = z0
-      BLD.shopBand(scene, a, b, length, s - span / 2, s + span / 2, z0, z1, .07, BLD.shopFlat(poi.cell, 2))
+      -- a nameless shop keeps the wall over its front: the front's own blank fascia is its sign
+      if chars or not poi.plain then
+        BLD.shopBand(scene, a, b, length, s - span / 2, s + span / 2, z0, z1, .07, BLD.shopFlat(poi.cell, 2))
+      end
       if style.accent and BLD.shopBranded(poi.cell) then
         under = z0 - P.accent
         BLD.shopBand(scene, a, b, length, s - span / 2, s + span / 2, under, z0, .07, BLD.shopFlat(poi.cell, 3))
       end
-      -- a pin's sign has no shop front: the fronts' posters carry words (fast_storefront.POSTERS)
-      if not poi.plain then
+      -- a pin's sign has no shop front: the fronts' posters carry words (fast_storefront.POSTERS);
+      -- a shop of the planet's own classes has its wordless one
+      if not poi.plain or poi.front then
         BLD.shopFront(scene, a, b, length, s - span / 2, s + span / 2, bottom, under, BLD.frontFloor(a, b, length, s, base, ground), poi.class)
       end
       local m = (z0 + z1) / 2
       if chars then
         BLD.signLetters(scene, a, b, length, s, chars, size, m - size / 2, .09)
-      else
+      elseif not poi.plain then
         BLD.shopSign(scene, a, b, length, s, h * aspect, m - h / 2, m + h / 2, uv)
       end
       -- McDonald's in a mall keeps its pole sign: beyond the ends of its stretch of the wall
@@ -15086,14 +15111,14 @@ end
 -- Every object is a pictogram in the 'yard' palette, no words, so it reads in any country; a
 -- money point of a known bank wears its sign (SOLID.BRANDS). The frame's -y faces the nearest
 -- road within `face` m. The other categories are drawn on the map alone (pins.lua).
-BLD.PIN = {face = 25, far = {peak = true, pass = true, viewpoint = true, castle = true, airfield = true, lighthouse = true},
+BLD.PIN = {face = 25, room = 6, far = {peak = true, pass = true, viewpoint = true, castle = true, airfield = true, lighthouse = true},
   objects = {cross = true, shrine = true, atm = true, payment_terminal = true, water_vending = true,
     coffee_vending = true, drinking_water = true, kiosk = true, well = true, spring = true, picnic = true,
     toilets = true, viewpoint = true, peak = true, billboard = true, ad_column = true, waste_disposal = true,
     recycling = true, gazebo = true, hydrant = true, flagpole = true, telephone = true, hunting_stand = true,
     street_cabinet = true, post_box = true, clock = true, taxi = true, bicycle_parking = true,
     bicycle_rental = true, fitness_station = true, metro = true, station = true, water_tower = true,
-    lighthouse = true, chimney = true, silo = true, storage_tank = true},
+    lighthouse = true, chimney = true, silo = true, storage_tank = true, parcel_locker = true},
   -- an ATM mapped inside its building hangs on the outside of its nearest open wall (one with no
   -- other building `clear` m before it), within `reach` m of the point, at least `edge` m from a corner
   wall = {reach = 12, clear = 1.5, edge = .7},
@@ -15118,7 +15143,9 @@ BLD.PIN.offMap = {chimney = true, silo = true, storage_tank = true, billboard = 
   bicycle_rental = true, fitness_station = true}
 -- A billboard carries no real brand: it asks the player to support the mod. `url`, when set, is a
 -- third, smaller line (letters of BLD.GLYPHS only: no ':' or '!'). A 6 x 3 m board on its pole.
-BLD.PIN.billboard = {lines = {'SUPPORT EARTHNG', 'ON PATREON'}, url = nil,
+-- Where the planet has posters (pin_lib.posters), two billboards of `ask` show one each side and
+-- the third asks.
+BLD.PIN.billboard = {lines = {'SUPPORT EARTHNG', 'ON PATREON'}, url = nil, ask = 3,
   width = 6, height = 3, foot = 3.2, low = .6, letter = .62, least = .3, band = .42}
 -- the game's own shapes for some of them (solid Forest props, like a mapped bench)
 BLD.PIN.stock = {hydrant = WCO .. 'hydrant1.dae', post_box = WCO .. 'postbox_blue.dae',
@@ -15165,6 +15192,146 @@ do
   -- the flags of the world's countries, where the planet has their atlas (earthng/flag_art.py)
   local okFlags, flags = pcall(require, 'ge/extensions/e2r/flag_lib')
   BLD.flagLib = okFlags and type(flags) == 'table' and type(flags.cells) == 'table' and flags or nil
+  -- the monuments, fronts, posters and surfaces of map points (earthng/pin_art.py)
+  local okPins, pins = pcall(require, 'ge/extensions/e2r/pin_lib')
+  BLD.pinLib = okPins and type(pins) == 'table' and type(pins.cells) == 'table' and pins or nil
+end
+
+-- What a map point looks like where the planet has fal-made art for it (earthng/pin_art.py,
+-- pin_lib.lua); a planet built without it draws the boxes of one colour and the info stands alone.
+--   fronts    one atlas (kind pin_skin): the face of a kiosk, a cash machine, a booth, a cabinet
+--   posters   one atlas (kind pin_poster): what a billboard shows, no word and no brand
+--   surfaces  tiling kinds (pin_stone, pin_wood, pin_rust...) for the tall and the plain
+--   models    monuments as shapes of the level's art, stood as solid Forest props
+function BLD.pinArt()
+  if BLD.pinArtFound == nil then
+    BLD.pinArtFound = BLD.pinLib and FS and FS:fileExists(BLD.pinLib.art) or false
+  end
+  return BLD.pinArtFound
+end
+
+-- Whether the planet has a later part of the art (pin_lib.fronts, pin_lib.pictures: an atlas each)
+BLD.pinFound = {}
+function BLD.pinHas(part)
+  local found = BLD.pinFound
+  if found[part] == nil then
+    local P = BLD.pinLib and BLD.pinLib[part]
+    found[part] = P and P.art and FS and FS:fileExists(P.art) and true or false
+  end
+  return found[part]
+end
+
+-- A card of the info stands' pictures (kind pin_picture) upright on the frame's -y face at y:
+-- `tall` m high about x, z, as wide as the cards are drawn (pin_lib.pictures.aspect)
+function BLD.pinPicture(mesh, T, card, x, y, z, tall)
+  local P, e = BLD.pinLib.pictures, .004
+  local col, row = card % P.cols, math.floor(card / P.cols)
+  local half = tall * (P.aspect or 1) / 2
+  BLD.pinQuad(mesh, 'pin_picture', T, x - half, y, x + half, y, z - tall / 2, z + tall / 2,
+    (col + e) / P.cols, (row + e) / P.rows, (col + 1 - e) / P.cols, (row + 1 - e) / P.rows)
+end
+
+function BLD.pinModels()
+  if BLD.pinModelsFound == nil then
+    BLD.pinModelsFound = BLD.pinLib and FS and FS:fileExists(BLD.pinLib.models) or false
+  end
+  return BLD.pinModelsFound
+end
+
+-- The monument a point takes, or nil: by its memorial= or artwork_type= (a statue, a bust, an
+-- obelisk, a stele, a stone, a cross, a sculpture), else by what it is (historic=monument: the
+-- bigger ones; a memorial: the smaller; an artwork: an abstract form). Nobody's likeness and no
+-- inscription: OSM says a monument stands here, not what it shows. A plaque, a mural and a
+-- vehicle on a plinth (pin_lib.skip) keep their info stand alone. Returns {shape, w, d, h}.
+function BLD.pinModel(cat, tags, seed)
+  local L = BLD.pinLib
+  local rural = L and L.cats and L.cats[cat]
+  if rural then
+    -- the rural set (pin_lib.cats): a wayside shrine, a village well, a spring by the point's
+    -- category alone; one cross in three is the stone one, the rest stay the drawn wooden ones
+    if not BLD.pinModels() or (cat == 'cross' and seed % 3 ~= 0) then return nil end
+    return L.shapes[rural[seed % #rural + 1]]
+  end
+  if (cat ~= 'monument' and cat ~= 'sight') or not BLD.pinModels() then return nil end
+  local sub = tags.memorial or tags.artwork_type
+  if sub and L.skip[sub] then return nil end
+  local list = sub and L.pick[sub]
+  if not list then
+    if cat == 'monument' then
+      list = L.pick[tags.man_made == 'obelisk' and 'obelisk' or tags.historic == 'monument' and 'monument' or 'memorial']
+    elseif tags.tourism == 'artwork' or tags.artwork_type then
+      list = L.pick.artwork
+    end
+  end
+  return list and L.shapes[list[seed % #list + 1]] or nil
+end
+
+-- u0, v0, u1, v1 of a front's cell in the fronts' atlas (v0 the picture's top)
+function BLD.pinCell(name)
+  local C = BLD.pinLib.cells
+  local k, g = C[name][1], C.gutter / C.px
+  local col, row = k % C.cols, math.floor(k / C.cols)
+  return (col + g) / C.cols, (row + g) / C.rows, (col + 1 - g) / C.cols, (row + 1 - g) / C.rows
+end
+
+-- u0, v0, u1, v1 of poster k of the posters' atlas (any number: the posters go round)
+function BLD.pinPoster(k)
+  local P = BLD.pinLib.posters
+  k = k % P.count
+  local col, row, e = k % P.cols, math.floor(k / P.cols), .004
+  return (col + e) / P.cols, (row + e) / P.rows, (col + 1 - e) / P.cols, (row + 1 - e) / P.rows
+end
+
+-- A picture upright between two points of the frame's plan, from z0 up to z1: seen from the side
+-- (by - ay, ax - bx) points to, a at its left; u0, v0 its top left corner
+function BLD.pinQuad(mesh, material, T, ax, ay, bx, by, z0, z1, u0, v0, u1, v1)
+  mesh.polygon(material, {T(ax, ay, z0, u0, v1), T(bx, by, z0, u1, v1), T(bx, by, z1, u1, v0), T(ax, ay, z1, u0, v0)})
+end
+
+-- A front of the atlas on the -y face of a box x0..x1 at y, from z0 up to z1
+function BLD.pinFront(mesh, T, name, x0, x1, y, z0, z1)
+  BLD.pinQuad(mesh, 'pin_skin', T, x0, y, x1, y, z0, z1, BLD.pinCell(name))
+end
+
+-- A box without its underside in a surface of the planet (pin_lib.surfaces: metres a repeat on
+-- every face); without the planet's art, in the yard's colour `cell`
+function BLD.pinBox(mesh, kind, cell, T, x0, y0, z0, x1, y1, z1)
+  local m = BLD.pinArt() and BLD.pinLib.surfaces[kind]
+  if not m then return SOLID.box(mesh, 'yard', cell, T, x0, y0, z0, x1, y1, z1) end
+  local q, v0, v1 = BLD.pinQuad, -z1 / m, -z0 / m
+  q(mesh, kind, T, x0, y0, x1, y0, z0, z1, x0 / m, v0, x1 / m, v1)
+  q(mesh, kind, T, x1, y0, x1, y1, z0, z1, y0 / m, v0, y1 / m, v1)
+  q(mesh, kind, T, x1, y1, x0, y1, z0, z1, -x1 / m, v0, -x0 / m, v1)
+  q(mesh, kind, T, x0, y1, x0, y0, z0, z1, -y1 / m, v0, -y0 / m, v1)
+  mesh.polygon(kind, {T(x0, y0, z1, x0 / m, y0 / m), T(x1, y0, z1, x1 / m, y0 / m), T(x1, y1, z1, x1 / m, y1 / m),
+    T(x0, y1, z1, x0 / m, y1 / m)}, true)
+end
+
+-- An n-sided frustum round the frame's z axis (SOLID.prism's) in a surface of the planet, a whole
+-- number of repeats round it so that it has no seam; a lid on top when r1 > 0
+function BLD.pinDrum(mesh, kind, cell, T, n, z0, z1, r0, r1)
+  local m = BLD.pinArt() and BLD.pinLib.surfaces[kind]
+  if not m then return SOLID.prism(mesh, 'yard', cell, T, n, z0, z1, r0, r1) end
+  local round, top = math.max(1, math.floor(2 * math.pi * math.max(r0, r1) / m + .5)), {}
+  for k = 1, n do
+    local t0, t1 = (k - 1) * 2 * math.pi / n, k * 2 * math.pi / n
+    local u0, u1 = (k - 1) * round / n, k * round / n
+    mesh.polygon(kind, {T(math.cos(t0) * r0, math.sin(t0) * r0, z0, u0, -z0 / m), T(math.cos(t1) * r0, math.sin(t1) * r0, z0, u1, -z0 / m),
+      T(math.cos(t1) * r1, math.sin(t1) * r1, z1, u1, -z1 / m), T(math.cos(t0) * r1, math.sin(t0) * r1, z1, u0, -z1 / m)})
+    top[k] = T(math.cos(t0) * r1, math.sin(t0) * r1, z1, math.cos(t0) * r1 / m, math.sin(t0) * r1 / m)
+  end
+  if r1 > EPS then mesh.polygon(kind, top, true) end
+end
+
+-- A front of the atlas wrapped round the frame's z axis at radius r, from z0 up to z1 (an
+-- advertising column's posters)
+function BLD.pinWrap(mesh, T, name, n, r, z0, z1)
+  local u0, v0, u1, v1 = BLD.pinCell(name)
+  for k = 1, n do
+    local t0, t1 = (k - 1) * 2 * math.pi / n, k * 2 * math.pi / n
+    BLD.pinQuad(mesh, 'pin_skin', T, math.cos(t0) * r, math.sin(t0) * r, math.cos(t1) * r, math.sin(t1) * r, z0, z1,
+      u0 + (u1 - u0) * (k - 1) / n, v0, u0 + (u1 - u0) * k / n, v1)
+  end
 end
 -- the letters of a line; one the atlas lacks leaves its place empty
 function BLD.wallChars(text)
@@ -15260,6 +15427,13 @@ function BLD.pinStreet(mesh, cat, T, seed, tags, x, y, a, put)
     local w, top = B.width / 2, foot + B.height
     box(c.metal, -.18, -.18, 0, .18, .18, foot + .3)
     box(c.dark, -w - .08, -.2, foot - .08, w + .08, .2, top + .08)
+    if BLD.pinArt() and seed % B.ask ~= 0 then
+      -- a poster on each face, another one on the back
+      local pick = math.floor(seed / B.ask)
+      BLD.pinQuad(mesh, 'pin_poster', T, -w, -.21, w, -.21, foot, top, BLD.pinPoster(pick))
+      BLD.pinQuad(mesh, 'pin_poster', T, w, .21, -w, .21, foot, top, BLD.pinPoster(pick + 5))
+      return
+    end
     for _, side in ipairs({-1, 1}) do
       SOLID.box(mesh, 'sign_white', 0, T, -w, side > 0 and .2 or -.22, foot, w, side > 0 and .22 or -.2, top)
       box(c.red, -w, side > 0 and .21 or -.23, foot, w, side > 0 and .23 or -.21, foot + B.band)
@@ -15284,9 +15458,13 @@ function BLD.pinStreet(mesh, cat, T, seed, tags, x, y, a, put)
     -- a round column under its cap, the posters as bands of colour round it
     SOLID.prism(mesh, 'yard', c.dark, T, 16, 0, .3, .64, .64)
     SOLID.prism(mesh, 'yard', c.paint, T, 16, .3, 2.9, .56, .56)
-    local posters = {c.red, c.yellow, c.blue, c.white, c.orange, c.green}
-    SOLID.prism(mesh, 'yard', posters[seed % 6 + 1], T, 16, .7, 1.6, .575, .575)
-    SOLID.prism(mesh, 'yard', posters[(seed + 3) % 6 + 1], T, 16, 1.75, 2.65, .575, .575)
+    if BLD.pinArt() then
+      BLD.pinWrap(mesh, T, seed % 2 == 0 and 'column_a' or 'column_b', 16, .575, .55, 2.75)
+    else
+      local posters = {c.red, c.yellow, c.blue, c.white, c.orange, c.green}
+      SOLID.prism(mesh, 'yard', posters[seed % 6 + 1], T, 16, .7, 1.6, .575, .575)
+      SOLID.prism(mesh, 'yard', posters[(seed + 3) % 6 + 1], T, 16, 1.75, 2.65, .575, .575)
+    end
     SOLID.prism(mesh, 'yard', c.dark, T, 16, 2.9, 3.08, .66, .66)
     SOLID.prism(mesh, 'yard', c.dark, T, 16, 3.08, 3.4, .5, .06)
   elseif cat == 'waste_disposal' then
@@ -15309,17 +15487,18 @@ function BLD.pinStreet(mesh, cat, T, seed, tags, x, y, a, put)
   elseif cat == 'gazebo' then
     -- six posts on a floor under a tent roof, a table and its benches inside
     local wood = seed % 2 == 0 and c.wood or c.brown
+    local beam = function(x0, y0, z0, x1, y1, z1) BLD.pinBox(mesh, 'pin_wood', wood, T, x0, y0, z0, x1, y1, z1) end
     SOLID.prism(mesh, 'yard', c.concrete, T, 6, -.2, .12, 2.05, 2.05)
     for k = 0, 5 do
       local px, py = math.cos(k * math.pi / 3) * 1.8, math.sin(k * math.pi / 3) * 1.8
-      box(wood, px - .07, py - .07, .12, px + .07, py + .07, 2.35)
+      beam(px - .07, py - .07, .12, px + .07, py + .07, 2.35)
     end
-    SOLID.prism(mesh, 'yard', wood, T, 6, 2.35, 2.5, 2.15, 2.15)
+    BLD.pinDrum(mesh, 'pin_wood', wood, T, 6, 2.35, 2.5, 2.15, 2.15)
     SOLID.prism(mesh, 'yard', seed % 3 == 0 and c.green or c.dark, T, 6, 2.5, 3.45, 2.35, .08)
-    box(wood, -.8, -.35, .82, .8, .35, .88)
-    box(wood, -.08, -.08, .12, .08, .08, .82)
-    box(wood, -.8, -.85, .5, .8, -.6, .55)
-    box(wood, -.8, .6, .5, .8, .85, .55)
+    beam(-.8, -.35, .82, .8, .35, .88)
+    beam(-.08, -.08, .12, .08, .08, .82)
+    beam(-.8, -.85, .5, .8, -.6, .55)
+    beam(-.8, .6, .5, .8, .85, .55)
   elseif cat == 'hydrant' then
     local kind = tags['fire_hydrant:type']
     local plate = kind == 'underground' or kind == 'wall' or kind == 'pipe' or (kind ~= 'pillar' and not BLD.neutral)
@@ -15392,19 +15571,24 @@ function BLD.pinStreet(mesh, cat, T, seed, tags, x, y, a, put)
       box(hood, -.42, -.5, 1.0, -.38, .06, 2.2)
       box(hood, .38, -.5, 1.0, .42, .06, 2.2)
       box(hood, -.42, -.55, 2.15, .42, .06, 2.22)
-      box(c.dark, -.14, -.16, 1.3, .14, 0, 1.72)
+      if BLD.pinArt() then
+        BLD.pinFront(mesh, T, 'phone', -.36, .36, -.005, 1.1, 2.1)
+      else
+        box(c.dark, -.14, -.16, 1.3, .14, 0, 1.72)
+      end
     end
   elseif cat == 'hunting_stand' then
     -- a high seat: four legs, a cabin with a window to the field, its ladder
     local wood = c.wood
+    local beam = function(x0, y0, z0, x1, y1, z1) BLD.pinBox(mesh, 'pin_wood', wood, T, x0, y0, z0, x1, y1, z1) end
     for _, lx in ipairs({-.75, .75}) do
-      for _, ly in ipairs({-.75, .75}) do box(wood, lx - .07, ly - .07, 0, lx + .07, ly + .07, 3.1) end
+      for _, ly in ipairs({-.75, .75}) do beam(lx - .07, ly - .07, 0, lx + .07, ly + .07, 3.1) end
     end
-    box(wood, -.95, -.95, 3.0, .95, .95, 3.1)
-    box(wood, -.95, .85, 3.1, .95, .95, 4.6)
-    box(wood, -.95, -.95, 3.1, -.85, .85, 4.6)
-    box(wood, .85, -.95, 3.1, .95, .85, 4.6)
-    box(wood, -.85, -.95, 3.1, .85, -.85, 3.85)
+    beam(-.95, -.95, 3.0, .95, .95, 3.1)
+    beam(-.95, .85, 3.1, .95, .95, 4.6)
+    beam(-.95, -.95, 3.1, -.85, .85, 4.6)
+    beam(.85, -.95, 3.1, .95, .85, 4.6)
+    beam(-.85, -.95, 3.1, .85, -.85, 3.85)
     box(c.dark, -1.1, -1.15, 4.6, 1.1, 1.1, 4.7)
     for _, lx in ipairs({-.3, .3}) do SOLID.beam(mesh, 'yard', wood, T, {lx, -2.0, 0}, {lx, -.95, 3.05}, .07) end
     for k = 1, 7 do
@@ -15412,8 +15596,14 @@ function BLD.pinStreet(mesh, cat, T, seed, tags, x, y, a, put)
       box(wood, -.3, -2.0 + 1.05 * t - .03, 3.05 * t - .02, .3, -2.0 + 1.05 * t + .03, 3.05 * t + .02)
     end
   elseif cat == 'street_cabinet' then
-    box(c.metal, -.45, -.2, 0, .45, .2, 1.25)
-    box(c.dark, -.01, -.21, .08, .01, -.2, 1.17)
+    if BLD.pinArt() then
+      local green = seed % 3 == 0
+      box(green and c.green or c.metal, -.45, -.2, 0, .45, .2, 1.25)
+      BLD.pinFront(mesh, T, green and 'cabinet_b' or 'cabinet', -.45, .45, -.205, .05, 1.25)
+    else
+      box(c.metal, -.45, -.2, 0, .45, .2, 1.25)
+      box(c.dark, -.01, -.21, .08, .01, -.2, 1.17)
+    end
     box(c.concrete, -.5, -.25, -.1, .5, .25, .05)
   elseif cat == 'post_box' then
     local block = BLD.packBlock
@@ -15497,15 +15687,17 @@ function BLD.pinGrey(mesh, cat, x, y, z, a, seed, tags, hand)
   elseif cat == 'water_tower' then
     -- a tank on a column (Rozhnovsky's), a cone over it
     local h = math.max(10, math.min(40, height or 18))
-    SOLID.prism(mesh, 'yard', seed % 2 == 0 and c.brown or c.concrete, T, 12, 0, h - 4.5, 1.3, 1.1)
-    SOLID.prism(mesh, 'yard', c.metal, T, 16, h - 4.5, h - .8, 2.9, 2.9)
-    SOLID.prism(mesh, 'yard', c.dark, T, 16, h - .8, h + .4, 3.0, .15)
+    if seed % 2 == 0 then BLD.pinDrum(mesh, 'pin_brick', c.brown, T, 12, 0, h - 4.5, 1.3, 1.1)
+    else BLD.pinDrum(mesh, 'pin_rust', c.concrete, T, 12, 0, h - 4.5, 1.3, 1.1) end
+    BLD.pinDrum(mesh, 'pin_rust', c.metal, T, 16, h - 4.5, h - .8, 2.9, 2.9)
+    BLD.pinDrum(mesh, 'pin_rust', c.dark, T, 16, h - .8, h + .4, 3.0, .15)
   elseif cat == 'lighthouse' then
     local h = math.max(8, math.min(60, height or 16))
     local bands = {c.white, c.red, c.white, c.red, c.white}
     for k, colour in ipairs(bands) do
       local z0, z1 = (k - 1) * h / #bands, k * h / #bands
-      SOLID.prism(mesh, 'yard', colour, T, 12, z0, z1, 2.2 - .8 * z0 / h, 2.2 - .8 * z1 / h)
+      if colour == c.white then BLD.pinDrum(mesh, 'pin_white', colour, T, 12, z0, z1, 2.2 - .8 * z0 / h, 2.2 - .8 * z1 / h)
+      else SOLID.prism(mesh, 'yard', colour, T, 12, z0, z1, 2.2 - .8 * z0 / h, 2.2 - .8 * z1 / h) end
     end
     SOLID.prism(mesh, 'yard', c.dark, T, 12, h, h + .2, 2.0, 2.0)
     SOLID.prism(mesh, 'yard', c.light, T, 12, h + .2, h + 2.0, 1.0, 1.0)
@@ -15514,24 +15706,30 @@ function BLD.pinGrey(mesh, cat, x, y, z, a, seed, tags, hand)
     local h = math.max(12, math.min(200, height or 45))
     local r0 = math.max(1, h * .045)
     local brick = h < 70 and seed % 2 == 0
-    SOLID.prism(mesh, 'yard', brick and c.brown or c.concrete, T, 14, 0, h * .85, r0, r0 * .65)
+    BLD.pinDrum(mesh, brick and 'pin_brick' or 'pin_concrete', brick and c.brown or c.concrete, T, 14, 0, h * .85, r0, r0 * .65)
     -- a tall one wears red and white bands at its top, as air rules want
     local top = (not brick and h >= 70) and {c.red, c.white, c.red} or {brick and c.brown or c.concrete}
     for k, colour in ipairs(top) do
       local z0, z1 = h * (.85 + .15 * (k - 1) / #top), h * (.85 + .15 * k / #top)
-      SOLID.prism(mesh, 'yard', colour, T, 14, z0, z1, r0 * (.65 - .05 * (k - 1) / #top), r0 * (.65 - .05 * k / #top))
+      if #top == 1 then
+        BLD.pinDrum(mesh, brick and 'pin_brick' or 'pin_concrete', colour, T, 14, z0, z1, r0 * .65, r0 * .6)
+      else
+        SOLID.prism(mesh, 'yard', colour, T, 14, z0, z1, r0 * (.65 - .05 * (k - 1) / #top), r0 * (.65 - .05 * k / #top))
+      end
     end
   elseif cat == 'silo' then
     local h = math.max(8, math.min(60, height or 22))
     for k = -1, 1 do
       local R = SOLID.frame(x + math.cos(a) * k * 6.2, y + math.sin(a) * k * 6.2, z, a)
-      SOLID.prism(mesh, 'yard', c.concrete, R, 16, 0, h, 3, 3)
-      SOLID.prism(mesh, 'yard', c.concrete, R, 16, h, h + 1.2, 3, .6)
+      local kind = seed % 2 == 0 and 'pin_steel' or 'pin_concrete'
+      BLD.pinDrum(mesh, kind, c.concrete, R, 16, 0, h, 3, 3)
+      BLD.pinDrum(mesh, kind, c.concrete, R, 16, h, h + 1.2, 3, .6)
     end
   elseif cat == 'storage_tank' then
     local h = math.max(4, math.min(30, height or 9))
-    SOLID.prism(mesh, 'yard', seed % 2 == 0 and c.white or c.metal, T, 20, 0, h, 7, 7)
-    SOLID.prism(mesh, 'yard', c.metal, T, 20, h, h + .8, 7, 1)
+    local kind = seed % 2 == 0 and 'pin_steel' or 'pin_rust'
+    BLD.pinDrum(mesh, kind, seed % 2 == 0 and c.white or c.metal, T, 20, 0, h, 7, 7)
+    BLD.pinDrum(mesh, kind, c.metal, T, 20, h, h + .8, 7, 1)
     box(c.dark, 6.95, -.4, 0, 7.15, .4, h)
   end
 end
@@ -15543,15 +15741,15 @@ function BLD.pinPeak(mesh, T, seed, tags)
   local box = function(colour, x0, y0, z0, x1, y1, z1) SOLID.box(mesh, 'yard', colour, T, x0, y0, z0, x1, y1, z1) end
   local name = BLD.pinName(tags)
   if tags['summit:cross'] == 'yes' then
-    box(c.concrete, -.45, -.45, -.3, .45, .45, .4)
+    BLD.pinBox(mesh, 'pin_stone', c.concrete, T, -.45, -.45, -.3, .45, .45, .4)
     local iron = seed % 3 == 0 and c.wood or c.dark
     box(iron, -.08, -.08, .4, .08, .08, 3.8)
     box(iron, -.75, -.07, 2.7, .75, .07, 2.86)
   elseif name then
     -- stones piled smaller to the top (a nameless hill keeps no mark)
-    SOLID.prism(mesh, 'yard', c.concrete, T, 9, -.2, .55, 1.0, .75)
-    SOLID.prism(mesh, 'yard', c.concrete, T, 7, .55, 1.05, .62, .4)
-    SOLID.prism(mesh, 'yard', c.concrete, T, 6, 1.05, 1.45, .32, .12)
+    BLD.pinDrum(mesh, 'pin_stone', c.concrete, T, 9, -.2, .55, 1.0, .75)
+    BLD.pinDrum(mesh, 'pin_stone', c.concrete, T, 7, .55, 1.05, .62, .4)
+    BLD.pinDrum(mesh, 'pin_stone', c.concrete, T, 6, 1.05, 1.45, .32, .12)
   end
   if not name then return end
   local ele = tonumber(tostring(tags.ele or ''):match('^%s*(%-?[%d%.]+)'))
@@ -15645,6 +15843,43 @@ function BLD.pinGable(mesh, cell, T, w, z0, z1, y0, y1)
   SOLID.extrude(mesh, 'yard', T, {{-w, z0}, {w, z0}, {0, z1}}, y0, y1, cell)
 end
 
+-- Room for a monument: a point's place moved away from the nearest road until the model's plan is
+-- clear of the drawn asphalt (a 5 m wall mapped at a kerb would stand in the lane), still outdoors.
+-- Returns x, y, z, or nil when there is no room within BLD.PIN.room m (the point keeps its stand).
+function BLD.pinRoom(hand, buildings, cat, tags, seed, x, y, z)
+  local model = BLD.pinModel(cat, tags or NONE, seed)
+  hand.pinPlain = nil
+  if not model or not hand.nearAsphalt then return x, y, z end
+  local r = math.max(model.w, model.d) / 2 + .3
+  local near = function(px, py) return hand.nearAsphalt(px, py, r) or hand.nearAsphalt(px, py, r / 2) end
+  if not near(x, y) then return x, y, z end
+  -- a well or a shrine with no room for its model stays where it is mapped, drawn as before
+  -- (BLD.pin reads hand.pinPlain); a monument is left to its stand
+  local x0, y0, z0, plain = x, y, z, BLD.PIN.objects[cat]
+  local hit = hand.nearestOn(x, y, z, false, nil, r + 8)
+  if hit then
+    local side = (x - hit.x) * hit.nx + (y - hit.y) * hit.ny >= 0 and 1 or -1
+    for _ = 1, BLD.PIN.room * 2 do
+      x, y = x + hit.nx * side * .5, y + hit.ny * side * .5
+      if not near(x, y) then
+        if BLD.pinIndoors(hand, buildings, x, y) then break end
+        return x, y, hand.ground(x, y)
+      end
+    end
+  end
+  if not plain then return nil end
+  -- no road to step away from (a field track), or no room on that side: the nearest clear place
+  -- round the point itself
+  for step = 1, BLD.PIN.room * 2 do
+    for k = 0, 7 do
+      local px, py = x0 + math.sin(k * math.pi / 4) * step * .5, y0 + math.cos(k * math.pi / 4) * step * .5
+      if not near(px, py) and not BLD.pinIndoors(hand, buildings, px, py) then return px, py, hand.ground(px, py) end
+    end
+  end
+  hand.pinPlain = true
+  return x0, y0, z0
+end
+
 -- the object of category `cat` at x, y, z, frame angle a; seed varies colours; cell: a bank's sign;
 -- tags: the point's (a peak's name, height and cross); hand: the tile's helpers, none offline
 -- (stock(shape, x, y, yaw) sets a stock shape, else the street things are drawn of boxes;
@@ -15652,7 +15887,22 @@ end
 function BLD.pin(mesh, cat, x, y, z, a, seed, cell, tags, hand)
   local c, T = YARD.cell, SOLID.frame(x, y, z, a)
   local box = function(colour, x0, y0, z0, x1, y1, z1) SOLID.box(mesh, 'yard', colour, T, x0, y0, z0, x1, y1, z1) end
-  if BLD.PIN.street[cat] then
+  local art = BLD.pinArt()
+  local model = not (hand and hand.pinPlain) and BLD.pinModel(cat, tags or NONE, seed) or nil
+  if hand then hand.pinPlain = nil end
+  if model then
+    -- a monument: a shape of the planet, its front to the road (an item's yaw turns the other
+    -- way round from the frame's angle)
+    local lift = model.lift or 0
+    if lift > 0 then
+      -- the model came without its pedestal: a drawn one, a wider foot and a cap under the bust
+      local f = model.foot / 2
+      BLD.pinBox(mesh, model.footKind, c.concrete, T, -f - .12, -f - .12, 0, f + .12, f + .12, .22)
+      BLD.pinBox(mesh, model.footKind, c.concrete, T, -f, -f, .22, f, f, lift - .08)
+      BLD.pinBox(mesh, model.footKind, c.concrete, T, -f - .05, -f - .05, lift - .08, f + .05, f + .05, lift)
+    end
+    if hand and hand.stock then hand.stock(model.shape, x, y, -a, z + lift) end
+  elseif BLD.PIN.street[cat] then
     BLD.pinStreet(mesh, cat, T, seed, tags or NONE, x, y, a, hand and hand.stock)
   elseif BLD.PIN.grey[cat] then
     BLD.pinGrey(mesh, cat, x, y, z, a, seed, tags or NONE, hand)
@@ -15661,14 +15911,19 @@ function BLD.pin(mesh, cat, x, y, z, a, seed, cell, tags, hand)
   elseif cat == 'cross' then
     -- a wayside cross on a concrete foot, a little roof over its head
     local wood = seed % 3 ~= 0 and c.wood or c.white
-    box(c.concrete, -.3, -.3, 0, .3, .3, .35)
-    box(wood, -.07, -.07, .35, .07, .07, 3.0)
-    box(wood, -.55, -.06, 2.2, .55, .06, 2.32)
+    BLD.pinBox(mesh, 'pin_stone', c.concrete, T, -.3, -.3, 0, .3, .3, .35)
+    if wood == c.wood then
+      BLD.pinBox(mesh, 'pin_wood', wood, T, -.07, -.07, .35, .07, .07, 3.0)
+      BLD.pinBox(mesh, 'pin_wood', wood, T, -.55, -.06, 2.2, .55, .06, 2.32)
+    else
+      box(wood, -.07, -.07, .35, .07, .07, 3.0)
+      box(wood, -.55, -.06, 2.2, .55, .06, 2.32)
+    end
     BLD.pinGable(mesh, seed % 2 == 0 and c.dark or c.metal, T, .32, 2.92, 3.18, -.22, .22)
   elseif cat == 'shrine' then
     -- a pillar shrine: whitewashed body, a dark niche to the road, a tin roof and its cross
-    box(c.concrete, -.42, -.38, 0, .42, .38, .3)
-    box(c.white, -.34, -.3, .3, .34, .3, 1.9)
+    BLD.pinBox(mesh, 'pin_stone', c.concrete, T, -.42, -.38, 0, .42, .38, .3)
+    BLD.pinBox(mesh, 'pin_white', c.white, T, -.34, -.3, .3, .34, .3, 1.9)
     box(c.dark, -.18, -.32, 1.1, .18, -.3, 1.6)
     BLD.pinGable(mesh, seed % 2 == 0 and c.green or c.paint, T, .48, 1.88, 2.32, -.4, .4)
     box(c.bollard, -.025, -.025, 2.25, .025, .025, 2.75)
@@ -15677,9 +15932,13 @@ function BLD.pin(mesh, cat, x, y, z, a, seed, cell, tags, hand)
     local atm = cat == 'atm'
     local w, d, h = atm and .38 or .28, atm and .33 or .22, atm and 1.75 or 1.65
     box(atm and c.concrete or c.orange, -w, -d, 0, w, d, h)
-    -- the screen and, on an ATM, the shelf of its keypad
-    box(c.dark, -w * .6, -d - .02, 1.05, w * .6, -d, 1.42)
-    if atm then box(c.metal, -w * .7, -d - .16, .92, w * .7, -d, .98) end
+    if art then
+      BLD.pinFront(mesh, T, atm and 'atm' or 'terminal', -w, w, -d - .005, 0, h)
+    else
+      -- the screen and, on an ATM, the shelf of its keypad
+      box(c.dark, -w * .6, -d - .02, 1.05, w * .6, -d, 1.42)
+      if atm then box(c.metal, -w * .7, -d - .16, .92, w * .7, -d, .98) end
+    end
     -- the header: a bank's own sign on its colour, else the plain money colour
     if cell then
       BLD.shopBox(mesh, T, -w, -d - .01, h, w, d, h + .32, BLD.shopFlat(cell), {front = BLD.shopUV(cell)})
@@ -15689,13 +15948,21 @@ function BLD.pin(mesh, cat, x, y, z, a, seed, cell, tags, hand)
   elseif cat == 'water_vending' then
     -- a drinking water booth: blue body, white band, a dark niche with its tap
     box(c.blue, -.55, -.45, 0, .55, .45, 2.2)
-    box(c.white, -.56, -.46, 1.75, .56, .46, 2.05)
-    box(c.dark, -.22, -.47, .75, .22, -.45, 1.25)
+    if art then
+      BLD.pinFront(mesh, T, 'water', -.55, .55, -.455, 0, 2.2)
+    else
+      box(c.white, -.56, -.46, 1.75, .56, .46, 2.05)
+      box(c.dark, -.22, -.47, .75, .22, -.45, 1.25)
+    end
     box(c.metal, -.7, -.65, 2.2, .7, .55, 2.28)
   elseif cat == 'coffee_vending' then
     box(seed % 2 == 0 and c.red or c.dark, -.4, -.35, 0, .4, .35, 1.85)
-    box(c.light, -.3, -.37, 1.05, .3, -.35, 1.6)
-    box(c.dark, -.12, -.37, .55, .12, -.35, .8)
+    if art then
+      BLD.pinFront(mesh, T, seed % 2 == 0 and 'coffee' or 'snack', -.4, .4, -.355, 0, 1.85)
+    else
+      box(c.light, -.3, -.37, 1.05, .3, -.35, 1.6)
+      box(c.dark, -.12, -.37, .55, .12, -.35, .8)
+    end
   elseif cat == 'drinking_water' then
     -- a tap on a post over a small basin
     box(c.concrete, -.3, -.3, 0, .3, .3, .25)
@@ -15704,40 +15971,64 @@ function BLD.pin(mesh, cat, x, y, z, a, seed, cell, tags, hand)
   elseif cat == 'kiosk' then
     -- a street kiosk: painted body, a dark window to the street, an awning over it
     local paint = ({c.white, c.yellow, c.blue, c.green})[seed % 4 + 1]
-    box(paint, -1.3, -1, 0, 1.3, 1, 2.5)
-    box(c.dark, -1.1, -1.02, .95, 1.1, -1, 2.0)
+    local front = art and ({'kiosk_a', 'kiosk_b', 'kiosk_a', 'kiosk_shut', 'kiosk_b'})[seed % 5 + 1]
+    if front then
+      -- its four walls from the atlas: the showcase to the street, sheet metal round the rest
+      BLD.pinFront(mesh, T, front, -1.3, 1.3, -1, 0, 2.5)
+      BLD.pinQuad(mesh, 'pin_skin', T, 1.3, -1, 1.3, 1, 0, 2.5, BLD.pinCell('kiosk_side'))
+      BLD.pinQuad(mesh, 'pin_skin', T, 1.3, 1, -1.3, 1, 0, 2.5, BLD.pinCell('kiosk_side'))
+      BLD.pinQuad(mesh, 'pin_skin', T, -1.3, 1, -1.3, -1, 0, 2.5, BLD.pinCell('kiosk_side'))
+    else
+      box(paint, -1.3, -1, 0, 1.3, 1, 2.5)
+      box(c.dark, -1.1, -1.02, .95, 1.1, -1, 2.0)
+    end
     box(c.metal, -1.38, -1.08, 2.5, 1.38, 1.08, 2.6)
-    local awning = ({c.red, c.orange, c.blue})[seed % 3 + 1]
-    SOLID.face(mesh, 'yard', awning, T, {{-1.3, -1, 2.42}, {-1.3, -1.7, 2.12}, {1.3, -1.7, 2.12}, {1.3, -1, 2.42}})
-    SOLID.face(mesh, 'yard', awning, T, {{1.3, -1, 2.42}, {1.3, -1.7, 2.12}, {-1.3, -1.7, 2.12}, {-1.3, -1, 2.42}})
+    if front ~= 'kiosk_shut' then
+      local awning = ({c.red, c.orange, c.blue})[seed % 3 + 1]
+      SOLID.face(mesh, 'yard', awning, T, {{-1.3, -1, 2.42}, {-1.3, -1.7, 2.12}, {1.3, -1.7, 2.12}, {1.3, -1, 2.42}})
+      SOLID.face(mesh, 'yard', awning, T, {{1.3, -1, 2.42}, {1.3, -1.7, 2.12}, {-1.3, -1.7, 2.12}, {-1.3, -1, 2.42}})
+    end
   elseif cat == 'well' then
     -- a village well: the round shaft, two posts with the windlass, a gable roof along it
-    SOLID.prism(mesh, 'yard', c.concrete, T, 10, 0, .8, .62, .62)
+    BLD.pinDrum(mesh, 'pin_stone', c.concrete, T, 10, 0, .8, .62, .62)
     SOLID.prism(mesh, 'yard', c.dark, T, 10, .8, .81, .5, .5)
-    box(c.wood, -.72, -.07, 0, -.6, .07, 1.95)
-    box(c.wood, .6, -.07, 0, .72, .07, 1.95)
-    box(c.wood, -.6, -.05, 1.38, .6, .05, 1.48)
+    BLD.pinBox(mesh, 'pin_wood', c.wood, T, -.72, -.07, 0, -.6, .07, 1.95)
+    BLD.pinBox(mesh, 'pin_wood', c.wood, T, .6, -.07, 0, .72, .07, 1.95)
+    BLD.pinBox(mesh, 'pin_wood', c.wood, T, -.6, -.05, 1.38, .6, .05, 1.48)
     local R = SOLID.frame(x, y, z, a + math.pi / 2)
     SOLID.extrude(mesh, 'yard', R, {{-.7, 1.9}, {.7, 1.9}, {0, 2.32}}, -.88, .88, seed % 2 == 0 and c.wood or c.green)
   elseif cat == 'spring' then
     -- a spring: a stone wall with its pipe, a basin under it
-    box(c.concrete, -.6, -.15, 0, .6, .25, .7)
+    BLD.pinBox(mesh, 'pin_stone', c.concrete, T, -.6, -.15, 0, .6, .25, .7)
     box(c.metal, -.03, -.35, .45, .03, -.15, .5)
     box(c.paint, -.35, -.75, 0, .35, -.25, .12)
   elseif cat == 'picnic' then
     -- a picnic table and its two benches, A-frame legs
-    box(c.wood, -.9, -.38, .72, .9, .38, .77)
-    box(c.wood, -.9, -.78, .42, .9, -.52, .46)
-    box(c.wood, -.9, .52, .42, .9, .78, .46)
+    BLD.pinBox(mesh, 'pin_wood', c.wood, T, -.9, -.38, .72, .9, .38, .77)
+    BLD.pinBox(mesh, 'pin_wood', c.wood, T, -.9, -.78, .42, .9, -.52, .46)
+    BLD.pinBox(mesh, 'pin_wood', c.wood, T, -.9, .52, .42, .9, .78, .46)
     for _, lx in ipairs({-.7, .7}) do
       box(c.brown, lx - .04, -.7, 0, lx + .04, .7, .08)
       box(c.brown, lx - .04, -.05, 0, lx + .04, .05, .72)
     end
   elseif cat == 'toilets' then
     -- a portable toilet: plastic booth, light roof, the door's frame
-    box(seed % 2 == 0 and c.blue or c.green, -.6, -.6, 0, .6, .6, 2.25)
+    box((art or seed % 2 == 0) and c.blue or c.green, -.6, -.6, 0, .6, .6, 2.25)
     box(c.white, -.64, -.64, 2.25, .64, .64, 2.35)
-    box(c.light, -.45, -.62, .05, .45, -.6, 2.05)
+    if art then
+      BLD.pinFront(mesh, T, 'toilet', -.6, .6, -.605, 0, 2.25)
+    else
+      box(c.light, -.45, -.62, .05, .45, -.6, 2.05)
+    end
+  elseif cat == 'parcel_locker' then
+    -- a wall of compartment doors under a thin canopy (a network retail.py knows has its own)
+    box(c.metal, -1.3, -.3, 0, 1.3, .3, 2.0)
+    box(c.dark, -1.36, -.5, 2.0, 1.36, .34, 2.08)
+    if art then
+      BLD.pinFront(mesh, T, 'locker', -1.3, 1.3, -.305, 0, 2.0)
+    else
+      box(c.dark, -.2, -.32, 1.1, .2, -.3, 1.45)
+    end
   elseif cat == 'viewpoint' then
     -- coin-operated binoculars on a post, the sign of a view in any country
     box(c.metal, -.06, -.06, 0, .06, .06, 1.15)
@@ -15758,7 +16049,7 @@ end
 -- them, two wall marks no nearer than `apart` m; a wall lower than a mark's top gets none. Where
 -- a tile has more points than stands, the ones worth the drive come first (BLD.poiRank).
 BLD.PIN.info = {stands = 8, walls = 36, aside = 2.3, apart = 1.2, reach = 40,
-  stand = {wide = 1.5, post = .09, low = .95, high = 2.05, eave = .2, pad = .07, mark = .6, letter = .15, least = .07,
+  stand = {wide = 1.5, post = .09, low = .95, high = 2.05, eave = .2, pad = .07, mark = .6, card = 1.3, letter = .15, least = .07,
     fact = .13, depth = .03},
   plaque = {wide = .58, z = 1.42, mark = .34, letter = .075, least = .04, out = .03, pad = .05},
   blade = {side = .62, z = 2.5, arm = .14, thick = .05, mark = .5}}
@@ -15837,7 +16128,15 @@ function BLD.poiStand(mesh, T, t, name, facts, seed)
   local mark = math.min(Q.mark, room - 2 * Q.pad)
   local z0 = Q.low + (room - mark) / 2
   local some = facts and #facts > 0
-  BLD.poiMark(mesh, 'poi_marks_dark', T, t.cell, some and -w + Q.pad or -mark / 2, face, z0, mark, 1)
+  local card = BLD.pinHas('pictures') and BLD.pinLib.pictures.cards[t.cell]
+  if card then
+    -- an engraving of the type (pin_art.PICTURES) in place of its pictogram: an upright card in
+    -- the mark's place, as tall as the board leaves it
+    BLD.pinPicture(mesh, T, card, some and -w + Q.pad + mark / 2 or 0, face - .002, z0 + mark / 2,
+      math.min(room - 1.2 * Q.pad, mark * Q.card))
+  else
+    BLD.poiMark(mesh, 'poi_marks_dark', T, t.cell, some and -w + Q.pad or -mark / 2, face, z0, mark, 1)
+  end
   if some then
     local x0, zf = -w + Q.pad + mark + (w * 2 - mark - 2 * Q.pad) / 2, z0 + mark / 2 + (#facts - 1) * Q.fact * .7 - Q.fact / 2
     for _, fact in ipairs(facts) do
@@ -15918,11 +16217,14 @@ function BLD.poiInfo(mesh, point, p, hand, buildings, rect)
   local seed = hash(tostring(point.id))
   local hit = hand.nearestOn(x, y, hand.ground(x, y), false, nil, BLD.PIN.face)
   local a = hit and math.atan2(hit.x - x, -(hit.y - y)) or (seed % 360) * math.pi / 180
-  if BLD.PIN.objects[tags.e2r_cat] then
-    -- beside the category's own object (a peak's plate stands on its other side), off the asphalt
+  local model = BLD.pinModel(tags.e2r_cat, tags, seed)
+  if BLD.PIN.objects[tags.e2r_cat] or model then
+    -- beside the category's own object (a peak's plate stands on its other side; a monument's
+    -- stand clear of its plinth), off the asphalt
     local sx, sy
+    local aside = model and math.max(Q.aside, model.w / 2 + 1.4) or Q.aside
     for _, side in ipairs({-1, 1, -2}) do
-      local qx, qy = x + math.cos(a) * Q.aside * side, y + math.sin(a) * Q.aside * side
+      local qx, qy = x + math.cos(a) * aside * side, y + math.sin(a) * aside * side
       if not hand.nearAsphalt(qx, qy, .8) and not BLD.pinIndoors(hand, buildings, qx, qy) then sx, sy = qx, qy; break end
     end
     if not sx then return nil end
@@ -22349,6 +22651,13 @@ local function build(cells, i, j, options)
     BLD.ownFound, BLD.regions = options.ownArt and true or false, nil
   end
   if options.ownCells ~= nil then BLD.cellsFound = options.ownCells and true or false end
+  -- the map points' art and monuments (pin_lib): the same
+  if options.pinArt ~= nil then BLD.pinArtFound = BLD.pinLib and options.pinArt and true or false end
+  if options.pinModels ~= nil then BLD.pinModelsFound = BLD.pinLib and options.pinModels and true or false end
+  if options.pinArt ~= nil then
+    local have = BLD.pinLib and options.pinArt and true or false
+    BLD.pinFound = {fronts = have, pictures = have}
+  end
   -- The land at a point (VEG.land): moisture -1 (dry) .. 1 (lush) and bareness 0 .. 1, from the
   -- raw DEM `reach` m round it, so neighbouring tiles agree. Among buildings it stays lawn.
   function bio.landAt(x, y, d)
@@ -24602,8 +24911,9 @@ local function build(cells, i, j, options)
       if cat == 'tram_stop' and wantStops and not point.tags.e2r_in then
         -- a tram stop as a bus stop: the shelter beyond the kerb of the street its track runs in
         shelter(point, p)
-      elseif BLD.PIN.objects[cat] and not point.tags.e2r_in and p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
+      elseif (BLD.PIN.objects[cat] or BLD.pinModel(cat, point.tags, hash(tostring(point.id)))) and not point.tags.e2r_in and p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
         local x, y, z = OFFROAD.offCarriageway(point, p)
+        if x then x, y, z = BLD.pinRoom(OFFROAD, lists.buildings, cat, point.tags, hash(tostring(point.id)), x, y, z) end
         if x and not BLD.pinIndoors(OFFROAD, lists.buildings, x, y) then
           -- its front (-y) to the nearest road, else a turn of its own
           local seed = hash(tostring(point.id))
@@ -26450,6 +26760,8 @@ M.YARD = YARD
 M.BRANDS = SOLID.BRANDS
 M.serviceOf = BLD.serviceOf
 M.PIN = BLD.PIN
+M.pinCell, M.pinPoster, M.pinModel = BLD.pinCell, BLD.pinPoster, BLD.pinModel
+M.shopClass = BLD.shopClass
 M.PINSITE = BLD.PINSITE
 M.shopFlat = BLD.shopFlat
 M.VENUE = BLD.VENUE

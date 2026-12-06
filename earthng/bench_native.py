@@ -20,7 +20,7 @@ from lupa.luajit21 import LuaRuntime
 LUA = ROOT / 'mod/lua/ge/extensions/e2r'
 
 
-def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False, game_modules=False):
+def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False, game_modules=False, pins=False):
     """game_modules: require finds every ge/extensions/e2r module in the mod's Lua folder, as a
     tile worker's searcher does (tileworker.lua), and other names (ffi, table.new, jit.util) as
     LuaJIT does. Without it require knows only the modules loaded below, and a generator loaded
@@ -93,6 +93,12 @@ def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False, ga
     if terrain:
         # the ground's fine relief and its generated library (generator.lua VEG.terrain)
         for name in ('terrain_lib', 'terrain'):
+            g.module_ = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
+            lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = module_")
+    if pins:
+        # the map points' art library (generator.lua BLD.pinLib; the art itself by the options pinArt, pinModels)
+        # the points' types too: the info stands (their pictures) are drawn only with them
+        for name in ('pin_lib', 'poi_lib', 'poi'):
             g.module_ = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
             lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = module_")
     for name in ('countries', 'coordinates', 'cellformat', 'generator', 'quality', 'manual', 'manual_editor'):

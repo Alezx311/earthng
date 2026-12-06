@@ -439,6 +439,8 @@ def fields(pack, base, real):
         # shop lightboxes, price boards and the underside of fuel canopies (fast_art.brand_art)
         put('brand_sign', emissiveMap=f'{base}/real/brand_sign.glow.png', emissiveFactor=GLOW[pack])
         put('storefront', emissiveMap=f'{base}/real/storefront.glow.png', emissiveFactor=GLOW[pack])
+        if 'e2rf_pin_front' in out:     # the planet's own shop fronts (pin_art.fronts)
+            put('pin_front', emissiveMap=f'{base}/real/pin_front.glow.png', emissiveFactor=GLOW[pack])
         put('brand_photo', emissiveMap=f'{base}/real/brand_photo.glow.png', emissiveFactor=GLOW[pack])
     if pack == 'cyber':
         for w in walls:

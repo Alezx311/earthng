@@ -347,7 +347,8 @@ def materials(glb, used, out, name, vfs_root):
     return result, names
 
 
-def collada(primitives, names, name):
+def collada(primitives, names, name, collision=None):
+    """collision: (positions, faces) of the shape's collision mesh (node Colmesh-1), or None."""
     ET.register_namespace('', NS)
     def add(parent, tag, text=None, **attrs):
         node = ET.SubElement(parent, f'{{{NS}}}{tag}', {k: str(v) for k, v in attrs.items()})
@@ -399,6 +400,23 @@ def collada(primitives, names, name):
         instance = add(bind, 'instance_material', symbol=label, target=f'#{label}')
         if primitive.uv is not None:
             add(instance, 'bind_vertex_input', semantic='UVMap', input_semantic='TEXCOORD', input_set=0)
+    if collision is not None:
+        positions, faces = collision
+        normals = vertex_normals(positions, faces)
+        mesh = add(add(geometries, 'geometry', id='col', name='col'), 'mesh')
+        for suffix, array in (('pos', positions), ('nrm', normals)):
+            src = add(mesh, 'source', id=f'col-{suffix}')
+            add(src, 'float_array', ' '.join(format(float(v), '.9g') for v in array.ravel()),
+                id=f'col-{suffix}-array', count=array.size)
+            accessor = add(add(src, 'technique_common'), 'accessor', source=f'#col-{suffix}-array', count=len(array), stride=3)
+            for param in 'XYZ':
+                add(accessor, 'param', name=param, type='float')
+        add(add(mesh, 'vertices', id='col-vtx'), 'input', semantic='POSITION', source='#col-pos')
+        triangles = add(mesh, 'triangles', count=len(faces))
+        add(triangles, 'input', semantic='VERTEX', source='#col-vtx', offset=0)
+        add(triangles, 'input', semantic='NORMAL', source='#col-nrm', offset=0)
+        add(triangles, 'p', ' '.join(map(str, np.asarray(faces).ravel())))
+        add(add(base, 'node', id='Colmesh-1', name='Colmesh-1'), 'instance_geometry', url='#col')
     add(add(root, 'scene'), 'instance_visual_scene', url='#Scene')
     return ET.tostring(root, encoding='utf-8', xml_declaration=True)
 

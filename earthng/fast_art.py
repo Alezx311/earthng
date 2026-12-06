@@ -19,6 +19,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 import far_tree_art
 import flag_art
 import home_deco
+import pin_art
 import fast_facade
 import fast_packs
 import fast_pixel
@@ -549,7 +550,7 @@ def _pack_fields(pack, base, toned=True):
             f['baseColorFactor'] = colour(FLAT.get(kind, ((200, 200, 200), (230, 230, 230)))[0 if pack == 'toon' else 1])
         if kind in style.LENS:
             f['emissiveFactor'] = ' '.join(str(c * 4) for c in style.LENS[kind])
-        if kind in ('brand_sign', 'brand_photo', 'storefront'):
+        if kind in ('brand_sign', 'brand_photo', 'storefront', 'pin_front'):
             f['baseColorMap'] = f'{base}/real/{kind}.color.png'
             f['baseColorFactor'] = '1 1 1 1'
         if pack != 'real':
@@ -846,6 +847,11 @@ def prebuild(distributable=False):
         if street_art.ready() and (not stamp.exists() or stamp.read_text() != street_art.VERSION):
             street_art.build(shared / 'real')
             to_dds(shared / 'real')
+        # and the map points' fronts, posters and surfaces (pin_art, generator.lua BLD.PIN)
+        stamp = shared / 'real' / 'pin.version'
+        if pin_art.ready() and (not stamp.exists() or stamp.read_text() != pin_art.VERSION):
+            pin_art.build(shared / 'real')
+            to_dds(shared / 'real')
         repair_pixel_cache(shared)
         write_manifest(shared)  # environment/fields are code, not a texture cache
     missing = missing_art(shared)
@@ -942,6 +948,8 @@ def build(r, game_assets=True):
         kit_art.build(r / 'real')
     if street_art.ready():
         street_art.build(r / 'real')
+    if pin_art.ready():
+        pin_art.build(r / 'real')
     to_dds(r)
     write_manifest(r)
     return r

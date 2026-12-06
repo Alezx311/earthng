@@ -1385,6 +1385,28 @@ if _street.ready():
         KINDS[_k] = (_k, [.5, .5, .5, 1], 'ASPHALT', _m, 'plan')
     STREET_KINDS = tuple(_street.MATERIALS)
 
+# What a map point looks like (pin_art: fal-made, the sources kept out of Git): the atlas of
+# fronts of street machines and kiosks, the atlas of billboard posters, and plain surfaces for
+# the tall and the simple (generator.lua BLD.PIN, pin_lib.lua). Only where the sources are there.
+import pin_art as _pin
+PIN_KINDS = ()
+if _pin.ready():
+    TEXTURES['pin_cells'] = {'baseColorMap': f'{ART}/real/pin_cells.color.png', 'roughnessFactor': .66, 'metallicFactor': .1}
+    KINDS['pin_skin'] = ('pin_cells', [.5, .5, .5, 1], 'METAL', 3.0, 'wall')
+    TEXTURES['pin_posters'] = {'baseColorMap': f'{ART}/real/pin_posters.color.png', 'roughnessFactor': .5}
+    KINDS['pin_poster'] = ('pin_posters', [.6, .6, .6, 1], 'METAL', 6.0, 'wall')
+    for _k, (_m, _rough, _, _) in _pin.MATERIALS.items():
+        TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'normalMap': f'{ART}/real/{_k}.normal.png',
+                        'roughnessFactor': _rough, 'metallicFactor': .35 if _k in ('pin_rust', 'pin_steel') else 0}
+        KINDS[_k] = (_k, [.5, .5, .5, 1], 'METAL' if _k in ('pin_rust', 'pin_steel') else 'ROCK', _m, 'wall')
+    # shop fronts by what the shop sells (generator.lua BLD.FRONT.more), lit by night like storefront's,
+    # and the engravings of the info stands (BLD.poiStand)
+    TEXTURES['pin_front'] = {'baseColorMap': f'{ART}/real/pin_front.color.png'}
+    KINDS['pin_front'] = ('pin_front', [1, 1, 1, 1], 'METAL', 1.0, 'wall')
+    TEXTURES['pin_picture'] = {'baseColorMap': f'{ART}/real/pin_picture.color.png', 'roughnessFactor': .8}
+    KINDS['pin_picture'] = ('pin_picture', [.9, .88, .8, 1], 'METAL', 1.0, 'wall')
+    PIN_KINDS = ('pin_skin', 'pin_poster', 'pin_front', 'pin_picture', *_pin.MATERIALS)
+
 
 def dds(obj):
     """Our art paths with the .dds the art folder holds (fast_art writes no PNG): the game finds

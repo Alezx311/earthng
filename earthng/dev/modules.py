@@ -88,6 +88,7 @@ MODULES = {
     'pins': _m(A),
     'planetMap': _m(A),
     'poi': _m(A, True),
+    'pin_lib': _m(DATA, True, holders=['generator']),
     'poi_lib': _m(DATA, True, holders=['poi']),
     'poicard': _m(A),
     'poiindex': _m(C, note='worldmap.lua attaches the catalogue at load'),
