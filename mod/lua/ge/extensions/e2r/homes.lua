@@ -33,6 +33,16 @@ M.CELL = {white = 0, cream = 1, grey = 2, anthracite = 3, darkbrown = 4, brown =
   louvre_white = 21, louvre_brown = 22, louvre_green = 23, louvre_blue = 24, vent = 25, glass = 26,
   terracotta = 27, rust = 28, poly = 29, rebar = 30, louvre_dark = 31}
 M.COLS, M.ROWS, M.PAD = 8, 4, .008
+-- Cut-outs (home_deco.py): a vine, pots, the washing, ironwork, an aerial, each a picture with
+-- its own outline on one quad. name -> {u0, v0, u1, v1, metres wide, metres high}
+local DECO = NONE
+do
+  local ok, t = pcall(require, 'ge/extensions/e2r/home_deco')
+  if ok and type(t) == 'table' and type(t.cells) == 'table' then DECO = t.cells end
+end
+M.DECO = DECO
+M.DECO_ART = '/e2r_stream/fast-art/v10/real/home_deco.color.dds'
+M.DECO_KIND = 'home_deco'
 
 local HMOD = 2147483647
 local function ih(seed, a, b)
@@ -81,63 +91,168 @@ M.RECIPES = {
   steppe = {entry = 'veranda 3 front 3 canopy 2 stoop 2', side = 'shed 3 none 5', trim = 'blue 3 white 3 brown 2 green 1',
     flue = .2, shutters = .2, surround = .3, quoins = .2, dish = .4, gas = .3, ridge = .7},
   central = {entry = 'canopy 4 gable 3 stoop 2 veranda 1', side = 'garage 2 shed 2 none 5', trim = 'white 3 brown 3 darkbrown 2 anthracite 1',
-    dormer = .22, skylight = .15, flue = .25, shutters = .1, quoins = .1, dish = .35, ac = .12, solar = .1, gutter = .7, ridge = .5},
-  west = {entry = 'canopy 4 gable 3 stoop 3', side = 'garage 3 glass 1 shed 1 none 5', trim = 'white 4 brown 2 anthracite 2 green 1 grey 1',
+    dormer = .22, skylight = .15, flue = .25, shutters = .1, quoins = .1, dish = .35, ac = .12, solar = .1, gutter = .7, ridge = .5,
+    stacks = 'render 3 brick 2'},
+  west = {entry = 'canopy 4 gable 3 stoop 3', side = 'garage 3 gwing 1 wing 1 glass 1 shed 1 none 5', trim = 'white 4 brown 2 anthracite 2 green 1 grey 1',
     dormer = .3, skylight = .2, shutters = .45, pots = .3, dish = .2, solar = .15, gutter = .9, ridge = .3},
   alpine = {entry = 'gable 4 canopy 3 front 2 stoop 1', side = 'garage 2 shed 2 none 5', trim = 'darkbrown 4 brown 3 wood 2',
-    dormer = .15, shutters = .6, dish = .2, solar = .15, gutter = .8, balcony = .6},
+    dormer = .15, shutters = .6, dish = .2, solar = .15, gutter = .8, balcony = .6, stacks = 'render 3 brick 1'},
   british = {entry = 'gable 4 canopy 3 stoop 3', side = 'glass 2 garage 2 shed 1 none 5', trim = 'white 6 anthracite 1 green 1',
     dormer = .15, skylight = .12, pots = .8, stack = .1, bay = .35, dish = .35, gutter = .9, ridge = .4},
   nordic = {entry = 'gable 5 veranda 2 front 2 stoop 1', side = 'garage 2 shed 2 none 5', trim = 'white 7 grey 1',
-    dormer = .25, corner = .85, surround = .85, flue = .5, gutter = .8, ridge = .4},
+    dormer = .25, corner = .85, surround = .85, flue = .5, gutter = .8, ridge = .4, stacks = 'brick 2 metal 2'},
   med = {entry = 'canopy 3 front 3 stoop 3 gable 1', side = 'shed 1 garage 1 none 6', trim = 'brown 3 green 3 white 2 blue 1 darkbrown 1',
-    shutters = .55, dish = .3, ac = .35, tank = .3, solar = .15, pots = .2, rebar = .5},
-  us = {entry = 'front 5 gable 4 stoop 2 canopy 1', side = 'garage 6 carport 1 shed 1 none 3', trim = 'white 7 cream 1 grey 1 anthracite 1',
-    dormer = .2, stack = .3, shutters = .4, surround = .7, corner = .6, ac = .45, dish = .15, solar = .08, gutter = .8, ridge = .2},
+    shutters = .55, dish = .3, ac = .35, tank = .3, solar = .15, pots = .2, rebar = .5, porch = 'piers', stacks = 'render 4 brick 1', pergola = .35},
+  us = {entry = 'front 5 gable 4 stoop 2 canopy 1', side = 'gwing 4 garage 3 wing 1 carport 1 shed 1 none 3', trim = 'white 7 cream 1 grey 1 anthracite 1',
+    dormer = .2, stack = .3, shutters = .4, surround = .7, corner = .6, ac = .45, dish = .15, solar = .08, gutter = .8, ridge = .2,
+    stacks = 'brick 3 metal 1'},
   latin = {entry = 'front 3 canopy 3 stoop 3 none 1', side = 'carport 2 shed 1 none 6', trim = 'white 3 brown 2 blue 2 green 2 oxide 1',
-    tank = .6, rebar = .6, dish = .3, ac = .15, surround = .3},
+    tank = .6, rebar = .6, dish = .3, ac = .15, surround = .3, porch = 'piers', stacks = 'render 1', pergola = .15},
   japan = {entry = 'canopy 5 gable 3 stoop 2', side = 'carport 4 shed 1 none 4', trim = 'anthracite 3 darkbrown 3 white 2 grey 2',
     ac = .8, dish = .15, solar = .2, gutter = .9, balcony = .55, ridge = .5},
   china = {entry = 'canopy 3 front 3 stoop 3 gable 1', side = 'shed 2 none 6', trim = 'darkbrown 3 oxide 3 white 2 grey 2',
-    ac = .6, tank = .35, solar = .3, dish = .2, surround = .3, ridge = .5},
+    ac = .6, tank = .35, solar = .3, dish = .2, surround = .3, ridge = .5, porch = 'piers'},
   south = {entry = 'front 4 canopy 3 stoop 3', side = 'shed 1 none 6', trim = 'white 3 blue 2 green 2 oxide 2 ochre 1',
-    tank = .7, rebar = .5, ac = .25, dish = .4, surround = .4},
+    tank = .7, rebar = .5, ac = .25, dish = .4, surround = .4, porch = 'piers', stacks = 'render 1'},
   tropic = {entry = 'front 6 canopy 2 stoop 2', side = 'carport 2 shed 1 none 5', trim = 'white 3 brown 3 green 2 teal 2 blue 1',
     tank = .3, ac = .3, dish = .35, shutters = .2},
   arid = {entry = 'stoop 4 canopy 3 front 2 none 1', side = 'shed 1 none 7', trim = 'white 3 brown 2 green 2 blue 2 ochre 1',
-    tank = .75, rebar = .6, ac = .5, dish = .6, solar = .1},
+    tank = .75, rebar = .6, ac = .5, dish = .6, solar = .1, porch = 'piers', stacks = 'render 1', pergola = .3},
   africa = {entry = 'front 4 stoop 4 canopy 2', side = 'shed 1 none 7', trim = 'white 3 blue 2 green 2 brown 2 oxide 1',
-    tank = .25, rebar = .3, dish = .25, surround = .2},
-  oz = {entry = 'front 7 gable 2 stoop 1', side = 'carport 3 garage 3 shed 1 none 3', trim = 'white 6 cream 2 green 1 oxide 1',
-    tank = .35, ac = .45, solar = .3, dish = .2, gutter = .9, corner = .5, surround = .5, ridge = .6},
+    tank = .25, rebar = .3, dish = .25, surround = .2, porch = 'piers'},
+  oz = {entry = 'front 7 gable 2 stoop 1', side = 'carport 3 garage 2 gwing 2 shed 1 none 3', trim = 'white 6 cream 2 green 1 oxide 1',
+    tank = .35, ac = .45, solar = .3, dish = .2, gutter = .9, corner = .5, surround = .5, ridge = .6, stacks = 'brick 2 metal 2'},
 }
 -- a style's own word over its family's
 M.STYLE = {
   ua_khata = {entry = 'veranda 5 gable 2 canopy 3 stoop 2', trim = 'blue 4 green 3 white 2 brown 2', shutters = .3, surround = .45,
-    quoins = .35, gas = .3, dish = .3, flue = .1, gutter = .05, dormer = 0},
+    quoins = .35, gas = .3, dish = .3, flue = .1, gutter = .05, dormer = 0, laced = .15, vine = .4, balcony = 0},
   ua_wood = {entry = 'veranda 6 gable 2 canopy 2', trim = 'blue 3 green 3 white 3 brown 2', shutters = .35, surround = .3, corner = .5,
-    quoins = 0, gas = .3, flue = .1, gutter = .05, dormer = 0},
+    quoins = 0, gas = .3, flue = .1, gutter = .05, dormer = 0, laced = .4, balcony = 0},
   ua_brick = {entry = 'veranda 4 gable 3 canopy 3 stoop 1', quoins = .45, surround = .15, gas = .6},
-  ua_cottage = {entry = 'gable 5 canopy 3 front 1 stoop 1', side = 'garage 4 shed 1 carport 1 none 4', trim = 'white 3 brown 3 anthracite 2 darkbrown 2',
+  ua_cottage = {entry = 'gable 5 canopy 3 front 1 stoop 1', side = 'garage 3 gwing 2 shed 1 carport 1 none 4', balcony = .3, bay = .06, trim = 'white 3 brown 3 anthracite 2 darkbrown 2',
     dormer = .3, skylight = .3, flue = .7, shutters = 0, surround = .2, quoins = .15, ac = .35, solar = .12, gas = .5, gutter = .9, ridge = .3},
-  ua_unfinished = {entry = 'stoop 5 none 3 canopy 2', side = 'none 1', quoins = 0, surround = 0, shutters = 0, dish = .1, gas = .15, gutter = 0, flue = .5},
-  ru_izba = {entry = 'veranda 6 gable 3 canopy 1', trim = 'blue 3 green 3 white 3 brown 1', shutters = .4, surround = .5, corner = .4, quoins = 0, gas = .25},
-  ce_new = {entry = 'canopy 4 gable 3 stoop 2 front 1', side = 'garage 4 carport 1 none 4', trim = 'anthracite 3 white 3 brown 2', dormer = .2, skylight = .35,
+  ua_unfinished = {entry = 'stoop 5 none 3 canopy 2', side = 'none 1', quoins = 0, surround = 0, shutters = 0, dish = .1, gas = .15, gutter = 0, flue = .5,
+    vine = 0, pot = 0, box = 0, thing = .5, things = 'tools 3 barrel 2 ladder 2 jerrycans 1', balcony = 0},
+  ru_izba = {entry = 'veranda 6 gable 3 canopy 1', trim = 'blue 3 green 3 white 3 brown 1', shutters = .4, surround = .5, corner = .4, quoins = 0, gas = .25,
+    laced = .45, balcony = 0, things = 'firewood 4 bench 3 barrel 2 tools 2 kennel 2 ladder 1'},
+  ce_new = {entry = 'canopy 4 gable 3 stoop 2 front 1', side = 'garage 3 gwing 2 carport 1 none 4', aerial = .05, trim = 'anthracite 3 white 3 brown 2', dormer = .2, skylight = .35,
     flue = .7, solar = .25, shutters = 0},
-  we_modern = {entry = 'canopy 5 stoop 4', side = 'garage 4 carport 2 none 3', trim = 'anthracite 5 white 2 grey 2', shutters = 0, pots = 0, solar = .35, skylight = .3, dormer = .1},
+  we_modern = {entry = 'canopy 5 stoop 4', side = 'garage 3 gwing 1 carport 2 none 3', aerial = 0, box = .05, bay = 0, trim = 'anthracite 5 white 2 grey 2', shutters = 0, pots = 0, solar = .35, skylight = .3, dormer = .1},
   we_timber = {shutters = .6, dormer = .4},
   uk_cottage = {entry = 'gable 5 canopy 3 stoop 2', dormer = .4, pots = .9, bay = .1},
-  us_brick = {entry = 'gable 5 stoop 3 front 2', stack = .45, corner = 0},
+  us_brick = {entry = 'gable 5 stoop 3 front 2', stack = .45, corner = 0, porch = 'columns', laced = 0},
   us_stucco = {entry = 'front 3 gable 3 stoop 3 canopy 1', trim = 'white 3 brown 3 cream 2 darkbrown 1', corner = 0, shutters = .15, stack = .1, tank = 0},
-  us_adobe = {entry = 'front 4 stoop 4', side = 'carport 2 none 5', trim = 'brown 4 teal 2 white 1', corner = 0, shutters = 0, surround = 0, stack = 0, gutter = 0},
-  us_cabin = {entry = 'front 6 gable 2', side = 'shed 2 none 5', trim = 'darkbrown 4 brown 3 green 1', corner = 0, surround = 0, shutters = .1, stack = .5, flue = .5},
-  jp_old = {entry = 'canopy 5 front 2 stoop 2', trim = 'darkbrown 5 brown 2', balcony = .2, solar = .05},
-  md_white = {trim = 'blue 6 teal 2 green 1 brown 1', shutters = .6, tank = .5, solar = .4},
-  la_colonial = {entry = 'front 5 canopy 2 stoop 2', trim = 'brown 3 green 3 blue 2 white 2', rebar = 0, tank = .3, shutters = .4},
-  af_shack = {entry = 'none 3 stoop 2', side = 'none 1', tank = 0, rebar = 0, dish = .1},
-  se_bamboo = {entry = 'front 6 stoop 2', side = 'none 1', ac = 0, tank = 0},
-  au_weatherboard = {entry = 'front 8 gable 1 stoop 1'},
+  us_adobe = {entry = 'front 5 stoop 3', side = 'carport 2 none 5', trim = 'brown 4 teal 2 white 1', corner = 0, shutters = 0, surround = 0, stack = 0, gutter = 0,
+    porch = 'piers', pergola = .6, cooler = .5, planters = 'pots_cactus 5 pots_tins 1', pot = .6, vines = 'vine_bougain 2 vine_trumpet 1', vine = .2, bay = 0,
+    things = 'hang_chili 4 chairs 2 bench 2 bins 2 firewood 1', thing = 1.2, laced = 0, wreath = 0, box = 0, head = .1, heater = .1, stacks = 'render 1'},
+  us_cabin = {entry = 'front 6 gable 2', side = 'shed 2 none 5', trim = 'darkbrown 4 brown 3 green 1', corner = 0, surround = 0, shutters = .1, stack = .5, flue = .5,
+    things = 'firewood 6 bench 2 tools 2 barrel 1', thing = 1.4, bay = 0, stacks = 'metal 3 brick 2'},
+  jp_old = {entry = 'canopy 5 front 2 stoop 2', trim = 'darkbrown 5 brown 2', balcony = .2, solar = .05, pot = .85, blind = .3, heater = .05},
+  md_white = {trim = 'blue 6 teal 2 green 1 brown 1', shutters = .6, tank = .5, solar = .4, vines = 'vine_bougain 8 vine_jasmine 1', vine = .55, outstair = .3, heater = .5},
+  la_colonial = {entry = 'front 5 canopy 2 stoop 2', trim = 'brown 3 green 3 blue 2 white 2', rebar = 0, tank = .3, shutters = .4, porch = 'columns', balcony = .5, grille = .55,
+    grilles = 'grille_reja 1', rails = 'rail_iron 2 rail_iron2 1 rail_wood 1'},
+  af_shack = {entry = 'none 3 stoop 2', side = 'none 1', tank = 0, rebar = 0, dish = .1, grille = 0, aerial = .1, butt = .1, pot = .05, vine = 0},
+  se_bamboo = {entry = 'front 6 stoop 2', side = 'none 1', ac = 0, tank = 0, grille = 0, aerial = .1, awning = 0, porch = 'posts'},
+  au_weatherboard = {entry = 'front 8 gable 1 stoop 1', laced = .5},
+  au_brick = {side = 'gwing 3 carport 3 garage 2 none 3', laced = .08, porch = 'piers'},
+  us_siding = {laced = .15},
+  uk_brick = {things = 'bins 6 bike 2 bench 1'},
+  za_suburb = {grille = .5, grilles = 'grille_bars 1', butt = .25, wreath = 0, things = 'bins 4 chairs 2 bench 1 bike 1', porch = 'columns'},
+  al_chalet = {things = 'firewood 7 bench 3 tools 1'},
+  nd_iceland = {ladder = .2, vine = 0},
+  mn_wood = {laced = .2, things = 'firewood 3 barrel 2 tools 2 bike 1', aerial = .5},
+  cn_tile = {lantern = .45},
+  kr_villa = {lantern = 0, things = 'scooter 3 bike 3 hang_chili 2 tools 1', heater = .15, planters = 'pots_mixed 3 pots_bonsai 1 pots_tins 2'},
+  se_shophouse = {balcony = .5, awning = .35},
+  in_kutcha = {head = 0, shade = 0, heater = 0, balcony = 0, outstair = 0, grille = .1},
+  me_mud = {head = .2, heater = .15, balcony = 0, grille = .1, aerial = .15},
+  af_mud = {grille = 0, aerial = .05, butt = .05},
+  la_wood = {laced = .35, lace = 'lace_white 1', grille = .15},
+  se_wood = {laced = .3},
+  zb_coral = {vines = 'vine_bougain 3 vine_jasmine 1', vine = .3, grille = .3},
 }
+-- What stands about a family's houses and hangs on them: the cut-outs of home_deco.py and the
+-- parts that go with a way of living. Lists are 'cell weight' words, the rest shares of houses
+-- (a recipe's and a style's own word stand over these).
+--   vines (up a wall), pots (by the door), wash (on a line), things (against a wall), rails (a
+--   balcony's front), grilles (a window's), boxes (window boxes), lace (fretwork under eaves)
+--   vine, pot, washing, box, awning, grille, laced, aerial, vane, wreath, lantern, blind: shares
+--   thing: one thing against a wall, and over 1 a second for the rest of the share
+--   heater (a solar water heater), cooler (an evaporative cooler on the roof), ladder (a roof
+--   ladder), head (a stair's head room on a flat roof), shade (a shelter on it), roofwash,
+--   outstair (a stair up the outside), butt (a rain tank by the wall), meshdish, bay, balcony
+M.LIVING = {
+  east = {vines = 'vine_grape 5 vine_ivy 1 vine_red 1 vine_rose 1', planters = 'pots_geranium 2 pots_mixed 2 pots_tub 1',
+    wash = 'laundry_mix 3 laundry_white 2 laundry_work 2 laundry_kids 1',
+    things = 'bench 3 firewood 2 barrel 2 bike 2 tools 2 kennel 2 beehives 1 ladder 1 hang_corn 1',
+    rails = 'rail_iron 2 rail_baluster 2 rail_steel 1', grilles = 'grille_bars 1', lace = 'lace_blue 2 lace_blue2 1 lace_pale 1',
+    boxes = 'box_geranium 1 box_petunia 1', vine = .3, pot = .25, washing = .3, thing = .9, aerial = .35, box = .04, laced = .05, balcony = .1},
+  steppe = {vines = 'vine_grape 4 vine_rose 1', planters = 'pots_tins 2 pots_mixed 1', wash = 'laundry_mix 3 laundry_white 1 laundry_kids 1',
+    things = 'barrel 3 tools 2 bike 2 cylinders 2 bench 2 jerrycans 1 kennel 1', grilles = 'grille_bars 2 grille_ornate 1', lace = 'lace_blue 1',
+    vine = .3, pot = .15, washing = .4, thing = .8, aerial = .4, grille = .15},
+  central = {vines = 'vine_ivy 2 vine_red 2 vine_grape 2 vine_rose 2 vine_wisteria 1', planters = 'pots_geranium 3 pots_mixed 2 pots_tub 2 pots_hanging 1',
+    wash = 'laundry_mix 2 laundry_white 1 laundry_rack 1', things = 'bins 3 bike 3 bench 2 firewood 2 tools 2 kennel 1 hang_corn 1',
+    rails = 'rail_baluster 3 rail_iron 3 rail_steel 2 rail_wood 1', boxes = 'box_geranium 3 box_petunia 2 box_mixed 2 box_herbs 1',
+    vine = .22, pot = .35, box = .22, washing = .15, thing = .7, aerial = .25, balcony = .3, awning = .06, bay = .04},
+  west = {vines = 'vine_ivy 3 vine_wisteria 3 vine_rose 3 vine_red 2 vine_jasmine 1', planters = 'pots_geranium 3 pots_tub 3 pots_mixed 2 pots_hanging 2',
+    wash = 'laundry_rack 2 laundry_mix 1', things = 'bins 4 bike 4 bench 2 tools 1', rails = 'rail_iron 3 rail_steel 2',
+    boxes = 'box_geranium 3 box_petunia 3 box_mixed 2 box_herbs 2',
+    vine = .3, pot = .45, box = .3, washing = .06, thing = .7, aerial = .15, awning = .1, bay = .12, vane = .03},
+  alpine = {vines = 'vine_red 2 vine_ivy 1 vine_rose 1 vine_grape 1', planters = 'pots_geranium 4 pots_tub 2 pots_mixed 1', wash = 'laundry_mix 1 laundry_white 1',
+    things = 'firewood 6 bench 3 bike 1 bins 1 tools 1', rails = 'rail_wood 3 rail_wood2 2', boxes = 'box_geranium 6 box_petunia 2 box_mixed 1',
+    vine = .15, pot = .4, box = .75, washing = .06, thing = 1.2, aerial = .1, ladder = .08},
+  british = {vines = 'vine_ivy 3 vine_wisteria 3 vine_rose 3 vine_red 2', planters = 'pots_hanging 4 pots_tub 3 pots_geranium 2 pots_mixed 2',
+    wash = 'hoist 3 laundry_mix 2 laundry_white 1', things = 'bins 6 bike 2 bench 1 tools 1', rails = 'rail_iron 1',
+    boxes = 'box_petunia 2 box_geranium 2 box_mixed 1', vine = .25, pot = .5, box = .12, washing = .15, thing = 1.1, aerial = .5, vane = .03, wreath = .06},
+  nordic = {vines = 'vine_red 1 vine_rose 1', planters = 'pots_tub 2 pots_geranium 2 pots_mixed 1', wash = 'laundry_rack 1 laundry_white 1',
+    things = 'bike 4 firewood 4 bins 2 bench 2 tools 1', lace = 'lace_white 1', boxes = 'box_geranium 1 box_petunia 1',
+    vine = .06, pot = .3, box = .12, washing = .05, thing = .9, aerial = .15, ladder = .5, laced = .08, bay = .06, wreath = .05},
+  med = {vines = 'vine_bougain 5 vine_grape 3 vine_jasmine 2 vine_trumpet 1 vine_wisteria 1',
+    planters = 'pots_geranium 3 pots_tins 3 pots_cactus 2 pots_mixed 2 pots_palm 1', wash = 'laundry_mix 3 laundry_white 3 laundry_kids 1 laundry_rack 1',
+    things = 'chairs 3 scooter 2 cylinders 2 bike 1 bench 1 barrel 1', rails = 'rail_iron 4 rail_iron2 2 rail_baluster 3 rail_baluster2 1',
+    grilles = 'grille_reja 3 grille_bars 1', boxes = 'box_geranium 3 box_mixed 1',
+    vine = .4, pot = .6, washing = .45, awning = .25, grille = .2, box = .1, thing = .7, aerial = .5, heater = .35, balcony = .5,
+    outstair = .15, head = .25, shade = .3, roofwash = .2},
+  us = {vines = 'vine_ivy 2 vine_rose 2 vine_red 1 vine_wisteria 1', planters = 'pots_hanging 3 pots_tub 2 pots_mixed 2 pots_geranium 1',
+    wash = 'laundry_mix 1', things = 'bins 6 bench 2 bike 1 tools 1 chairs 1 firewood 1', lace = 'lace_white 1',
+    boxes = 'box_petunia 2 box_geranium 1 box_mixed 1',
+    vine = .1, pot = .35, box = .1, washing = .03, thing = .9, aerial = .1, vane = .04, wreath = .12, awning = .08, laced = .06, bay = .15},
+  latin = {vines = 'vine_bougain 6 vine_trumpet 2 vine_jasmine 1', planters = 'pots_tins 3 pots_mixed 3 pots_cactus 2 pots_palm 2',
+    wash = 'laundry_mix 4 laundry_kids 2 laundry_white 2 laundry_work 1', things = 'chairs 3 cylinders 3 barrel 2 scooter 2 bike 2 jerrycans 1',
+    rails = 'rail_iron 3 rail_iron2 2 rail_baluster 3 rail_steel 1', grilles = 'grille_reja 3 grille_bars 3',
+    vine = .3, pot = .5, washing = .55, grille = .45, awning = .08, thing = 1.0, aerial = .5, heater = .12, balcony = .35,
+    outstair = .2, head = .35, shade = .2, roofwash = .35},
+  japan = {vines = 'vine_ivy 1 vine_wisteria 1', planters = 'pots_bonsai 5 pots_mixed 3 pots_tub 1', wash = 'laundry_pole 4 laundry_futon 3',
+    things = 'bike 6 scooter 2 tools 1', rails = 'rail_steel 3 rail_steel2 2', blind = .15,
+    vine = .05, pot = .7, washing = .5, thing = .9, aerial = .55, heater = .1, awning = .04},
+  china = {vines = 'vine_grape 2 vine_trumpet 1', planters = 'pots_mixed 3 pots_bonsai 2 pots_tins 1', wash = 'laundry_mix 3 laundry_pole 2 laundry_white 1',
+    things = 'scooter 4 bike 3 hang_corn 3 hang_chili 2 chairs 1 barrel 1 tools 1', rails = 'rail_steel 3 rail_baluster 1',
+    grilles = 'grille_bars 2 grille_ornate 1',
+    vine = .1, pot = .45, washing = .5, grille = .25, thing = 1.2, aerial = .25, heater = .5, balcony = .3, lantern = .35, head = .2, roofwash = .2},
+  south = {vines = 'vine_bougain 3 vine_jasmine 2 vine_trumpet 1', planters = 'pots_tins 2 pots_mixed 3 pots_palm 2', wash = 'laundry_sari 4 laundry_mix 3 laundry_kids 1',
+    things = 'scooter 4 bike 3 cylinders 2 barrel 2 chairs 2', rails = 'rail_baluster 3 rail_iron 2 rail_steel 2', grilles = 'grille_ornate 4 grille_bars 2',
+    vine = .15, pot = .4, washing = .6, grille = .5, thing = 1.1, aerial = .3, heater = .2, balcony = .4, outstair = .3, head = .5, shade = .25, roofwash = .5},
+  tropic = {vines = 'vine_bougain 3 vine_trumpet 2 vine_jasmine 2', planters = 'pots_palm 3 pots_mixed 3 pots_tins 1', wash = 'laundry_mix 4 laundry_kids 2 laundry_white 1',
+    things = 'scooter 6 bike 2 chairs 2 barrel 2 cylinders 2', lace = 'lace_white 1', grilles = 'grille_bars 2 grille_ornate 1', rails = 'rail_steel 1 rail_baluster 1 rail_lattice 2',
+    vine = .25, pot = .6, washing = .55, grille = .25, awning = .15, thing = 1.3, aerial = .4, butt = .2, balcony = .15},
+  arid = {vines = 'vine_bougain 3 vine_jasmine 2 vine_grape 2', planters = 'pots_cactus 2 pots_palm 2 pots_tins 2', wash = 'laundry_mix 3 laundry_white 2 laundry_kids 1',
+    things = 'chairs 3 cylinders 2 barrel 2 jerrycans 1 scooter 1', rails = 'rail_baluster 3 rail_iron 2', grilles = 'grille_bars 2 grille_ornate 2 grille_reja 1',
+    vine = .15, pot = .3, washing = .35, grille = .35, awning = .12, thing = .7, aerial = .3, heater = .6, cooler = .12, balcony = .3,
+    outstair = .25, head = .5, shade = .3, roofwash = .4, meshdish = .12},
+  africa = {vines = 'vine_bougain 2 vine_trumpet 1', planters = 'pots_tins 2 pots_mixed 1', wash = 'laundry_mix 4 laundry_kids 2 laundry_work 1',
+    things = 'jerrycans 4 barrel 3 chairs 3 bike 2 cylinders 1 tools 1', grilles = 'grille_bars 3', rails = 'rail_steel 1',
+    vine = .12, pot = .2, washing = .5, grille = .4, thing = 1.2, aerial = .3, butt = .3, meshdish = .06},
+  oz = {vines = 'vine_bougain 2 vine_jasmine 2 vine_wisteria 1 vine_rose 1', planters = 'pots_mixed 2 pots_tub 2 pots_palm 1 pots_hanging 1', wash = 'hoist 6 laundry_mix 2',
+    things = 'bins 6 bike 2 chairs 2 bench 1 tools 1', lace = 'lace_iron 2 lace_iron2 1 lace_white 1', boxes = 'box_mixed 1 box_petunia 1',
+    vine = .15, pot = .35, washing = .4, thing = 1.1, aerial = .55, heater = .25, cooler = .1, butt = .35, laced = .2, awning = .3, bay = .08},
+}
+M.AWNINGS = {'awning_green', 'awning_red', 'awning_blue', 'awning_ochre'}
+M.ROOF_AERIALS = {'antenna_yagi', 'antenna_yagi', 'antenna_fish'}
+-- Garage variants in families that previously only added sheds or a carport.
+M.REGIONAL_GARAGES = {latin = .19, japan = .18, china = .15, south = .12, tropic = .12, arid = .17, africa = .1}
+M.LISTS = {vines = 'vineList', planters = 'potList', wash = 'washList', things = 'thingList', rails = 'railList', grilles = 'grilleList',
+  boxes = 'boxList', lace = 'laceList', stacks = 'stackList'}
 -- a shutter's cell and a tank's by the trim
 M.LOUVRE = {white = 'louvre_white', cream = 'louvre_white', grey = 'louvre_white', brown = 'louvre_brown', darkbrown = 'louvre_brown',
   wood = 'louvre_brown', green = 'louvre_green', teal = 'louvre_green', blue = 'louvre_blue', anthracite = 'louvre_dark',
@@ -154,11 +269,15 @@ local function recipeOf(style)
   local name = style and style.name or ''
   local r = recipes[name]
   if r then return r end
-  local family = M.RECIPES[M.FAMILY[name:match('^[a-z]+') or ''] or ''] or M.RECIPES.central
+  local familyName = M.FAMILY[name:match('^[a-z]+') or ''] or 'central'
+  local family = M.RECIPES[familyName] or M.RECIPES.central
   r = {}
+  for k, v in pairs(M.LIVING[familyName] or NONE) do r[k] = v end
   for k, v in pairs(family) do r[k] = v end
   for k, v in pairs(M.STYLE[name] or NONE) do r[k] = v end
+  r.family = familyName
   r.entries, r.sides, r.trims = words(r.entry), words(r.side), words(r.trim)
+  for key, list in pairs(M.LISTS) do r[list] = words(r[key] or '') end
   recipes[name] = r
   return r
 end
@@ -180,12 +299,46 @@ end
 
 -- What house h of a style is dealt. detail: the build's quality. A table the generator keeps in
 -- the house's dress (dress.home), or nil below the detail any part needs.
-function M.recipe(style, h, detail)
+-- Whether the planet has the cut-outs (options.homeDeco says so for a build without the game).
+function M.decoOn(options)
+  options = options or NONE
+  if options.realStyle == false or next(DECO) == nil then return false end
+  if options.homeDeco ~= nil then return options.homeDeco and true or false end
+  if rawget(_G, 'E2R_HOME_DECO') == false then return false end
+  if M.decoFound == nil then
+    M.decoFound = FS and FS:fileExists(M.DECO_ART)
+      and FS:fileExists('/e2r_stream/fast-art/v10/real/home_deco_o.data.dds') or false
+  end
+  return M.decoFound
+end
+
+function M.doorsOn(options)
+  if options.homeDeco ~= nil then return options.homeDeco and options.homeDoors ~= false end
+  if M.doorsFound == nil then
+    M.doorsFound = FS and FS:fileExists('/e2r_stream/fast-art/v10/real/home_doors.json') or false
+  end
+  return M.doorsFound
+end
+
+-- one of a list by the hash, nil for an empty list or a cut-out the atlas does not hold
+local function cutPick(h, salt, list)
+  if not list or #list == 0 then return nil end
+  local name = list[ih(h, salt) % #list + 1]
+  return DECO[name] and name or nil
+end
+
+function M.recipe(style, h, detail, deco)
   if (detail or 50) < M.TIER.parts then return nil end
   local r = recipeOf(style)
   local dressy = (detail or 50) >= M.TIER.dress
   local trim = pick(h, 101, r.trims)
-  local home = {r = r, h = h, trimName = trim, trim = M.CELL[trim], entry = pick(h, 103, r.entries), side = pick(h, 105, r.sides),
+  local side = pick(h, 105, r.sides)
+  if not deco then
+    if side == 'gwing' then side = 'garage' end
+    if side == 'wing' then side = 'shed' end
+  end
+  if deco and side == 'none' and #r.sides > 1 and chance(h, 106, M.REGIONAL_GARAGES[r.family]) then side = 'garage' end
+  local home = {r = r, h = h, trimName = trim, trim = M.CELL[trim], entry = pick(h, 103, r.entries), side = side,
     dressy = dressy, louvre = M.CELL[M.LOUVRE[trim] or 'louvre_white']}
   home.dormer = chance(h, 107, r.dormer)
   home.skylight = not home.dormer and chance(h, 109, r.skylight)
@@ -207,7 +360,36 @@ function M.recipe(style, h, detail)
     home.solar = chance(h, 145, r.solar)
     home.tank = chance(h, 147, r.tank)
     home.rebar = chance(h, 149, r.rebar)
+    if deco then
+      home.deco = true
+      home.head = chance(h, 151, r.head)
+      home.shade = chance(h, 153, r.shade)
+      home.outstair = chance(h, 155, r.outstair)
+      home.heater = chance(h, 157, r.heater)
+      home.cooler = chance(h, 159, r.cooler)
+      home.butt = chance(h, 161, r.butt)
+      home.pergola = chance(h, 163, r.pergola)
+      home.vine = chance(h, 171, r.vine) and cutPick(h, 172, r.vineList) or nil
+      home.pot = chance(h, 173, r.pot) and cutPick(h, 174, r.potList) or nil
+      home.wash = chance(h, 175, r.washing) and cutPick(h, 176, r.washList) or nil
+      local t = r.thing or 0
+      home.things = (chance(h, 177, min(1, t)) and 1 or 0) + (chance(h, 178, t - 1) and 1 or 0) + (chance(h, 179, t * .2) and 1 or 0)
+      home.box = chance(h, 181, r.box) and cutPick(h, 182, r.boxList) or nil
+      home.awning = not home.box and chance(h, 183, r.awning) and cutPick(h, 184, M.AWNINGS) or nil
+      home.grille = not home.shutters and not home.box and chance(h, 185, r.grille) and cutPick(h, 186, r.grilleList) or nil
+      home.blind = not home.grille and chance(h, 187, r.blind) and DECO.blind_bamboo and 'blind_bamboo' or nil
+      home.lace = chance(h, 189, r.laced) and cutPick(h, 190, r.laceList) or nil
+      home.aerial = chance(h, 191, r.aerial) and cutPick(h, 192, M.ROOF_AERIALS) or nil
+      home.vane = not home.aerial and chance(h, 193, r.vane) and DECO.vane and 'vane' or nil
+      home.ladder = chance(h, 194, r.ladder) and DECO.ladder and true or false
+      home.wreath = chance(h, 195, r.wreath) and DECO.wreath and true or false
+      home.lantern = chance(h, 196, r.lantern) and DECO.lantern and true or false
+      home.roofwash = chance(h, 197, r.roofwash) and cutPick(h, 198, r.washList) or nil
+      home.meshdish = chance(h, 199, r.meshdish) and DECO.dish_mesh and true or false
+      home.rail = cutPick(h, 200, r.railList)
+    end
   end
+  home.stackKind = home.deco and #r.stackList > 0 and pick(h, 165, r.stackList) or 'brick'
   return home
 end
 
@@ -252,6 +434,11 @@ local function emit(scene, kind, pts, up)
       return scene.quad(kind, a, b, c, d)
     end
   end
+  if fast and scene.triangle and not up then
+    -- (a triangle, and a small convex piece as a fan of them)
+    for k = 2, #pts - 1 do scene.triangle(kind, pts[1], pts[k], pts[k + 1], false) end
+    return
+  end
   scene.polygon(kind, pts, up)
 end
 local function flat(scene, cell, pts, up)
@@ -265,6 +452,30 @@ local function pictured(scene, cell, p1, p2, p3, p4, up)
   local u1, v1 = (cell % M.COLS + 1) / M.COLS - M.PAD, (floor(cell / M.COLS) + 1) / M.ROWS - M.PAD * 2
   p1[4], p1[5], p2[4], p2[5], p3[4], p3[5], p4[4], p4[5] = u0, v1, u1, v1, u1, v0, u0, v0
   emit(scene, M.KIND, {p1, p2, p3, p4}, up or false)
+end
+local function cutoutOn(scene, name, p1, p2, p3, p4)
+  local cell = DECO[name]
+  if not cell then return end
+  local u0, v0, u1, v1 = cell[1], cell[2], cell[3], cell[4]
+  p1[4], p1[5], p2[4], p2[5], p3[4], p3[5], p4[4], p4[5] = u0, v1, u1, v1, u1, v0, u0, v0
+  emit(scene, M.DECO_KIND, {p1, p2, p3, p4}, false)
+end
+local function cutoutRun(scene, name, w, s0, o0, s1, o1, z0, z1)
+  cutoutOn(scene, name, wp(w, s0, o0, z0), wp(w, s1, o1, z0), wp(w, s1, o1, z1), wp(w, s0, o0, z1))
+end
+local function cutout(scene, name, w, s, o, z, scale)
+  local cell = DECO[name]
+  local half, tall = cell[5] * scale / 2, cell[6] * scale
+  cutoutRun(scene, name, w, s - half, o, s + half, o, z, z + tall)
+end
+local function laceRun(scene, lace, w, s0, s1, o, top)
+  if not lace or s1 - s0 < 1 then return end
+  local n = min(8, max(1, floor((s1 - s0) / DECO[lace][5] + .5)))
+  local wide, tall = (s1 - s0) / n, min(.34, DECO[lace][6] * .38)
+  for k = 0, n - 1 do
+    local s = s0 + k * wide
+    cutoutRun(scene, lace, w, s, o, s + wide, o, top - tall, top)
+  end
 end
 -- a painted box in a wall's frame, without its underside; noBack: its face to the wall left out
 local function box(scene, cell, w, s0, s1, o0, o1, z0, z1, noBack, noTop)
@@ -359,9 +570,28 @@ local function doorOn(c, a, b, length)
   return s > -.1 and s < length + .1 and abs((mx - a[1]) * ty - (my - a[2]) * tx) < .15
 end
 -- A part's footprint for the tile: the scatter keeps trees and grass off it.
-local function claim(c, w, s0, s1, o)
+local function claim(c, w, s0, s1, o, inner)
   if not c.claims then return end
-  c.claims[#c.claims + 1] = {wp(w, s0, 0), wp(w, s1, 0), wp(w, s1, o), wp(w, s0, o)}
+  c.claims[#c.claims + 1] = {wp(w, s0, inner or 0), wp(w, s1, inner or 0), wp(w, s1, o), wp(w, s0, o)}
+end
+local function clearPart(c, w, s0, s1, out, margin)
+  -- Test the new part against footprints already attached to this house as well.
+  for _, ring in ipairs(c.claims or NONE) do
+    local left, right, near, far = math.huge, -math.huge, math.huge, -math.huge
+    for _, p in ipairs(ring) do
+      local dx, dy = p[1] - w.x, p[2] - w.y
+      local s, o = dx * w.tx + dy * w.ty, dx * w.nx + dy * w.ny
+      left, right, near, far = min(left, s), max(right, s), min(near, o), max(far, o)
+    end
+    if left < s1 + margin and right > s0 - margin and near < out + margin and far > .08 then return false end
+  end
+  return free(c, w, s0, s1, out, margin)
+end
+local function masonry(scene, kind, w, s0, s1, o0, o1, z0, z1)
+  wall(scene, kind, w, s0, o1, s1, o1, z0, z1, z1, z0)
+  wall(scene, kind, w, s1, o1, s1, o0, z0, z1, z1, z0)
+  wall(scene, kind, w, s1, o0, s0, o0, z0, z1, z1, z0)
+  wall(scene, kind, w, s0, o0, s0, o1, z0, z1, z1, z0)
 end
 -- The car meets an enclosed part's three walls.
 local function shell(scene, c, w, s0, s1, o, z0, z1)
@@ -391,6 +621,13 @@ end
 -- was the sheet again), a ridge cap and gutters.
 local function fp(f, u, v, z)
   return {u * f.ax + v * f.bx, u * f.ay + v * f.by, z}
+end
+local function roofWall(f, edge, sign)
+  -- Always start at the end that keeps the outside on the right of this run.
+  local nx, ny = f.bx * sign, f.by * sign
+  local direction = f.ax * -ny + f.ay * nx > 0 and 1 or -1
+  local point = fp(f, direction > 0 and f.u0 or f.u1, edge)
+  return {x = point[1], y = point[2], tx = f.ax * direction, ty = f.ay * direction, nx = nx, ny = ny, L = f.u1 - f.u0}
 end
 function M.roofEdge(scene, c)
   local r, home = c.roof, c.home
@@ -423,6 +660,12 @@ function M.roofEdge(scene, c)
     end
   end
   note(c, 'edge')
+  if home.lace and home.entry ~= 'front' then
+    local side = c.streetV or -1
+    local w = roofWall(f, side < 0 and v0 or v1, side)
+    laceRun(scene, home.lace, w, 0, w.L, .02, low - fh)
+    note(c, 'lace')
+  end
   -- gutters: a zinc trough along each eave, and a downpipe at a corner of the house
   if home.gutter then
     local g = M.CELL.zinc
@@ -472,16 +715,21 @@ local function stackAt(scene, c, u, v, half, tall, pots)
   local r, f = c.roof, c.roof.frame
   local zr = r.top + r.rise
   local z0, z1 = roofZ(r, u, v) - half * r.slope - .1, zr + tall
-  local w = {x = u * f.ax + v * f.bx, y = u * f.ay + v * f.by, tx = f.ax, ty = f.ay, nx = f.bx, ny = f.by, L = 1}
-  local scale = env.scale('chimney')
-  local function face(sA, oA, sB, oB)
-    wall(scene, 'chimney', w, sA, oA, sB, oB, z0, z1, z1, z0, 0, scale)
+  local p = fp(f, u, v)
+  local w = {x = p[1], y = p[2], tx = f.ax, ty = f.ay, nx = f.ay, ny = -f.ax, L = 1}
+  if c.home.stackKind == 'metal' then
+    round(scene, M.CELL.zinc, w, 0, 0, z0, z1, .14, 6)
+    round(scene, M.CELL.zinc, w, 0, 0, z1 + .04, z1 + .17, .23, 6, true, .02)
+    return
   end
-  -- (a wall's outside is on the right of its way: round the stack with the frame's normal on the left)
-  face(half, half, -half, half)
-  face(half, -half, half, half)
-  face(-half, -half, half, -half)
-  face(-half, half, -half, -half)
+  local rendered = c.home.stackKind == 'render'
+  masonry(scene, rendered and c.kind or 'chimney', w, -half, half, -half, half, z0, z1)
+  if rendered then
+    local e = half + .07
+    sheet(scene, 'parapet', w, {-e, -e, z1}, {0, -e, z1 + .14}, {0, e, z1 + .14}, {-e, e, z1})
+    sheet(scene, 'parapet', w, {0, -e, z1 + .14}, {e, -e, z1}, {e, e, z1}, {0, e, z1 + .14})
+    return
+  end
   box(scene, M.CELL.concrete, w, -half - .05, half + .05, -half - .05, half + .05, z1, z1 + .07)
   if pots then
     for k = 1, half > .3 and 2 or 1 do
@@ -509,6 +757,7 @@ function M.chimneys(scene, c)
   local u = max(r0 + .4, min(r1 - .4, r0 + (r1 - r0) * range(h, 221, .2, .8)))
   -- off the ridge, down one slope, by up to a fifth of the roof's width
   local v = r.mid + (ih(h, 223) % 2 == 0 and -1 or 1) * r.width * range(h, 225, 0, .2)
+  c.stackU = u
   if home.flue then
     flueAt(scene, c, u, v)
     note(c, 'flue')
@@ -518,7 +767,8 @@ function M.chimneys(scene, c)
     note(c, 'stack')
     -- a long house has a second one at its other end
     if r1 - r0 > 9 and ih(h, 231) % 3 == 0 then
-      stackAt(scene, c, max(r0 + .4, min(r1 - .4, r0 + r1 - u)), r.mid, .25, .6, home.pots)
+      c.stackU2 = max(r0 + .4, min(r1 - .4, r0 + r1 - u))
+      if abs(c.stackU2 - u) > .8 then stackAt(scene, c, c.stackU2, r.mid, .25, .6, home.pots) end
     end
   end
 end
@@ -701,6 +951,7 @@ function M.flatTop(scene, c)
     box(scene, M.CELL.concrete, w, s - .5, s + .5, o - .5, o + .5, z, z + .35)
     round(scene, cell, w, s, o, z + .35, z + 1.45, .52, 8, false)
     round(scene, cell, w, s, o, z + 1.45, z + 1.62, .52, 8, true, .16)
+    c.tankAt = wp(w, s, o)
     note(c, 'tank')
   end
   if home.rebar and (c.style and c.style.name or ''):find('unfinished', 1, true) then
@@ -908,7 +1159,8 @@ local function frontPorch(scene, c, w, s)
   end
   local floorZ = c.base + .1
   local za = attach(c, w)
-  local fall = max(.06, min(.3, (za - floorZ - 2.25) / (deep + .3)))
+  local flatRoof = home.deco and c.dress.shape == 'flat'
+  local fall = flatRoof and 0 or max(.06, min(.3, (za - floorZ - 2.25) / (deep + .3)))
   if s1 - s0 < 3 or za - floorZ - fall * deep < 2.2 or not free(c, w, s0, s1, deep + .7) then return gablePorch(scene, c, w, s) end
   local zb = za - fall * deep                         -- the beam's top
   local zg = lowest(c, w, s0, s1, deep) - .25
@@ -924,15 +1176,23 @@ local function frontPorch(scene, c, w, s)
     wp(w, s1, deep, floorZ - .02, deep / m, (s1 - s0) / m), wp(w, s0, deep, floorZ - .02, deep / m, 0)}, true)
   -- posts: one at each end, the rest about 2.6 m apart, none before the door
   local n = max(1, floor((s1 - s0) / 2.6 + .5))
-  local p, posts = .065, {}
+  local support = home.deco and home.r.porch
+  local p, posts = support == 'piers' and .15 or .065, {}
   for k = 0, n do
     local x = s0 + .1 + (s1 - s0 - .2) * k / n
     if abs(x - s) > .75 or k == 0 or k == n then
       posts[#posts + 1] = x
-      box(scene, t, w, x - p, x + p, deep - .1 - p, deep - .1 + p, floorZ - .02, zb - .14, false, true)
+      if support == 'piers' then
+        masonry(scene, c.kind, w, x - p, x + p, deep - .1 - p, deep - .1 + p, floorZ - .02, zb - .14)
+      elseif support == 'columns' then
+        round(scene, M.CELL.white, w, x, deep - .1, floorZ - .02, zb - .14, .13, 6, false, .1)
+      else
+        box(scene, t, w, x - p, x + p, deep - .1 - p, deep - .1 + p, floorZ - .02, zb - .14, false, true)
+      end
     end
   end
   box(scene, t, w, s0, s1, deep - .19, deep - .01, zb - .16, zb, false, false)
+  laceRun(scene, home.lace, w, s0, s1, deep - .017, zb - .16)
   -- the rail: a top and a bottom bar between the posts, and at the ends back to the wall
   if home.dressy and ih(h, 337) % 4 ~= 0 then
     local function rail(a, b, o)
@@ -947,6 +1207,18 @@ local function frontPorch(scene, c, w, s)
       if not (s > a and s < b) then rail(a + p, b - p, deep - .1) end
     end
   end
+  if flatRoof then
+    if home.pergola then
+      for k = 0, max(1, floor((s1 - s0) / .55)) do
+        local x = s0 + min(k * .55, s1 - s0)
+        box(scene, t, w, x - .037, x + .037, 0, deep + .18, za, za + .11, true)
+      end
+      note(c, 'pergola')
+    else
+      box(scene, M.CELL.concrete, w, s0 - .1, s1 + .1, 0, deep + .17, za, za + .14, true)
+      note(c, 'porch_slab')
+    end
+  else
   local kind = c.roofKind or 'roof_sheet'
   local e = .3
   local ze = zb - fall * e
@@ -956,6 +1228,7 @@ local function frontPorch(scene, c, w, s)
   flat(scene, t, {wp(w, s0 - e, 0, za - .1), wp(w, s0 - e, deep + e, ze - .12), wp(w, s0 - e, deep + e, ze + .01), wp(w, s0 - e, 0, za + .03)})
   -- the ceiling: the sheet's underside is the sheet again
   flat(scene, t, {wp(w, s0, 0, za - .08), wp(w, s1, 0, za - .08), wp(w, s1, deep, zb - .15), wp(w, s0, deep, zb - .15)})
+  end
   stoop(scene, c, w, s, .8, .35, deep)
   claim(c, w, s0 - .2, s1 + .2, deep + 1)
   note(c, 'front')
@@ -970,7 +1243,8 @@ function M.entrance(scene, c)
   local w = wallOf(door.a, door.b, door.length)
   -- a door on the pavement or a hand from the neighbour's wall has no room for steps
   if not free(c, w, door.s - .8, door.s + .8, 1.0, .25) then return end
-  local draw = M.ENTRY[c.home.entry] or canopy
+  local entry = c.slab and c.slab.wall.door and c.home.entry == 'canopy' and 'stoop' or c.home.entry
+  local draw = M.ENTRY[entry] or canopy
   draw(scene, c, w, door.s)
 end
 
@@ -982,9 +1256,21 @@ M.GARAGE_DOORS = {us = {'hp_garage_us', 'hp_garage_us2', 'hp_garage_panel'}, oz 
   east = {'hp_garage_swing', 'hp_garage_swing', 'hp_garage_roller', 'hp_garage_panel', 'hp_garage_wood', 'hp_garage_oak'},
   steppe = {'hp_garage_swing', 'hp_garage_wood', 'hp_garage_roller'},
   any = {'hp_garage_panel', 'hp_garage_roller', 'hp_garage_wood', 'hp_garage_up', 'hp_garage_oak'}}
+M.REGIONAL_DOORS = {
+  us = {'hp_garage_us', 'hp_garage_us2', 'hp_garage_panel', 'hp_garage_slat'},
+  japan = {'hp_garage_jp', 'hp_garage_slat', 'hp_garage_roller'},
+  china = {'hp_garage_roller', 'hp_garage_jp', 'hp_garage_swing'},
+  british = {'hp_garage_uk', 'hp_garage_up', 'hp_garage_wood'},
+  med = {'hp_gate_med', 'hp_garage_slat', 'hp_garage_roller'},
+  latin = {'hp_gate_la', 'hp_gate_tin', 'hp_garage_roller'},
+  africa = {'hp_gate_tin', 'hp_garage_swing'},
+  tropic = {'hp_gate_tin', 'hp_gate_la', 'hp_garage_roller'},
+  south = {'hp_gate_ornate', 'hp_gate_med', 'hp_gate_tin', 'hp_garage_swing'},
+  arid = {'hp_gate_med', 'hp_garage_slat', 'hp_garage_roller'},
+}
 local function garageDoor(scene, c, w, sA, oA, sB, oB, z0, wide)
   local cells, h = env.cells or NONE, c.home.h
-  local names = M.GARAGE_DOORS[c.family] or M.GARAGE_DOORS.any
+  local names = c.home.doors and M.REGIONAL_DOORS[c.family] or M.GARAGE_DOORS[c.family] or M.GARAGE_DOORS.any
   local cell = cells[names[ih(h, 401) % #names + 1]]
   local dz = 2.15
   if cell then
@@ -1073,6 +1359,44 @@ local function leanTo(scene, c, w, s0, s1, deep, what, streetSide)
   return true
 end
 
+local function gabledWing(scene, c, w, s0, s1, deep, garage, streetSide)
+  -- Build the wing in its own frame with its gable and door facing the street.
+  local front, left, right, depth = w, s0, s1, deep
+  if streetSide then
+    front = turned(w, streetSide < 0 and s0 or s1, streetSide < 0 and 0 or deep, streetSide > 0)
+    left, right, depth = 0, deep, s1 - s0
+  else
+    front = wallOf(wp(w, s0, deep), wp(w, s1, deep))
+    left, right = 0, s1 - s0
+  end
+  local z0 = c.base + .05
+  local eave = min(z0 + 2.65, attach(c, w) - .06)
+  if eave < z0 + 2.25 then return false end
+  local mid, peak = (left + right) / 2, eave + min(1.15, (right - left) * .29)
+  local zg = lowest(c, w, s0, s1, deep) - .3
+  local roof = c.roofKind or 'roof_sheet'
+  local e = .12
+  wall(scene, c.kind, front, left, 0, mid, 0, zg, eave, peak, z0)
+  wall(scene, c.kind, front, mid, 0, right, 0, zg, peak, eave, z0)
+  if streetSide then
+    wall(scene, c.kind, front, right, -depth, mid, -depth, zg, eave, peak, z0)
+    wall(scene, c.kind, front, mid, -depth, left, -depth, zg, peak, eave, z0)
+  end
+  wall(scene, c.kind, front, left, -depth, left, 0, zg, eave, eave, z0)
+  wall(scene, c.kind, front, right, 0, right, -depth, zg, eave, eave, z0)
+  sheet(scene, roof, front, {left - e, -depth, eave - .06}, {mid, -depth, peak}, {mid, e, peak}, {left - e, e, eave - .06})
+  sheet(scene, roof, front, {mid, -depth, peak}, {right + e, -depth, eave - .06}, {right + e, e, eave - .06}, {mid, e, peak})
+  if garage then
+    garageDoor(scene, c, front, mid - 1.25, .025, mid + 1.25, .025, z0, 2.5)
+  else
+    local win = c.dress.kitWin
+    if win then pane(scene, win, front, mid - .64, .025, mid + .64, .025, z0 + .95, z0 + 2.05) end
+  end
+  shell(scene, c, w, s0, s1, deep, zg, eave)
+  claim(c, w, s0 - .2, s1 + .2, deep + .25)
+  return true
+end
+
 -- A carport beside the wall: four posts, a flat roof, and a car under it for the tile's parking.
 local function carport(scene, c, w, s0, s1, deep)
   local home = c.home
@@ -1102,7 +1426,7 @@ function M.extension(scene, c)
   local home, h = c.home, c.home.h
   local what = home.side
   if what == 'none' or c.floors > 2 then return end
-  local r = c.roof
+  local garage = what == 'garage' or what == 'gwing'
   -- the walls to choose from: whole ones, not the door's, long enough
   local best, bestScore
   local n = #c.ring
@@ -1116,7 +1440,7 @@ function M.extension(scene, c)
       local score = ih(h, 431, k) % 100
       if c.streetX then
         local facing = w.nx * c.streetX + w.ny * c.streetY
-        if what == 'garage' or what == 'carport' then score = score + (abs(facing) < .4 and 300 or facing > 0 and -200 or 0)
+        if garage or what == 'carport' then score = score + (abs(facing) < .4 and 300 or facing > 0 and -200 or 0)
         else score = score + (facing < -.4 and 300 or facing > .4 and -300 or 100) end
       end
       if not bestScore or score > bestScore then best, bestScore = w, score end
@@ -1130,28 +1454,32 @@ function M.extension(scene, c)
     if abs(along) > .6 then streetSide = along > 0 and 1 or -1 end
   end
   local wide, deep
-  if what == 'garage' then
+  if garage then
     -- its long side runs to the street: across the wall when the street is at the wall's end
     if streetSide then wide, deep = min(w.L - .3, range(h, 433, 5.4, 6.4)), range(h, 435, 3.1, 3.8)
     else wide, deep = min(w.L - .3, range(h, 433, 3.2, 3.9)), range(h, 435, 4.5, 5.5) end
   elseif what == 'carport' then wide, deep = min(w.L - .2, 5.4), 2.9
-  elseif what == 'glass' then wide, deep = min(w.L - .6, range(h, 433, 2.8, 4.2)), range(h, 435, 2.2, 3.2)
+  elseif what == 'glass' or what == 'wing' then wide, deep = min(w.L - .6, range(h, 433, 2.8, 4.2)), range(h, 435, 2.2, 3.2)
   else wide, deep = min(w.L - .4, range(h, 433, 2.4, 4.5)), range(h, 435, 1.8, 3.0) end
   if wide < 2.2 then return end
   -- at the end of the wall nearest the street for a garage, at either end or in the middle else
   local s0
-  if streetSide and (what == 'garage' or what == 'carport') then s0 = streetSide < 0 and .15 or w.L - .15 - wide
+  if streetSide and (garage or what == 'carport') then s0 = streetSide < 0 and .15 or w.L - .15 - wide
   else s0 = ({.2, (w.L - wide) / 2, w.L - .2 - wide})[ih(h, 437) % 3 + 1] end
   local s1 = s0 + wide
-  if not free(c, w, s0, s1, deep, .8) then
+  if not clearPart(c, w, s0, s1, deep, .8) then
     -- a narrower shed where the garage has no room
-    if what == 'garage' or what == 'glass' then what, deep = 'shed', min(deep, 2.2) else return end
+    if garage or what == 'glass' or what == 'wing' then what, deep = 'shed', min(deep, 2.2) else return end
     wide = min(wide, 3.2); s1 = s0 + wide
-    if not free(c, w, s0, s1, deep, .6) then return end
+    if not clearPart(c, w, s0, s1, deep, .6) then return end
   end
   local ok
   if what == 'carport' then ok = carport(scene, c, w, s0, s1, deep)
-  else ok = leanTo(scene, c, w, s0, s1, deep, what, streetSide) end
+  elseif what == 'gwing' or what == 'wing' then
+    ok = gabledWing(scene, c, w, s0, s1, deep, garage, garage and streetSide)
+    if not ok then what = garage and 'garage' or 'shed' end
+  end
+  if not ok and what ~= 'carport' then ok = leanTo(scene, c, w, s0, s1, deep, what, streetSide) end
   if ok then note(c, what) end
 end
 
@@ -1160,9 +1488,14 @@ end
 -- A window's shutters (a louvred leaf each side, open against the wall) or its painted surround.
 -- Called from the generator's openings for every window: s its middle, w its width, z0..z1.
 function M.window(scene, home, a, b, length, s, ww, z0, z1)
-  if not home or not (home.shutters or home.surround) then return end
-  fast = M.FAST and home.inside and true or false
+  if not home then return end
   local w = wallOf(a, b, length)
+  if home.deco then
+    home.wins = home.wins or {}
+    home.wins[#home.wins + 1] = {p = wp(w, s, 0), ww = ww, z0 = z0, z1 = z1, nx = w.nx, ny = w.ny}
+  end
+  if not (home.shutters or home.surround) then return end
+  fast = M.FAST and home.inside and true or false
   if home.shutters then
     if ww > 1.7 then return end
     local lw = min(.6, ww * .48)
@@ -1174,6 +1507,83 @@ function M.window(scene, home, a, b, length, s, ww, z0, z1)
     flat(scene, home.trim, {wp(w, s - ww / 2 - m, .018, z0 - m * .6), wp(w, s + ww / 2 + m, .018, z0 - m * .6),
       wp(w, s + ww / 2 + m, .018, z1 + m), wp(w, s - ww / 2 - m, .018, z1 + m)})
   end
+end
+
+local function wallsOf(c)
+  local walls = {}
+  for k, a in ipairs(c.ring) do
+    local b = c.ring[k % #c.ring + 1]
+    local length = sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+    if length >= 1.5 and not hiddenAt(c, a) then
+      local w = wallOf(a, b, length)
+      w.index, w.windows = k, {}
+      if doorOn(c, a, b, length) then
+        local d = c.door
+        local p = wp(wallOf(d.a, d.b, d.length), d.s, 0)
+        w.door = (p[1] - w.x) * w.tx + (p[2] - w.y) * w.ty
+      end
+      w.face = c.streetX and (w.nx * c.streetX + w.ny * c.streetY) or (w.door and 1 or 0)
+      for _, opening in ipairs(c.home.wins or NONE) do
+        local dx, dy = opening.p[1] - w.x, opening.p[2] - w.y
+        local s = dx * w.tx + dy * w.ty
+        if s > .05 and s < w.L - .05 and abs(dx * w.nx + dy * w.ny) < .08 and w.nx * opening.nx + w.ny * opening.ny > .98 then
+          w.windows[#w.windows + 1] = {s = s, ww = opening.ww, z0 = opening.z0, z1 = opening.z1}
+        end
+      end
+      walls[#walls + 1] = w
+    end
+  end
+  return walls
+end
+
+local function windowOf(c, upper, width, where)
+  local best, opening, score
+  for _, w in ipairs(c.walls) do
+    for _, v in ipairs(w.windows) do
+      if (v.z0 >= c.base + env.floor) == upper and min(v.s, w.L - v.s) > width / 2 + .15
+        and (upper or not w.door or abs(w.door - v.s) > width / 2 + (c.door.dw or 1) / 2 + .2) then
+        local value = w.face * where + 1 - abs(v.s / w.L - .5)
+        if not score or value > score then best, opening, score = w, v, value end
+      end
+    end
+  end
+  return best, opening
+end
+
+local function winOn(scene, c, w, s0, o0, s1, o1, z0, z1)
+  if c.dress.kitWin then
+    pane(scene, c.dress.kitWin, w, s0, o0, s1, o1, z0, z1)
+  elseif c.dress.cell then
+    local uv = c.dress.cell
+    emit(scene, c.dress.win, {wp(w, s0, o0, z0, uv[1], uv[4]), wp(w, s1, o1, z0, uv[3], uv[4]),
+      wp(w, s1, o1, z1, uv[3], uv[2]), wp(w, s0, o0, z1, uv[1], uv[2])}, false)
+  end
+end
+
+function M.bay(scene, c)
+  if not c.home.deco or not c.home.bay then return end
+  local w, v = windowOf(c, false, 2.45, 2)
+  if not w then return end
+  local half, depth = min(1.25, v.ww * .5 + .36), .53
+  local s0, s1 = v.s - half, v.s + half
+  if not clearPart(c, w, s0, s1, depth + .12, .24) then return end
+  local top = v.z1 + .14
+  local left, right, base = s0 + .29, s1 - .29, v.z0 - .13
+  local runs = {{s0, 0, left, depth}, {left, depth, right, depth}, {right, depth, s1, 0}}
+  for _, q in ipairs(runs) do
+    wall(scene, c.kind, w, q[1], q[2], q[3], q[4], base, top, top, c.base)
+  end
+  winOn(scene, c, w, left + .045, depth + .025, right - .045, depth + .025, v.z0, v.z1)
+  winOn(scene, c, w, s0 + .06, .12, left - .006, depth + .011, v.z0 + .04, v.z1 - .04)
+  winOn(scene, c, w, right + .006, depth + .011, s1 - .06, .12, v.z0 + .04, v.z1 - .04)
+  sheet(scene, c.roofKind or 'roof_sheet', w, {s0 - .08, 0, top + .25}, {s1 + .08, 0, top + .25},
+    {right + .08, depth + .08, top}, {left - .08, depth + .08, top})
+  if env.collide then
+    for _, q in ipairs(runs) do env.collide(scene, wp(w, q[1], q[2]), wp(w, q[3], q[4]), base, top) end
+  end
+  claim(c, w, s0, s1, depth + .08)
+  v.used = true
+  note(c, 'bay')
 end
 
 -- Corner boards (a timber house's) or quoins (a brick or rendered one's): a strip up each side
@@ -1247,17 +1657,283 @@ function M.fittings(scene, c)
   end
 end
 
+-- Choose a clear run along a wall. Ground pieces register their footprint so other
+-- pieces, nearby houses and vegetation all see it when they pick their positions.
+local function site(c, width, depth, salt, facing, tall)
+  local best, along, score
+  local half = width / 2
+  for _, w in ipairs(c.walls) do
+    if w.L > width + .6 then
+      for k, s in ipairs({half + .3, w.L - half - .3, w.L * .5}) do
+        local value = w.face * facing + range(c.home.h, salt + k, 0, 1) + w.index * .0001
+        if (not score or value > score)
+          and (not w.door or abs(s - w.door) > half + (c.door.dw or 1) / 2 + .4) then
+          local open = true
+          if tall then
+            for _, win in ipairs(w.windows) do
+              if win.z0 < c.base + tall and abs(win.s - s) < (win.ww + width) / 2 + .12 then open = false; break end
+            end
+          end
+          if open and clearPart(c, w, s - half, s + half, depth, .22) then best, along, score = w, s, value end
+        end
+      end
+    end
+  end
+  return best, along
+end
+
+local function groundAt(c, w, s, out)
+  local p = wp(w, s, out)
+  return c.ground(p[1], p[2]) or c.base
+end
+
+local function cardsAtGround(scene, c, cell, salt, facing, crossed)
+  local size = DECO[cell]
+  local wide, depth = size[5], crossed and min(.9, size[5]) or .34
+  local hives = cell == 'beehives'
+  if hives then depth = 1.95 end
+  local w, s = site(c, wide, depth + .1, salt, facing, not hives and size[6])
+  if not w then return end
+  local out = hives and 1.7 or depth * .6
+  local z = groundAt(c, w, s, out) - .025
+  cutout(scene, cell, w, s, out, z, 1)
+  if crossed then
+    cutoutRun(scene, cell, turned(w, s, out, false), -depth * .38, 0, depth * .38, 0, z, z + size[6])
+  end
+  claim(c, w, s - wide / 2, s + wide / 2, depth + .1, hives and out - .3 or nil)
+  return true
+end
+
+local function windowDeco(scene, c)
+  local home = c.home
+  local name = home.box or home.awning or home.grille or home.blind
+  if not name then return end
+  local count = 0
+  for _, w in ipairs(c.walls) do
+    for _, v in ipairs(w.windows) do
+      if count >= 3 then return end
+      if not v.used and w.face >= 0 and chance(home.h, 608 + w.index * 11 + floor(v.s * 7 + v.z0 * 3), .58) then
+        local half = v.ww * .5
+        if home.box then
+          cutoutRun(scene, name, w, v.s - half, .22, v.s + half, .22, v.z0 - .29, v.z0 + .22)
+          box(scene, M.CELL.darkbrown, w, v.s - half * .9, v.s + half * .9, .045, .21, v.z0 - .275, v.z0 - .16, true, true)
+        elseif home.awning then
+          local left, right = v.s - half - .1, v.s + half + .1
+          local top = v.z1 + .17
+          cutoutOn(scene, name, wp(w, left, .68, top - .36), wp(w, right, .68, top - .36),
+            wp(w, right, .05, top), wp(w, left, .05, top))
+          flat(scene, home.trim, {wp(w, left, .05, top - .39), wp(w, right, .05, top - .39),
+            wp(w, right, .67, top - .34), wp(w, left, .67, top - .34)})
+        else
+          cutoutRun(scene, name, w, v.s - half, .07, v.s + half, .07, v.z0, v.z1)
+        end
+        count = count + 1
+        note(c, home.box and 'flower_box' or home.awning and 'awning' or home.grille and 'grille' or 'blind')
+      end
+    end
+  end
+end
+
+local function clothesline(scene, c, name)
+  local item = DECO[name]
+  local rack = name == 'laundry_rack' or name == 'hoist'
+  local w, s = site(c, item[5], 2.3, 619, -2)
+  if not w then return end
+  local out, half = 2.1, item[5] / 2
+  local z = groundAt(c, w, s, out)
+  if not rack then
+    local top = z + 1.93
+    for _, x in ipairs({s - half, s + half}) do
+      box(scene, M.CELL.zinc, w, x - .028, x + .028, out - .028, out + .028, groundAt(c, w, x, out) - .04, top, false, true)
+    end
+    z = top - item[6]
+  end
+  cutout(scene, name, w, s, out, z, 1)
+  claim(c, w, s - half, s + half, 2.3)
+  note(c, 'washing')
+end
+
+function M.living(scene, c)
+  local home = c.home
+  windowDeco(scene, c)
+  if home.vine then
+    local item = DECO[home.vine]
+    local scale = min(.85, (c.height - .3) / item[6])
+    local wide, tall = min(item[5] * scale, 1.45), item[6] * scale
+    local w, s = site(c, wide, .15, 629, 1, tall)
+    if w then
+      local z = groundAt(c, w, s, .07)
+      cutoutRun(scene, home.vine, w, s - wide / 2, .055, s + wide / 2, .055, z, z + tall)
+      note(c, 'vine')
+    end
+  end
+  if home.pot then
+    local hung = home.pot == 'pots_hanging'
+    local w, s
+    if hung then w, s = site(c, DECO[home.pot][5], .42, 639, 2, 2.3) end
+    if w then
+      local z = min(c.base + 2.18, attach(c, w) - .67)
+      cutout(scene, home.pot, w, s, .38, z, 1)
+      box(scene, home.trim, w, s - .012, s + .012, .02, .38, z + .51, z + .54, true)
+      note(c, 'pot')
+    elseif not hung and cardsAtGround(scene, c, home.pot, 639, 2, true) then
+      note(c, 'pot')
+    end
+  end
+  if home.wash and not c.washOnBalcony then clothesline(scene, c, home.wash) end
+  for k = 1, home.things do
+    local cell = cutPick(home.h, 651 + k * 2, home.r.thingList)
+    if cell then
+      if cell == 'hang_corn' or cell == 'hang_chili' then
+        home.hanging = cell
+      else
+        local public = cell == 'bike' or cell == 'scooter' or cell == 'bench' or cell == 'chairs'
+        if cardsAtGround(scene, c, cell, 665 + k * 3, public and 1 or -1, cell == 'barrel' or cell == 'cylinders') then
+          note(c, 'yard_deco')
+        end
+      end
+    end
+  end
+  for _, w in ipairs(c.walls) do
+    if w.door then
+      local s, half = w.door, (c.door.dw or 1) / 2
+      local middle = c.base + 1.6
+      if home.wreath then cutout(scene, 'wreath', w, s, .072, middle, .75); note(c, 'wreath') end
+      for _, side in ipairs({-1, 1}) do
+        local x = s + side * (half + .26)
+        if min(x, w.L - x) > .19 and (home.lantern or (home.hanging and side == 1)) then
+          cutout(scene, home.lantern and 'lantern' or home.hanging, w, x, .095, middle, .72)
+          note(c, home.lantern and 'lantern' or 'hanging')
+        end
+      end
+      break
+    end
+  end
+end
+
+function M.rainTank(scene, c)
+  if not c.home.butt then return end
+  local w, s = site(c, 1.25, 1.1, 683, -2, 1.45)
+  if not w then return end
+  local out, radius = .63, .51
+  local z = groundAt(c, w, s, out) - .025
+  local cell = c.family == 'oz' and M.CELL.tank_steel or M.CELL.tank_blue
+  box(scene, M.CELL.concrete, w, s - .57, s + .57, .07, 1.18, z, z + .18)
+  round(scene, cell, w, s, out, z + .18, z + 1.3, radius, 8)
+  round(scene, cell, w, s, out, z + 1.3, z + 1.43, radius, 8, true, .14)
+  claim(c, w, s - .57, s + .57, 1.18)
+  note(c, 'rain_tank')
+end
+
+local function rail(scene, c, w, s0, s1, out, z)
+  local name, trim = c.home.rail, c.home.trim
+  local function run(a, b, x, y)
+    if name then
+      local length = sqrt((b - a) ^ 2 + (y - x) ^ 2)
+      local panels = max(1, floor(length / DECO[name][5] + .5))
+      for k = 0, panels - 1 do
+        local l, r = k / panels, (k + 1) / panels
+        cutoutRun(scene, name, w, a + (b - a) * l, x + (y - x) * l, a + (b - a) * r, x + (y - x) * r, z, z + 1.02)
+      end
+    else
+      wall(scene, 'parapet', w, a, x, b, y, z, z + .92, z + .92, z)
+      wall(scene, 'parapet', w, b, y, a, x, z, z + .92, z + .92, z)
+    end
+  end
+  run(s0, s0, 0, out)
+  run(s0, s1, out, out)
+  run(s1, s1, out, 0)
+  box(scene, trim, w, s0, s1, out - .04, out + .04, z + .94, z + 1.02, false)
+end
+
+local function slabOf(c)
+  if not c.home.balcony or c.floors < 2 or c.family == 'alpine' or c.family == 'japan' then return end
+  local w, v = windowOf(c, true, 2.5, 2)
+  if not w or (w.door and c.home.entry ~= 'canopy' and c.home.entry ~= 'stoop' and c.home.entry ~= 'none') then return end
+  local half = min(1.75, min(v.s, w.L - v.s) - .22)
+  if free(c, w, v.s - half, v.s + half, 1.16, .28) then return {wall = w, win = v, half = half} end
+end
+
+local function slabBalcony(scene, c)
+  local h, slab = c.home, c.slab
+  if not slab then return end
+  local w, v = slab.wall, slab.win
+  local s0, s1, out = v.s - slab.half, v.s + slab.half, 1.15
+  local z = c.base + env.floor + .08
+  if c.dress.kitDoor then pane(scene, c.dress.kitDoor, w, v.s - v.ww * .5, .072, v.s + v.ww * .5, .072, z, v.z1) end
+  box(scene, M.CELL.concrete, w, s0, s1, .005, out, z - .17, z, true)
+  flat(scene, M.CELL.concrete, {wp(w, s1, .005, z - .17), wp(w, s0, .005, z - .17), wp(w, s0, out, z - .17), wp(w, s1, out, z - .17)})
+  rail(scene, c, w, s0, s1, out - .05, z)
+  if h.wash and h.wash ~= 'hoist' and h.wash ~= 'laundry_rack' then
+    cutoutRun(scene, h.wash, w, s0 + .13, out + .016, s1 - .13, out + .016, z + .37, z + .98)
+    c.washOnBalcony = true
+  end
+  v.used = true
+  note(c, 'slab_balcony')
+end
+
+function M.outstair(scene, c)
+  if not c.home.outstair then return end
+  local w, v = windowOf(c, true, 2.4, -2)
+  if v and v.used then return end
+  local roofAccess = not w and not c.roof and c.dress.shape == 'flat' and (c.dress.rim or 0) <= .24
+  if roofAccess then
+    for _, wall in ipairs(c.walls) do
+      if wall.L >= 6 and not wall.door and (not w or wall.face < w.face) then w = wall end
+    end
+    if w then v = {s = w.L * .23} end
+  end
+  if not w then return end
+  local targetZ = roofAccess and c.top + .04 or c.base + env.floor + .08
+  local run, landing, depth = 4.1, .95, 1.0
+  local direction = v.s > w.L / 2 and -1 or 1
+  local start, endAt = v.s - landing / 2, v.s + landing / 2
+  if direction > 0 then endAt = endAt + run else start = start - run end
+  if start < .18 or endAt > w.L - .18 or (w.door and w.door > start - .6 and w.door < endAt + .6)
+    or not clearPart(c, w, start, endAt, depth + .1, .28) then return end
+  local z0 = groundAt(c, w, direction > 0 and endAt or start, depth / 2)
+  if targetZ - z0 < 1.1 or targetZ - z0 > 4 then return end
+  local hi = v.s + direction * landing / 2
+  local t = M.CELL.concrete
+  box(scene, t, w, v.s - landing / 2, v.s + landing / 2, .04, depth, targetZ - .18, targetZ, true)
+  local steps = min(23, max(8, floor((targetZ - z0) / .19 + .5)))
+  for i = 1, steps do
+    local a, b = hi + direction * run * (i - 1) / steps, hi + direction * run * i / steps
+    local top = targetZ + (z0 - targetZ) * (i - 1) / steps
+    box(scene, t, w, min(a, b), max(a, b), .06, depth, top - .23, top, true)
+  end
+  local endS = direction > 0 and endAt or start
+  local trim = c.home.trim
+  for k = 0, 4 do
+    local s, z = hi + (endS - hi) * k / 4, targetZ + (z0 - targetZ) * k / 4
+    box(scene, trim, w, s - .022, s + .022, depth - .046, depth, z, z + .9, false, true)
+  end
+  flat(scene, trim, {wp(w, hi, depth, targetZ + .84), wp(w, endS, depth, z0 + .84),
+    wp(w, endS, depth, z0 + .91), wp(w, hi, depth, targetZ + .91)})
+  if not roofAccess and c.dress.kitDoor then
+    pane(scene, c.dress.kitDoor, w, v.s - v.ww * .5, .072, v.s + v.ww * .5, .072, targetZ, v.z1)
+  end
+  if env.collide then
+    local mid = (hi + endS) / 2
+    env.collide(scene, wp(w, hi, depth), wp(w, mid, depth), (z0 + targetZ) / 2 - .3, (z0 + targetZ) / 2 + .75)
+    env.collide(scene, wp(w, hi, .06), wp(w, hi, depth), targetZ - .25, targetZ)
+  end
+  v.used = true
+  claim(c, w, start, endAt, depth)
+  note(c, 'outstair')
+end
+
 -- A long balcony across a gable wall's upper floor (a chalet's, a Japanese house's): a deck on
 -- brackets, a rail, posts up to the eaves on some.
 function M.balcony(scene, c)
   local home, r = c.home, c.roof
+  if home.deco and c.family ~= 'alpine' and c.family ~= 'japan' then return slabBalcony(scene, c) end
   if not home.balcony or c.floors < 2 or not r or r.broken then return false end
   local f = r.frame
   -- on the wall along the ridge that looks to the street, else the first
   local d = c.streetV or (ih(home.h, 441) % 2 == 0 and -1 or 1)
   local edge = d < 0 and f.v0 or f.v1
-  local w = {x = (d < 0 and f.u0 or f.u1) * f.ax + edge * f.bx, y = (d < 0 and f.u0 or f.u1) * f.ay + edge * f.by,
-    tx = d < 0 and f.ax or -f.ax, ty = d < 0 and f.ay or -f.ay, nx = f.bx * d, ny = f.by * d, L = r.length}
+  local w = roofWall(f, edge, d)
   for _, hid in ipairs(c.hidden or NONE) do
     if abs((hid[1][1] - w.x) * w.nx + (hid[1][2] - w.y) * w.ny) < .3 then return false end
   end
@@ -1267,6 +1943,17 @@ function M.balcony(scene, c)
   local z, t = c.base + env.floor - .05, home.trim
   box(scene, t, w, s0, s1, 0, deep, z - .12, z, true, false)
   flat(scene, t, {wp(w, s0, 0, z - .12), wp(w, s0, deep, z - .12), wp(w, s1, deep, z - .12), wp(w, s1, 0, z - .12)})
+  if home.rail then
+    rail(scene, c, w, s0, s1, deep, z)
+    if home.wash and (home.wash == 'laundry_futon' or home.wash == 'laundry_pole') then
+      cutout(scene, home.wash, w, (s0 + s1) / 2, deep + .045, z + .32, min(1, (s1 - s0) / DECO[home.wash][5]))
+      c.washOnBalcony = true
+    elseif home.box then
+      cutout(scene, home.box, w, (s0 + s1) / 2, deep + .065, z + .6, .83)
+    end
+    note(c, 'balcony')
+    return true
+  end
   box(scene, t, w, s0, s1, deep - .05, deep, z + .92, z + 1.0, false, false)
   pictured(scene, home.louvre, wp(w, s0, deep - .02, z), wp(w, s1, deep - .02, z), wp(w, s1, deep - .02, z + .92), wp(w, s0, deep - .02, z + .92))
   pictured(scene, home.louvre, wp(w, s1, deep - .03, z), wp(w, s0, deep - .03, z), wp(w, s0, deep - .03, z + .92), wp(w, s1, deep - .03, z + .92))
@@ -1276,6 +1963,126 @@ function M.balcony(scene, c)
   end
   note(c, 'balcony')
   return true
+end
+
+local function onRoof(c, w, s, o, radius)
+  local p = wp(w, s, o)
+  if not env.inside(c.rings, p[1], p[2]) or env.nearEdge(c.rings, p[1], p[2], radius) then return false end
+  local tank = c.tankAt
+  return not tank or (p[1] - tank[1]) ^ 2 + (p[2] - tank[2]) ^ 2 > (radius + .64) ^ 2
+end
+
+local function roofHeater(scene, w, s, o, z, rise)
+  local a, b, front, back = s - .68, s + .68, o + .6, o - .57
+  local hi = z + rise
+  pictured(scene, M.CELL.solar, wp(w, a, front, z + .09), wp(w, b, front, z + .09),
+    wp(w, b, back, hi), wp(w, a, back, hi), true)
+  local radius = .16
+  for k = 0, 7 do
+    local t1, t2 = k * pi / 4, (k + 1) * pi / 4
+    local o1, o2 = back + cos(t1) * radius, back + cos(t2) * radius
+    local z1, z2 = hi + .12 + sin(t1) * radius, hi + .12 + sin(t2) * radius
+    flat(scene, M.CELL.tank_steel, {wp(w, a, o1, z1), wp(w, b, o1, z1), wp(w, b, o2, z2), wp(w, a, o2, z2)})
+    flat(scene, M.CELL.tank_steel, {wp(w, a, back, hi + .12), wp(w, a, o1, z1), wp(w, a, o2, z2)})
+    flat(scene, M.CELL.tank_steel, {wp(w, b, back, hi + .12), wp(w, b, o2, z2), wp(w, b, o1, z1)})
+  end
+  box(scene, M.CELL.zinc, w, a, a + .08, back - .1, back + .1, hi - .33, hi + .18)
+  box(scene, M.CELL.zinc, w, b - .08, b, back - .1, back + .1, hi - .33, hi + .18)
+end
+
+local function roofFlats(scene, c, w, z)
+  local home, f = c.home, c.frame
+  local width = f.v1 - f.v0
+  if w.L < 4 or width < 3.5 then return end
+  for k, part in ipairs({'head', 'shade', 'roofwash', 'heater', 'cooler', 'meshdish', 'aerial', 'vane'}) do
+    if home[part] then
+      local s = w.L * (k % 2 == 0 and .72 or .27)
+      local o = -width * (.18 + floor((k - 1) / 2) * .218)
+      local radius = part == 'head' and 1.33 or part == 'shade' and 1.45 or part == 'roofwash' and 1.25 or part == 'heater' and 1.04 or .59
+      if onRoof(c, w, s, o, radius) then
+        if part == 'head' then
+          masonry(scene, c.kind, w, s - 1, s + 1, o - .68, o + .68, z, z + 2.27)
+          box(scene, M.CELL.concrete, w, s - 1.07, s + 1.07, o - .75, o + .75, z + 2.27, z + 2.4)
+          if c.dress.kitDoor then pane(scene, c.dress.kitDoor, w, s - .41, o + .71, s + .41, o + .71, z + .04, z + 2.05) end
+        elseif part == 'shade' then
+          for _, ds in ipairs({-1.08, 1.08}) do
+            for _, doff in ipairs({-.72, .72}) do
+              box(scene, home.trim, w, s + ds - .04, s + ds + .04, o + doff - .04, o + doff + .04, z, z + 2.02, false, true)
+            end
+          end
+          sheet(scene, 'roof_sheet', w, {s - 1.19, o - .82, z + 2.08}, {s + 1.19, o - .82, z + 2.08},
+            {s + 1.19, o + .82, z + 2.02}, {s - 1.19, o + .82, z + 2.02})
+        elseif part == 'roofwash' then
+          for _, x in ipairs({s - 1.2, s + 1.2}) do
+            box(scene, M.CELL.zinc, w, x - .025, x + .025, o - .025, o + .025, z, z + 1.55, false, true)
+          end
+          cutoutRun(scene, home.roofwash, w, s - 1.2, o, s + 1.2, o, z + .94, z + 1.55)
+        elseif part == 'heater' then
+          roofHeater(scene, w, s, o, z, .57)
+        elseif part == 'cooler' then
+          box(scene, M.CELL.cream, w, s - .4, s + .4, o - .38, o + .38, z, z + .62)
+          pictured(scene, M.CELL.vent, wp(w, s - .31, o + .382, z + .11), wp(w, s + .31, o + .382, z + .11),
+            wp(w, s + .31, o + .382, z + .54), wp(w, s - .31, o + .382, z + .54))
+        else
+          cutout(scene, part == 'meshdish' and 'dish_mesh' or home[part], w, s, o, z, part == 'meshdish' and .72 or .88)
+        end
+        note(c, part)
+      end
+    end
+  end
+end
+
+function M.roofThings(scene, c)
+  local r, home, f = c.roof, c.home, c.frame
+  if not r then
+    if c.dress.shape == 'flat' then
+      roofFlats(scene, c, roofWall(f, f.v0, -1), c.top - (c.dress.rim or 0))
+    end
+    return
+  end
+  if r.broken or r.length < 4 or r.width < 3.2 then return end
+  f = r.frame
+  local gap = r.length - 2 * r.inset
+  local function clearStack(u)
+    return abs(u - (c.stackU or math.huge)) > 1.05 and abs(u - (c.stackU2 or math.huge)) > 1.05
+  end
+  local u = f.u0 + r.inset + gap * .23
+  if not clearStack(u) then u = f.u0 + r.inset + gap * .77 end
+  if gap > 1.7 and clearStack(u) and (home.aerial or home.vane or home.meshdish) then
+    local name = home.meshdish and 'dish_mesh' or home.aerial or home.vane
+    local w = roofWall(f, r.mid, 1)
+    local p = fp(f, u, r.mid)
+    w.x, w.y = p[1], p[2]
+    cutout(scene, name, w, 0, 0, roofZ(r, u, r.mid) - .015, home.meshdish and .76 or .85)
+    note(c, home.meshdish and 'meshdish' or home.aerial and 'aerial' or 'vane')
+  end
+  if home.ladder and gap > 2.4 and not home.solar then
+    local x = f.u0 + r.inset + gap * .48
+    if clearStack(x) then
+      local front, rear = f.v0 + .08, min(r.mid - .18, f.v0 + 2.6)
+      local z0, z1 = roofZ(r, x, front) + .06, roofZ(r, x, rear) + .06
+      cutoutOn(scene, 'ladder', fp(f, x - .32, front, z0), fp(f, x + .32, front, z0),
+        fp(f, x + .32, rear, z1), fp(f, x - .32, rear, z1))
+      note(c, 'ladder')
+    end
+  end
+  if gap >= 2.9 and r.width > 4.5 and (home.cooler or (home.heater and not home.solar)) then
+    local d = c.sunY * f.by > 0 and 1 or -1
+    local v = r.mid + d * 1.2
+    local w = roofWall(f, v, d)
+    local p = fp(f, f.u0 + r.inset + gap * .55, v)
+    w.x, w.y = p[1], p[2]
+    local zr = roofZ(r, f.u0 + r.inset + gap * .55, v)
+    if home.cooler then
+      box(scene, M.CELL.cream, w, -.36, .36, -.33, .33, zr - .22, zr + .59)
+      pictured(scene, M.CELL.vent, wp(w, -.28, .332, zr + .08), wp(w, .28, .332, zr + .08),
+        wp(w, .28, .332, zr + .51), wp(w, -.28, .332, zr + .51))
+      note(c, 'cooler')
+    else
+      roofHeater(scene, w, 0, 0, zr - .55 * r.slope, .5 + r.slope)
+      note(c, 'heater')
+    end
+  end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1298,6 +2105,10 @@ function M.build(scene, c)
       if abs(across) > .6 then c.streetV = across > 0 and 1 or -1 end
     end
   end
+  if home.deco then
+    c.walls = wallsOf(c)
+    c.slab = slabOf(c)
+  end
   M.roofEdge(scene, c)
   M.entrance(scene, c)
   M.extension(scene, c)
@@ -1309,6 +2120,13 @@ function M.build(scene, c)
     M.flatTop(scene, c)
     M.corners(scene, c)
     M.fittings(scene, c)
+    if home.deco then
+      M.bay(scene, c)
+      M.outstair(scene, c)
+      M.roofThings(scene, c)
+      M.rainTank(scene, c)
+      M.living(scene, c)
+    end
   end
   return c.parts
 end

@@ -38,7 +38,8 @@ ROOT = HERE.parent
 TEXTURES = ROOT / 'data' / 'textures'
 SRC = TEXTURES / 'house'
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/house_lib.lua'
-VERSION = '5'           # change whenever a source's picture or a cell's cut changes
+VERSION = '6'         # change whenever a source's picture or a cell's cut changes
+REGIONAL_DOOR_SHEET = 'hpd'
 
 WALL = (' Seamless tileable material texture photographed perfectly straight-on, orthographic, flat even overcast '
         'daylight, no cast shadows, no perspective, natural colours, uniform over the whole image with no large '
@@ -561,6 +562,17 @@ SHEETS = {
             [('hp_veranda_white', 1.5, 1.35), ('hp_veranda_blue', 1.5, 1.35), ('hp_veranda_brown', 1.5, 1.35),
              ('hp_veranda_green', 1.5, 1.35), ('hp_conservatory', 1.2, 1.7), ('hp_dormer_white', .9, .9),
              ('hp_door_veranda', .85, 2.0), ('hp_door_back', .85, 2.0)]),
+    # a garage's door and a yard's gate of the rest of the world (seven: what the two atlases had left)
+    'hpd': ((4, 3), 2, 'Texture atlas sprite sheet: a strict grid of two rows showing 7 different closed garage doors '
+            'and yard gates of private family houses around the world, each a little wider than tall. Row 1, four '
+            'objects: a Japanese garage shutter of narrow horizontal white aluminium slats; a British up-and-over '
+            'steel garage door with vertical ribs painted dark green; a double-leaf solid sheet-metal yard gate '
+            'painted green with a row of spear points on top, Mediterranean; a Latin American garage gate of black '
+            'steel bars over white sheet metal, two leaves. Row 2, three objects: a double gate of rusty corrugated '
+            'zinc sheets on a rough wooden frame; an ornamental double gate of a house in India, sheet steel painted '
+            'maroon and cream with welded sunburst patterns; a modern garage door of horizontal dark wooden slats.',
+            [('hp_garage_jp', 2.5, 2.15), ('hp_garage_uk', 2.5, 2.15), ('hp_gate_med', 2.5, 2.15), ('hp_gate_la', 2.5, 2.15),
+             ('hp_gate_tin', 2.5, 2.15), ('hp_gate_ornate', 2.5, 2.15), ('hp_garage_slat', 2.5, 2.15)]),
 }
 # what the model drew otherwise than asked: sheet -> columns a row. (Japan's lattice window and
 # louvred slit stand one over the other in the fourth column: cut() parts what is stacked.)
@@ -571,7 +583,8 @@ GLASS_FILL = ('se_turq',)
 # but GLASS_DOORS)
 MATT = ('la_blue', 'sa_shut', 'sa_jali', 'se_bars', 'me_mashrabiya', 'me_shut', 'af_plank', 'af_breeze', 'jp_koshi',
         'cn_lattice', 'jp_slit', 'hp_garage_panel', 'hp_garage_us', 'hp_garage_us2', 'hp_garage_roller', 'hp_garage_swing',
-        'hp_garage_wood', 'hp_garage_up', 'hp_garage_oak')
+        'hp_garage_wood', 'hp_garage_up', 'hp_garage_oak', 'hp_garage_jp', 'hp_garage_uk', 'hp_gate_med', 'hp_gate_la',
+        'hp_gate_tin', 'hp_gate_ornate', 'hp_garage_slat')
 GLASS_DOORS = ('mo_door_anthr', 'al_door_glass', 'jp_door_genkan', 'hp_door_veranda')
 ATLAS, SLOT, GUTTER = 4096, 512, 6
 ATLASES = ('house_cells', 'house_cells2')
@@ -597,7 +610,11 @@ def sheet_path(name):
 def ready():
     """Every source of the library is there (houses.lua's styles draw from all of them)."""
     return (all(has(wall_set(n)) for n in WALLS) and all(has(roof_set(n)) for n in ROOFS)
-            and all(sheet_path(n).exists() for n in SHEETS))
+            and all(sheet_path(n).exists() for n in SHEETS if n != REGIONAL_DOOR_SHEET))
+
+
+def regional_doors_ready():
+    return sheet_path(REGIONAL_DOOR_SHEET).is_file()
 
 
 def sheets():
@@ -722,6 +739,18 @@ def cut(name):
     im = np.asarray(Image.open(sheet_path(name)).convert('RGB')).astype(np.int32)
     r, g, b = im[..., 0], im[..., 1], im[..., 2]
     bg = (r > 150) & (b > 150) & (g < 120) & ((r + b) // 2 - g > 70)
+    if name == REGIONAL_DOOR_SHEET:
+        # Keep the solid leaves, inset from the gap between the leaves and their posts.
+        # The seven doors are drawn in two unequal rows, with two bands of open ironwork.
+        boxes = [(10, 21, 253, 268), (274, 35, 514, 268), (542, 57, 768, 260),
+                 (794, 71, 1042, 267), (29, 323, 334, 563), (389, 344, 670, 533),
+                 (709, 313, 1035, 566)]
+        result = []
+        for (cell, w, h), (x0, y0, x1, y1) in zip(cells, boxes):
+            x0, x1 = (round(x * im.shape[1] / 1050) for x in (x0, x1))
+            y0, y1 = (round(y * im.shape[0] / 586) for y in (y0, y1))
+            result.append((cell, im[y0:y1, x0:x1].astype(np.uint8), bg[y0:y1, x0:x1], w, h))
+        return result
     # thin rules the model sometimes draws between its cells are background too
     lines = (bg.mean(axis=1) > .5)[:, None] | (bg.mean(axis=0) > .5)[None, :]
     thin = ~bg & lines & (im.sum(axis=2) < 200)
@@ -754,7 +783,7 @@ def atlases():
     import kit_art
     n = ATLAS // SLOT
     out, table = [], {}
-    cells = [c for name in SHEETS for c in cut(name)]
+    cells = [c for name in SHEETS if name != REGIONAL_DOOR_SHEET or regional_doors_ready() for c in cut(name)]
     for index in range(len(ATLASES)):
         colour = np.full((ATLAS, ATLAS, 3), 128, np.uint8)
         glass = np.zeros((ATLAS, ATLAS))
@@ -860,6 +889,8 @@ if __name__ == '__main__':
         if len(maps) > 1:
             maps[1][0].save(a.cells.with_name(a.cells.stem + '2' + a.cells.suffix), quality=90)
     if a.lua:
+        if not regional_doors_ready():
+            ap.error(f'--lua needs {sheet_path(REGIONAL_DOOR_SHEET)}')
         _, table = atlases()
         LUA.write_text(lua_text(table), encoding='utf8', newline='\n')
         print(len(table), 'cells ->', LUA)

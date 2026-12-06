@@ -87,7 +87,7 @@ def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False, ga
         lua.execute("package.loaded['ge/extensions/e2r/kit'] = kit")
     if houses:
         # the houses' library as the game requires it (houses.lua reads the kit's cells too)
-        for name in ('kit_cells', 'house_lib', 'houses', 'homes'):
+        for name in ('kit_cells', 'house_lib', 'houses', 'home_deco', 'homes'):
             g.module_ = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
             lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = module_")
     if terrain:
@@ -167,7 +167,8 @@ for di = -radius, radius do
         local t1 = clock()
         local road, scene, farM = generator.build({cells[ck]}, i, j, {tileSize = 500, far = far,
           pause = function() pauses = pauses + 1 end, seaLevel = d.seaLevel, propSpacing = PROP_SPACING,
-          kit = KIT, houseArt = HOUSES, ownArt = HOUSES or nil, homes = HOMES, country = COUNTRY, detail = DETAIL, look = d.look, kitReport = KIT and not far and KIT_REPORT or nil})
+          kit = KIT, houseArt = HOUSES, ownArt = HOUSES or nil, homes = HOMES, homeDeco = HOME_DECO,
+          country = COUNTRY, detail = DETAIL, look = d.look, kitReport = KIT and not far and KIT_REPORT or nil})
         local ms = (clock() - t1) * 1000
         local kb = collectgarbage('count') - kb0
         collectgarbage('restart')
@@ -307,6 +308,7 @@ def main():
     p.add_argument('--kit', action='store_true', help='the building kit on in the tile bench (kit.lua)')
     p.add_argument('--houses', action='store_true', help='the houses of the region in the tile bench (houses.lua)')
     p.add_argument('--homes', action='store_true', help='houses from parts in the tile bench (homes.lua; with --houses)')
+    p.add_argument('--home-deco', action='store_true', help='regional home decorations (with --homes --houses)')
     p.add_argument('--country', help='country id for the tile bench (the region of its buildings)')
     p.add_argument('--detail', type=float, help='quality 0..100 for the tile bench')
     p.add_argument('--prop-spacing', type=float, default=0, help='street props every this many metres of sidewalk (0: none)')
@@ -316,6 +318,7 @@ def main():
     g.KIT, g.COUNTRY, g.DETAIL, g.KIT_REPORT = a.kit, a.country, a.detail, lua.table()
     g.HOUSES = a.houses
     g.HOMES = a.homes
+    g.HOME_DECO = a.home_deco
     lua.globals().PROP_SPACING = a.prop_spacing or None
     native = mods['native']
     st = native.refresh()

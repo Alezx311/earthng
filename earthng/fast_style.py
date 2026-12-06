@@ -393,6 +393,13 @@ KINDS['yard'] = ('yard', [.6, .6, .6, 1], 'METAL', 1.0, 'wall')
 TEXTURES['home_trim'] = {'baseColorMap': f'{ART}/real/home_trim.color.png'}
 KINDS['home_trim'] = ('home_trim', [.6, .6, .6, 1], 'METAL', 1.0, 'wall')
 EXTRA['home_trim'] = {'doubleSided': True}
+# cut-out decorations of a house (home_deco.py, homes.lua M.living): one atlas of vines, pots, washing,
+# ironwork and aerials, each cut by opacity and seen from both sides; only where its paid sheets are there
+import home_deco as _deco
+HOME_DECO_MIP_REF = _deco.REF
+TEXTURES['home_deco'] = {'baseColorMap': f'{ART}/real/home_deco.color.png', 'opacityMap': f'{ART}/real/home_deco_o.data.png'}
+KINDS['home_deco'] = ('home_deco', [.45, .5, .4, 1], 'ROCK', 1.0, 'wall')
+EXTRA['home_deco'] = {'alphaTest': True, 'alphaRef': _deco.REF, 'doubleSided': True, 'castShadows': False}
 # the flags of the world's countries on their poles (flag_art.py, generator.lua 'flagpole'): one
 # atlas, a flag a cell, cut by opacity (Nepal's is no rectangle)
 TEXTURES['flags'] = {'baseColorMap': f'{ART}/real/flags.color.png', 'opacityMap': f'{ART}/real/flags_o.data.png'}

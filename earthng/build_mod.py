@@ -205,9 +205,8 @@ def build(out, lang='en'):
             'countrySchemaVersion': 1, 'runtime': 'lua',
         }))
         import fast_art
-        import fast_style
         art = fast_art.prebuild(distributable=True)
-        z.writestr('earthng/planet/materials.json', json.dumps(fast_style.MATERIALS))
+        z.writestr('earthng/planet/materials.json', json.dumps(fast_art.planet_materials(fast_art.home_deco.built(art / 'real'))))
         for src in sorted(art.rglob('*')):
             if src.is_file() and src.suffix in ('.dds', '.json'):
                 z.write(src, f'e2r_stream/fast-art/{fast_art.VERSION}/' + src.relative_to(art).as_posix())

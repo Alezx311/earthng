@@ -59,6 +59,7 @@ MODULES = {
     'heapcensus': _m(A),
     'hotswap': _m(A, True),
     'house_lib': _m(DATA, True, holders=['houses', 'generator']),
+    'home_deco': _m(DATA, True, holders=['homes', 'generator']),
     'homes': _m(A, True, holders=['generator']),
     'houses': _m(A, True),
     'kit': _m(A, True),

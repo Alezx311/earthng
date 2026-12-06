@@ -23,7 +23,8 @@ import fast_art  # noqa: E402
 import fast_style  # noqa: E402
 import test_homes  # noqa: E402
 
-COUNTRIES = ('ukraine', 'us', 'great-britain', 'germany', 'japan', 'spain', 'australia', 'india', 'sweden', 'egypt')
+COUNTRIES = ('ukraine', 'us', 'great-britain', 'germany', 'japan', 'spain', 'australia', 'india', 'sweden', 'egypt',
+             'brazil', 'china', 'indonesia', 'kenya', 'switzerland', 'france', 'kazakhstan')
 SKY, GROUND = (176, 204, 228), (112, 140, 84)
 PICTURES = {16: (36, 48, 84), 17: (86, 112, 138), 18: (182, 186, 188), 19: (36, 36, 38), 20: (46, 96, 170),
             21: (214, 212, 204), 22: (96, 66, 44), 23: (58, 102, 70), 24: (62, 104, 152), 25: (150, 152, 152),
@@ -35,6 +36,8 @@ def paint(material, uv):
     if name == 'home_trim':
         cell = min(7, int(uv[0] * 8)) + 8 * min(3, int(uv[1] * 4))
         return fast_art.HOME_PAINTS[cell] if cell < 16 else PICTURES[cell]
+    if name == 'home_deco':
+        return (88, 118, 96)
     if name.startswith(('house_cells', 'kit_cells', 'win_')):
         return (92, 112, 134)
     if name.startswith('door'):

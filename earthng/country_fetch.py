@@ -1377,7 +1377,7 @@ def refresh_planet(mods, emit=print, cancel=None):
     """Replace Lua, materials.json and the packs' settings inside an existing planet zip. Art
     files stay (the settings name only art of the same version, and the game's own maps)."""
     import fast_art
-    import fast_style
+    import home_deco
 
     check_stopped(cancel)
 
@@ -1389,12 +1389,15 @@ def refresh_planet(mods, emit=print, cancel=None):
     for src in mod.rglob('*'):
         if src.is_file():
             replacements[src.relative_to(mod).as_posix()] = src.read_bytes()
-    replacements['earthng/planet/materials.json'] = json.dumps(fast_style.MATERIALS).encode('utf-8')
-    replacements[f'e2r_stream/fast-art/{fast_art.VERSION}/packs.json'] = fast_art.manifest_text().encode('utf-8')
     # keep the language the planet was built with (build_mod.py --lang rewrites this line)
     world = 'lua/ge/extensions/e2r/world.lua'
+    art = f'e2r_stream/fast-art/{fast_art.VERSION}'
     with zipfile.ZipFile(zip_path) as source:
-        installed = source.read(world).decode('utf-8') if world in source.namelist() else ''
+        names = set(source.namelist())
+        installed = source.read(world).decode('utf-8') if world in names else ''
+        home_decor = all(f'{art}/real/{name}' in names for name in home_deco.MAPS)
+    replacements['earthng/planet/materials.json'] = json.dumps(fast_art.planet_materials(home_decor)).encode('utf-8')
+    replacements[f'{art}/packs.json'] = fast_art.manifest_text(home_decor).encode('utf-8')
     lang = re.search(r"^local LANG = '(\w+)'", installed, re.M)
     if lang and world in replacements:
         replacements[world] = re.sub(r"^local LANG = '\w+'", f"local LANG = '{lang.group(1)}'",

@@ -16,7 +16,7 @@ LUA = ROOT / 'mod/lua/ge/extensions/e2r'
 def load(homes=True):
     h = test_generator.GeneratorTests()
     lua = h.lua = LuaRuntime(unpack_returned_tuples=True)
-    names = ('kit_cells', 'house_lib', 'kit', 'houses') + (('homes',) if homes else ())
+    names = ('kit_cells', 'house_lib', 'kit', 'houses') + (('home_deco', 'homes') if homes else ())
     for name in names:
         lua.globals().source = (LUA / f'{name}.lua').read_text(encoding='utf8')
         lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = assert(loadstring(source, '{name}'))()")
@@ -49,6 +49,7 @@ class HomeTests(unittest.TestCase):
         opts.setdefault('houseArt', True)
         opts.setdefault('ownArt', True)
         opts.setdefault('homes', True)
+        opts.setdefault('homeDeco', True)
         opts.setdefault('kit', False)
         opts.setdefault('country', 'ukraine')
         opts.setdefault('detail', 75)
@@ -63,7 +64,7 @@ class HomeTests(unittest.TestCase):
     # --- the tables ---------------------------------------------------------------------------
     def test_every_style_has_a_recipe_of_parts_that_exist(self):
         entries = set(self.homes.ENTRY.keys()) | {'none'}
-        sides = {'shed', 'garage', 'glass', 'carport', 'none'}
+        sides = {'shed', 'garage', 'gwing', 'wing', 'glass', 'carport', 'none'}
         cells = set(self.homes.CELL.keys())
         for name in self.houses.styles.keys():
             family = self.homes.FAMILY[name.split('_')[0]]
@@ -78,6 +79,54 @@ class HomeTests(unittest.TestCase):
             self.assertIn(trim, cells)
             self.assertIn(louvre, cells)
         self.assertEqual(len(set(self.homes.CELL.values())), 32)
+
+    def test_every_generated_decoration_and_regional_door_has_a_recipe(self):
+        import home_deco
+        import house_art
+        used = set(self.homes.AWNINGS.values()) | set(self.homes.ROOF_AERIALS.values())
+        used.update({'vane', 'ladder', 'wreath', 'lantern', 'dish_mesh', 'blind_bamboo'})
+        cells = set(self.homes.DECO.keys())
+        for name, style in self.houses.styles.items():
+            recipe = self.homes.recipeOf(style)
+            for key, names in self.homes.LISTS.items():
+                if key == 'stacks':
+                    continue
+                choices = set(recipe[names].values())
+                self.assertTrue(choices <= cells, (name, key, choices - cells))
+                used.update(choices)
+        self.assertEqual(cells, set(home_deco.cell_names()))
+        self.assertEqual(cells, used)
+        doors = {door for table in self.homes.REGIONAL_DOORS.values() for door in table.values()}
+        self.assertEqual(doors.intersection(needle for needle, *_ in house_art.SHEETS[house_art.REGIONAL_DOOR_SHEET][3]),
+                         {needle for needle, *_ in house_art.SHEETS[house_art.REGIONAL_DOOR_SHEET][3]})
+
+    def test_decor_is_real_only_and_old_planets_have_no_atlas_dependency(self):
+        import json
+        import fast_art
+        name = 'e2rf_home_deco'
+        for added in (False, True):
+            fields = json.loads(fast_art.manifest_text(added))['fields']
+            self.assertEqual([pack for pack, entries in fields.items() if name in entries], ['real'] if added else [])
+            self.assertEqual(name in fast_art.planet_materials(added), added)
+        mats = self.materials(self.build(village(24), country='japan', homeDeco=False))
+        self.assertIn('e2rf_home_trim', mats)
+        self.assertNotIn(name, mats)
+        self.assertNotIn(name, self.materials(self.build(village(24), country='japan', realStyle=False)))
+
+    def test_regional_parts_reach_the_tile_mesh(self):
+        locations = {'us': ('gwing', 'bay'), 'japan': ('pot', 'aerial'), 'spain': ('slab_balcony', 'roofwash'),
+                     'india': ('head', 'grille'), 'sweden': ('ladder', 'yard_deco'), 'australia': ('lace', 'rain_tank')}
+        for country, expected in locations.items():
+            with self.subTest(country=country):
+                report = self.lua.table()
+                group = village(88, **{'building:levels': '2'})
+                for building in group[::2]:
+                    building['tags'].update({'building:levels': '1', 'roof:shape': 'flat'})
+                manifest = self.build(group, country=country, homeReport=report)
+                parts = dict(report.parts)
+                for part in expected:
+                    self.assertGreater(parts.get(part, 0), 0, parts)
+                self.assertGreater(self.materials(manifest).get('e2rf_home_deco', 0), 0)
 
     def test_the_paint_atlas_is_a_material_of_the_planet(self):
         self.assertIn(self.homes.KIND, fast_style.KINDS)
@@ -124,7 +173,8 @@ class HomeTests(unittest.TestCase):
         return set(house_art.wall_kinds()) | set(house_art.roof_kinds())
 
     def test_every_region_builds(self):
-        for country in ('ukraine', 'us', 'great-britain', 'japan', 'germany', 'spain', 'india', 'australia', 'sweden', 'egypt'):
+        for country in ('ukraine', 'us', 'great-britain', 'japan', 'germany', 'spain', 'india', 'australia', 'sweden', 'egypt',
+                        'brazil', 'china', 'indonesia', 'kenya', 'switzerland', 'france', 'kazakhstan'):
             report = self.lua.table()
             self.build(village(30), country=country, homeReport=report)
             self.assertEqual(report.houses, 30, country)

@@ -19438,14 +19438,15 @@ do
   BLD.hm = ok and type(homes) == 'table' and homes or nil
   if BLD.hm then
     BLD.hm.bind({collide = ROADS.collisionWall, cellKind = BLD.cellKind, repeats = BLD.repeats, scale = facadeScale,
-      floor = BLD.floor, plinth = BLD.plinth, cells = BLD.hs and BLD.hs.lib.cells or nil})
+      floor = BLD.floor, plinth = BLD.plinth, inside = inside, nearEdge = nearEdge, cells = BLD.hs and BLD.hs.lib.cells or nil})
   end
 end
 function BLD.homeRecipe(dress, h, options, building, rect)
   local H = BLD.hm
   if not H or not H.enabled(options) then return end
-  dress.home = H.recipe(dress.style, h, options.detail)
+  dress.home = H.recipe(dress.style, h, options.detail, H.decoOn(options))
   if dress.home and building and rect then
+    dress.home.doors = dress.home.deco and H.doorsOn(options)
     -- a house with all it can have built on inside the tile: its parts need no clipping (homes.lua)
     local b, reach = ringBounds(building.rings), BLD.HOME_REACH
     dress.home.inside = b[1] - reach >= rect[1] and b[2] - reach >= rect[2] and b[3] + reach <= rect[3] and b[4] + reach <= rect[4]
@@ -19538,7 +19539,7 @@ function BLD.home(scene, building, dress, span, kind, top, options, ground, bins
   local frame = roof and roof.frame or footprintFrame(ring)
   local geo = BLD.hsNow and BLD.hsNow.geo
   local c = {home = home, dress = dress, style = dress.style, kind = kind, base = span.base, top = top, bottom = span.bottom,
-    height = span.height, ring = ring, hidden = span.hiddenWalls, door = dress.doorAt, roof = roof, frame = frame,
+    height = span.height, ring = ring, rings = building.rings, hidden = span.hiddenWalls, door = dress.doorAt, roof = roof, frame = frame,
     roofKind = roof and roof.material or nil, ground = ground, step = step, ownArt = BLD.ownArt() and true or false,
     street = BLD.homeStreet(bins, frame), claims = {}, parking = {},
     -- (the sun stands to the south of a house north of the equator: the pack's y runs north)

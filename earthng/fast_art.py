@@ -18,6 +18,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 import far_tree_art
 import flag_art
+import home_deco
 import fast_facade
 import fast_packs
 import fast_pixel
@@ -488,6 +489,7 @@ def pack_fields(pack, base, toned=True):
     its farmland."""
     out = _pack_fields(pack, base, toned)
     if pack != 'real':
+        out.pop('e2rf_home_deco', None)
         for kind, like in style.CROP_LIKE.items():
             if 'e2rf_' + like in out:
                 out['e2rf_' + kind] = dict(out['e2rf_' + like])
@@ -827,6 +829,13 @@ def prebuild(distributable=False):
         if fast_facade.HOUSE_SHEETS and (not stamp.exists() or stamp.read_text() != house_tag()):
             house_stage(shared / 'real')
             to_dds(shared / 'real')
+        # and the cut-out decorations of a house (home_deco, homes.lua)
+        stamp = shared / 'real' / 'home_deco.version'
+        if home_deco.ready() and (not stamp.exists() or stamp.read_text() != home_deco.VERSION
+                                  or not home_deco.built(shared / 'real')):
+            home_deco.build(shared / 'real')
+            to_dds(shared / 'real')
+            stamp.write_text(home_deco.VERSION)
         # and the building kit's walls, cells and trim (kit_art, generator.lua BLD.kit)
         stamp = shared / 'real' / 'kit.version'
         if kit_art.ready() and (not stamp.exists() or stamp.read_text() != kit_art.VERSION):
@@ -926,6 +935,9 @@ def build(r, game_assets=True):
     facade_art(r)
     if fast_facade.HOUSE_SHEETS:
         house_stage(r / 'real')
+    if home_deco.ready():
+        home_deco.build(r / 'real')
+        (r / 'real' / 'home_deco.version').write_text(home_deco.VERSION)
     if kit_art.ready():
         kit_art.build(r / 'real')
     if street_art.ready():
@@ -967,7 +979,8 @@ def facade_art(r):
 
 def house_tag():
     import house_art
-    return f'{house_art.VERSION}:{len(fast_facade.HOUSE_SHEETS)}'
+    regional = '+regional' if house_art.regional_doors_ready() else ''
+    return f'{house_art.VERSION}:{len(fast_facade.HOUSE_SHEETS)}{regional}'
 
 
 def house_stage(real):
@@ -978,13 +991,18 @@ def house_stage(real):
         im.save(real / f'{name}.color.png')
         nm.save(real / f'{name}.normal.png')
     house_art.build(real)
+    marker = real / 'home_doors.json'
+    if house_art.regional_doors_ready():
+        marker.write_text(json.dumps({'houseAtlas': int(house_art.VERSION)}), encoding='utf8')
+    else:
+        marker.unlink(missing_ok=True)
     (real / 'house.version').write_text(house_tag())
 
 
 # alphaRef per opacity map whose mips keep its coverage (fast_dds.keep_coverage)
 MIP_REFS = {'chainlink_o.data.png': style.CHAINLINK_MIP_REF, 'line_o.data.png': style.EXTRA['mark']['alphaRef'],
             'railing_o.data.png': style.RAILING_MIP_REF, 'far_trees_o.data.png': style.FAR_TREE_MIP_REF, 'fence_boards_o.data.png': style.FENCE_BOARDS_MIP_REF,
-            'track_o.data.png': style.TRACK_MIP_REF, 'land_blend_o.data.png': 'uniform', 'land_blend_inv_o.data.png': 'uniform',
+            'track_o.data.png': style.TRACK_MIP_REF, 'home_deco_o.data.png': style.HOME_DECO_MIP_REF, 'land_blend_o.data.png': 'uniform', 'land_blend_inv_o.data.png': 'uniform',
             'ruts_o.data.png': style.RUTS_REF, 'ruts_two_o.data.png': style.RUTS_REF,
             # the signs' letters: a box filter thins their strokes away from the 16 px level on
             'glyphs_o.data.png': style.EXTRA['glyphs']['alphaRef'],
@@ -1576,10 +1594,16 @@ def to_dds(r):
         list(pool.map(one, sorted(r.rglob('*.png'))))
 
 
-def manifest_text():
+def planet_materials(home_decor):
+    return {name: value for name, value in style.MATERIALS.items() if home_decor or name != 'e2rf_home_deco'}
+
+
+def manifest_text(home_decor=False):
     """packs.json: pack settings, written apart from the expensive texture build."""
     base = '/e2r_stream/fast-art/' + VERSION
     fields = {p: pack_fields(p, base) for p in PACKS}
+    if not home_decor:
+        fields['real'].pop('e2rf_home_deco', None)
     sun = {'e2rf_synth_sun': {'name': 'e2rf_synth_sun', 'mapTo': 'e2rf_synth_sun', 'class': 'Material', 'version': 1.5,
                               # additive: the black around the disc adds nothing (an alpha test left a square)
                               'translucent': True, 'translucentBlendOp': 'Add', 'translucentZWrite': False,
@@ -1594,5 +1618,5 @@ def manifest_text():
 def write_manifest(r):
     """Refresh pack settings independently of the expensive texture build."""
     tmp = r / 'packs.json.tmp'
-    tmp.write_text(manifest_text(), encoding='utf8')
+    tmp.write_text(manifest_text(home_deco.built(r / 'real')), encoding='utf8')
     os.replace(tmp, r / 'packs.json')
