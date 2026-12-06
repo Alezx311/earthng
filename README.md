@@ -17,7 +17,7 @@ route you to a marker.
 
 ## Install and play
 
-1. Download and open **EarthNG.exe** from the [player release](https://github.com/Alezx311/earthng/releases/tag/v1.1.9).
+1. Download and open **EarthNG.exe** from the [player release](https://github.com/Alezx311/earthng/releases/tag/v1.2.0).
 2. Search for a city such as Miami and press Enter, draw a rectangle, or choose a route.
    Press **Create the map**. The builder installs the planet, then the proving ground and
    the flora pack (both ticked under the mod's row; untick what you don't want), then the
@@ -25,11 +25,11 @@ route you to a marker.
 3. Open **Freeroam → EarthNG - Planet** in BeamNG.drive. Pick a point inside the
    installed coverage and land there.
 
-EarthNG 1.1 includes the planet inside **EarthNG.exe**. Try generating a map of any
+EarthNG 1.2 includes the planet inside **EarthNG.exe**. Try generating a map of any
 place on Earth: your hometown, a favourite road, or somewhere you have always wanted
 to drive. Existing country packs can also be used alongside the installed planet.
 
-**Proving ground.** [Release v1.1.9](https://github.com/Alezx311/earthng/releases/tag/v1.1.9)
+**Proving ground.** [Release v1.2.0](https://github.com/Alezx311/earthng/releases/tag/v1.2.0)
 has **earthng_polygon.zip**: a made-up island at Point Nemo where every 500 m tile shows one
 theme (road classes, ground covers, buildings, relief), ringed by mountains, desert, snow, mud and jungle, a block of
 bridges and tunnels, and Supporters' Alley. North of it a world tour passes a different city
@@ -40,10 +40,10 @@ a planet you already have; or copy it into your `mods` folder next to the planet
 yourself. Restart the game and land on the island (48.89° S, 123.36° W). The pause
 menu's EarthNG tab has a generator lab for the whole world or a single tile.
 
-**Flora pack.** **earthng_flora.zip** in [release v1.1.9](https://github.com/Alezx311/earthng/releases/tag/v1.1.9)
+**Flora pack.** **earthng_flora.zip** in [release v1.2.0](https://github.com/Alezx311/earthng/releases/tag/v1.2.0)
 puts real species in place of the stock trees: 106 models made with
 [FoliMesh](https://folimesh.com), by natural zone, each species in its own leaf colour.
-EarthNG.exe installs it with the planet while **Flora** is ticked (about 270 MB) and replaces
+EarthNG.exe installs it with the planet while **Flora** is ticked (about 200 MB) and replaces
 an older one, or copy it into `mods` next to the planet. See [flora](docs/FLORA.md).
 
 The atlas on **M** and the landing picker search cities, villages, countries and points
@@ -81,14 +81,14 @@ terrain detail and performance vary between places.
 
 The mod runs in BeamNG.drive's native Linux client and in the Windows build under Steam
 Proton. The map builder for Linux is
-**[EarthNG-linux-x86_64.tar.gz](https://github.com/Alezx311/earthng/releases/download/v1.1.9/EarthNG-linux-x86_64.tar.gz)**:
+**[EarthNG-linux-x86_64.tar.gz](https://github.com/Alezx311/earthng/releases/download/v1.2.0/EarthNG-linux-x86_64.tar.gz)**:
 unpack it and run `./EarthNG`. It opens the same Map Builder in your browser, finds the game's
 user folder (`~/.local/share/BeamNG/BeamNG.drive/current` or the Proton prefix) and needs nothing
 installed: Python, the build tools and the planet are inside. See [EarthNG on Linux](docs/LINUX.md).
 
 ## Build your own map (Windows)
 
-Download **[EarthNG.exe](https://github.com/Alezx311/earthng/releases/download/v1.1.9/EarthNG.exe)**
+Download **[EarthNG.exe](https://github.com/Alezx311/earthng/releases/download/v1.2.0/EarthNG.exe)**
 and run it. It needs nothing else: Python and the build tools are inside, unpacked
 once to `%LOCALAPPDATA%\EarthNG\runtime`. Downloaded data and built packs live in
 `%LOCALAPPDATA%\EarthNG\data`. The window uses Microsoft Edge WebView2, which

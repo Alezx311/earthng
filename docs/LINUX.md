@@ -8,7 +8,7 @@ same builder ships as **EarthNG-linux-x86_64.tar.gz** and opens in your web brow
 ## Install and play
 
 1. Download **EarthNG-linux-x86_64.tar.gz** from the
-   [release](https://github.com/Alezx311/earthng/releases/tag/v1.1.9) and unpack it anywhere:
+   [release](https://github.com/Alezx311/earthng/releases/tag/v1.2.0) and unpack it anywhere:
 
    ```sh
    tar -xzf EarthNG-linux-x86_64.tar.gz -C ~

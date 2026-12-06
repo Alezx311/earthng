@@ -4,6 +4,45 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.2.0, release v1.2.0 (2026-12-06): houses from parts, services, map point art, the flora pack without Collada
+
+A release of its own, `v1.2.0` (latest, tag on 8169d62): `EarthNG.exe`, `EarthNG.json`,
+`EarthNG-linux-x86_64.tar.gz`, `earthng_flora.zip` and `earthng_polygon.zip`. `feature/homes` was
+fast-forwarded into `master` (houses from parts, fuel/charge/repair actions, fal art of map
+points) with one fix on top: an underground platform no longer raises a slab on the street
+(9ab1d11; Kyiv's Akademmistechko lay 14 m by 68 across Yefremova by Palladina). `addons.json`
+points the flora row at the v1.2.0 pack without `.dae`; the proving ground row keeps the v1.1.9
+asset (the same bytes are also in v1.2.0 for a download by hand).
+
+- Python: 1967 tests OK (1 skipped) on 9ab1d11 with the native tools rebuilt; Rust: 44 OK.
+  CI on 8169d62: `Tests` and `Linux package` (build and the Ubuntu 20.04 smoke) green.
+- The fix, without the game: `clear_census.py` round 50.4650, 30.3553 named `e2rf_yard` up to
+  1.16 m over Yefremova's asphalt; the area is OSM way 264309417's platform (`layer=-2`,
+  `location=underground`, `subway=yes`). A top view of the tile's collidable meshes shows the
+  slab across both carriageways before and nothing there after. `native_tool.RULES` is
+  4dfc8421848c97c9 (fast_style.buried mirrored in rules.rs).
+- Planet 1.2.0 built with `build_mod.build(…, 'en')` from a clean LF `git archive 8169d62 mod`:
+  547 638 917 bytes, sha256 1434a385…, 22 014 entries, CRC check clean.
+- In the game (test profile, BeamNG 0.40, the release planet and the owner's Ukraine pack of
+  1.12): landed at 50.46478, 30.35440, drove 68.8 m, three views of the junction: no slab, the
+  carriageways open. The run's performance gate failed on `frame_over_100ms` (7 of 535 drive
+  frames, worst 268 ms at touch-down), as the baselines of 6.12 did; the pack's paved ground over
+  the station stays until that pack is rebuilt.
+- EarthNG.exe 1.2.0 (`prepare_app.py --planet …`): 692 038 814 bytes, sha256 32d10b75…; the
+  runtime trailer's digest holds, BUILD_INFO 1.2.0 / planet 1.2.0 / source 8169d62, the bundled
+  planet equals the built one byte for byte, `addons.json` names the v1.2.0 flora. The runtime
+  was not unpacked and its service not asked this time (test_app and test_prepare_app passed on
+  the same sources).
+- Linux: the CI artifact of 8169d62 repacked with the same planet (`prepare_linux.py --repack`):
+  sha256 6f3d9e5f…, BUILD_INFO 1.2.0 / planet 1.2.0, Python 3.13.18.
+- `earthng_flora.zip`: 197 836 686 bytes, sha256 2d1d016a…, 815 entries (106 `.cdae`, 617 `.dds`,
+  91 `.json`, NOTICE.txt), no `.dae`; the pack in the owner's game since 6.12.
+- Published with `out/release-1.2.0/publish.py`: a draft first, each asset's GitHub digest and
+  size checked against the local file, then published; the public links serve the local sizes
+  and `releases/latest/download/EarthNG.json` serves the 1.2.0 manifest.
+- Not checked: EarthNG.exe was not run on a clean Windows profile, and the in-app update from
+  1.1.9 to 1.2.0 was not walked through. The owner has not driven the 1.2.0 planet.
+
 ## 1.1.9 updated (2026-12-06): planet 1.1.9.1 and the world tour's proving ground in v1.1.9
 
 The same release, `v1.1.9`, with EarthNG.exe, `EarthNG.json` and the Linux package rebuilt and

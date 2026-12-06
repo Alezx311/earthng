@@ -67,7 +67,7 @@ option "Model detail by speed" turns it off.
 
 ## The flora pack (FoliMesh)
 
-The ready pack is **earthng_flora.zip** in [release v1.1.9](https://github.com/Alezx311/earthng/releases/tag/v1.1.9):
+The ready pack is **earthng_flora.zip** in [release v1.2.0](https://github.com/Alezx311/earthng/releases/tag/v1.2.0):
 106 models of 90 species and forms, each species in its crown colour (`earthng/flora_tint.py`).
 EarthNG.exe (and the Linux package) installs it with the planet while **Flora** is ticked under
 the mod's row, after checking its size and SHA-256, and replaces an older build of it;
