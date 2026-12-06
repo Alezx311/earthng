@@ -195,11 +195,28 @@ class PackTest(unittest.TestCase):
             self.assertEqual(species['oak_young']['models'][0]['shape'],
                              '/art/shapes/earthng/flora/trees/oak_young/oak_young_s11_a7.dae')
             self.assertAlmostEqual(species['oak']['models'][0]['height'], 24, places=2)
-            out = build_flora.pack_zip(pack, tmp / 'earthng_flora.zip')
             import zipfile
+            # not cooked yet: without the Collada files the shapes could not load, so no ZIP
+            self.assertEqual(len(build_flora.raw_shapes(pack)), 3)
+            with self.assertRaises(build_flora.RawShapes):
+                build_flora.pack_zip(pack, tmp / 'earthng_flora.zip')
+            self.assertFalse((tmp / 'earthng_flora.zip').exists())
+            # the cook run's pack keeps them
+            cook = zipfile.ZipFile(build_flora.pack_zip(pack, tmp / 'cook' / 'earthng_flora.zip', dae=True)).namelist()
+            self.assertIn('art/shapes/earthng/flora/trees/oak/oak_s1_a80.dae', cook)
+            # cooked: the compiled shape and both imposter sheets beside each .dae
+            for dae in (pack / 'art').rglob('*.dae'):
+                for part in (dae.with_suffix('.cdae'), dae.with_name(dae.name + '.imposter.dds'),
+                             dae.with_name(dae.name + '.imposter_normals.dds')):
+                    part.write_bytes(b'cooked')
+            self.assertEqual(build_flora.raw_shapes(pack), [])
+            out = build_flora.pack_zip(pack, tmp / 'earthng_flora.zip')
             names = zipfile.ZipFile(out).namelist()
             self.assertIn('art/shapes/earthng/flora/flora.json', names)
-            self.assertIn('art/shapes/earthng/flora/trees/oak/oak_s1_a80.dae', names)
+            # the shape ships as the game's compiled copy alone, never as Collada (FoliMesh licence 4b)
+            self.assertIn('art/shapes/earthng/flora/trees/oak/oak_s1_a80.cdae', names)
+            self.assertIn('art/shapes/earthng/flora/trees/oak/oak_s1_a80.dae.imposter.dds', names)
+            self.assertFalse([n for n in names if n.lower().endswith(('.dae', '.glb', '.gltf', '.fbx', '.obj'))])
             self.assertIn('art/shapes/earthng/flora/NOTICE.txt', names)
             self.assertTrue(all(n.startswith('art/shapes/earthng/flora/') for n in names))
             # a texture is packed once: its DDS where it has one

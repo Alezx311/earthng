@@ -196,18 +196,24 @@ M.SPECIES = {
 
 local models = nil       -- species -> {{shape, height, materials}}: the pack's, else the stock's
 local exists = {}
+-- A shape is there as its Collada file or as the game's compiled copy alone: the flora pack ships
+-- `<name>.cdae` without `<name>.dae` (FoliMesh licence 4b: no model in an open format), and the
+-- game loads it under the .dae name, as it does 187 shapes of its own levels.
 local function have(shape)
   local found = exists[shape]
   if found == nil then
     found = true
     if FS then
-      local ok, there = pcall(function() return FS:fileExists(shape) end)
+      local ok, there = pcall(function()
+        return FS:fileExists(shape) or (shape:find('%.dae$') and FS:fileExists(shape:sub(1, -5) .. '.cdae'))
+      end)
       found = ok and there and true or false
     end
     exists[shape] = found
   end
   return found
 end
+M.have = have
 
 -- The flora pack's manifest {species = {name = {models = {{shape, height, materials}}}}}, or nil.
 function M.readManifest()

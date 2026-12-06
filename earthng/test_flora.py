@@ -202,6 +202,23 @@ class ModelTest(unittest.TestCase):
         self.assertIn('/levels/east_coast_usa/', self.flora.plant('oak', 16, 0)[0])
         self.assertTrue(self.flora.used['/art/shapes/earthng/flora/trees/pine/pine_s1_a70.dae'])
 
+    def test_a_pack_shape_shipped_as_its_compiled_copy_alone_is_used(self):
+        # the shipped pack has pine_s1_a70.cdae without its .dae (FoliMesh licence 4b); the game
+        # loads it under the .dae name. pine_s2_a45 has neither file: not there
+        self.lua.execute('''FS = {files = {
+            ['/art/shapes/earthng/flora/trees/pine/pine_s1_a70.cdae'] = true,
+            ['/levels/east_coast_usa/art/shapes/trees/trees_pine/pine_tall_a.dae'] = true}}
+            function FS:fileExists(p) return self.files[p] == true end''')
+        manifest = self.lua.eval('''{species = {pine = {models = {
+            {shape = '/art/shapes/earthng/flora/trees/pine/pine_s1_a70.dae', height = 26},
+            {shape = '/art/shapes/earthng/flora/trees/pine/pine_s2_a45.dae', height = 17}}}}}''')
+        self.flora.setManifest(manifest)
+        self.assertTrue(self.flora.have('/art/shapes/earthng/flora/trees/pine/pine_s1_a70.dae'))
+        self.assertFalse(self.flora.have('/art/shapes/earthng/flora/trees/pine/pine_s2_a45.dae'))
+        models = self.flora.models('pine')
+        self.assertEqual([models[i].shape for i in range(1, len(models) + 1)],
+                         ['/art/shapes/earthng/flora/trees/pine/pine_s1_a70.dae'])
+
     def test_a_zones_shapes_for_the_warm_up_are_sorted_and_whole(self):
         shapes = list(self.flora.shapesOf('polissia').values())
         self.assertEqual(shapes, sorted(set(shapes)))

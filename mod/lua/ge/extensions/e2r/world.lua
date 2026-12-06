@@ -5956,7 +5956,8 @@ local function beginArrival(job, early)
     manifest.floraWarm = true
     local okF, flora = pcall(require, 'ge/extensions/e2r/flora')
     for _, shape in ipairs(okF and type(flora) == 'table' and flora.packShapes and flora.packShapes() or {}) do
-      if FS:fileExists(shape) then
+      -- a shipped pack has the compiled .cdae alone (flora.have)
+      if flora.have and flora.have(shape) or FS:fileExists(shape) then
         -- its materials first: a shape met before them keeps no material for the session, and
         -- its imposter is baked as the orange placeholder (out/flora/game-06)
         loadNewMaterials(nil, {shape:match('^(.*/)[^/]*$') .. 'main.materials.json'})

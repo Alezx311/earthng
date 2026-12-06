@@ -107,8 +107,11 @@ made with FoliMesh (https://folimesh.com), a procedural vegetation generator by 
 entrepreneur Voliansky Filipp Andriyovych, Kyiv. They are exported through the service's API
 with the pack maker's own account and are licensed to that account under the
 [FoliMesh License Agreement](https://folimesh.com/license). The licence forbids the models in
-an open repository and as standalone files: this repository holds only the recipe (species,
-seed, age: `earthng/flora/*.json`) and the converter, never a model or a texture of theirs.
+an open repository, as standalone files and in a form that can be extracted and reused apart
+from EarthNG: this repository holds only the recipe (species, seed, age: `earthng/flora/*.json`)
+and the converter, never a model or a texture of theirs, and the pack carries the models only
+as the game's compiled shapes (`.cdae`) with their textures, imposters and materials, without
+the Collada `.dae` files.
 FoliMesh states that its generator was inspired by EZ-Tree by Dan Greenheck (MIT) and
 rewritten from scratch.
 

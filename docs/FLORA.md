@@ -96,7 +96,10 @@ of your own account.
    ```
 
    The result is `out/flora/earthng_flora.zip`. Put it beside `earthng_planet.zip` in `mods/`.
-   `out/flora/blocks.json` lists what the pack holds, a model a line, by place and layer.
+   `out/flora/blocks.json` lists what the pack holds, a model a line, by place and layer. The
+   ZIP holds each shape as the game's compiled `.cdae` with its imposters, never the Collada
+   `.dae` (see [Licence](#licence)), so the build refuses to write it while a shape is not
+   cooked yet ([Cooking the shapes](#cooking-the-shapes)).
 
    A few species (the meadow flowers: poppy, cornflower, daisy, dandelion, clover, bellflower,
    and the generic bush) are not built on FoliMesh's servers: the export answers "this species
@@ -120,11 +123,14 @@ triangles: its thinnest twigs are left out, and `--no-hero` builds a pack withou
 The game compiles a Collada shape into its own `.cdae` the first time it meets it and bakes the
 billboard a far tree is drawn as. Its own levels ship both beside every tree, and so must the
 pack: baking a hundred imposters in the middle of a landing reset the graphics device in three
-test runs of five. `build_flora.py` says how many of the pack's shapes are still raw. To cook
-them:
+test runs of five. The published pack has no Collada files at all, so a raw shape there would
+not load. `build_flora.py` says how many of the pack's shapes are still raw and does not write
+the ZIP while any is. To cook them, build the local pack of a cook run, which keeps the `.dae`
+(`out/flora/cook/earthng_flora.zip`, never to publish):
 
 ```powershell
-.venv\Scripts\python.exe earthng\test_world.py --out out\flora\cook-01 --lat -48.8860814 --lon -123.4474206 --planet <earthng_planet.zip> --mod out\polygon\earthng_polygon.zip --mod out\flora\earthng_flora.zip --cook-flora
+.venv\Scripts\python.exe earthng\build_flora.py --with-dae
+.venv\Scripts\python.exe earthng\test_world.py --out out\flora\cook-01 --lat -48.8860814 --lon -123.4474206 --planet <earthng_planet.zip> --mod out\polygon\earthng_polygon.zip --mod out\flora\cook\earthng_flora.zip --cook-flora
 .venv\Scripts\python.exe earthng\flora_cook.py out\flora\cook-01
 .venv\Scripts\python.exe earthng\build_flora.py
 ```
@@ -132,7 +138,8 @@ them:
 The cook run loads every shape of the pack at the landing; `flora_cook.py` keeps what the game
 made of each in `data/flora/cooked/` with the hash of the Collada file, and the next build puts
 it beside the shape. A change of the converter that alters a shape makes it raw again. Cook in
-batches: a pack with many raw shapes is what crashed.
+batches: a pack with many raw shapes is what crashed. The compiled shapes are the installed
+game's own format: after a game update that changes it, cook the pack again.
 
 ### With the pack, outside Ukraine
 
@@ -157,13 +164,19 @@ game's shading.
 
 ### Licence
 
-The FoliMesh licence forbids redistributing the models as files or putting them in an open
-repository (section 4). The models therefore live only in `data/` (not in Git) and in the
-built mod archive, which carries a `NOTICE.txt`: the models are licensed for use inside EarthNG
-and are not to be extracted or redistributed apart from it. The packs in releases v1.1.0 and
-v1.1.9 are published on the reading that a BeamNG mod ZIP is the game build or engine archive the licence
-allows; FoliMesh has not been asked to confirm it. Read [the licence](https://folimesh.com/license)
-before you publish a pack you built.
+The FoliMesh licence forbids redistributing the models as files, putting them in an open
+repository, and distributing them in a form that lets anyone extract and reuse them apart from
+the product (section 4); packing them into game builds, engine archives or standard runtime
+formats is allowed. The models therefore live only in `data/` (not in Git), and the mod archive
+carries the game's compiled shapes (`.cdae`), textures (`.dds`), imposters and materials, with a
+`NOTICE.txt`, but no Collada `.dae`: an open format that Blender, Unity or Unreal opens with every
+level of detail. The game loads `<name>.cdae` for a `<name>.dae` it does not find, as it does
+187 shapes of its own levels, and `flora.lua` counts a shape as there by either file.
+
+FoliMesh wrote on 5.12.2026 that the packs of releases v1.1.0 and v1.1.9 had the `.dae` beside
+the compiled shapes, against section 4(b), and offered to confirm in writing the pack without
+them, with the credit "Vegetation created with FoliMesh" and the link kept. Read
+[the licence](https://folimesh.com/license) before you publish a pack you built.
 
 ## Checks
 
