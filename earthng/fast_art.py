@@ -772,6 +772,11 @@ def prebuild(distributable=False):
         if not (shared / 'real' / 'railing_o.data.dds').exists():
             yard_art(shared / 'real')
             to_dds(shared / 'real')
+        # and the paints of a house's parts (homes.lua)
+        stamp = shared / 'real' / 'home.version'
+        if not stamp.exists() or stamp.read_text() != HOME_ART_VERSION:
+            home_art(shared / 'real')
+            to_dds(shared / 'real')
         # and the far trees' cards (generator.lua VEG.CARD)
         stamp = shared / 'real' / 'far_trees.version'
         if not stamp.exists() or stamp.read_text() != far_tree_art.VERSION:
@@ -884,6 +889,7 @@ def build(r, game_assets=True):
     cars.save(r / 'real' / 'cars.color.png')
     land_art(r / 'real')
     yard_art(r / 'real')
+    home_art(r / 'real')
     rail_art(r / 'real')
     ruts_art(r / 'real')
     brand_art(r / 'real')
@@ -1359,6 +1365,96 @@ def yard_art(r):
     for v0, v1 in ((8, 24), (232, 248)):
         d.rectangle([0, v0, 255, v1], fill=(255, 255, 255))
     bars.save(r / 'railing_o.data.png')
+
+
+# The paints of a house's parts (homes.lua M.CELL keeps the same order): 8 x 4 cells. The first
+# two rows are plain paints, taken at a cell's middle; the rest are pictures a quad shows whole.
+HOME_ART_VERSION = '1'  # change whenever the atlas does
+HOME_CELL = 128
+HOME_PAINTS = [(236, 234, 226), (226, 214, 184), (176, 178, 178), (58, 62, 68), (62, 44, 32), (112, 76, 48),
+               (164, 124, 84), (72, 124, 176), (74, 128, 86), (52, 132, 132), (142, 58, 44), (204, 158, 74),
+               (26, 26, 28), (158, 164, 168), (168, 166, 160), (232, 190, 36)]
+HOME_LOUVRES = {21: (234, 232, 224), 22: (104, 70, 46), 23: (62, 110, 74), 24: (66, 112, 164), 31: (60, 64, 70)}
+
+
+def home_art(r):
+    """home_trim.color: the trim paints, a solar panel, a roof window, tanks, louvred shutters,
+    an air conditioner's grille, a conservatory's glass, clay, rust, polycarbonate and rebar."""
+    import random
+    n = HOME_CELL
+    atlas = Image.new('RGB', (8 * n, 4 * n))
+    d = ImageDraw.Draw(atlas)
+    rng = random.Random(1206)
+
+    def at(cell):
+        return (cell % 8) * n, (cell // 8) * n
+
+    def shade(rgb, k):
+        return tuple(max(0, min(255, int(c * k))) for c in rgb)
+
+    for cell, rgb in enumerate(HOME_PAINTS):
+        x, y = at(cell)
+        d.rectangle([x, y, x + n - 1, y + n - 1], fill=rgb)
+    # 16 a solar panel: a silver frame, dark blue cells, their thin bus lines
+    x, y = at(16)
+    d.rectangle([x, y, x + n - 1, y + n - 1], fill=(170, 174, 178))
+    d.rectangle([x + 4, y + 4, x + n - 5, y + n - 5], fill=(20, 30, 58))
+    for k in range(1, 6):
+        d.line([x + 4 + k * (n - 8) // 6, y + 4, x + 4 + k * (n - 8) // 6, y + n - 5], fill=(60, 76, 112))
+    for k in range(1, 10):
+        d.line([x + 4, y + 4 + k * (n - 8) // 10, x + n - 5, y + 4 + k * (n - 8) // 10], fill=(44, 58, 92))
+    # 17 a roof window: a dark frame, glass with the sky in it
+    x, y = at(17)
+    d.rectangle([x, y, x + n - 1, y + n - 1], fill=(52, 54, 58))
+    for row in range(10, n - 10):
+        t = (row - 10) / (n - 20)
+        d.line([x + 10, y + row, x + n - 11, y + row], fill=(int(96 - 40 * t), int(128 - 44 * t), int(156 - 44 * t)))
+    d.polygon([(x + 14, y + n - 14), (x + 44, y + 14), (x + 64, y + 14), (x + 34, y + n - 14)], fill=(150, 176, 196))
+    # 18-20 tanks: corrugated steel, black and blue plastic with their ribs
+    for cell, rgb, ribs in ((18, (176, 180, 182), 16), (19, (30, 30, 32), 5), (20, (40, 92, 168), 5)):
+        x, y = at(cell)
+        d.rectangle([x, y, x + n - 1, y + n - 1], fill=rgb)
+        for k in range(ribs):
+            y0 = y + k * n // ribs
+            d.rectangle([x, y0, x + n - 1, y0 + max(1, n // ribs // 3)], fill=shade(rgb, 1.22 if cell == 18 else 1.5))
+            d.line([x, y0 + n // ribs - 1, x + n - 1, y0 + n // ribs - 1], fill=shade(rgb, .7))
+    # 21-24, 31 a louvred shutter: stiles and rails round slats, each lit from above
+    for cell, rgb in HOME_LOUVRES.items():
+        x, y = at(cell)
+        d.rectangle([x, y, x + n - 1, y + n - 1], fill=rgb)
+        for k in range(16):
+            y0 = y + 10 + k * (n - 20) // 16
+            d.rectangle([x + 12, y0, x + n - 13, y0 + 2], fill=shade(rgb, 1.08))
+            d.rectangle([x + 12, y0 + 4, x + n - 13, y0 + 6], fill=shade(rgb, .62))
+        d.rectangle([x + 10, y + n // 2 - 3, x + n - 11, y + n // 2 + 3], fill=rgb)
+        d.rectangle([x, y, x + n - 1, y + n - 1], outline=shade(rgb, .8))
+    # 25 an air conditioner's grille
+    x, y = at(25)
+    d.rectangle([x, y, x + n - 1, y + n - 1], fill=(206, 208, 206))
+    for k in range(14):
+        y0 = y + 8 + k * (n - 16) // 14
+        d.rectangle([x + 8, y0, x + n - 9, y0 + 3], fill=(70, 74, 78))
+    d.ellipse([x + 28, y + 28, x + n - 29, y + n - 29], outline=(150, 152, 152), width=3)
+    # 26 a conservatory's pane: glass in a white bar
+    x, y = at(26)
+    d.rectangle([x, y, x + n - 1, y + n - 1], fill=(238, 238, 234))
+    for row in range(6, n - 6):
+        t = (row - 6) / (n - 12)
+        d.line([x + 6, y + row, x + n - 7, y + row], fill=(int(120 - 50 * t), int(150 - 50 * t), int(166 - 46 * t)))
+    d.polygon([(x + 10, y + n - 10), (x + 50, y + 10), (x + 66, y + 10), (x + 26, y + n - 10)], fill=(168, 190, 202))
+    # 27 clay, 28 rust, 29 polycarbonate, 30 rebar: a paint with its grain
+    for cell, rgb, spread in ((27, (178, 96, 64), .10), (28, (128, 72, 44), .22), (30, (84, 52, 38), .18)):
+        x, y = at(cell)
+        for row in range(0, n, 4):
+            for col in range(0, n, 4):
+                d.rectangle([x + col, y + row, x + col + 3, y + row + 3], fill=shade(rgb, 1 + rng.uniform(-spread, spread)))
+    x, y = at(29)
+    d.rectangle([x, y, x + n - 1, y + n - 1], fill=(150, 132, 100))
+    for k in range(0, n, 8):
+        d.line([x + k, y, x + k, y + n - 1], fill=(176, 158, 124))
+        d.line([x + k + 4, y, x + k + 4, y + n - 1], fill=(126, 110, 82))
+    atlas.save(r / 'home_trim.color.png')
+    (r / 'home.version').write_text(HOME_ART_VERSION)
 
 
 # A track bed (generator.lua RAIL, fast_style 'track'): u across the bed, v along it, four

@@ -205,7 +205,7 @@ def fields(base):
                    'hw_boards': 'fence_wall',
                    'hw_siding': 'wall_stucco', 'hw_wood': 'fence_wall', 'win_pvc': 'water', 'win_wood': 'water',
                    'door_house': 'wall_block', 'plinth_brown': 'paved',
-                   'chimney': 'wall_brick_red', 'yard': 'car', 'sand': 'trodden', 'railing_blue': 'fence_mesh',
+                   'chimney': 'wall_brick_red', 'yard': 'car', 'home_trim': 'car', 'sand': 'trodden', 'railing_blue': 'fence_mesh',
                    'railing_green': 'fence_mesh', 'railing_dark': 'fence_mesh'}.get(kind, kind)
         if kind.startswith('wall_'):
             texture = 'wall_' + fast_facade.like(kind[5:])

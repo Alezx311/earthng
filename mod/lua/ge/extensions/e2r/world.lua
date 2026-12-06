@@ -33,6 +33,9 @@ M.location = NATIVE and require('ge/extensions/e2r/location') or nil
 -- the card of the point of interest by the car and the journal of found places (poicard.lua)
 M.poicard = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/poicard')) or nil
 if type(M.poicard) ~= 'table' then M.poicard = nil end
+-- what a driver does at a fuel station or a car repair (services.lua)
+M.services = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/services')) or nil
+if type(M.services) ~= 'table' then M.services = nil end
 M.compass = NATIVE and require('ge/extensions/e2r/compass') or nil
 -- the world map on M: points of interest, filters, OSM facts on hover (worldmap.lua)
 M.worldmap = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/worldmap')) or nil
@@ -2567,6 +2570,52 @@ function M.poiStep()
   end
   S.poiEnv.lang = lang
   M.poicard.step(S.poi, p.x, p.y, v and math.sqrt(v.x * v.x + v.y * v.y) or 0, S.tiles, S.poiEnv)
+end
+
+-- The actions at the place the car stands by (services.lua): fill the tank at a fuel station,
+-- repair and change parts at a car repair. Looked up four times a second over the tiles' records.
+function M.serviceStep()
+  if not M.services or S.replayPose then return end
+  -- (the car itself, not focus(): a free camera over another street is not a car at its pump)
+  local veh = getPlayerVehicle(0)
+  if not veh then return end
+  -- its fastest since the step before: the game closes its prompts the moment a car passes
+  -- 3 km/h, between two steps too
+  local v = veh:getVelocity()
+  local speed = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+  S.svcPeak = math.max(S.svcPeak or 0, speed)
+  if S.now < (S.svcAt or 0) then return end
+  S.svcAt = S.now + .25
+  local p = veh:getPosition()
+  if not S.svc then
+    S.svc = M.services.new()
+    S.svcEnv = {
+      L = function(uk, en) return lang == 'en' and en or uk end,
+      name = function(rec)
+        local brand = rec.brand and M.brandStyles[rec.brand]
+        local name = rec.label or (brand and brand[2]) or nil
+        if name and lang == 'en' then
+          local ok, translit = pcall(require, 'ge/extensions/e2r/translit')
+          if ok and type(translit) == 'table' and translit.latin then name = translit.latin(name) end
+        end
+        return name
+      end,
+      -- for other mods: onEarthNGServiceEntered / Left / Used({kind, action, name, lat, lon})
+      told = function(event, rec, kind, action)
+        local lat, lon
+        if native and native.toGeo then lat, lon = native.toGeo(rec.x, rec.y) end
+        local info = {kind = kind, action = action, name = S.svcEnv.name(rec), lat = lat, lon = lon}
+        extensions.hook(event == 'entered' and 'onEarthNGServiceEntered' or event == 'left' and 'onEarthNGServiceLeft'
+          or 'onEarthNGServiceUsed', info)
+      end}
+  end
+  S.svcEnv.now, S.svcEnv.off, S.svcEnv.play = S.now, S.servicesOff or S.bigMap or S.pickerOpen, S.uiPlay
+  S.svcEnv.peak, S.svcPeak = S.svcPeak, 0
+  M.services.step(S.svc, p.x, p.y, speed, S.tiles, S.svcEnv)
+end
+-- (the game's prompt card is drawn only on its play screen)
+function M.onUIPlayStateChanged(enabled)
+  S.uiPlay = enabled and true or false
 end
 
 local function trafficRunning()
@@ -7914,6 +7963,7 @@ end
 
 function M.onClientEndMission()
   if M.minimap then M.minimap.restore(); M.minimap.clear() end
+  if M.services and S.svc then pcall(M.services.stop, S.svc) end
   if type(M.worldmap) == 'table' and M.worldmap.closed then M.worldmap.closed() end
   S.bigMap = false
   LIMIT.poolStop()
@@ -9204,6 +9254,7 @@ function M.tick(dt)
       local tl = timer:stop()
       M.drivenStep()
       M.poiStep()
+      M.serviceStep()
       local tp = timer:stop()
       M.minimapStep()
       local tm = timer:stop()
@@ -9970,6 +10021,12 @@ function M.optionsBind()
       en = 'What the place is and what is known of it as you drive up to a point of interest; found places go to the journal'},
     read = function() return not S.poiCardOff end,
     apply = function(v) S.poiCardOff = not v end}
+  o.define{key = 'services', kind = 'bool', group = 'view', default = true, path = {'services'},
+    label = {uk = 'Дії на АЗС і СТО', en = 'Actions at fuel stations and car repairs'},
+    hint = {uk = 'Зупиніться біля АЗС, зарядної станції чи СТО: заправка, зарядка, ремонт, запчастини й тюнінг (Shift+E або кнопка на картці)',
+      en = 'Stop at a fuel station, a charger or a car repair: fill up, charge, repair, parts and tuning (Shift+E or the button on the card)'},
+    read = function() return not S.servicesOff end,
+    apply = function(v) S.servicesOff = not v; if not v and M.services and S.svc then M.services.stop(S.svc) end end}
   -- (the styles are known after a landing: the saved one is read by onExtensionLoaded, not restore)
   o.define{key = 'style', kind = 'enum', group = 'view', label = {uk = 'Стиль світу', en = 'World style'}, path = {'style'},
     available = function() return S.packs ~= nil end,

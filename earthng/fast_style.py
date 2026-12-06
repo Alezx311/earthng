@@ -388,6 +388,11 @@ KINDS['car'] = ('car', [.6, .6, .62, 1], 'METAL', 1.0, 'wall')       # parked ca
 # a tint over a white map (an sRGB factor: the colour itself over 255).
 TEXTURES['yard'] = {'baseColorMap': f'{ART}/real/yard.color.png'}
 KINDS['yard'] = ('yard', [.6, .6, .6, 1], 'METAL', 1.0, 'wall')
+# the paints of a house's parts (homes.lua, fast_art.home_art): trim boards, posts, shutters,
+# gutters, tanks and panels take a cell of this atlas; thin boards are seen from both sides
+TEXTURES['home_trim'] = {'baseColorMap': f'{ART}/real/home_trim.color.png'}
+KINDS['home_trim'] = ('home_trim', [.6, .6, .6, 1], 'METAL', 1.0, 'wall')
+EXTRA['home_trim'] = {'doubleSided': True}
 # the flags of the world's countries on their poles (flag_art.py, generator.lua 'flagpole'): one
 # atlas, a flag a cell, cut by opacity (Nepal's is no rectangle)
 TEXTURES['flags'] = {'baseColorMap': f'{ART}/real/flags.color.png', 'opacityMap': f'{ART}/real/flags_o.data.png'}

@@ -38,7 +38,7 @@ ROOT = HERE.parent
 TEXTURES = ROOT / 'data' / 'textures'
 SRC = TEXTURES / 'house'
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/house_lib.lua'
-VERSION = '4'           # change whenever a source's picture or a cell's cut changes
+VERSION = '5'           # change whenever a source's picture or a cell's cut changes
 
 WALL = (' Seamless tileable material texture photographed perfectly straight-on, orthographic, flat even overcast '
         'daylight, no cast shadows, no perspective, natural colours, uniform over the whole image with no large '
@@ -536,6 +536,31 @@ SHEETS = {
            'with a padlock; a wooden plank door painted bright blue.',
            [('af_casement', 1.2, 1.2), ('af_plank', .9, 1.0), ('af_louvre', 1.0, 1.2), ('af_small', .9, .9),
             ('af_wide', 1.6, 1.2), ('af_breeze', 1.0, 1.0), ('af_door_steel', .9, 2.0), ('af_door_plank', .9, 2.0)]),
+    # the parts homes.lua builds on to a house: a garage's door, a veranda's glazing
+    'hpg': (4, 2, 'Texture atlas sprite sheet: a strict grid of 4 columns and 2 rows showing 8 different closed garage '
+            'doors of private family houses, each a single-car garage door a little wider than tall. Row 1: a white '
+            'sectional garage door of four plain horizontal panels; a white American raised-panel garage door with a '
+            'row of four small square windows across its top section; an American carriage-house style garage door '
+            'of dark brown stained wood with black iron strap hinges and handles; a grey aluminium roller shutter '
+            'garage door of narrow horizontal slats. Row 2: old double swing garage gates of welded sheet steel '
+            'painted faded blue-green with rust at the bottom, a small padlock, post-Soviet; double-leaf garage doors '
+            'of vertical wooden planks stained brown with diagonal braces; a modern anthracite grey sectional garage '
+            'door with fine horizontal ribs; a golden-oak wood-effect sectional garage door of horizontal panels.',
+            [('hp_garage_panel', 2.5, 2.15), ('hp_garage_us', 2.5, 2.15), ('hp_garage_us2', 2.5, 2.15),
+             ('hp_garage_roller', 2.5, 2.15), ('hp_garage_swing', 2.5, 2.15), ('hp_garage_wood', 2.5, 2.15),
+             ('hp_garage_up', 2.5, 2.15), ('hp_garage_oak', 2.5, 2.15)]),
+    'hpv': (4, 2, _HEAD + 'the glazed verandas, porches and conservatories built on to private family houses. Row 1, '
+            'four wide objects of the same size: a wide section of an old glazed veranda wall, three rows of many '
+            'small square panes in a white-painted wooden frame; the same kind of veranda glazing of small square '
+            'panes in a wooden frame painted bright blue with lace curtains behind; a wide veranda glazing of small '
+            'panes in a dark brown stained wooden frame; a wide veranda glazing of small square panes in a wooden '
+            'frame painted green. Row 2, four objects: a tall white PVC conservatory wall panel of two tall glass '
+            'panes with small top-light panes above; one small square attic dormer window with a white frame of two '
+            'panes; an old veranda entrance door painted white, its upper half glazed in small square panes; a white '
+            'PVC back door, its upper half one frosted glass pane. Exactly eight objects, nothing stacked.',
+            [('hp_veranda_white', 1.5, 1.35), ('hp_veranda_blue', 1.5, 1.35), ('hp_veranda_brown', 1.5, 1.35),
+             ('hp_veranda_green', 1.5, 1.35), ('hp_conservatory', 1.2, 1.7), ('hp_dormer_white', .9, .9),
+             ('hp_door_veranda', .85, 2.0), ('hp_door_back', .85, 2.0)]),
 }
 # what the model drew otherwise than asked: sheet -> columns a row. (Japan's lattice window and
 # louvred slit stand one over the other in the fourth column: cut() parts what is stacked.)
@@ -545,8 +570,9 @@ GLASS_FILL = ('se_turq',)
 # cells with no pane to find: shutters closed, lattices, screens, breeze blocks (and every door
 # but GLASS_DOORS)
 MATT = ('la_blue', 'sa_shut', 'sa_jali', 'se_bars', 'me_mashrabiya', 'me_shut', 'af_plank', 'af_breeze', 'jp_koshi',
-        'cn_lattice', 'jp_slit')
-GLASS_DOORS = ('mo_door_anthr', 'al_door_glass', 'jp_door_genkan')
+        'cn_lattice', 'jp_slit', 'hp_garage_panel', 'hp_garage_us', 'hp_garage_us2', 'hp_garage_roller', 'hp_garage_swing',
+        'hp_garage_wood', 'hp_garage_up', 'hp_garage_oak')
+GLASS_DOORS = ('mo_door_anthr', 'al_door_glass', 'jp_door_genkan', 'hp_door_veranda')
 ATLAS, SLOT, GUTTER = 4096, 512, 6
 ATLASES = ('house_cells', 'house_cells2')
 FIRST_ATLAS = 2         # kit_cells is 0 and kit_cells2 is 1 in a cell's seventh number
