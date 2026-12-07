@@ -4,6 +4,36 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.2.0 updated (2026-12-07): planet 1.2.0.1 with the current wall of supporters in v1.2.0
+
+The same release, `v1.2.0`, with EarthNG.exe, `EarthNG.json` and the Linux package rebuilt. What
+changed is the list on the wall of supporters (8125170: ten names, three of the earlier eight
+gone, five new). The names are the planet's (`supporters.lua`), not the proving ground pack's:
+`earthng_polygon.zip` rebuilt from the same sources differs from the published one only by the
+build time in `map/index.json`, so that asset and `addons.json` stay as they were. The app keeps
+version 1.2.0, and the planet is 1.2.0.1 (6f4b611), as with 1.1.9.1 on 6.12: an exe of 1.2.0 sees
+another sha256 in `EarthNG.json` and answers `rebuilt` (`app_update_decision`, asked with the
+old exe's sha256 and the new manifest), and the service then finds an installed 1.2.0 planet
+different from 1.2.0.1 and replaces it. The tag stays on 8169d62.
+
+- Python: `test_supporters` (the board is 2 columns by 5 rows at full letter size), `test_proving_ground`,
+  `test_prepare_app`, `test_app_service`, `test_build_mod`, `test_addons`, `test_linux` OK locally.
+  CI on 6f4b611: `Tests` and `Linux package` (build and the Ubuntu 20.04 smoke) green.
+- Planet 1.2.0.1 built with `build_mod.build(…, 'en')` from a clean LF `git archive 6f4b611 mod`:
+  547 638 952 bytes, sha256 7642bdb5…, 22 014 entries, CRC check clean; its `supporters.lua` has
+  the ten names.
+- EarthNG.exe 1.2.0: 692 038 887 bytes, sha256 2e8a02f2…; the runtime trailer's digest holds,
+  BUILD_INFO 1.2.0 / planet 1.2.0.1 / source 6f4b611, the bundled planet equals the built one
+  byte for byte.
+- Linux: the CI artifact of 6f4b611 (run 47794543690) repacked with the same planet: 756 212 732
+  bytes, sha256 6704c746…, BUILD_INFO 1.2.0 / planet 1.2.0.1, Python 3.13.18.
+- Published with `out/release-1.2.0/replace_1207.py`: each file uploaded beside the old one as
+  `<name>.new`, its GitHub digest and size checked, then the old asset deleted and the new one
+  renamed; the notes' SHA-256 lines and their 'built from' line rewritten. The public links
+  serve the local sizes and `releases/latest/download/EarthNG.json` serves the new manifest.
+- Not checked: the wall was not looked at in the game, the rebuilt exe was not run, and the
+  in-app update from the 6.12 build was not walked through.
+
 ## 1.2.0, release v1.2.0 (2026-12-06): houses from parts, services, map point art, the flora pack without Collada
 
 A release of its own, `v1.2.0` (latest, tag on 8169d62): `EarthNG.exe`, `EarthNG.json`,
