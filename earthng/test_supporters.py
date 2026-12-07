@@ -53,7 +53,8 @@ class WallTests(unittest.TestCase):
 
     def test_the_list_names_the_supporters(self):
         names = list(self.list.names.values())
-        self.assertEqual(names[:3], ['Adrian Burke', 'Demon Abis', 'Tyler Reid'])
+        self.assertEqual(names[:3], ['wolfie is the alpha', 'Gavin Alexander', 'joseph braxton'])
+        self.assertEqual(len(names), 10)
         self.assertEqual(len(names), len(set(names)))
         # every letter of a name is in the glyph atlas (one that is not is set as a space)
         import fast_style
@@ -75,7 +76,7 @@ class WallTests(unittest.TestCase):
     def test_the_board_grows_with_the_list(self):
         plan = self.generator.wallPlan
         few = plan(self.list)
-        self.assertEqual((few.cols, few.rows), (2, 4))
+        self.assertEqual((few.cols, few.rows), (2, 5))
         self.assertEqual(few.k, 1)
         wide = {}
         for count in (30, 120, 600):

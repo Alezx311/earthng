@@ -11,13 +11,15 @@ return {
   title = 'EARTHNG SUPPORTERS',
   thanks = 'THANK YOU    ДЯКУЄМО',
   names = {
+    'wolfie is the alpha',
+    'Gavin Alexander',
+    'joseph braxton',
+    'Roger Tregelles',
     'Adrian Burke',
-    'Demon Abis',
-    'Tyler Reid',
+    'Dear Deer',
     'Nathan Prince',
     'Benjamin Gratton',
     'Demetrius Piera',
     'SeriousSpy',
-    'RC',
   },
 }
