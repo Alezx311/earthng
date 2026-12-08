@@ -135,4 +135,72 @@ function M.apply(changes, layerName)
   return #kept
 end
 
+-- --- the layers tab (pause menu) -------------------------------------------------------------------
+
+-- the order in force written out whole (a layer that was only placed by the default rule keeps
+-- its place from now on)
+local function orderNow()
+  local names = {}
+  for i, layer in ipairs(M.list()) do names[i] = layer.name end
+  return names
+end
+
+-- turn a layer on or off (it stays on disk)
+function M.setOff(layerName, off)
+  if not name(layerName) then return nil, 'bad layer name' end
+  local settings = M.settings()
+  settings.off[layerName] = off and true or nil
+  if not M.saveSettings(settings) then return nil, 'cannot write ' .. M.SETTINGS end
+  return true
+end
+
+-- move a layer by delta places in the order (later layers win)
+function M.move(layerName, delta)
+  local names = orderNow()
+  local at
+  for i, n in ipairs(names) do if n == layerName then at = i end end
+  if not at then return nil, 'no such layer' end
+  local to = math.max(1, math.min(#names, at + (delta or 0)))
+  table.remove(names, at)
+  table.insert(names, to, layerName)
+  local settings = M.settings()
+  settings.order = names
+  if not M.saveSettings(settings) then return nil, 'cannot write ' .. M.SETTINGS end
+  return true
+end
+
+M.EXPORT = 'mods/unpacked/'
+-- Share a layer of the player's own: its document as a mod folder
+-- mods/unpacked/earthng_edits_<as>/earthng/edits/<as>/edits.json (zip that folder to give it to
+-- someone: in their mods it is a shared layer). The game mounts it at its next start; the copy is
+-- turned off here, where the player's own layer already holds the same edits.
+function M.export(layerName, as)
+  layerName = layerName or M.MINE
+  as = as or layerName
+  if not name(layerName) or not name(as) then return nil, 'bad layer name' end
+  local doc, err = readDoc(M.path(layerName))
+  if not doc then return nil, err or ('no layer ' .. layerName) end
+  local out = {}
+  for k, v in pairs(doc) do out[k] = v end
+  out.layer = as
+  local folder = M.EXPORT .. 'earthng_edits_' .. as .. '/earthng/edits/' .. as .. '/'
+  pcall(function() FS:directoryCreate(folder, true) end)
+  local called, saved = pcall(jsonWriteFile, folder .. 'edits.json', out, true, nil, true)
+  if not called or saved == false then return nil, 'cannot write ' .. folder .. 'edits.json' end
+  local settings = M.settings()
+  settings.off[as] = true
+  M.saveSettings(settings)
+  return folder
+end
+
+-- what the layers tab shows: {name, shared, off, count, error, title} in the order they apply
+function M.payload()
+  local out = {}
+  for i, layer in ipairs(M.list()) do
+    out[i] = {name = layer.name, shared = layer.shared, off = layer.off, error = layer.error,
+      count = layer.doc and #(layer.doc.edits or {}) or 0, title = layer.doc and layer.doc.title or nil}
+  end
+  return out
+end
+
 return M

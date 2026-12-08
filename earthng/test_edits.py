@@ -552,5 +552,28 @@ class StoreTests(Base):
         self.assertEqual([layer.name for layer in layers.values()], ['mine'])
 
 
+    def test_turn_off_move_and_share_a_layer(self):
+        hide = {'id': new_id(), 'op': 'hide', 'target': self.building_target()}
+        disk = self.lua.globals().disk
+        disk['settings/earthng/edits/mine.json'] = self.table(self.doc(hide))
+        disk['/earthng/edits/kyiv-fixes/edits.json'] = self.table(self.doc(dict(hide, id=new_id())))
+        self.assertTrue(self.store.setOff('kyiv-fixes', True))
+        self.assertEqual([l.name for l in self.store.load()[0].values()], ['mine'])
+        self.store.setOff('kyiv-fixes', False)
+        self.assertTrue(self.store.move('mine', -1))
+        self.assertEqual([l.name for l in self.store.list().values()], ['mine', 'kyiv-fixes'])
+        self.assertIsNone(self.store.move('nothing', 1)[0])
+        folder = self.store.export('mine', 'mine-shared')
+        self.assertEqual(folder, 'mods/unpacked/earthng_edits_mine-shared/earthng/edits/mine-shared/')
+        shared = disk[folder + 'edits.json']
+        self.assertEqual(shared.layer, 'mine-shared')
+        self.assertIsNotNone(self.edits.validate(shared)[0])
+        self.assertTrue(self.store.settings().off['mine-shared'], 'the copy is off where the own layer is')
+        self.assertIsNone(self.store.export('mine', '../x')[0])
+        rows = self.store.payload()
+        self.assertEqual([(r.name, r.count, bool(r.shared)) for r in rows.values()],
+                         [('mine', 1, False), ('kyiv-fixes', 1, True)])
+
+
 if __name__ == '__main__':
     unittest.main()

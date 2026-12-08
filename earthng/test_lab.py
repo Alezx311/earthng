@@ -379,12 +379,12 @@ class PageTests(unittest.TestCase):
     """The pause menu's tab: files the game's UI runtime loads from ui/ui-vue/mods/earthng."""
 
     def test_files(self):
-        for name in ('index.js', 'call.js', 'style.js', 'Knob.vue', 'Settings.vue', 'Lab.vue', 'Polygon.vue'):
+        for name in ('index.js', 'call.js', 'style.js', 'Knob.vue', 'Settings.vue', 'Lab.vue', 'Polygon.vue', 'Edits.vue'):
             self.assertTrue((PAGE / name).is_file(), name)
         index = (PAGE / 'index.js').read_text(encoding='utf8')
         self.assertIn('export async function onLoad', index)
         self.assertIn('export async function onUnload', index)
-        for card in ('Settings.vue', 'Lab.vue', 'Polygon.vue'):
+        for card in ('Settings.vue', 'Lab.vue', 'Polygon.vue', 'Edits.vue'):
             self.assertIn(card, index)
             self.assertTrue((PAGE / card).is_file())
 
@@ -395,7 +395,7 @@ class PageTests(unittest.TestCase):
             self.assertNotIn('<style', source, path.name)
             self.assertEqual(source.count('<template>'), 1, path.name)
             self.assertEqual(source.count('<script setup>'), 1, path.name)
-        for card in ('Settings.vue', 'Lab.vue', 'Polygon.vue'):
+        for card in ('Settings.vue', 'Lab.vue', 'Polygon.vue', 'Edits.vue'):
             self.assertIn('ensureStyle()', (PAGE / card).read_text(encoding='utf8'))
 
     def test_every_call_is_a_function_of_the_world(self):

@@ -10137,6 +10137,34 @@ function M.editsChanged()
   return #keys
 end
 
+-- --- the layers of edits on the pause menu (ui/ui-vue/mods/earthng/Edits.vue) -----------------------
+-- EarthNGEdits carries editstore.payload(); a change rebuilds the tiles the edits touch.
+local okStore, editstore = pcall(require, 'ge/extensions/e2r/editstore')
+function M.editsList(note)
+  if not (okStore and guihooks) then return end
+  local ok, layers = pcall(editstore.payload)
+  local s = NATIVE and native.status and native.status().stream
+  guihooks.trigger('EarthNGEdits', {lang = lang, layers = ok and layers or {}, note = note,
+    error = not ok and tostring(layers) or nil, errors = s and s.editErrors or nil, landed = S.stream ~= nil})
+end
+function M.editsOff(layerName, off)
+  if not okStore then return end
+  local ok, err = editstore.setOff(layerName, off)
+  if ok then M.editsChanged() end
+  M.editsList(err)
+end
+function M.editsMove(layerName, delta)
+  if not okStore then return end
+  local ok, err = editstore.move(layerName, tonumber(delta) or 0)
+  if ok then M.editsChanged() end
+  M.editsList(err)
+end
+function M.editsExport(layerName, as)
+  if not okStore then return end
+  local folder, err = editstore.export(layerName, as)
+  M.editsList(folder and ('saved to ' .. folder) or err)
+end
+
 function M.tileAgain(key)
   if not (NATIVE and native.rebuild) then return 0 end
   local size = S.stream and S.stream.tile or 500
@@ -10476,6 +10504,8 @@ function M.pauseTab()
     icon = 'wrench', componentName = dir .. 'Lab.vue'})
   actions.registerModButton({id = 'earthng-polygon', tabId = 'earthng', label = lang == 'en' and 'Proving ground' or 'Полігон',
     icon = 'mapWithEmitter', componentName = dir .. 'Polygon.vue'})
+  actions.registerModButton({id = 'earthng-edits', tabId = 'earthng', label = lang == 'en' and 'Edits' or 'Правки',
+    icon = 'edit', componentName = dir .. 'Edits.vue'})
   return true
 end
 

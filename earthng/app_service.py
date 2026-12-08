@@ -803,6 +803,7 @@ class Service:
             raise ValueError(f'{self.mods} is not a BeamNG user folder: choose it in Settings')
         chosen, mods = self.by_id[place], str(self.mods)
         planet = self.planet_needed()
+        layer = self.project_layer(project)
 
         def progress(name, seconds):
             self.send({'event': 'stage', 'name': name, 'seconds': seconds})
@@ -814,7 +815,19 @@ class Service:
                 self.fetch_planet(Path(mods), cancel)
                 progress(PLANET_STAGE, time.monotonic() - start)
             warnings = self.install_addons(Path(mods), cancel)
-            return with_warnings(build_area(cancel), warnings)
+            return with_warnings(bake_layer(build_area(cancel)), warnings)
+
+        def bake_layer(result):
+            # the project's edits go into each pack it built (pack_edits.py): the game applies them
+            # as the pack's own shared layer of edits
+            if layer is None or result is None:
+                return result
+            import pack_edits
+            packs = [Path(result)] if Path(result).suffix == '.zip' else sorted(Path(result).glob('*.zip'))
+            for pack in packs:
+                name = pack_edits.bake(pack, layer)
+                self.log(f"edits: {len(layer['edits'])} in {pack.name} (layer {name})")
+            return result
 
         def build_area(cancel):
             if plan:
@@ -870,6 +883,31 @@ class Service:
         tmp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding='utf-8')
         tmp.replace(folder / 'project.json')
         return {'id': project['id']}
+
+    def project_layer(self, project):
+        """The edits a build bakes into its pack: project is a project's id or the project itself;
+        None when it has no edits."""
+        if project is None:
+            return None
+        if isinstance(project, str):
+            project = self.cmd_project_load(project)['project']
+        project = check_project(project)
+        if not project['edits']:
+            return None
+        import pack_edits
+        layer = {'schema': pack_edits.SCHEMA, 'title': project.get('title') or project['id'], 'edits': project['edits']}
+        pack_edits.check(layer)
+        return layer
+
+    def cmd_project_edits(self, name, path):
+        """Take a layer of edits (a file the game wrote: settings/earthng/edits/<name>.json, or a
+        shared one) into a project: its next build carries them in the pack."""
+        import pack_edits
+        doc = pack_edits.read_layer(path)
+        project = self.cmd_project_load(name)['project']
+        project['edits'] = doc['edits']
+        self.cmd_project_save(project)
+        return {'id': project['id'], 'edits': len(doc['edits'])}
 
     def cmd_project_load(self, name):
         """name: the project's id ('id' itself is the request's)."""

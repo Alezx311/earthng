@@ -1,0 +1,88 @@
+<template>
+  <div class="eng-card">
+    <div class="eng-head">
+      <span class="eng-title">{{ T.title }}</span>
+      <span class="eng-sub">{{ T.sub }}</span>
+    </div>
+    <div class="eng-body">
+      <div class="eng-info">{{ T.about }}</div>
+      <div v-if="!data" class="eng-empty">{{ T.empty }}</div>
+      <template v-else>
+        <div v-if="!layers.length" class="eng-empty">{{ T.none }}</div>
+        <div v-for="(layer, n) in layers" :key="layer.name" class="eng-group">
+          <div class="eng-info">
+            <strong>{{ layer.title || layer.name }}</strong>
+            <span class="eng-mono"> · {{ layer.name }}</span>
+            <span> · {{ layer.shared ? T.shared : T.own }}</span>
+            <span> · {{ layer.count }} {{ T.edits }}</span>
+            <span v-if="layer.off" class="eng-state"> · {{ T.off }}</span>
+            <div v-if="layer.error" class="eng-mono">{{ layer.error }}</div>
+          </div>
+          <div class="eng-bar">
+            <button class="eng-btn" :class="{ on: !layer.off }" bng-nav-item
+              @click="world('editsOff', layer.name, !layer.off)">{{ layer.off ? T.turnOn : T.turnOff }}</button>
+            <button class="eng-btn" :disabled="n === 0" bng-nav-item
+              @click="world('editsMove', layer.name, -1)">{{ T.up }}</button>
+            <button class="eng-btn" :disabled="n === layers.length - 1" bng-nav-item
+              @click="world('editsMove', layer.name, 1)">{{ T.down }}</button>
+            <button v-if="!layer.shared" class="eng-btn" bng-nav-item
+              @click="world('editsExport', layer.name, shareName(layer.name))">{{ T.share }}</button>
+          </div>
+        </div>
+        <div class="eng-info">{{ T.order }}</div>
+        <div v-if="data.note" class="eng-info eng-mono">{{ data.note }}</div>
+        <div v-for="err in list(data.errors)" :key="err" class="eng-info eng-mono">{{ err }}</div>
+      </template>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, onUnmounted, ref } from "vue"
+import { useBridge } from "@/bridge"
+import { list, world } from "./call.js"
+import { ensureStyle } from "./style.js"
+
+// The layers of the player's edits (editstore.lua): own ones (settings/earthng/edits) and shared
+// ones (a mod or a pack brings /earthng/edits/<name>/edits.json). The page turns a layer on or off,
+// moves it in the order (a later layer wins over an earlier one's edit of the same feature) and
+// shares an own layer as a mod folder. The edits themselves are made in the World Editor (F11,
+// Window > EarthNG edit). EarthNGEdits carries the list.
+ensureStyle()
+const { events } = useBridge()
+const data = ref(null)
+
+const lang = computed(() => (data.value?.lang === "en" ? "en" : "uk"))
+const layers = computed(() => list(data.value?.layers))
+const T = computed(() => lang.value === "en"
+  ? {
+      title: "Edits", sub: "layers", empty: "The layers appear once the mod has loaded.",
+      about: "Your changes to the map: make them in the World Editor (F11, Window > EarthNG edit).",
+      none: "No edits yet.", shared: "shared", own: "yours", edits: "edits", off: "off",
+      turnOn: "Turn on", turnOff: "Turn off", up: "Earlier", down: "Later", share: "Share as a mod",
+      order: "Layers apply top to bottom: a later layer wins.",
+    }
+  : {
+      title: "Правки", sub: "шари", empty: "Шари з’являться, щойно мод завантажиться.",
+      about: "Ваші зміни карти: робляться у World Editor (F11, Window > EarthNG edit).",
+      none: "Правок ще немає.", shared: "спільний", own: "ваш", edits: "правок", off: "вимкнено",
+      turnOn: "Увімкнути", turnOff: "Вимкнути", up: "Раніше", down: "Пізніше", share: "Поділитися як мод",
+      order: "Шари діють згори донизу: нижчий перемагає.",
+    })
+
+// the shared copy's name: the layer's own, 'mine' becomes 'mine-shared' (a name of letters,
+// digits, - and _ only: call.js sends nothing else)
+function shareName(name) {
+  return name === "mine" ? "mine-shared" : name + "-shared"
+}
+
+function onEdits(payload) {
+  data.value = payload
+}
+
+onMounted(() => {
+  events.on("EarthNGEdits", onEdits)
+  world("editsList")
+})
+onUnmounted(() => events.off("EarthNGEdits", onEdits))
+</script>
