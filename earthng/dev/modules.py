@@ -48,6 +48,7 @@ MODULES = {
     'farmap': _m(A, True),
     'edits': _m(A, True, note='the generator required it: a swap over its table reaches the workers too'),
     'editstore': _m(A),
+    'stylepack': _m(A, True, note='the styles it installed into houses.lua stay until the next landing'),
     'edittool': _m(A, note='the editor window (editor/earthngEdit.lua) requires it each frame'),
     'fifo': _m(A),
     'flag_lib': _m(DATA, True, holders=['generator']),

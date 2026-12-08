@@ -1992,6 +1992,8 @@ local function buildTile(key, wanted)
       editorItems = #active.editorObjects > 0 and manualEditor.plan(active.editorObjects, tileRect) or nil,
       -- the player's edits that reach the tile (edits.lua; generator.lua M.build applies them)
       edits = edits.forRect(active.edits, tileRect),
+      -- the style packs' styles of houses (plain data: a worker installs them too)
+      styles = active.styles,
       manualPlan = #active.manual > 0 and function(rect, lists, segments, scene, signs)
         local accepted, rejected = manual.plan(active.manual, rect, lists, segments, scene, signs, active.pause)
         -- Only the owning half-open tile reports a result; halo objects may be
@@ -3256,6 +3258,16 @@ function M.loadEdits()
   local r = active.region
   local layers, errors = editstore.load()
   active.edits = edits.prepare(layers, function(lat, lon) return editorPoint(r, lat, lon) end)
+  -- the style packs (stylepack.lua): into this VM's houses.lua now, to the workers with each job
+  local okH, houses = pcall(require, 'ge/extensions/e2r/houses')
+  local okS, packs = pcall(editstore.loadStyles, okH and houses or nil)
+  if okS and packs then
+    active.styles = packs.styles
+    if packs.styles and okH then require('ge/extensions/e2r/stylepack').install(packs.styles, houses) end
+    local okT, tool = pcall(require, 'ge/extensions/e2r/edittool')
+    if okT and type(tool) == 'table' then tool.packPresets = packs.presets end
+    for _, err in ipairs(packs.errors) do errors[#errors + 1] = err end
+  end
   state.stream.editErrors = #errors > 0 and errors or nil
   state.stream.edits = #active.edits.list
   for _, err in ipairs(errors) do

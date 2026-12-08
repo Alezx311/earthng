@@ -267,5 +267,23 @@ class WindowTests(Base):
         self.assertEqual(len(self.mine().edits[1].ring), 3)
 
 
+    def test_an_own_model_is_placed_and_a_pack_preset_is_offered(self):
+        w = self.window
+        w.state.mode = 'draw'
+        self.choose('model')
+        w.modes.draw.click(250, 250, 10)
+        self.assertIsNone(self.mine(), 'no shape file: refused')
+        w.state.draw.shape = '/art/shapes/my/kiosk.dae'
+        w.modes.draw.click(250, 250, 10)
+        e = self.mine().edits[1]
+        self.assertEqual(e.tags['e2r:shape'], '/art/shapes/my/kiosk.dae')
+        tool = self.lua.eval("require('ge/extensions/e2r/edittool')")
+        n = len(tool.PRESETS)
+        tool.packPresets = self.lua.table_from([self.lua.table_from({'id': 'kyiv', 'name': 'Kyiv yard',
+                                                                     'options': self.lua.table_from({'maxTrees': 10})})])
+        self.assertEqual(len(tool.presetList()), n + 1)
+        self.assertEqual(tool.preset('kyiv').name, 'Kyiv yard')
+
+
 if __name__ == '__main__':
     unittest.main()

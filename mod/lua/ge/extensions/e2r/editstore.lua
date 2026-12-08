@@ -203,4 +203,31 @@ function M.payload()
   return out
 end
 
+-- --- style packs (stylepack.lua) --------------------------------------------------------------------
+M.STYLES = {'/earthng/styles/', 'settings/earthng/styles/'}
+
+-- every style pack there is, checked: {styles = {name = def}, presets = {...}, errors = {...}}
+function M.loadStyles(houses)
+  local stylepack = require('ge/extensions/e2r/stylepack')
+  local styles, presets, errors, n = {}, {}, {}, 0
+  for _, dir in ipairs(M.STYLES) do
+    local ok, files = pcall(function() return FS:findFiles(dir, '*.json', 0, false, false) end)
+    local list = ok and files or {}
+    table.sort(list)
+    for _, path in ipairs(list) do
+      local okR, doc = pcall(jsonReadFile, path)
+      local got, why
+      if okR and type(doc) == 'table' then got, why = stylepack.validate(doc, houses, edits.ZONE_OPTIONS)
+      else why = 'cannot read' end
+      if got then
+        for name, def in pairs(got.styles) do styles[name] = def; n = n + 1 end
+        for _, p in ipairs(got.presets) do presets[#presets + 1] = p end
+      else
+        errors[#errors + 1] = tostring(path) .. ': ' .. tostring(why)
+      end
+    end
+  end
+  return {styles = n > 0 and styles or nil, presets = presets, errors = errors}
+end
+
 return M

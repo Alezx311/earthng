@@ -24,6 +24,9 @@ M.QUICK = {
     {'shop', 'Shop'},
     {'e2r:style', 'Style', 'styles'},
     {'e2r:seed', 'Variant'},
+    {'e2r:shape', 'Own model (.dae)'},
+    {'e2r:yaw', 'Model turn, deg'},
+    {'e2r:scale', 'Model scale'},
   },
   roads = {
     {'highway', 'Class', {'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
@@ -63,6 +66,10 @@ M.QUICK = {
     {'height', 'Height, m'},
     {'amenity', 'Amenity'},
     {'name', 'Name'},
+    {'e2r:shape', 'Own model (.dae)'},
+    {'e2r:yaw', 'Model turn, deg'},
+    {'e2r:scale', 'Model scale'},
+    {'e2r:height', 'Model lift, m'},
   },
 }
 
@@ -94,8 +101,18 @@ M.PRESETS = {
     tags = {roads = {smoothness = 'bad', lane_markings = 'no'}}},
   {id = 'no_trees', name = 'No generated trees (tiles inside)', options = {maxTrees = 0}},
 }
+-- the zone presets: the built-in ones, then the style packs' (stylepack.lua; native.lua loads them)
+M.packPresets = {}
+function M.presetList()
+  if #M.packPresets == 0 then return M.PRESETS end
+  local out = {}
+  for _, p in ipairs(M.PRESETS) do out[#out + 1] = p end
+  for _, p in ipairs(M.packPresets) do out[#out + 1] = p end
+  return out
+end
+
 function M.preset(id)
-  for _, p in ipairs(M.PRESETS) do if p.id == id then return p end end
+  for _, p in ipairs(M.presetList()) do if p.id == id then return p end end
 end
 
 -- The styles of houses there are (houses.lua): the inspector's Style list ('' leaves it to the place).
@@ -329,6 +346,7 @@ M.DRAW = {
   {'lamp', 'Street lamp', 'points', 'pos', {highway = 'street_lamp'}, 'lamp'},
   {'bench', 'Bench', 'points', 'pos', {amenity = 'bench'}, 'bench'},
   {'basket', 'Waste basket', 'points', 'pos', {amenity = 'waste_basket'}, 'waste_basket'},
+  {'model', 'Own model', 'points', 'pos', {}},
   {'residential', 'Street', 'roads', 'line', {highway = 'residential'}},
   {'service', 'Driveway', 'roads', 'line', {highway = 'service'}},
   {'track', 'Dirt track', 'roads', 'line', {highway = 'track', surface = 'dirt'}},

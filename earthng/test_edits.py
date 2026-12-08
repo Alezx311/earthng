@@ -449,6 +449,115 @@ class GeometryTests(Base):
         self.assertAlmostEqual(deck[11][3], 6, places=6, msg='a deck runs straight')
 
 
+class ModelTests(Base):
+    def test_a_model_path_and_its_numbers_are_checked(self):
+        t = self.building_target()
+        ok = {'id': new_id(), 'op': 'tag', 'target': t, 'set': {'e2r:shape': '/art/shapes/my/tower.dae', 'e2r:yaw': '45'}}
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(ok)))[0])
+        for shape, yaw in (('/art/../x.dae', '0'), ('art/x.dae', '0'), ('/art/x.png', '0'), ('C:/x.dae', '0'),
+                           ('/art/x.dae', 'north'), ('/art/x.dae', '400')):
+            bad = dict(ok, set={'e2r:shape': shape, 'e2r:yaw': yaw})
+            self.assertIsNone(self.edits.validate(self.table(self.doc(bad)))[0], (shape, yaw))
+
+    def test_a_building_given_a_model_becomes_the_model_at_its_middle(self):
+        e = {'id': new_id(), 'op': 'tag', 'target': self.building_target(), 'set': {'e2r:shape': '/art/shapes/my/tower.dae'}}
+        out, stats = self.apply(self.prepare(self.doc(e)), self.cells())
+        self.assertEqual([b.id for b in out[1].buildings.values()], ['101:0'], 'the procedural building is gone')
+        shape = [p for p in out[1].points.values() if p.kind == 'shape'][0]
+        self.assertAlmostEqual(shape.pos[1], 50, places=6)
+        self.assertEqual(shape.tags['e2r:yaw'], '0.00', 'along its longest wall')
+        models = self.edits.models(out, self.table([0, 0, 500, 500]))
+        self.assertEqual(len(models), 1, 'one model for the building and its copy')
+        m = models[1]
+        self.assertEqual((m.shape, m.scale, m.height), ('/art/shapes/my/tower.dae', 1, 0))
+        self.assertEqual(stats.models, 2)
+
+    def test_a_new_point_with_a_model(self):
+        e = {'id': new_id(), 'op': 'add', 'kind': 'points', 'pos': list(geo(300, 300)),
+             'tags': {'e2r:shape': '/art/shapes/my/kiosk.dae', 'e2r:scale': '2', 'e2r:yaw': '90'}}
+        out, _ = self.apply(self.prepare(self.doc(e)), self.cells())
+        m = self.edits.models(out, self.table([0, 0, 500, 500]))[1]
+        self.assertEqual(m.scale, 2)
+        self.assertAlmostEqual(m.yaw, 1.5707963, places=5)
+        self.assertEqual(len(self.edits.models(out, self.table([1000, 1000, 1500, 1500]))), 0)
+
+
+class StyleTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.pack = self.lua.eval("require('ge/extensions/e2r/stylepack')")
+        self.houses = self.lua.table_from({'styles': self.table({
+            'ua_brick': {'walls': 'silicate 5 brick_red 4', 'roofs': 'sheet 5 mtile_red 2', 'shapes': 'gabled 5 hipped 4',
+                         'pitch': [28, 38], 'win': 'ua_brown 2', 'door': 'ua_door_steel 3', 'plinth': 'plinth 3',
+                         'gable': 'wall', 'two': .15}})})
+
+    def doc(self, styles=None, presets=None):
+        d = {'schema': 'earthng-styles-v1'}
+        if styles is not None:
+            d['styles'] = styles
+        if presets is not None:
+            d['presets'] = presets
+        return self.table(d)
+
+    def test_a_style_mixes_the_built_in_pieces(self):
+        good = {'my_yard': {'walls': 'brick_red 3 silicate 1', 'roofs': 'mtile_red 1', 'shapes': 'hipped 1',
+                            'pitch': [20, 30], 'eave': .4, 'two': .5, 'porch': False}}
+        got = self.pack.validate(self.doc(good), self.houses, self.edits.ZONE_OPTIONS)
+        self.assertIsNotNone(got)
+        self.assertEqual(got.styles.my_yard.walls, 'brick_red 3 silicate 1')
+        for bad in ({'my_yard': {'walls': 'gold 1', 'roofs': 'sheet 1'}},
+                    {'my_yard': {'walls': 'silicate', 'roofs': 'sheet 1'}},
+                    {'my_yard': {'walls': 'silicate 1'}},
+                    {'my_yard': {'walls': 'silicate 1', 'roofs': 'sheet 1', 'pitch': [40, 20]}},
+                    {'my_yard': {'walls': 'silicate 1', 'roofs': 'sheet 1', 'lasers': True}},
+                    {'ua_brick': {'walls': 'silicate 1', 'roofs': 'sheet 1'}},
+                    {'1bad': {'walls': 'silicate 1', 'roofs': 'sheet 1'}}):
+            self.assertIsNone(self.pack.validate(self.doc(bad), self.houses, self.edits.ZONE_OPTIONS)[0], bad)
+
+    def test_presets_and_install(self):
+        styles = {'my_yard': {'walls': 'silicate 1', 'roofs': 'sheet 1'}}
+        presets = [{'id': 'yard', 'name': 'My yard', 'tags': {'buildings': {'building:levels': '5'}},
+                    'options': {'houseStyle': 'my_yard', 'maxTrees': 100}}]
+        got = self.pack.validate(self.doc(styles, presets), self.houses, self.edits.ZONE_OPTIONS)
+        self.assertEqual(got.presets[1].options.houseStyle, 'my_yard')
+        bad = [dict(presets[0], options={'houseStyle': 'nope'})]
+        self.assertIsNone(self.pack.validate(self.doc(styles, bad), self.houses, self.edits.ZONE_OPTIONS)[0])
+        self.assertEqual(self.pack.install(got.styles, self.houses), 1)
+        self.assertEqual(self.houses.styles.my_yard.walls, 'silicate 1')
+        self.assertEqual(self.pack.install(self.table({'ua_brick': {'walls': 'x 1', 'roofs': 'y 1'}}), self.houses), 0,
+                         'a built-in style is never replaced')
+        # a later install replaces a pack's own; a style already installed does not block validation
+        self.assertIsNotNone(self.pack.validate(self.doc(styles), self.houses, self.edits.ZONE_OPTIONS))
+
+    def test_the_real_styles_are_their_own_vocabulary(self):
+        houses = self.lua.eval("require('ge/extensions/e2r/houses')")
+        styles = {}
+        for name in list(houses.styles.keys())[:40]:
+            d = self.plain(houses.styles[name])
+            styles['copy_' + name] = d
+        got = self.pack.validate(self.doc(styles), houses, self.edits.ZONE_OPTIONS)
+        self.assertIsNotNone(got, 'every built-in style passes as a pack style under another name')
+
+    def test_the_store_finds_packs_in_mods_and_the_player_folder(self):
+        self.lua.execute('''
+          disk = {}
+          FS = {fileExists = function(_, path) return disk[path] ~= nil end,
+                findFiles = function(_, dir) local out = {}
+                  for path in pairs(disk) do if path:sub(1, #dir) == dir then out[#out + 1] = path end end
+                  return out end}
+          jsonReadFile = function(path) return disk[path] end
+        ''')
+        disk = self.lua.globals().disk
+        disk['/earthng/styles/kyiv.json'] = self.doc({'kyiv_yard': {'walls': 'silicate 1', 'roofs': 'sheet 1'}},
+                                                     [{'id': 'kyiv', 'name': 'Kyiv', 'options': {'houseStyle': 'kyiv_yard'}}])
+        disk['settings/earthng/styles/bad.json'] = self.doc({'x': {'walls': 'gold 1', 'roofs': 'sheet 1'}})
+        store = self.lua.eval("require('ge/extensions/e2r/editstore')")
+        got = store.loadStyles(self.houses)
+        self.assertEqual(list(got.styles.keys()), ['kyiv_yard'])
+        self.assertEqual(got.presets[1].id, 'kyiv')
+        self.assertEqual(len(got.errors), 1)
+
+
 class GeneratorTests(Base):
     def test_the_generator_builds_the_edited_cells_in_ge_and_in_a_worker(self):
         gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
@@ -499,6 +608,20 @@ class GeneratorTests(Base):
         self.assertEqual(gen.editStats.added, 2)
         self.assertEqual(gen.editStats.tees, 1)
         self.assertEqual(gen.editStats.shaped, 2)
+
+    def test_the_generator_places_a_model_and_takes_a_pack_style(self):
+        gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
+        doc = self.doc({'id': new_id(), 'op': 'tag', 'target': self.building_target(),
+                        'set': {'e2r:shape': '/art/shapes/my/tower.dae'}})
+        listed = self.edits.forRect(self.prepare(doc), self.table([0, 0, 500, 500]))
+        opts = self.table({'tileSize': 500, 'terrainStep': 100, 'maxTrees': 0, 'maxGrass': 0, 'propSpacing': 0,
+                           'styles': {'my_yard': {'walls': 'silicate 1', 'roofs': 'sheet 1'}}})
+        opts.edits = listed
+        result = gen.build(self.cells(), 0, 0, opts)
+        scene = result[1]
+        shapes = [it.shape for it in scene['items'].values() if it.shape]
+        self.assertIn('/art/shapes/my/tower.dae', shapes)
+        self.assertEqual(gen.editStats.models, 2)
 
 
 class StoreTests(Base):

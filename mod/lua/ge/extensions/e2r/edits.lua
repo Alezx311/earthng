@@ -79,6 +79,25 @@ end
 -- The checks of one edit by its op; M.check grows with the ops of later stages (zones, ground,
 -- geometry), each a function(edit) -> true or nil, reason.
 M.check = {}
+-- Own models (stage 7): a tag e2r:shape names a shape file of a mounted mod (/art/..., /vehicles/...
+-- .dae, .cdae or .dts). A point that has one is drawn as that model; a building that has one is
+-- drawn as the model in its place (e2r:yaw degrees, e2r:scale, e2r:height metres over the ground).
+local function shapePath(s)
+  return type(s) == 'string' and #s <= 255 and s:sub(1, 1) == '/' and not s:find('%.%.', 1)
+    and not s:find('[%c\\:]') and (s:match('%.dae$') or s:match('%.cdae$') or s:match('%.dts$')) ~= nil
+end
+M.shapePath = shapePath
+local SHAPE_NUMBERS = {['e2r:yaw'] = {-360, 360}, ['e2r:scale'] = {.05, 50}, ['e2r:height'] = {-50, 500}}
+local function shapeTags(t)
+  if not t then return true end
+  if t['e2r:shape'] ~= nil and not shapePath(t['e2r:shape']) then return false end
+  for k, r in pairs(SHAPE_NUMBERS) do
+    local v = t[k]
+    if v ~= nil and not (tonumber(v) and tonumber(v) >= r[1] and tonumber(v) <= r[2]) then return false end
+  end
+  return true
+end
+M.shapeTags = shapeTags
 M.check.tag = function(e)
   if not keys(e, {id = true, op = true, target = true, set = true, unset = true, kind = true, note = true}) then
     return nil, 'unknown field'
@@ -87,6 +106,7 @@ M.check.tag = function(e)
   if e.set ~= nil and not tagTable(e.set) then return nil, 'bad set' end
   if e.unset ~= nil and not keyList(e.unset) then return nil, 'bad unset' end
   if e.set == nil and e.unset == nil and e.kind == nil then return nil, 'nothing to change' end
+  if not shapeTags(e.set) then return nil, 'bad model (e2r:shape, e2r:yaw, e2r:scale, e2r:height)' end
   if e.kind ~= nil and not short(e.kind, 40) then return nil, 'bad kind' end
   return true
 end
@@ -204,6 +224,7 @@ M.check.add = function(e)
   end
   if not M.KINDS[e.kind] then return nil, 'bad kind' end
   if not tagTable(e.tags) or next(e.tags) == nil then return nil, 'a new feature needs tags' end
+  if not shapeTags(e.tags) then return nil, 'bad model (e2r:shape, e2r:yaw, e2r:scale, e2r:height)' end
   if e.fkind ~= nil and not short(e.fkind, 40) then return nil, 'bad fkind' end
   if not geometryFits(e, e.kind) then return nil, 'bad geometry for a ' .. e.kind end
   if e.kind == 'roads' and not rules.drivable(e.tags) then return nil, 'a road needs a drivable highway tag' end
@@ -341,7 +362,7 @@ M.prep.add = function(e, out, project)
   elseif e.kind == 'lines' then
     f.kind = e.fkind or rules.lineKind(tags) or 'fence'
   elseif e.kind == 'points' then
-    f.kind = e.fkind or rules.pointKind(tags) or (tags.natural == 'tree' and 'tree') or 'tree'
+    f.kind = (tags['e2r:shape'] and 'shape') or e.fkind or rules.pointKind(tags) or (tags.natural == 'tree' and 'tree') or 'tree'
   elseif e.kind == 'roads' then
     f.width = rules.roadWidth(tags)
     local ends = e.ends or {}
@@ -1290,6 +1311,97 @@ M.adders[#M.adders + 1] = function(out, list, rect, stats)
 end
 
 -- The options of the zones whose ring holds (x, y) (a tile's middle), later zones over earlier.
+-- Own models: a building with e2r:shape leaves the buildings for a point of kind 'shape' at its
+-- middle (facing along its longest wall unless e2r:yaw says), a point with one becomes kind
+-- 'shape'. Last of the adders: tags from a zone or a hand edit are in by now.
+local function longestYaw(ring)
+  local best, yaw = -1, 0
+  for k = 1, #ring - 1 do
+    local a, b = ring[k], ring[k + 1]
+    local d = (b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2
+    if d > best then best, yaw = d, math.atan2(b[2] - a[2], b[1] - a[1]) end
+  end
+  return yaw
+end
+M.adders[#M.adders + 1] = function(out, list, rect, stats)
+  for n, cell in ipairs(out) do
+    local c
+    local blds = cell.buildings
+    if blds then
+      local kept, moved
+      for idx, b in ipairs(blds) do
+        local shape = b.tags and b.tags['e2r:shape']
+        if shape and b.rings and b.rings[1] then
+          if not kept then
+            kept, moved = {}, {}
+            for q = 1, idx - 1 do kept[q] = blds[q] end
+          end
+          local x, y = centre(b, 'areas')
+          local tags = copyTags(b.tags)
+          if not tags['e2r:yaw'] then tags['e2r:yaw'] = string.format('%.2f', math.deg(longestYaw(b.rings[1]))) end
+          moved[#moved + 1] = {id = 'shape:' .. tostring(b.id), kind = 'shape', tags = tags, pos = {x, y, b.rings[1][1][3] or 0}}
+        elseif kept then
+          kept[#kept + 1] = b
+        end
+      end
+      if kept then
+        c = copy(cell)
+        c.buildings = kept
+        local pts = {}
+        for q, p in ipairs(cell.points or {}) do pts[q] = p end
+        for _, p in ipairs(moved) do pts[#pts + 1] = p end
+        c.points = pts
+        stats.models = (stats.models or 0) + #moved
+      end
+    end
+    local pts = (c or cell).points
+    if pts then
+      local list2
+      for idx, p in ipairs(pts) do
+        if p.kind ~= 'shape' and p.tags and p.tags['e2r:shape'] and p.pos then
+          if not list2 then
+            list2 = {}
+            for q = 1, idx - 1 do list2[q] = pts[q] end
+          end
+          local g = copy(p)
+          g.kind = 'shape'
+          list2[#list2 + 1] = g
+        elseif list2 then
+          list2[#list2 + 1] = p
+        end
+      end
+      if list2 then
+        c = c or copy(cell)
+        c.points = list2
+      end
+    end
+    if c then out[n] = c end
+  end
+end
+
+-- The models a tile's cells carry (points of kind 'shape'), as World Editor items for the
+-- generator's own path for them (generator.lua OFFROAD.manual): {id, shape, x, y, height, yaw,
+-- scale, radius}. Every copy of one model once; only those whose place is in rect (+ margin).
+function M.models(cells, rect)
+  local out, seen = {}, {}
+  for _, cell in ipairs(cells or {}) do
+    for _, p in ipairs(cell.points or {}) do
+      local t = p.tags
+      if p.kind == 'shape' and t and t['e2r:shape'] and p.pos and not seen[tostring(p.id)] then
+        seen[tostring(p.id)] = true
+        local x, y = p.pos[1], p.pos[2]
+        if not rect or (x >= rect[1] - 50 and x <= rect[3] + 50 and y >= rect[2] - 50 and y <= rect[4] + 50) then
+          local scale = tonumber(t['e2r:scale']) or 1
+          out[#out + 1] = {id = 'edit_' .. tostring(p.id):gsub('[^%w]', '_'), shape = t['e2r:shape'], x = x, y = y,
+            height = tonumber(t['e2r:height']) or 0, yaw = math.rad(tonumber(t['e2r:yaw']) or 0),
+            scale = scale, radius = 2 * scale}
+        end
+      end
+    end
+  end
+  return out
+end
+
 function M.zoneOptions(list, x, y)
   local out
   for _, e in ipairs(list or {}) do

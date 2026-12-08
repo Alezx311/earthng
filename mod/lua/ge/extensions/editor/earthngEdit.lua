@@ -259,6 +259,7 @@ M.modes.redraw = {
 function M.saveDraw(pts)
   local d = tool.DRAW[S.draw.choice]
   local extra = d[3] == 'buildings' and S.draw.levels and {['building:levels'] = tostring(S.draw.levels)} or nil
+  if d[1] == 'model' then extra = {['e2r:shape'] = S.draw.shape or ''} end
   local e, err = tool.addEdit(d, pts or S.ring, toGeo, extra)
   if not e then say(err); return end
   commit('new ' .. d[2]:lower(), e, nil)
@@ -291,7 +292,7 @@ end
 
 -- Save the zone drawn so far with the chosen preset.
 function M.saveZone(name)
-  local preset = tool.PRESETS[S.preset]
+  local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
   local e, err = tool.zoneEdit(S.ring, preset, toGeo, name, S.force)
   if not e then say(err); return end
   commit('zone', e, nil)
@@ -415,9 +416,9 @@ end
 local function zonePanel()
   im.TextWrapped('Click the corners of the district in the world, then save the zone. Features inside take '
     .. "the preset's tags where they have none of their own.")
-  local preset = tool.PRESETS[S.preset]
+  local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
   if im.BeginCombo('Preset##preset', preset.name) then
-    for n, p in ipairs(tool.PRESETS) do
+    for n, p in ipairs(tool.presetList()) do
       if im.Selectable1(p.name, n == S.preset) then S.preset = n end
     end
     im.EndCombo()
@@ -492,6 +493,12 @@ local function drawPanel()
   end
   if d[3] == 'buildings' then
     S.draw.levels = numberField('Levels', 'dlevels', S.draw.levels)
+  end
+  if d[1] == 'model' then
+    local b = buffer('dshape', S.draw.shape or '')
+    if im.InputText('Shape file##dshape', b, 256) then S.draw.shape = ffi.string(b) end
+    im.TextWrapped('A .dae, .cdae or .dts of a mounted mod, e.g. /art/shapes/.../thing.dae. Turn and scale it '
+      .. 'in Pick afterwards.')
   end
   if d[4] ~= 'pos' then
     im.Text(#S.ring .. ' point(s)')

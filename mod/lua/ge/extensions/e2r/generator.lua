@@ -26766,12 +26766,27 @@ end
 -- M.editStats: what the last build's edits found (found, missed, changed).
 local okEdits, editsModule = pcall(require, 'ge/extensions/e2r/edits')
 M.editStats = nil
+local okStyles, stylepack = pcall(require, 'ge/extensions/e2r/stylepack')
 function M.build(cells, i, j, options)
+  -- the style packs' styles of houses into this VM's houses.lua (the same in GE and a worker)
+  if options and options.styles and okStyles and BLD.hs then stylepack.install(options.styles, BLD.hs) end
   if options and options.edits and okEdits then
     local size = options.tileSize or 500
+    local rect = {i * size, j * size, (i + 1) * size, (j + 1) * size}
     local stats = {}
-    cells = editsModule.apply(cells, options.edits, {i * size, j * size, (i + 1) * size, (j + 1) * size}, stats)
+    cells = editsModule.apply(cells, options.edits, rect, stats)
     M.editStats = stats
+    -- the player's own models go the way of the World Editor's objects (OFFROAD.manual)
+    local models = editsModule.models(cells, rect)
+    if #models > 0 then
+      local o = {}
+      for k, v in pairs(options) do o[k] = v end
+      local items = {}
+      for _, p in ipairs(options.editorItems or {}) do items[#items + 1] = p end
+      for _, p in ipairs(models) do items[#items + 1] = p end
+      o.editorItems = items
+      options = o
+    end
   end
   return build(cells, i, j, options)
 end
