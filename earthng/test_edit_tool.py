@@ -189,5 +189,83 @@ class WindowTests(Base):
         self.assertIn('three points', w.state.message)
 
 
+    def choose(self, ident):
+        tool = self.lua.eval("require('ge/extensions/e2r/edittool')")
+        for n, d in tool.DRAW.items():
+            if d[1] == ident:
+                self.window.state.draw.choice = n
+                return
+        raise AssertionError(ident)
+
+    def test_draw_a_house_then_retag_move_and_remove_it(self):
+        w = self.window
+        w.state.mode = 'draw'
+        self.choose('house')
+        for x, y in ((300, 300), (320, 300), (320, 315), (300, 315)):
+            w.modes.draw.click(x, y, 10)
+        w.state.draw.levels = 2
+        w.saveDraw()
+        e = self.mine().edits[1]
+        self.assertEqual((e.op, e.kind, e.tags['building'], e.tags['building:levels']), ('add', 'buildings', 'house', '2'))
+        hits = w.pickAt(310, 307, 10)
+        self.assertEqual(hits[1].feature.id, 'e:' + e.id)
+        self.assertEqual(hits[1].feature.height, 6)
+        # a feature of the player's own: its tags go to its add edit
+        w.state.tags['building:levels'] = '3'
+        w.applyTags()
+        self.assertEqual(len(self.mine().edits), 1)
+        self.assertEqual(self.mine().edits[1].tags['building:levels'], '3')
+        # moved: the add edit takes the new ring
+        w.state.moving = w.state.hits[1]
+        w.modes.pick.click(410, 407, 10)
+        self.assertEqual(len(self.mine().edits), 1)
+        hits = w.pickAt(410, 407, 10)
+        self.assertEqual(hits[1].feature.id, 'e:' + e.id)
+        w.hide()
+        self.assertEqual(len(self.mine().edits), 0, 'hiding a new feature removes it')
+
+    def test_a_tree_is_planted_with_one_click(self):
+        w = self.window
+        w.state.mode = 'draw'
+        self.choose('tree')
+        w.modes.draw.click(250, 250, 10)
+        w.modes.draw.click(260, 250, 10)
+        self.assertEqual([e.pos is not None for e in self.mine().edits.values()], [True, True])
+
+    def test_a_drawn_road_joins_an_end_node_and_tees_into_a_road(self):
+        w = self.window
+        w.state.mode = 'draw'
+        self.choose('residential')
+        w.modes.draw.click(102, 3, 10)      # near the end node '2' at (100, 0)
+        w.modes.draw.click(100, 80, 10)
+        w.modes.draw.click(50, 82, 10)
+        w.modes.draw.click(48, 2, 10)       # on the middle of road 7
+        w.saveDraw()
+        e = self.mine().edits[1]
+        self.assertEqual(e.ends.a, '2')
+        self.assertEqual(e.tees[1]['end'], 'b')
+        self.assertEqual(list(e.tees[1].nodes.values()), ['1', '2'])
+        self.assertIsNotNone(self.edits.validate(self.mine())[0])
+        hits = w.pickAt(30, 0, 10)
+        self.assertEqual(hits[1].feature.nodes[2], 'e:' + e.id + ':b', 'road 7 is cut at the tee')
+
+    def test_redraw_a_building_of_the_pack(self):
+        w = self.window
+        hits = w.pickAt(50, 50, 10)
+        w.state.redraw, w.state.mode = hits[1], 'redraw'
+        for x, y in ((40, 40), (70, 40), (70, 60), (40, 60)):
+            w.modes.redraw.click(x, y, 10)
+        w.saveShape(w.state.redraw, w.state.ring)
+        e = self.mine().edits[1]
+        self.assertEqual(e.op, 'shape')
+        self.assertEqual(len(e.ring), 4)
+        hits = w.pickAt(65, 50, 10)
+        self.assertEqual(hits[1].feature.id, '100:0', 'the building now reaches x = 70')
+        # drawn again: the same edit takes the new shape
+        w.saveShape(hits[1], self.lua.table_from([self.lua.table_from(q) for q in ((40, 40, 10), (60, 40, 10), (50, 70, 10))]))
+        self.assertEqual(len(self.mine().edits), 1)
+        self.assertEqual(len(self.mine().edits[1].ring), 3)
+
+
 if __name__ == '__main__':
     unittest.main()

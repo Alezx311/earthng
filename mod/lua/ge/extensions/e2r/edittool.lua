@@ -262,11 +262,197 @@ function M.tagEdit(doc, kind, feature, now, toGeo, drawAs)
   return e, old
 end
 
+-- The edit that made a feature of the player's own (a new feature, a ground cover): its tags
+-- carry the edit's id. nil for a feature of the pack.
+function M.ownEdit(doc, feature)
+  local id = feature and feature.tags and feature.tags['e2r:edit']
+  if not id then return nil end
+  for _, e in ipairs(doc and doc.edits or {}) do
+    if e.id == id and (e.op == 'add' or e.op == 'ground') then return e end
+  end
+end
+
+local function deepCopy(v)
+  if type(v) ~= 'table' then return v end
+  local out = {}
+  for k, x in pairs(v) do out[k] = deepCopy(x) end
+  return out
+end
+M.deepCopy = deepCopy
+
+-- A feature of the player's own retagged: its add edit again with the new tags (and kind).
+function M.ownTagEdit(own, now, drawAs)
+  local e = deepCopy(own)
+  local tags = {}
+  for k, v in pairs(now or {}) do if k ~= 'e2r:edit' and v ~= '' then tags[k] = v end end
+  if e.op == 'ground' then
+    e.tags = next(tags) and tags or nil
+    if drawAs and edits.COVER_KINDS[drawAs] then e.kind = drawAs end
+  else
+    if not next(tags) then return nil, 'a new feature needs tags' end
+    e.tags = tags
+    if drawAs then e.fkind = drawAs end
+  end
+  local ok, why = edits.check[e.op](e)
+  if not ok then return nil, why end
+  return e
+end
+
 function M.hideEdit(doc, kind, feature, toGeo)
   local target = edits.targetOf(kind, feature, toGeo)
   if not target then return nil, 'this feature cannot be edited' end
   for _, e in ipairs(M.editsOf(doc, target)) do if e.op == 'hide' then return nil, 'already hidden' end end
   return {id = M.uuid(), op = 'hide', target = target}
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Geometry (stage 5): what the Draw mode draws and the edits a drawing or a move makes
+
+-- {id, label, kind (list), geom, tags, fkind}: each choice of the Draw panel
+M.DRAW = {
+  {'building', 'Building', 'buildings', 'ring', {building = 'yes'}},
+  {'house', 'House', 'buildings', 'ring', {building = 'house', ['building:levels'] = '1', ['roof:shape'] = 'gabled'}},
+  {'garage', 'Garage', 'buildings', 'ring', {building = 'garage', ['building:levels'] = '1'}},
+  {'shed', 'Shed', 'buildings', 'ring', {building = 'shed', ['building:levels'] = '1'}},
+  {'lawn', 'Lawn', 'areas', 'ring', {landuse = 'grass'}},
+  {'wood', 'Wood', 'areas', 'ring', {landuse = 'forest'}},
+  {'park', 'Park', 'areas', 'ring', {leisure = 'park'}},
+  {'paving', 'Paved square', 'areas', 'ring', {place = 'square'}},
+  {'parking', 'Parking', 'areas', 'ring', {amenity = 'parking'}},
+  {'water', 'Pond', 'areas', 'ring', {natural = 'water'}},
+  {'field', 'Field', 'areas', 'ring', {landuse = 'farmland'}},
+  {'fence', 'Fence', 'lines', 'line', {barrier = 'fence'}},
+  {'wall', 'Wall', 'lines', 'line', {barrier = 'wall'}},
+  {'path', 'Footpath', 'lines', 'line', {highway = 'footway'}},
+  {'treerow', 'Row of trees', 'lines', 'line', {natural = 'tree_row'}},
+  {'tree', 'Tree', 'points', 'pos', {natural = 'tree'}},
+  {'lamp', 'Street lamp', 'points', 'pos', {highway = 'street_lamp'}, 'lamp'},
+  {'bench', 'Bench', 'points', 'pos', {amenity = 'bench'}, 'bench'},
+  {'basket', 'Waste basket', 'points', 'pos', {amenity = 'waste_basket'}, 'waste_basket'},
+  {'residential', 'Street', 'roads', 'line', {highway = 'residential'}},
+  {'service', 'Driveway', 'roads', 'line', {highway = 'service'}},
+  {'track', 'Dirt track', 'roads', 'line', {highway = 'track', surface = 'dirt'}},
+  {'tertiary', 'Local road', 'roads', 'line', {highway = 'tertiary'}},
+  {'secondary', 'Main road', 'roads', 'line', {highway = 'secondary'}},
+}
+M.SNAP = {node = 8, tee = 6}
+-- the middle of a feature (where a Move takes it from)
+function M.middle(kind, f) return edits.centre(f, kind) end   -- metres: a new road's end joins a road's end node, or its middle
+
+local function draws(id)
+  for _, d in ipairs(M.DRAW) do if d[1] == id then return d end end
+end
+M.draws = draws
+
+-- Where a new road's end at (x, y) joins the roads near it (hits: edits.pick's list): {x, y, z,
+-- node} at a road's end node, {x, y, z, tee = {nodes}} on a road's middle, or nil.
+function M.snapRoad(hits, x, y)
+  local best, bd = nil, math.huge
+  for _, h in ipairs(hits or {}) do
+    local f = h.feature
+    if h.kind == 'roads' and f.points and #f.points >= 2 and f.nodes and f.nodes[1] then
+      local pts = f.points
+      for e = 1, 2 do
+        local q = e == 1 and pts[1] or pts[#pts]
+        local d = math.sqrt((q[1] - x) ^ 2 + (q[2] - y) ^ 2)
+        if d <= M.SNAP.node and d < bd then
+          best, bd = {q[1], q[2], q[3], node = tostring(e == 1 and f.nodes[1] or f.nodes[#f.nodes])}, d
+        end
+      end
+      if not best then
+        local k, p, d = edits.nearestOn(pts, x, y)
+        if k and d <= M.SNAP.tee and d < bd then
+          best, bd = {p[1], p[2], p[3], tee = {tostring(f.nodes[1]), tostring(f.nodes[#f.nodes])}}, d
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- A new feature from what the Draw mode drew: d = an entry of M.DRAW, pts = {{x, y, z, node?,
+-- tee?}, ...} (a road's ends may carry a snap), extra = more tags (the panel's levels).
+function M.addEdit(d, pts, toGeo, extra)
+  local kind, geom = d[3], d[4]
+  local tags = {}
+  for k, v in pairs(d[5]) do tags[k] = v end
+  for k, v in pairs(extra or {}) do if v ~= '' then tags[k] = v end end
+  local e = {id = M.uuid(), op = 'add', kind = kind, tags = tags, fkind = d[6]}
+  if geom == 'pos' then
+    if #pts < 1 then return nil, 'click where it stands' end
+    local la, lo = toGeo(pts[1][1], pts[1][2])
+    if not la then return nil, 'the point is outside the map' end
+    e.pos = {la, lo}
+  else
+    local area, err = M.ringToGeo(pts, toGeo, geom == 'ring' and 3 or 2)
+    if not area then return nil, geom == 'ring' and err or 'draw two points or more' end
+    e[geom] = area
+  end
+  if kind == 'roads' then
+    for n, q in ipairs({pts[1], pts[#pts]}) do
+      local which = n == 1 and 'a' or 'b'
+      if q.node then
+        e.ends = e.ends or {}
+        e.ends[which] = q.node
+      elseif q.tee then
+        e.tees = e.tees or {}
+        e.tees[#e.tees + 1] = {nodes = {q.tee[1], q.tee[2]}, at = {toGeo(q[1], q[2])}, ['end'] = which}
+      end
+    end
+  end
+  local ok, why = edits.check.add(e)
+  if not ok then return nil, why end
+  return e
+end
+
+-- A feature drawn again (pts in the frame): a shape edit, one per feature in a layer (an existing
+-- one is replaced), or for a feature of the player's own its add edit with the new geometry.
+-- Returns the edit to put and the one it replaces.
+function M.shapeEdit(doc, kind, feature, pts, toGeo)
+  local geom = edits.GEOM_OF[kind]
+  local function geo()
+    if geom == 'pos' then
+      local la, lo = toGeo(pts[1][1], pts[1][2])
+      if not la then return nil, 'the point is outside the map' end
+      return {la, lo}
+    end
+    return M.ringToGeo(pts, toGeo, geom == 'ring' and 3 or 2)
+  end
+  local g, err = geo()
+  if not g then return nil, nil, err end
+  local own = M.ownEdit(doc, feature)
+  if own then
+    if own.op ~= 'add' then return nil, nil, 'redraw a ground patch by drawing it again' end
+    local e = deepCopy(own)
+    e.ring, e.line, e.pos = nil, nil, nil
+    e[geom] = g
+    if kind == 'roads' then e.ends, e.tees = nil, nil end
+    local ok, why = edits.check.add(e)
+    if not ok then return nil, nil, why end
+    return e, own
+  end
+  local target = edits.targetOf(kind, feature, toGeo)
+  if not target then return nil, nil, 'this feature cannot be edited' end
+  local old
+  for _, e in ipairs(M.editsOf(doc, target)) do if e.op == 'shape' then old = e end end
+  local e = {id = old and old.id or M.uuid(), op = 'shape', target = target}
+  e[geom] = g
+  local ok, why = edits.check.shape(e)
+  if not ok then return nil, nil, why end
+  return e, old
+end
+
+-- The geometry of a feature moved by (dx, dy): frame points for shapeEdit. A road cannot move
+-- (it keeps its ends): redraw it.
+function M.moved(kind, feature, dx, dy)
+  if kind == 'roads' then return nil, 'a road keeps its junctions: redraw its line instead' end
+  local src = feature.pos and {feature.pos} or feature.points or (feature.rings and feature.rings[1])
+  if not src then return nil, 'nothing to move' end
+  local out = {}
+  for k, q in ipairs(src) do out[k] = {q[1] + dx, q[2] + dy, q[3]} end
+  -- a closed ring once: the edit closes it again
+  if #out > 3 and kind ~= 'lines' and out[1][1] == out[#out][1] and out[1][2] == out[#out][2] then out[#out] = nil end
+  return out
 end
 
 -- The changes that undo `put` (an edit written in place of `old`, nil when it was new): for the
@@ -281,11 +467,12 @@ end
 function M.near(doc, x, y, r, project)
   local out = {}
   for _, e in ipairs(doc and doc.edits or {}) do
-    local at = e.target and e.target.at or e.at
-    if not at and e.area and e.area[1] then
+    local at = e.target and e.target.at or e.at or e.pos
+    local pts = not at and (e.area or e.ring or e.line)
+    if pts and pts[1] then
       local sl, so = 0, 0
-      for _, q in ipairs(e.area) do sl, so = sl + q[1], so + q[2] end
-      at = {sl / #e.area, so / #e.area}
+      for _, q in ipairs(pts) do sl, so = sl + q[1], so + q[2] end
+      at = {sl / #pts, so / #pts}
     end
     if at then
       local ok, ex, ey = pcall(project, at[1], at[2])
@@ -310,6 +497,16 @@ function M.describe(e)
     return what .. ': ' .. text
   end
   if e.op == 'zone' then return 'Zone: ' .. tostring(e.name or e.preset or '') end
+  if e.op == 'shape' then return what .. ': drawn again' end
+  if e.op == 'add' then
+    local label = M.KIND_NAMES[e.kind] or e.kind
+    for _, d in ipairs(M.DRAW) do
+      local same = d[3] == e.kind
+      for k, v in pairs(d[5]) do if k ~= 'building:levels' and k ~= 'roof:shape' and k ~= 'surface' and e.tags[k] ~= v then same = false end end
+      if same then label = d[2]; break end
+    end
+    return 'New ' .. label:lower()
+  end
   if e.op == 'ground' then
     if e.mode == 'cover' then return 'Ground: cover with ' .. tostring(e.kind) end
     if e.mode == 'flat' then return string.format('Ground: level to %.1f m', e.level or 0) end

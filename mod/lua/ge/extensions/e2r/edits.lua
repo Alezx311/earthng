@@ -168,6 +168,60 @@ M.check.ground = function(e)
 end
 M.OPS.ground = true
 
+-- Geometry (stage 5). shape: a feature of the pack drawn again (a building or area by a new ring,
+-- a road or line by a new line, a point at a new place); a road keeps its two ends, so its
+-- junctions stay. add: a new feature (kind, tags, geometry). A new road's ends may join the end
+-- node of a road of the pack (ends = {a = node id, b = node id}) or the middle of one (tees: the
+-- road is split there and the new one joins the cut).
+local GEOM_OF = {buildings = 'ring', areas = 'ring', roads = 'line', lines = 'line', points = 'pos'}
+M.GEOM_OF = GEOM_OF
+local function geometryFits(e, kind)
+  local want = GEOM_OF[kind]
+  for _, g in ipairs({'ring', 'line', 'pos'}) do
+    if g ~= want and e[g] ~= nil then return false end
+  end
+  if want == 'ring' then return geoRing(e.ring, 3) end
+  if want == 'line' then return geoRing(e.line, 2) end
+  return point(e.pos)
+end
+M.check.shape = function(e)
+  if not keys(e, {id = true, op = true, target = true, ring = true, line = true, pos = true, note = true}) then
+    return nil, 'unknown field'
+  end
+  if not target(e.target) then return nil, 'bad target' end
+  if not geometryFits(e, e.target.kind) then return nil, 'bad geometry for a ' .. tostring(e.target.kind) end
+  return true
+end
+M.OPS.shape = true
+local function tee(t)
+  return keys(t, {nodes = true, at = true, ['end'] = true}) and type(t.nodes) == 'table' and count(t.nodes) == 2
+    and short(t.nodes[1], 32) and short(t.nodes[2], 32) and point(t.at) and (t['end'] == 'a' or t['end'] == 'b')
+end
+M.check.add = function(e)
+  if not keys(e, {id = true, op = true, kind = true, fkind = true, tags = true, ring = true, line = true, pos = true,
+      ends = true, tees = true, name = true, note = true}) then
+    return nil, 'unknown field'
+  end
+  if not M.KINDS[e.kind] then return nil, 'bad kind' end
+  if not tagTable(e.tags) or next(e.tags) == nil then return nil, 'a new feature needs tags' end
+  if e.fkind ~= nil and not short(e.fkind, 40) then return nil, 'bad fkind' end
+  if not geometryFits(e, e.kind) then return nil, 'bad geometry for a ' .. e.kind end
+  if e.kind == 'roads' and not rules.drivable(e.tags) then return nil, 'a road needs a drivable highway tag' end
+  if e.ends ~= nil then
+    if e.kind ~= 'roads' or not keys(e.ends, {a = true, b = true}) then return nil, 'bad ends' end
+    if (e.ends.a ~= nil and not short(e.ends.a, 64)) or (e.ends.b ~= nil and not short(e.ends.b, 64)) then
+      return nil, 'bad ends'
+    end
+  end
+  if e.tees ~= nil then
+    local n = type(e.tees) == 'table' and count(e.tees)
+    if e.kind ~= 'roads' or not n or n > 2 then return nil, 'bad tees' end
+    for i = 1, n do if not tee(e.tees[i]) then return nil, 'bad tee' end end
+  end
+  return true
+end
+M.OPS.add = true
+
 local function uuid(s)
   return type(s) == 'string' and #s == 36 and s:match('^[0-9a-f]+%-[0-9a-f]+%-[0-9a-f]+%-[0-9a-f]+%-[0-9a-f]+$') ~= nil
 end
@@ -254,6 +308,59 @@ M.prep.ground = function(e, out, project)
     out.stamp = {mode = e.mode, level = e.level, dz = e.dz, falloff = f, roads = e.roads ~= false}
     out.box = {out.box[1] - f, out.box[2] - f, out.box[3] + f, out.box[4] + f}
   end
+end
+-- frame geometry of a shape or add edit: ring/line as {x, y} lists, pos as {x, y}
+local function prepGeometry(e, out, project)
+  if e.ring then
+    out.ring, out.gbox = prepRing(e.ring, project)
+  elseif e.line then
+    out.line, out.gbox = prepRing(e.line, project)
+  elseif e.pos then
+    local x, y = project(e.pos[1], e.pos[2])
+    out.pos, out.gbox = {x, y}, {x, y, x, y}
+  end
+end
+M.prep.shape = function(e, out, project)
+  prepTarget(e.target, out, project)
+  prepGeometry(e, out, project)
+  local a, b = out.box, out.gbox
+  out.box = {math.min(a[1], b[1]), math.min(a[2], b[2]), math.max(a[3], b[3]), math.max(a[4], b[4])}
+end
+local function buildingKind(tags) return tags.building or (tags['building:part'] and 'yes') or 'yes' end
+M.prep.add = function(e, out, project)
+  prepGeometry(e, out, project)
+  out.box = out.gbox
+  local tags = copyTags(e.tags)
+  tags['e2r:edit'] = e.id
+  local f = {id = 'e:' .. e.id, tags = tags}
+  if e.kind == 'buildings' then
+    f.kind = e.fkind or buildingKind(tags)
+    f.height, f.minHeight = rules.buildingHeight(tags), rules.minHeight(tags)
+  elseif e.kind == 'areas' then
+    f.kind = e.fkind or rules.groundKind(tags) or 'meadow'
+  elseif e.kind == 'lines' then
+    f.kind = e.fkind or rules.lineKind(tags) or 'fence'
+  elseif e.kind == 'points' then
+    f.kind = e.fkind or rules.pointKind(tags) or (tags.natural == 'tree' and 'tree') or 'tree'
+  elseif e.kind == 'roads' then
+    f.width = rules.roadWidth(tags)
+    local ends = e.ends or {}
+    local a, b = ends.a or ('e:' .. e.id .. ':a'), ends.b or ('e:' .. e.id .. ':b')
+    out.tees = {}
+    for k, t in ipairs(e.tees or {}) do
+      local x, y = project(t.at[1], t.at[2])
+      local node = 'e:' .. e.id .. ':' .. t['end']
+      out.tees[k] = {nodes = {t.nodes[1], t.nodes[2]}, at = {x, y}, node = node, id = e.id .. ':' .. k}
+      if t['end'] == 'a' then a = node else b = node end
+      out.box = {math.min(out.box[1], x), math.min(out.box[2], y), math.max(out.box[3], x), math.max(out.box[4], y)}
+    end
+    f.nodes = {a, b}
+    out.pins = {a = ends.a, b = ends.b}
+  end
+  if out.ring then f.rings = {out.ring}
+  elseif out.line then f.points = out.line
+  else f.pos = out.pos end
+  out.add = {kind = e.kind, feature = f}
 end
 M.prep.zone = function(e, out, project)
   out.ring, out.box = prepRing(e.area, project)
@@ -462,6 +569,48 @@ M.change.tag = function(e, f, kind)
   elseif kind == 'points' then
     if e.fkind then g.kind = e.fkind
     elseif any(touched, CLASS) then g.kind = rules.pointKind(tags) or g.kind end
+  end
+  return g, kind
+end
+
+-- shape: the new geometry; its heights are set by the lift (an adder: it needs the tile's ground).
+-- A road keeps its two end points (their heights too): its junctions stay where they were.
+M.change.shape = function(e, f, kind)
+  local g = copy(f)
+  if e.ring and f.rings then
+    local ring = {}
+    for k, q in ipairs(e.ring) do ring[k] = {q[1], q[2], 0} end
+    local a, b = ring[1], ring[#ring]
+    if a[1] ~= b[1] or a[2] ~= b[2] then ring[#ring + 1] = {a[1], a[2], 0} end
+    g.rings = {ring}
+    g.e2rLift = kind == 'buildings' and 'level' or 'ground'
+  elseif e.line and f.points and #f.points >= 2 then
+    local pts = {}
+    if kind == 'roads' then
+      local A, B = f.points[1], f.points[#f.points]
+      -- the drawn line runs from the end nearer the old first point
+      local L = e.line
+      local first, last = L[1], L[#L]
+      if (first[1] - B[1]) ^ 2 + (first[2] - B[2]) ^ 2 < (first[1] - A[1]) ^ 2 + (first[2] - A[2]) ^ 2
+          and (last[1] - A[1]) ^ 2 + (last[2] - A[2]) ^ 2 < (last[1] - B[1]) ^ 2 + (last[2] - B[2]) ^ 2 then
+        local r = {}
+        for k = #L, 1, -1 do r[#r + 1] = L[k] end
+        L = r
+      end
+      pts[1] = {A[1], A[2], A[3] or 0}
+      for k = 2, #L - 1 do pts[#pts + 1] = {L[k][1], L[k][2], 0} end
+      pts[#pts + 1] = {B[1], B[2], B[3] or 0}
+      g.e2rPins = {A[3] or 0, B[3] or 0}
+    else
+      for k, q in ipairs(e.line) do pts[k] = {q[1], q[2], 0} end
+    end
+    g.points = pts
+    g.e2rLift = kind == 'roads' and 'road' or 'ground'
+  elseif e.pos and f.pos then
+    g.pos = {e.pos[1], e.pos[2], 0}
+    g.e2rLift = 'ground'
+  else
+    return f, kind
   end
   return g, kind
 end
@@ -680,14 +829,117 @@ local function finer(g, step)
 end
 M.finer = finer
 
+-- The stamps: the grids under them are copied (finer where they are coarse) and stamped, and the
+-- features over the changed ground move with it (a building whole, by its middle; a road point by
+-- point, but not a bridge or a tunnel unless the stamp says roads = false... which keeps all roads).
 local function bridged(tags)
   local b, t = tags and tags.bridge, tags and tags.tunnel
   return (b ~= nil and b ~= 'no') or (t ~= nil and t ~= 'no')
 end
+M.PROFILE = {step = 10, smooth = 2, passes = 2, pin = 30}
 
--- The stamps: the grids under them are copied (finer where they are coarse) and stamped, and the
--- features over the changed ground move with it (a building whole, by its middle; a road point by
--- point, but not a bridge or a tunnel unless the stamp says roads = false... which keeps all roads).
+-- A road's heights along points {x, y}: the ground every step metres, smoothed (a road does not
+-- take every bump of a 30 m DEM), its ends at pins[1], pins[2] when given (a junction's height),
+-- eased into the profile over PROFILE.pin metres. A bridge or tunnel runs straight between its ends.
+function M.profile(points, z, pins, deck)
+  local P = M.PROFILE
+  local dense = {{points[1][1], points[1][2]}}
+  for k = 2, #points do
+    local a, b = points[k - 1], points[k]
+    local d = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+    local n = math.max(1, math.ceil(d / P.step))
+    for q = 1, n do dense[#dense + 1] = {a[1] + (b[1] - a[1]) * q / n, a[2] + (b[2] - a[2]) * q / n} end
+  end
+  local along = {0}
+  for k = 2, #dense do
+    along[k] = along[k - 1] + math.sqrt((dense[k][1] - dense[k - 1][1]) ^ 2 + (dense[k][2] - dense[k - 1][2]) ^ 2)
+  end
+  local total = along[#along]
+  local h = {}
+  for k, q in ipairs(dense) do h[k] = z(q[1], q[2]) end
+  local za = pins and pins[1] or h[1]
+  local zb = pins and pins[2] or h[#h]
+  if deck then
+    for k = 1, #dense do
+      local t = total > 0 and along[k] / total or 0
+      dense[k][3] = za + (zb - za) * t
+    end
+    return dense
+  end
+  for _ = 1, P.passes do
+    local s = {}
+    for k = 1, #h do
+      local sum, n = 0, 0
+      for q = math.max(1, k - P.smooth), math.min(#h, k + P.smooth) do sum, n = sum + h[q], n + 1 end
+      s[k] = sum / n
+    end
+    h = s
+  end
+  local offA, offB = za - h[1], zb - h[#h]
+  for k = 1, #dense do
+    local wa = math.max(0, 1 - along[k] / P.pin)
+    local wb = math.max(0, 1 - (total - along[k]) / P.pin)
+    dense[k][3] = h[k] + offA * wa + offB * wb
+  end
+  dense[1][3], dense[#dense][3] = za, zb
+  return dense
+end
+
+-- the ground of the tile's cells as z(x, y), and a fallback (the cells' mean) off every grid
+local function groundOf(grids)
+  local fallback
+  return function(x, y)
+    local h = sampleGrids(grids, x, y)
+    if h then return h end
+    if not fallback then
+      local s, n = 0, 0
+      for _, g in ipairs(grids) do for k = 1, #g.heights, 97 do s, n = s + g.heights[k], n + 1 end end
+      fallback = n > 0 and s / n or 0
+    end
+    return fallback
+  end
+end
+M.groundOf = groundOf
+
+local function gridsOf(out)
+  local grids = {}
+  for _, cell in ipairs(out) do if cell.terrain and cell.terrain.nx then grids[#grids + 1] = cell.terrain end end
+  return grids
+end
+
+-- Heights for what a shape drew (e2rLift): before the stamps, which then move it with the ground.
+M.adders[#M.adders + 1] = function(out, list, rect, stats)
+  local any = false
+  for _, e in ipairs(list) do if e.op == 'shape' then any = true; break end end
+  if not any then return end
+  local z = groundOf(gridsOf(out))
+  for _, cell in ipairs(out) do
+    for _, kind in ipairs(LISTS) do
+      for _, f in ipairs(cell[kind] or {}) do
+        local how = rawget(f, 'e2rLift')
+        if how then
+          f.e2rLift = nil
+          if how == 'level' then
+            local low = math.huge
+            for _, q in ipairs(f.rings[1]) do low = math.min(low, z(q[1], q[2])) end
+            for _, ring in ipairs(f.rings) do for _, q in ipairs(ring) do q[3] = low end end
+          elseif how == 'road' then
+            f.points = M.profile(f.points, z, f.e2rPins, bridged(f.tags))
+            f.e2rPins = nil
+          elseif f.rings then
+            for _, ring in ipairs(f.rings) do for _, q in ipairs(ring) do q[3] = z(q[1], q[2]) end end
+          elseif f.points then
+            for _, q in ipairs(f.points) do q[3] = z(q[1], q[2]) end
+          elseif f.pos then
+            f.pos[3] = z(f.pos[1], f.pos[2])
+          end
+          stats.shaped = (stats.shaped or 0) + 1
+        end
+      end
+    end
+  end
+end
+
 M.adders[#M.adders + 1] = function(out, list, rect, stats)
   local stamps = {}
   for _, e in ipairs(list) do if e.stamp then stamps[#stamps + 1] = e end end
@@ -815,31 +1067,121 @@ M.adders[#M.adders + 1] = function(out, list, rect, stats)
   stats.grids = after
 end
 
--- New features (a ground cover; the add op of stage 5): one cell of their own, appended, their
--- heights from the tile's ground (stamped). Every tile that reaches them builds the same features.
+-- New features (a ground cover, the add op): one cell of their own, appended, their heights from
+-- the tile's ground (stamped). Every tile that reaches them builds the same features. A new road
+-- that tees into a road of the pack cuts that road in two at the joint, in every cell that holds
+-- a copy of it (both halves keep the old road's end nodes and share the joint's).
+
+-- the nearest point of a line to (x, y): segment index k (between points k and k+1), the point
+local function nearestOn(pts, x, y)
+  local best, bk, bp = math.huge, nil, nil
+  for k = 1, #pts - 1 do
+    local a, b = pts[k], pts[k + 1]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local d = dx * dx + dy * dy
+    local t = d > 0 and math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / d)) or 0
+    local px, py = a[1] + t * dx, a[2] + t * dy
+    local dd = (px - x) ^ 2 + (py - y) ^ 2
+    if dd < best then
+      best, bk = dd, k
+      bp = {px, py, (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t}
+    end
+  end
+  return bk, bp, math.sqrt(best)
+end
+M.nearestOn = nearestOn
+
+local function endsOf(road)
+  local n = road.e2rWas or road.nodes
+  if not n or not n[1] then return nil end
+  return tostring(n[1]), tostring(n[#n])
+end
+
+-- cut the roads a tee joins: returns the height of each joint (tee.node -> z)
+local function cutTees(out, tees, stats)
+  local joints = {}
+  for _, t in ipairs(tees) do
+    -- the copy of the road nearest the joint decides where it is cut (all copies are alike)
+    local cut
+    for n, cell in ipairs(out) do
+      local roads = cell.roads
+      if roads then
+        local list2
+        for idx, road in ipairs(roads) do
+          local a, b = endsOf(road)
+          local hit = a and ((a == t.nodes[1] and b == t.nodes[2]) or (a == t.nodes[2] and b == t.nodes[1]))
+          local k, p, d
+          if hit and road.points and #road.points >= 2 then k, p, d = nearestOn(road.points, t.at[1], t.at[2]) end
+          if k and d < 25 then
+            local pts = road.points
+            local first, second = {}, {}
+            for q = 1, k do first[#first + 1] = pts[q] end
+            first[#first + 1] = p
+            second[1] = {p[1], p[2], p[3]}
+            for q = k + 1, #pts do second[#second + 1] = pts[q] end
+            local was = road.e2rWas or road.nodes
+            local n1, n2 = road.nodes[1], road.nodes[#road.nodes]
+            local A, B = copy(road), copy(road)
+            A.id, A.points, A.nodes, A.e2rWas = tostring(road.id) .. ':' .. t.id .. 'a', first, {n1, t.node}, was
+            B.id, B.points, B.nodes, B.e2rWas = tostring(road.id) .. ':' .. t.id .. 'b', second, {t.node, n2}, was
+            if not list2 then
+              list2 = {}
+              for q = 1, idx - 1 do list2[q] = roads[q] end
+            end
+            list2[#list2 + 1] = A
+            list2[#list2 + 1] = B
+            joints[t.node] = joints[t.node] or p[3]
+            cut = true
+          elseif list2 then
+            list2[#list2 + 1] = road
+          end
+        end
+        if list2 then
+          local c = copy(cell)
+          c.roads = list2
+          out[n] = c
+        end
+      end
+    end
+    if cut then stats.tees = (stats.tees or 0) + 1 end
+  end
+  return joints
+end
+
+-- the height of a road end node of the pack, from the roads of the tile (nil when none ends there)
+local function nodeHeight(out, node)
+  for _, cell in ipairs(out) do
+    for _, road in ipairs(cell.roads or {}) do
+      local n, pts = road.nodes, road.points
+      if n and pts and #pts >= 1 then
+        if tostring(n[1]) == node then return pts[1][3] end
+        if tostring(n[#n]) == node then return pts[#pts][3] end
+      end
+    end
+  end
+end
+
 M.adders[#M.adders + 1] = function(out, list, rect, stats)
   local adds = {}
   for _, e in ipairs(list) do if e.add then adds[#adds + 1] = e end end
   if #adds == 0 then return end
-  local grids = stats.grids
-  if not grids then
-    grids = {}
-    for _, cell in ipairs(out) do if cell.terrain and cell.terrain.nx then grids[#grids + 1] = cell.terrain end end
-  end
-  local fallback
-  local function z(x, y)
-    local h = sampleGrids(grids, x, y)
-    if h then return h end
-    if not fallback then
-      local s, n = 0, 0
-      for _, g in ipairs(grids) do for k = 1, #g.heights, 97 do s, n = s + g.heights[k], n + 1 end end
-      fallback = n > 0 and s / n or 0
+  local joints = {}
+  for _, e in ipairs(adds) do
+    if e.tees and #e.tees > 0 then
+      for node, h in pairs(cutTees(out, e.tees, stats)) do joints[node] = h end
     end
-    return fallback
   end
+  local z = groundOf(stats.grids or gridsOf(out))
   local extra = {roads = {}, junctions = {}, buildings = {}, areas = {}, lines = {}, points = {}, edits = true}
   for _, e in ipairs(adds) do
-    local f = M.made and M.made(e.add, z) or nil
+    local pins
+    if e.add.kind == 'roads' then
+      local nodes = e.add.feature.nodes
+      local pa = joints[nodes[1]] or (e.pins and e.pins.a and nodeHeight(out, e.pins.a))
+      local pb = joints[nodes[2]] or (e.pins and e.pins.b and nodeHeight(out, e.pins.b))
+      pins = {pa, pb}
+    end
+    local f = M.made(e.add, z, pins)
     if f then
       local l = extra[e.add.kind]
       l[#l + 1] = f
@@ -849,19 +1191,17 @@ M.adders[#M.adders + 1] = function(out, list, rect, stats)
   stats.added = (stats.added or 0) + #adds
 end
 
--- The feature an add brings, with its heights: add = {kind, feature (x, y only)}; z(x, y) -> ground.
-function M.made(add, z)
+-- The feature an add brings, with its heights: add = {kind, feature (x, y only)}; z(x, y) -> ground;
+-- pins: a new road's end heights where it joins a road ({a, b}, either nil).
+function M.made(add, z, pins)
   local f = copy(add.feature)
   f.tags = copyTags(add.feature.tags)
-  local function lift(pts, dz)
-    local o = {}
-    for k, p in ipairs(pts) do o[k] = {p[1], p[2], z(p[1], p[2]) + (dz or 0)} end
-    return o
-  end
+  if f.nodes then f.nodes = {f.nodes[1], f.nodes[2]} end
   if f.rings then
     local rings = {}
     for k, ring in ipairs(f.rings) do
-      local closed = lift(ring)
+      local closed = {}
+      for q, p in ipairs(ring) do closed[q] = {p[1], p[2], z(p[1], p[2])} end
       local a, b = closed[1], closed[#closed]
       if a[1] ~= b[1] or a[2] ~= b[2] then closed[#closed + 1] = {a[1], a[2], a[3]} end
       rings[k] = closed
@@ -874,7 +1214,15 @@ function M.made(add, z)
       for _, ring in ipairs(rings) do for _, p in ipairs(ring) do p[3] = low end end
     end
   elseif f.points then
-    f.points = lift(f.points, add.kind == 'roads' and .05 or 0)
+    if add.kind == 'roads' then
+      local zp = pins and {pins[1] or z(f.points[1][1], f.points[1][2]),
+        pins[2] or z(f.points[#f.points][1], f.points[#f.points][2])} or nil
+      f.points = M.profile(f.points, z, zp, bridged(f.tags))
+    else
+      local pts = {}
+      for k, p in ipairs(f.points) do pts[k] = {p[1], p[2], z(p[1], p[2])} end
+      f.points = pts
+    end
   elseif f.pos then
     f.pos = {f.pos[1], f.pos[2], z(f.pos[1], f.pos[2])}
   end

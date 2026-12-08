@@ -34,6 +34,9 @@ local S = {
   force = false,     -- the zone's tags over the features' own
   styles = nil,      -- the styles of houses, for the Style field
   ground = {mode = 1, level = nil, dz = 1, falloff = 10, kind = 'meadow', roads = true}, -- the Ground panel
+  draw = {choice = 1, levels = nil}, -- the Draw panel: which of edittool.DRAW, the levels of a building
+  moving = nil,      -- the hit a Move waits a click for
+  redraw = nil,      -- the hit the Redraw mode draws again
 }
 M.state = S
 
@@ -115,6 +118,14 @@ function M.applyTags()
   local doc, err = store.read()
   if not doc then say(err); return end
   local drawAs = (hit.kind == 'areas' or hit.kind == 'lines' or hit.kind == 'points') and S.drawAs or nil
+  local own = tool.ownEdit(doc, hit.feature)
+  if own then
+    local put, why = tool.ownTagEdit(own, S.tags, drawAs ~= hit.feature.kind and drawAs or nil)
+    if not put then say(why); return end
+    commit('change new ' .. tool.KIND_NAMES[hit.kind]:lower(), put, own)
+    say(tool.describe(put))
+    return
+  end
   local put, old, why = tool.tagEdit(doc, hit.kind, hit.feature, S.tags, toGeo, drawAs)
   if why then say(why); return end
   if not put then say('nothing changed'); return end
@@ -127,6 +138,8 @@ function M.hide()
   if not hit then return end
   local doc, err = store.read()
   if not doc then say(err); return end
+  local own = tool.ownEdit(doc, hit.feature)
+  if own then M.removeEdit(own); return end
   local put, why = tool.hideEdit(doc, hit.kind, hit.feature, toGeo)
   if not put then say(why); return end
   commit('hide ' .. tool.KIND_NAMES[hit.kind]:lower(), put, nil)
@@ -155,6 +168,8 @@ local function mousePoint()
 end
 M.mousePoint = mousePoint
 
+local function edits_ring(kind) return kind == 'buildings' or kind == 'areas' end
+
 local function drawOutline(kind, feature, colour)
   if not (debugDrawer and vec3 and ColorF) then return end
   local c = ColorF(colour[1], colour[2], colour[3], colour[4])
@@ -180,7 +195,9 @@ M.drawRing = drawRing
 -- What a click does in each mode of the tool, and what it draws every frame.
 M.modes = {}
 M.modes.pick = {
-  click = function(x, y, z) M.pickAt(x, y, z) end,
+  click = function(x, y, z)
+    if S.moving then M.moveTo(x, y) else M.pickAt(x, y, z) end
+  end,
   draw = function()
     local hit = S.hits and S.hits[S.chosen]
     if hit then drawOutline(hit.kind, hit.feature, {1, .55, .1, 1}) end
@@ -206,6 +223,70 @@ function M.saveGround()
   commit('ground', e, nil)
   S.ring = {}
   say(tool.describe(e))
+end
+
+-- Draw: a click adds a point of the new feature; a tree or lamp is planted at once. A road's
+-- first and last points join a road there (its end node, or its middle: a tee).
+M.modes.draw = {
+  click = function(x, y, z)
+    local d = tool.DRAW[S.draw.choice]
+    local q = {x, y, z}
+    if d[3] == 'roads' then
+      local snap = tool.snapRoad(native.featuresAt(x, y, tool.SNAP.node + 2), x, y)
+      if snap then q = snap end
+    end
+    if d[4] == 'pos' then
+      M.saveDraw({q})
+    else
+      S.ring[#S.ring + 1] = q
+    end
+  end,
+  draw = function()
+    local d = tool.DRAW[S.draw.choice]
+    drawRing(S.ring, {1, .85, .2, 1}, d[4] == 'ring' and #S.ring >= 3)
+  end,
+}
+M.modes.redraw = {
+  click = M.modes.zone.click,
+  draw = function()
+    local hit = S.redraw
+    if hit then drawOutline(hit.kind, hit.feature, {1, .55, .1, .6}) end
+    drawRing(S.ring, {1, .4, .9, 1}, hit and edits_ring(hit.kind) and #S.ring >= 3)
+  end,
+}
+
+-- Save what the Draw mode drew (pts: the drawn points, or a planted point's own list).
+function M.saveDraw(pts)
+  local d = tool.DRAW[S.draw.choice]
+  local extra = d[3] == 'buildings' and S.draw.levels and {['building:levels'] = tostring(S.draw.levels)} or nil
+  local e, err = tool.addEdit(d, pts or S.ring, toGeo, extra)
+  if not e then say(err); return end
+  commit('new ' .. d[2]:lower(), e, nil)
+  if not pts then S.ring = {} end
+  say(tool.describe(e))
+  return e
+end
+
+-- Move the waiting feature so its middle comes to (x, y).
+function M.moveTo(x, y)
+  local hit = S.moving
+  S.moving = nil
+  if not hit then return end
+  local f = hit.feature
+  local cx, cy = tool.middle(hit.kind, f)
+  local pts, why = tool.moved(hit.kind, f, x - cx, y - cy)
+  if not pts then say(why); return end
+  M.saveShape(hit, pts)
+end
+
+-- Write a feature's new geometry (a move or a redraw).
+function M.saveShape(hit, pts)
+  local doc, err = store.read()
+  if not doc then say(err); return end
+  local put, old, why = tool.shapeEdit(doc, hit.kind, hit.feature, pts, toGeo)
+  if not put then say(why); return end
+  commit('reshape ' .. tool.KIND_NAMES[hit.kind]:lower(), put, old)
+  say(tool.describe(put))
 end
 
 -- Save the zone drawn so far with the chosen preset.
@@ -315,6 +396,13 @@ local function inspector(hit)
   if im.Button('Hide') then M.hide() end
   im.SameLine()
   if im.Button('Reset fields') then M.choose(S.chosen) end
+  if hit.kind ~= 'roads' then
+    if im.Button(S.moving and 'Click the new place...' or 'Move') then S.moving = hit end
+    im.SameLine()
+  end
+  if im.Button('Redraw') then
+    S.redraw, S.ring, S.mode = hit, {}, 'redraw'
+  end
   if hit.kind == 'buildings' then
     im.SameLine()
     if im.Button('New variant') then
@@ -392,8 +480,50 @@ local function groundPanel()
   end
 end
 
-M.MODE_NAMES = {{'pick', 'Pick'}, {'zone', 'Zone'}, {'ground', 'Ground'}}
-M.panels = {zone = zonePanel, ground = groundPanel}
+local function drawPanel()
+  local d = tool.DRAW[S.draw.choice]
+  im.TextWrapped('Choose what to draw and click its corners (or its line) in the world. A tree, lamp or '
+    .. "bench is planted where you click. A road's ends join the roads they touch.")
+  if im.BeginCombo('Draw##dkind', d[2]) then
+    for n, c in ipairs(tool.DRAW) do
+      if im.Selectable1(c[2], n == S.draw.choice) then S.draw.choice, S.ring = n, {} end
+    end
+    im.EndCombo()
+  end
+  if d[3] == 'buildings' then
+    S.draw.levels = numberField('Levels', 'dlevels', S.draw.levels)
+  end
+  if d[4] ~= 'pos' then
+    im.Text(#S.ring .. ' point(s)')
+    local enough = #S.ring >= (d[4] == 'ring' and 3 or 2)
+    if enough and im.Button('Save##draw') then M.saveDraw() end
+    if #S.ring > 0 then
+      im.SameLine()
+      if im.Button('Undo point##d') then S.ring[#S.ring] = nil end
+      im.SameLine()
+      if im.Button('Clear##d') then S.ring = {} end
+    end
+  end
+end
+
+local function redrawPanel()
+  local hit = S.redraw
+  if not hit then S.mode = 'pick'; return end
+  im.TextWrapped(tool.KIND_NAMES[hit.kind] .. ' ' .. tostring(hit.feature.id) .. ': click its new '
+    .. (edits_ring(hit.kind) and 'corners' or 'line') .. (hit.kind == 'roads' and ' (its two ends stay where they are)' or '')
+    .. ', then save.')
+  im.Text(#S.ring .. ' point(s)')
+  local enough = #S.ring >= (edits_ring(hit.kind) and 3 or (hit.kind == 'points' and 1 or 2))
+  if enough and im.Button('Save shape') then
+    M.saveShape(hit, S.ring)
+    S.ring, S.redraw, S.mode = {}, nil, 'pick'
+  end
+  im.SameLine()
+  if im.Button('Cancel##redraw') then S.ring, S.redraw, S.mode = {}, nil, 'pick' end
+end
+
+M.MODE_NAMES = {{'pick', 'Pick'}, {'zone', 'Zone'}, {'ground', 'Ground'}, {'draw', 'Draw'}}
+M.panels = {zone = zonePanel, ground = groundPanel, draw = drawPanel, redraw = redrawPanel}
 
 local function onEditorGui()
   if not inLevel() or not editor.beginWindow then return end

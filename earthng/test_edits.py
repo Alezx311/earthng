@@ -336,6 +336,119 @@ class GroundTests(Base):
         self.assertEqual(stats.added, 1)
 
 
+class GeometryTests(Base):
+    def gline(self, *pts):
+        return [list(geo(x, y)) for x, y in pts]
+
+    def add(self, kind, tags, **geom):
+        e = {'id': new_id(), 'op': 'add', 'kind': kind, 'tags': tags}
+        e.update(geom)
+        return e
+
+    def test_shape_and_add_are_checked(self):
+        b = self.building_target()
+        good = [{'id': new_id(), 'op': 'shape', 'target': b, 'ring': self.gline((0, 0), (10, 0), (10, 10))},
+                {'id': new_id(), 'op': 'shape', 'target': self.road_target(), 'line': self.gline((0, 0), (100, 0))},
+                self.add('buildings', {'building': 'house'}, ring=self.gline((0, 0), (10, 0), (10, 10))),
+                self.add('points', {'natural': 'tree'}, pos=list(geo(5, 5))),
+                self.add('roads', {'highway': 'service'}, line=self.gline((0, 0), (50, 0)), ends={'a': '2'})]
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(*good)))[0])
+        bad = [{'id': new_id(), 'op': 'shape', 'target': b, 'line': self.gline((0, 0), (10, 0))},
+               self.add('buildings', {}, ring=self.gline((0, 0), (10, 0), (10, 10))),
+               self.add('points', {'natural': 'tree'}, ring=self.gline((0, 0), (10, 0), (10, 10))),
+               self.add('roads', {'highway': 'footway'}, line=self.gline((0, 0), (50, 0))),
+               self.add('lines', {'barrier': 'fence'}, line=self.gline((0, 0), (5, 0)), ends={'a': '1'}),
+               self.add('roads', {'highway': 'service'}, line=self.gline((0, 0), (50, 0)),
+                        tees=[{'nodes': ['1', '2'], 'at': list(geo(0, 0)), 'end': 'c'}]),
+               self.add('castles', {'a': 'b'}, pos=list(geo(5, 5)))]
+        for e in bad:
+            self.assertIsNone(self.edits.validate(self.table(self.doc(e)))[0], e)
+
+    def test_a_building_moved_stands_level_on_the_ground_there(self):
+        cells = self.cells()
+        cells[1].terrain.heights = self.table([10, 20, 10, 20])   # 1 m up every 100 m eastwards
+        e = {'id': new_id(), 'op': 'shape', 'target': self.building_target(),
+             'ring': self.gline((200, 200), (230, 200), (230, 220), (200, 220))}
+        out, stats = self.apply(self.prepare(self.doc(e)), cells)
+        for n in (1, 2):
+            r = out[n].buildings[1].rings[1]
+            self.assertAlmostEqual(r[1][1], 200, places=5)
+            self.assertAlmostEqual(r[1][2], 200, places=5)
+            self.assertEqual(len(r), 5, 'the ring is closed')
+            self.assertAlmostEqual(r[3][3], 12, places=6, msg='level on its lowest corner')
+        self.assertEqual(stats.found, 1)
+        self.assertEqual(cells[1].buildings[1].rings[1][1][1], 40, 'the pack is not changed')
+
+    def test_a_road_drawn_again_keeps_its_ends(self):
+        cells = self.cells()
+        e = {'id': new_id(), 'op': 'shape', 'target': self.road_target(),
+             'line': self.gline((100, 0), (50, 40), (0, 0))}
+        out, _ = self.apply(self.prepare(self.doc(e)), cells)
+        pts = out[1].roads[1].points
+        self.assertEqual((pts[1][1], pts[1][2], pts[1][3]), (0, 0, 10), 'drawn backwards: still from its first end')
+        self.assertEqual((pts[len(pts)][1], pts[len(pts)][2]), (100, 0))
+        self.assertTrue(any(abs(q[1] - 50) < 1e-6 and abs(q[2] - 40) < 1e-6 for q in pts.values()))
+        self.assertGreater(len(pts), 3, 'sampled every 10 m for its profile')
+
+    def test_new_building_tree_and_fence(self):
+        doc = self.doc(self.add('buildings', {'building': 'house', 'building:levels': '2'},
+                                ring=self.gline((300, 300), (320, 300), (320, 315), (300, 315))),
+                       self.add('points', {'natural': 'tree'}, pos=list(geo(310, 330))),
+                       self.add('lines', {'barrier': 'fence'}, line=self.gline((290, 290), (330, 290))))
+        out, stats = self.apply(self.prepare(doc), self.cells())
+        extra = out[3]
+        b = extra.buildings[1]
+        self.assertEqual((b.kind, b.height), ('house', 6))
+        self.assertTrue(b.id.startswith('e:'))
+        self.assertEqual(extra.points[1].kind, 'tree')
+        self.assertEqual(extra.points[1].pos[3], 10)
+        self.assertEqual(extra.lines[1].kind, 'fence')
+        self.assertEqual(stats.added, 3)
+
+    def test_a_new_road_joins_an_end_node_and_its_height(self):
+        cells = self.cells()
+        cells[1].roads[1].points[2][3] = 11.5
+        cells[2].roads[1].points[2][3] = 11.5
+        e = self.add('roads', {'highway': 'residential'}, line=self.gline((100, 0), (100, 200)), ends={'a': '2'})
+        out, _ = self.apply(self.prepare(self.doc(e)), cells)
+        road = out[3].roads[1]
+        self.assertEqual(road.nodes[1], '2')
+        self.assertEqual(road.nodes[2], 'e:' + e['id'] + ':b')
+        self.assertEqual(road.points[1][3], 11.5, 'level with the road it joins')
+        self.assertAlmostEqual(road.points[len(road.points)][3], 10, places=6)
+        self.assertGreater(road.width, 4)
+
+    def test_a_tee_cuts_the_road_it_joins_in_every_copy(self):
+        e = self.add('roads', {'highway': 'service'}, line=self.gline((50, 0), (50, -150)),
+                     tees=[{'nodes': ['1', '2'], 'at': list(geo(50, 0)), 'end': 'a'}])
+        out, stats = self.apply(self.prepare(self.doc(e)), self.cells())
+        joint = 'e:' + e['id'] + ':a'
+        for n in (1, 2):
+            roads = [r for r in out[n].roads.values()]
+            self.assertEqual(len(roads), 2, 'cut in two')
+            a, b = roads
+            self.assertEqual((a.nodes[1], a.nodes[2]), ('1', joint))
+            self.assertEqual((b.nodes[1], b.nodes[2]), (joint, '2'))
+            self.assertAlmostEqual(a.points[len(a.points)][1], 50, places=6)
+        self.assertEqual(out[3].roads[1].nodes[1], joint)
+        self.assertEqual(stats.tees, 1)
+        # the halves are found by the old road's nodes: a tag edit still reaches both
+        tag = {'id': new_id(), 'op': 'tag', 'target': self.road_target(), 'set': {'surface': 'gravel'}}
+        out, _ = self.apply(self.prepare(self.doc(tag, e)), self.cells())
+        self.assertEqual([r.tags['surface'] for r in out[1].roads.values()], ['gravel', 'gravel'])
+
+    def test_the_profile_is_smooth_and_pinned(self):
+        z = self.lua.eval('function(x, y) return 10 + ((x % 20 < 10) and 2 or 0) end')
+        pts = self.table([[0, 0], [200, 0]])
+        prof = self.edits.profile(pts, z, self.table([5, 7]), False)
+        hs = [prof[k][3] for k in range(1, len(prof) + 1)]
+        self.assertEqual((hs[0], hs[-1]), (5, 7))
+        middle = hs[5:-5]
+        self.assertLess(max(middle) - min(middle), 1.2, 'the bumps are smoothed')
+        deck = self.edits.profile(pts, z, self.table([5, 7]), True)
+        self.assertAlmostEqual(deck[11][3], 6, places=6, msg='a deck runs straight')
+
+
 class GeneratorTests(Base):
     def test_the_generator_builds_the_edited_cells_in_ge_and_in_a_worker(self):
         gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
@@ -366,6 +479,26 @@ class GeneratorTests(Base):
         self.assertIsNotNone(result[1])
         self.assertEqual(gen.editStats.added, 1)
         self.assertEqual(gen.editStats.stamped, 1)
+
+    def test_the_generator_builds_new_roads_buildings_and_shapes(self):
+        gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
+        g = GeometryTests
+        doc = self.doc(
+            {'id': new_id(), 'op': 'add', 'kind': 'roads', 'tags': {'highway': 'residential'},
+             'line': [list(geo(50, 0)), list(geo(50, -150))],
+             'tees': [{'nodes': ['1', '2'], 'at': list(geo(50, 0)), 'end': 'a'}]},
+            {'id': new_id(), 'op': 'add', 'kind': 'buildings', 'tags': {'building': 'house'},
+             'ring': [list(geo(300, 300)), list(geo(320, 300)), list(geo(320, 315)), list(geo(300, 315))]},
+            {'id': new_id(), 'op': 'shape', 'target': self.building_target(),
+             'ring': [list(geo(200, 200)), list(geo(230, 200)), list(geo(230, 220))]})
+        listed = self.edits.forRect(self.prepare(doc), self.table([0, 0, 500, 500]))
+        opts = self.table({'tileSize': 500, 'terrainStep': 100, 'maxTrees': 0, 'maxGrass': 0, 'propSpacing': 0})
+        opts.edits = listed
+        result = gen.build(self.cells(), 0, 0, opts)
+        self.assertIsNotNone(result[1])
+        self.assertEqual(gen.editStats.added, 2)
+        self.assertEqual(gen.editStats.tees, 1)
+        self.assertEqual(gen.editStats.shaped, 2)
 
 
 class StoreTests(Base):
