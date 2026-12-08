@@ -271,6 +271,71 @@ class ZoneTests(Base):
             self.assertIsNone(self.edits.validate(self.table(self.doc(bad)))[0], bad)
 
 
+class GroundTests(Base):
+    def ground(self, mode, x0=20, y0=20, x1=80, y1=80, **more):
+        e = {'id': new_id(), 'op': 'ground', 'mode': mode,
+             'area': [list(geo(x0, y0)), list(geo(x1, y0)), list(geo(x1, y1)), list(geo(x0, y1))]}
+        e.update(more)
+        return e
+
+    def test_every_mode_needs_its_own_fields(self):
+        good = [self.ground('flat', level=15), self.ground('raise', dz=2), self.ground('lower', dz=2, falloff=0),
+                self.ground('cover', kind='forest')]
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(*good)))[0])
+        for bad in (self.ground('flat'), self.ground('raise'), self.ground('raise', dz=500), self.ground('cover'),
+                    self.ground('cover', kind='lava'), self.ground('dig', dz=1), self.ground('flat', level=1, falloff=-1),
+                    self.ground('flat', level=1, sky=1)):
+            self.assertIsNone(self.edits.validate(self.table(self.doc(bad)))[0], bad)
+
+    def test_a_flat_stamp_levels_the_ground_and_lifts_what_stands_on_it(self):
+        cells = self.cells()
+        out, stats = self.apply(self.prepare(self.doc(self.ground('flat', level=15, falloff=10))), cells)
+        t = out[1].terrain
+        self.assertGreater(t.nx, 2, 'the cell is sampled finer under a stamp')
+        self.assertEqual(t.step, 1000, 'and keeps the step of its source for the lattice')
+        self.assertEqual(cells[1].terrain.nx, 2, 'the cell of the pack is not changed')
+        at = self.edits.sampleGrids(self.table([t]), 50, 50)
+        self.assertAlmostEqual(at, 15, places=3)
+        self.assertAlmostEqual(self.edits.sampleGrids(self.table([t]), 500, 500), 10, places=3)
+        st = self.table({'mode': 'flat', 'level': 15, 'falloff': 10})
+        sq = self.table([[20, 20], [80, 20], [80, 80], [20, 80]])
+        self.assertAlmostEqual(self.edits.stamped(st, sq, 50, 85, 10), 12.5, places=6, msg='half way down the falloff')
+        self.assertLess(self.edits.sampleGrids(self.table([t]), 50, 85), 15)
+        b = out[1].buildings[1]
+        self.assertAlmostEqual(b.rings[1][1][3], 15, places=3, msg='the building stands on the new ground')
+        self.assertAlmostEqual(out[2].buildings[1].rings[1][1][3], 15, places=3, msg='its copy alike')
+        self.assertAlmostEqual(out[1].buildings[2].rings[1][1][3], 10, places=3, msg='a building outside stays')
+        self.assertEqual(out[1].roads[1].points[1][3], 10, 'the road is beyond the falloff')
+        self.assertEqual(stats.stamped, 1)
+
+    def test_a_lowered_road_follows_but_a_bridge_keeps_its_deck(self):
+        cells = self.cells()
+        bridge = self.table({'id': '8', 'width': 6.0, 'tags': {'highway': 'residential', 'bridge': 'yes'},
+                             'nodes': ['3', '4'], 'points': [[0, 50, 16], [100, 50, 16]]})
+        cells[1].roads[2] = bridge
+        e = self.ground('lower', x0=-10, y0=-20, x1=120, y1=60, dz=3, falloff=0)
+        out, _ = self.apply(self.prepare(self.doc(e)), cells)
+        self.assertAlmostEqual(out[1].roads[1].points[1][3], 7, places=3)
+        self.assertEqual(out[1].roads[2].points[1][3], 16)
+        kept = dict(e, id=new_id(), roads=False)
+        out, _ = self.apply(self.prepare(self.doc(kept)), self.cells())
+        self.assertEqual(out[1].roads[1].points[1][3], 10, 'roads = false leaves the roads where they are')
+
+    def test_a_cover_adds_its_area_on_the_ground_once_for_the_tile(self):
+        e = self.ground('cover', kind='forest', tags={'leaf_type': 'needleleaved'})
+        out, stats = self.apply(self.prepare(self.doc(self.ground('raise', dz=4, falloff=0, x0=0, y0=0, x1=1000, y1=1000), e)),
+                                self.cells())
+        self.assertEqual(len(out), 3, 'one cell of new features')
+        area = out[3].areas[1]
+        self.assertEqual(area.kind, 'forest')
+        self.assertEqual(area.tags['leaf_type'], 'needleleaved')
+        self.assertEqual(area.tags['e2r:edit'], e['id'])
+        self.assertAlmostEqual(area.rings[1][1][3], 14, places=3, msg='on the stamped ground')
+        r = area.rings[1]
+        self.assertEqual((r[1][1], r[1][2]), (r[len(r)][1], r[len(r)][2]), 'the ring is closed')
+        self.assertEqual(stats.added, 1)
+
+
 class GeneratorTests(Base):
     def test_the_generator_builds_the_edited_cells_in_ge_and_in_a_worker(self):
         gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
@@ -288,6 +353,19 @@ class GeneratorTests(Base):
         edited = build(True)
         self.assertEqual(gen.editStats.found, 1)
         self.assertNotEqual(len(plain['items']), len(edited['items']), 'the hidden building is not built')
+
+    def test_the_generator_builds_stamped_ground_and_a_cover(self):
+        gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
+        g = GroundTests.ground
+        doc = self.doc(g(self, 'flat', level=14, falloff=20, x0=200, y0=200, x1=300, y1=300),
+                       g(self, 'cover', kind='forest', x0=320, y0=320, x1=420, y1=420))
+        listed = self.edits.forRect(self.prepare(doc), self.table([0, 0, 500, 500]))
+        opts = self.table({'tileSize': 500, 'terrainStep': 100, 'maxTrees': 0, 'maxGrass': 0, 'propSpacing': 0})
+        opts.edits = listed
+        result = gen.build(self.cells(), 0, 0, opts)
+        self.assertIsNotNone(result[1])
+        self.assertEqual(gen.editStats.added, 1)
+        self.assertEqual(gen.editStats.stamped, 1)
 
 
 class StoreTests(Base):

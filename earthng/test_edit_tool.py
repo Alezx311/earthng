@@ -160,5 +160,34 @@ class WindowTests(Base):
         self.assertEqual(hits[1].feature.tags['building:material'], 'panel')
 
 
+    def test_ground_drawn_by_clicks_levels_to_the_points_mean_and_lifts_the_building(self):
+        w = self.window
+        w.state.mode = 'ground'
+        for x, y, z in ((20, 20, 12), (80, 20, 14), (80, 80, 14), (20, 80, 12)):
+            w.modes.ground.click(x, y, z)
+        w.state.ground.mode = 1   # level
+        w.saveGround()
+        e = self.mine().edits[1]
+        self.assertEqual((e.op, e.mode, e.level, e.falloff), ('ground', 'flat', 13, 10))
+        self.assertIsNotNone(self.edits.validate(self.mine())[0])
+        hits = w.pickAt(50, 50, 10)
+        self.assertAlmostEqual(hits[1].feature.rings[1][1][3], 13, places=3)
+        self.assertEqual(self.lua.eval("require('ge/extensions/e2r/edittool')").describe(e), 'Ground: level to 13.0 m')
+
+    def test_a_cover_and_a_refused_one(self):
+        w = self.window
+        w.state.mode = 'ground'
+        for x, y in ((0, 300), (100, 300), (100, 400)):
+            w.modes.ground.click(x, y, 10)
+        w.state.ground.mode = 4
+        w.state.ground.kind = 'forest'
+        w.saveGround()
+        self.assertEqual(self.mine().edits[1].kind, 'forest')
+        w.modes.ground.click(0, 0, 10)
+        w.saveGround()
+        self.assertEqual(len(self.mine().edits), 1, 'one point is no patch')
+        self.assertIn('three points', w.state.message)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -33,6 +33,7 @@ local S = {
   preset = 1,        -- which of edittool.PRESETS the zone takes
   force = false,     -- the zone's tags over the features' own
   styles = nil,      -- the styles of houses, for the Style field
+  ground = {mode = 1, level = nil, dz = 1, falloff = 10, kind = 'meadow', roads = true}, -- the Ground panel
 }
 M.state = S
 
@@ -190,6 +191,23 @@ M.modes.zone = {
   draw = function() drawRing(S.ring, {.2, .8, 1, 1}, #S.ring >= 3) end,
 }
 
+M.modes.ground = {
+  click = M.modes.zone.click,
+  draw = function() drawRing(S.ring, {.55, .9, .3, 1}, #S.ring >= 3) end,
+}
+
+-- Save the ground edit drawn so far with the Ground panel's fields.
+function M.saveGround()
+  local g = S.ground
+  local spec = {mode = tool.GROUND_MODES[g.mode][1], level = g.level, dz = g.dz, falloff = g.falloff,
+    kind = g.kind, roads = g.roads}
+  local e, err = tool.groundEdit(S.ring, spec, toGeo)
+  if not e then say(err); return end
+  commit('ground', e, nil)
+  S.ring = {}
+  say(tool.describe(e))
+end
+
 -- Save the zone drawn so far with the chosen preset.
 function M.saveZone(name)
   local preset = tool.PRESETS[S.preset]
@@ -327,8 +345,55 @@ local function zonePanel()
     if im.Button('Clear') then S.ring = {} end
   end
 end
-M.MODE_NAMES = {{'pick', 'Pick'}, {'zone', 'Zone'}}
-M.panels = {zone = zonePanel}
+-- a number field of the Ground panel: value or nil (blank)
+local function numberField(label, key, value)
+  local b = buffer('g' .. key, value and string.format('%g', value) or '')
+  if im.InputText(label .. '##g' .. key, b, 32) then
+    return tonumber(ffi.string(b)), true
+  end
+  return value, false
+end
+
+local function groundPanel()
+  local g = S.ground
+  im.TextWrapped('Click the corners of the patch of ground in the world, then save. The ground and what '
+    .. 'stands on it follow; a cover draws the patch as another kind of ground.')
+  if im.BeginCombo('Do##gmode', tool.GROUND_MODES[g.mode][2]) then
+    for n, m in ipairs(tool.GROUND_MODES) do
+      if im.Selectable1(m[2], n == g.mode) then g.mode = n end
+    end
+    im.EndCombo()
+  end
+  local mode = tool.GROUND_MODES[g.mode][1]
+  if mode == 'cover' then
+    if im.BeginCombo('Ground##gkind', g.kind) then
+      for _, k in ipairs(tool.COVER_KINDS) do
+        if im.Selectable1(k, k == g.kind) then g.kind = k end
+      end
+      im.EndCombo()
+    end
+  else
+    if mode == 'flat' then
+      g.level = numberField("Height (m, blank: the points' mean)", 'level', g.level)
+    else
+      g.dz = numberField('By (m)', 'dz', g.dz) or g.dz
+    end
+    g.falloff = numberField('Soft edge (m)', 'falloff', g.falloff) or g.falloff
+    S.roadsBox = S.roadsBox or im.BoolPtr(true)
+    if im.Checkbox('Roads follow the ground##groads', S.roadsBox) then g.roads = S.roadsBox[0] end
+  end
+  im.Text(#S.ring .. ' point(s)')
+  if #S.ring >= 3 and im.Button('Save ground') then M.saveGround() end
+  if #S.ring > 0 then
+    im.SameLine()
+    if im.Button('Undo point##g') then S.ring[#S.ring] = nil end
+    im.SameLine()
+    if im.Button('Clear##g') then S.ring = {} end
+  end
+end
+
+M.MODE_NAMES = {{'pick', 'Pick'}, {'zone', 'Zone'}, {'ground', 'Ground'}}
+M.panels = {zone = zonePanel, ground = groundPanel}
 
 local function onEditorGui()
   if not inLevel() or not editor.beginWindow then return end

@@ -131,6 +131,53 @@ function M.zoneEdit(ring, preset, toGeo, name, force)
   return e
 end
 
+-- the frame points of a drawn ring as lat/lon, or nil and why
+local function ringToGeo(ring, toGeo, least)
+  if #ring < (least or 3) then return nil, 'draw three points or more' end
+  local area = {}
+  for k, p in ipairs(ring) do
+    local la, lo = toGeo(p[1], p[2])
+    if not la then return nil, 'a point is outside the map' end
+    area[k] = {la, lo}
+  end
+  return area
+end
+M.ringToGeo = ringToGeo
+
+-- Ground (stage 4): the modes of the Ground panel and the kinds a cover draws
+M.GROUND_MODES = {{'flat', 'Level to a height'}, {'raise', 'Raise'}, {'lower', 'Lower'}, {'cover', 'Cover with'}}
+M.COVER_KINDS = {}
+for k in pairs(edits.COVER_KINDS) do M.COVER_KINDS[#M.COVER_KINDS + 1] = k end
+table.sort(M.COVER_KINDS)
+
+-- A ground edit from a drawn ring: spec = {mode, level, dz, falloff, kind, roads}. A flat stamp
+-- with no level takes the mean height of the clicked points.
+function M.groundEdit(ring, spec, toGeo)
+  local area, err = ringToGeo(ring, toGeo)
+  if not area then return nil, err end
+  local e = {id = M.uuid(), op = 'ground', mode = spec.mode, area = area}
+  if spec.mode == 'cover' then
+    e.kind = spec.kind
+  else
+    e.falloff = spec.falloff or 10
+    if spec.mode == 'flat' then
+      local level = spec.level
+      if not level then
+        local s = 0
+        for _, q in ipairs(ring) do s = s + (q[3] or 0) end
+        level = s / #ring
+      end
+      e.level = math.floor(level * 100 + .5) / 100
+    else
+      e.dz = spec.dz or 1
+    end
+    if spec.roads == false then e.roads = false end
+  end
+  local ok, why = edits.check.ground(e)
+  if not ok then return nil, why end
+  return e
+end
+
 M.KIND_NAMES = {roads = 'Road', buildings = 'Building', areas = 'Area', lines = 'Line', points = 'Point'}
 
 local seeded = false
@@ -263,6 +310,11 @@ function M.describe(e)
     return what .. ': ' .. text
   end
   if e.op == 'zone' then return 'Zone: ' .. tostring(e.name or e.preset or '') end
+  if e.op == 'ground' then
+    if e.mode == 'cover' then return 'Ground: cover with ' .. tostring(e.kind) end
+    if e.mode == 'flat' then return string.format('Ground: level to %.1f m', e.level or 0) end
+    return string.format('Ground: %s %.1f m', e.mode, e.dz or 0)
+  end
   return (e.op or '?') .. ' ' .. what:lower()
 end
 
