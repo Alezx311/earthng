@@ -10128,6 +10128,15 @@ end
 -- away for 3-7 s and the car fell through the world (research/devloop d1). Its trees, lamps and
 -- grass still leave at once (the Forest removes by the tile's rectangle, which the new tile's
 -- own stand in). M.swapInPlace = false: as before, for a comparison.
+-- The player's edits changed on disk (the editor saved, a layer was switched): read them again and
+-- build the tiles they reach in place (M.tileAgain), the nearest first. Returns how many.
+function M.editsChanged()
+  if not (NATIVE and native.reloadEdits) then return 0 end
+  local keys = native.reloadEdits()
+  for _, k in ipairs(keys) do M.tileAgain(k) end
+  return #keys
+end
+
 function M.tileAgain(key)
   if not (NATIVE and native.rebuild) then return 0 end
   local size = S.stream and S.stream.tile or 500

@@ -1,0 +1,138 @@
+-- Where the player's edits live (edits.lua is what they mean).
+--
+-- A layer is one earthng-edits-v1 document:
+--   settings/earthng/edits/<name>.json      the player's own layers (the editor writes 'mine')
+--   /earthng/edits/<name>/edits.json        a shared layer: a zip in mods (earthng_edits_<name>.zip)
+-- settings/earthng/edits/layers.json keeps their order and which are off:
+--   {"schema": "earthng-edit-layers-v1", "order": ["kyiv-fixes", "mine"], "off": {"kyiv-fixes": true}}
+-- A layer not in the order goes after those in it (shared ones first, by name; 'mine' last), so the
+-- player's own edits win over a shared layer's edit of the same feature.
+local M = {}
+local edits = require('ge/extensions/e2r/edits')
+
+M.DIR = 'settings/earthng/edits/'
+M.SHARED = '/earthng/edits/'
+M.MINE = 'mine'
+M.SETTINGS = M.DIR .. 'layers.json'
+M.SETTINGS_SCHEMA = 'earthng-edit-layers-v1'
+
+local function name(s) return type(s) == 'string' and s:match('^[%w][%w%-_]*$') ~= nil and #s <= 64 end
+M.validName = name
+
+local function exists(path)
+  local ok, yes = pcall(function() return FS:fileExists(path) end)
+  return ok and yes
+end
+
+local function readDoc(path)
+  if not exists(path) then return nil, nil end
+  local ok, doc = pcall(jsonReadFile, path)
+  if not ok or type(doc) ~= 'table' then return nil, 'cannot read ' .. path end
+  local list, err = edits.validate(doc)
+  if not list then return nil, path .. ': ' .. err end
+  return doc
+end
+M.readDoc = readDoc
+
+function M.settings()
+  if not exists(M.SETTINGS) then return {schema = M.SETTINGS_SCHEMA, order = {}, off = {}} end
+  local ok, doc = pcall(jsonReadFile, M.SETTINGS)
+  if not ok or type(doc) ~= 'table' or doc.schema ~= M.SETTINGS_SCHEMA then
+    return {schema = M.SETTINGS_SCHEMA, order = {}, off = {}}
+  end
+  doc.order = type(doc.order) == 'table' and doc.order or {}
+  doc.off = type(doc.off) == 'table' and doc.off or {}
+  return doc
+end
+
+function M.saveSettings(doc)
+  doc.schema = M.SETTINGS_SCHEMA
+  local ok, saved = pcall(jsonWriteFile, M.SETTINGS, doc, true, nil, true)
+  return ok and saved ~= false
+end
+
+-- every layer there is: {name, path, shared, doc, error}, in the order they apply
+function M.list()
+  local found, out = {}, {}
+  local function add(layerName, path, shared)
+    if not name(layerName) or found[layerName] then return end
+    local doc, err = readDoc(path)
+    found[layerName] = {name = layerName, path = path, shared = shared, doc = doc, error = err}
+  end
+  local ok, files = pcall(function() return FS:findFiles(M.DIR, '*.json', 0, false, false) end)
+  for _, path in ipairs(ok and files or {}) do
+    local base = tostring(path):match('([^/\\]+)%.json$')
+    if base and base ~= 'layers' then add(base, M.DIR .. base .. '.json', false) end
+  end
+  local okS, shared = pcall(function() return FS:findFiles(M.SHARED, 'edits.json', 1, false, false) end)
+  for _, path in ipairs(okS and shared or {}) do
+    local base = tostring(path):match('/earthng/edits/([^/]+)/edits%.json$')
+    if base then add(base, M.SHARED .. base .. '/edits.json', true) end
+  end
+  local settings = M.settings()
+  local placed = {}
+  for _, n in ipairs(settings.order) do
+    if found[n] and not placed[n] then out[#out + 1] = found[n]; placed[n] = true end
+  end
+  local rest = {}
+  for n, layer in pairs(found) do if not placed[n] then rest[#rest + 1] = layer end end
+  table.sort(rest, function(a, b)
+    if (a.name == M.MINE) ~= (b.name == M.MINE) then return b.name == M.MINE end
+    if a.shared ~= b.shared then return a.shared end
+    return a.name < b.name
+  end)
+  for _, layer in ipairs(rest) do out[#out + 1] = layer end
+  for _, layer in ipairs(out) do layer.off = settings.off[layer.name] == true end
+  return out
+end
+
+-- the layers that apply: {{name, edits}, ...}, and the errors of those that cannot be read
+function M.load()
+  local layers, errors = {}, {}
+  for _, layer in ipairs(M.list()) do
+    if layer.error then errors[#errors + 1] = layer.error
+    elseif layer.doc and not layer.off then
+      layers[#layers + 1] = {name = layer.name, edits = layer.doc.edits or {}, title = layer.doc.title}
+    end
+  end
+  return layers, errors
+end
+
+function M.path(layerName) return M.DIR .. (layerName or M.MINE) .. '.json' end
+
+-- The player's layer as it is on disk (an empty one when there is none yet).
+function M.read(layerName)
+  local path = M.path(layerName)
+  local doc, err = readDoc(path)
+  if err then return nil, err end
+  return doc or {schema = edits.SCHEMA, layer = layerName or M.MINE, edits = {}}
+end
+
+-- changes = {put = {edit...}, remove = {id...}}: an edit with an id already there replaces it (in
+-- its place), a new one goes last. The whole new document is validated before the engine writes it
+-- (a temporary file, then a rename): on any error the file stays as it was.
+function M.apply(changes, layerName)
+  if type(changes) ~= 'table' then return nil, 'nothing to save' end
+  local doc, err = M.read(layerName)
+  if not doc then return nil, err end
+  local list, at = {}, {}
+  for i, e in ipairs(doc.edits or {}) do list[i] = e; at[e.id] = i end
+  local removed = {}
+  for _, id in ipairs(changes.remove or {}) do removed[id] = true end
+  for _, e in ipairs(changes.put or {}) do
+    if type(e) ~= 'table' then return nil, 'bad edit' end
+    if at[e.id] then list[at[e.id]] = e else list[#list + 1] = e; at[e.id] = #list end
+  end
+  local kept = {}
+  for _, e in ipairs(list) do if not removed[e.id] then kept[#kept + 1] = e end end
+  doc.edits = kept
+  doc.schema, doc.layer = edits.SCHEMA, doc.layer or layerName or M.MINE
+  local ok, why = edits.validate(doc)
+  if not ok then return nil, why end
+  pcall(function() FS:directoryCreate(M.DIR, true) end)
+  local called, saved = pcall(jsonWriteFile, M.path(layerName), doc, true, nil, true)
+  if not called or saved == false then return nil, 'cannot write ' .. M.path(layerName) end
+  return #kept
+end
+
+return M

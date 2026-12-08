@@ -9,6 +9,8 @@ local coordinates = require('ge/extensions/e2r/coordinates')
 local cellformat = require('ge/extensions/e2r/cellformat')
 local manual = require('ge/extensions/e2r/manual')
 local manualEditor = require('ge/extensions/e2r/manual_editor')
+local edits = require('ge/extensions/e2r/edits')
+local editstore = require('ge/extensions/e2r/editstore')
 -- the generator's knobs for the world and for single tiles (lab.lua); a host without the module
 -- (the benches' own require) builds as before
 do
@@ -1070,6 +1072,7 @@ local function land(req)
   active.editorRev = 0
   active.editorObjects, state.stream.editorObjectsError = manualEditor.load(function(lat, lon) return editorPoint(r, lat, lon) end)
   active.editorObjects, active.editorRev = manualEditor.reconcile(nil, active.editorObjects, active.editorRev)
+  M.loadEdits()
   if state.stream.editorObjectsError and type(log) == 'function' then
     log('E', 'e2r_manual_editor', 'Cannot load ' .. manualEditor.path .. ': ' .. state.stream.editorObjectsError)
   end
@@ -1561,7 +1564,8 @@ end
 
 -- Can the pool build this tile (near, far, a horizon or vista block): its cells are all the
 -- region's own packed cells. A worker reads the pack by itself, so a tile with a neighbour
--- region's cells, a live window's, the player's editor objects or a manual plan stays here; so
+-- region's cells, a live window's or a manual plan stays here (the player's editor objects and edits
+-- travel with the job as data: options.editorItems, options.edits); so
 -- does a near one drawn in the pack's Sentinel-2 sheets (s2.lua makes their materials in this VM)
 -- and one a worker failed at.
 function REMOTE.fits(key, wanted)
@@ -1569,7 +1573,7 @@ function REMOTE.fits(key, wanted)
   local r = active.region
   local d = r.data
   if d.schemaVersion ~= 2 or blocksOf(d) ~= cellformat.BLOCK then return false end
-  if #active.editorObjects > 0 or #active.manual > 0 then return false end
+  if #active.manual > 0 then return false end
   if sheetsOf(r, wanted, realStyle) then return false end
   local size = wanted.size or d.tileSize
   local x0, y0, s, pad, b = wanted.i * size, wanted.j * size, d.cellSize, 40, cellformat.BLOCK
@@ -1984,9 +1988,10 @@ local function buildTile(key, wanted)
           entry.grassChunks[#entry.grassChunks + 1] = {items = items, stockMaterials = stock}
         end
       end or nil,
-      editorPlan = #active.editorObjects > 0 and function(rect)
-        return manualEditor.plan(active.editorObjects, rect)
-      end or nil,
+      -- the player's World Editor objects that reach the tile (plain data: a worker gets them too)
+      editorItems = #active.editorObjects > 0 and manualEditor.plan(active.editorObjects, tileRect) or nil,
+      -- the player's edits that reach the tile (edits.lua; generator.lua M.build applies them)
+      edits = edits.forRect(active.edits, tileRect),
       manualPlan = #active.manual > 0 and function(rect, lists, segments, scene, signs)
         local accepted, rejected = manual.plan(active.manual, rect, lists, segments, scene, signs, active.pause)
         -- Only the owning half-open tile reports a result; halo objects may be
@@ -2021,6 +2026,10 @@ local function buildTile(key, wanted)
       -- building loop; test_world.py --no-shell)
       shell = M.shell,
       cellSize = s}
+  -- the player's zones (edits.lua): the knobs of those that hold the tile's middle
+  if options.edits and not wanted.horizon and not wanted.vista then
+    M.zoneInto(options, edits.zoneOptions(options.edits, x0 + size / 2, y0 + size / 2))
+  end
   local road, scene, far, nav, grass
   local job = remote and REMOTE.send(key, wanted, options, size) or nil
   if job then
@@ -3239,6 +3248,105 @@ M.reloadEditorObjects = function()
   return #active.editorObjects, err
 end
 M.editorObjects = function() return active and active.editorObjects or {} end
+-- The player's edits (edits.lua, editstore.lua): read at the landing and again when the editor
+-- saves. active.edits is the prepared list and its grid; state.stream.editErrors the layers that
+-- could not be read (they change nothing).
+function M.loadEdits()
+  if not active then return nil end
+  local r = active.region
+  local layers, errors = editstore.load()
+  active.edits = edits.prepare(layers, function(lat, lon) return editorPoint(r, lat, lon) end)
+  state.stream.editErrors = #errors > 0 and errors or nil
+  state.stream.edits = #active.edits.list
+  for _, err in ipairs(errors) do
+    if type(log) == 'function' then log('E', 'e2r_edits', err) end
+  end
+  return active.edits
+end
+-- Read the layers again; returns the keys of the built tiles an added, changed or removed edit
+-- reaches (world.lua builds them again in place: M.editsChanged there).
+function M.reloadEdits()
+  if not active then return {} end
+  local before = active.edits
+  local after = M.loadEdits()
+  local sig = {}
+  for _, e in ipairs(before and before.list or {}) do sig[e.id] = {e.sig, e.box} end
+  local boxes = {}
+  local now = {}
+  for _, e in ipairs(after.list) do
+    now[e.id] = true
+    local was = sig[e.id]
+    if not was or was[1] ~= e.sig then
+      boxes[#boxes + 1] = e.box
+      if was then boxes[#boxes + 1] = was[2] end
+    end
+  end
+  for id, was in pairs(sig) do if not now[id] then boxes[#boxes + 1] = was[2] end end
+  local size, keys, pad = active.region.data.tileSize, {}, edits.PAD
+  for k in pairs(active.tiles) do
+    local i, j = k:match('^(-?%d+)_(-?%d+)$')
+    i, j = tonumber(i), tonumber(j)
+    if i then
+      local x0, y0 = i * size, j * size
+      for _, b in ipairs(boxes) do
+        if b[1] - pad <= x0 + size and b[3] + pad >= x0 and b[2] - pad <= y0 + size and b[4] + pad >= y0 then
+          keys[#keys + 1] = k
+          break
+        end
+      end
+    end
+  end
+  table.sort(keys)
+  return keys
+end
+M.edits = function() return active and active.edits or nil end
+-- A zone's options over a tile's (edits.ZONE_OPTIONS): the lab's knobs by name; a climate by its
+-- name (universe.lua); the look's block, buildings and trees slots.
+function M.zoneInto(options, zoned)
+  if not zoned then return options end
+  for k, v in pairs(zoned) do
+    if k == 'climate' then
+      local u = M.universes
+      local c = u and u.climate and u.climate(v)
+      if c then options.climate = c end
+    elseif k == 'block' or k == 'buildingsLook' or k == 'treesLook' then
+      local look = {}
+      for name, value in pairs(options.look or {}) do look[name] = value end
+      look[k == 'block' and 'block' or (k == 'buildingsLook' and 'buildings' or 'trees')] = v
+      options.look = look
+    else
+      options[k] = v
+    end
+  end
+  return options
+end
+-- The pack's features at (x, y) of the frame with the player's edits applied, nearest first
+-- (edits.pick): what the editor's inspector shows. Reads the cells there now, outside the
+-- builder's coroutine (its pause does nothing meanwhile).
+function M.featuresAt(x, y, radius)
+  if not active then return nil, 'no landing' end
+  if not (finite(x) and finite(y)) then return nil, 'bad point' end
+  radius = radius or 6
+  local r = active.region
+  local s = r.data.cellSize
+  local rect = {x - radius - 60, y - radius - 60, x + radius + 60, y + radius + 60}
+  local pause = active.pause
+  active.pause = function() end
+  local ok, out = pcall(function()
+    local cells, memo = {}, {}
+    for i = math.floor(rect[1] / s), math.floor(rect[3] / s) do
+      for j = math.floor(rect[2] / s), math.floor(rect[4] / s) do
+        if hasCell(r, i, j) then cells[#cells + 1] = loadCell(keyOf(i, j), i, j, rect, memo) end
+      end
+    end
+    local list = edits.forRect(active.edits, rect)
+    if list then cells = edits.apply(cells, list, rect) end
+    return edits.pick(cells, x, y, radius)
+  end)
+  active.pause = pause
+  if not ok then return nil, tostring(out) end
+  return out
+end
 -- false for an item built from a record that has since been moved or removed
 M.editorObjectCurrent = function(id, rev)
   if not active then return false end

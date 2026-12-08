@@ -121,7 +121,7 @@ class GeneratorTests(unittest.TestCase):
             if name == 'collect' then return value end
           end
           error('collect not found')
-        ''', self.generator.build)
+        ''', self.generator.buildCore)
         road = {'id': 'r', 'width': 8, 'tags': {'highway': 'residential'},
                 'points': [[0, 50, 0], [100, 50, 0]]}
         def building(y0, y1, **extra):
@@ -186,7 +186,7 @@ class GeneratorTests(unittest.TestCase):
           local m = c.items[1].meshes[1]
           local corner = m.faces[#m.faces - 2]
           return {corner.v, corner.n, corner.u}
-        ''', self.generator.build)
+        ''', self.generator.buildCore)
         self.assertEqual(tuple(result[i] for i in (1, 2, 3)), (0, 0, 8192))
 
     def test_concave_polygon_and_courtyard_hole_keep_exact_area(self):

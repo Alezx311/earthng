@@ -96,6 +96,14 @@ class NativeTests(unittest.TestCase):
           FS={fileExists=function(_,p) return files[p]~=nil end,
               findFiles=function(_, root, name)
                 local found = {}
+                if root:find('edits', 1, true) then
+                  -- the player's edit layers (editstore.lua): any file under root with the name's end
+                  local suffix = name:gsub('^%*', '')
+                  for p in pairs(files) do
+                    if p:sub(1, #root) == root and p:sub(-#suffix) == suffix then found[#found + 1] = p end
+                  end
+                  return found
+                end
                 for _, p in ipairs(manifestPaths) do
                   if p:sub(-#name - 1) == '/' .. name then found[#found + 1] = p end
                 end
@@ -111,7 +119,7 @@ class NativeTests(unittest.TestCase):
           logs={}; log=function(level, source, message) logs[#logs+1]={level, source, message} end
           -- every read moves the clock: the generator's pause reads it at every pause point
           hptimer=function() local elapsed=0; return {stop=function() elapsed=elapsed+0.2; return elapsed end} end
-          buildCalls=0; fakeTriangles=0; fakeFarTriangles=0; fakeGrassChunks=false; seenManual={}; seenEditor={}
+          buildCalls=0; fakeTriangles=0; fakeFarTriangles=0; fakeGrassChunks=false; seenManual={}; seenEditor={}; seenEdits={}
           stubGenerator={build=function(cells,i,j,options)
             buildCalls=buildCalls+1
             lastRealStyle=options.realStyle
@@ -120,12 +128,9 @@ class NativeTests(unittest.TestCase):
               local plan = options.manualPlan({i*t,j*t,(i+1)*t,(j+1)*t}, {}, {}, {items={}}, {})
               for _, p in ipairs(plan) do seenManual[#seenManual+1] = p end
             end
-            if options.editorPlan then
-              local t = options.tileSize
-              for _, p in ipairs(options.editorPlan({i*t,j*t,(i+1)*t,(j+1)*t})) do
-                seenEditor[#seenEditor+1] = p
-              end
-            end
+            -- the editor objects reach the tile as data (a worker gets them with its job)
+            for _, p in ipairs(options.editorItems or {}) do seenEditor[#seenEditor+1] = p end
+            if options.edits then seenEdits[#seenEdits+1] = {i=i, j=j, edits=options.edits} end
             for n=1,5 do options.pause() end
             local t=options.tileSize
             local road={items=fakeTriangles>0 and {{triangles=fakeTriangles,meshes={}}} or {},mats={'earthng_ground'},drivable=true,
@@ -161,6 +166,11 @@ class NativeTests(unittest.TestCase):
         lua.globals().manual = lua.execute((ROOT / 'mod/lua/ge/extensions/e2r/manual.lua').read_text(encoding='utf8'))
         lua.globals().manualEditor = lua.execute((ROOT / 'mod/lua/ge/extensions/e2r/manual_editor.lua').read_text(encoding='utf8'))
         lua.execute("require=function(name) if name=='ge/extensions/e2r/countries' then return countries elseif name=='ge/extensions/e2r/coordinates' then return coordinates elseif name=='ge/extensions/e2r/cellformat' then return cellformat elseif name=='ge/extensions/e2r/manual' then return manual elseif name=='ge/extensions/e2r/manual_editor' then return manualEditor else return stubGenerator end end")
+        # the player's edits: the real modules (they require each other through this require)
+        lua.execute("realModules = {}; local stubbed = require; require = function(n) if realModules[n] then return realModules[n] end return stubbed(n) end")
+        for name in ('osmrules', 'edits', 'editstore'):
+            lua.globals().realModules['ge/extensions/e2r/' + name] = lua.execute(
+                (ROOT / f'mod/lua/ge/extensions/e2r/{name}.lua').read_text(encoding='utf8'))
         lua.globals().quality = lua.execute((ROOT / 'mod/lua/ge/extensions/e2r/quality.lua').read_text(encoding='utf8'))
         lua.execute("local old=require; require=function(n) if n=='ge/extensions/e2r/quality' then return quality else return old(n) end end")
         if prelude:
@@ -202,6 +212,30 @@ class NativeTests(unittest.TestCase):
         self.assertIn('invalid object', mod.status().stream.manualError)
         self.assertEqual(len(lua.globals().seenManual), 0)
         self.assertTrue(any('Cannot load' in entry[3] for entry in lua.globals().logs.values()))
+
+    def test_edits_load_at_landing_reach_their_tiles_and_a_change_names_the_tiles_to_build(self):
+        lat, lon = geographic(1750, 1750)
+        files = fixture()
+        def doc(height):
+            a, b = geographic(1700, 1700), geographic(1800, 1800)
+            return {'schema': 'earthng-edits-v1', 'edits': [{
+                'id': 'a07fe504-2403-4129-81b7-53724bf21874', 'op': 'tag', 'set': {'height': height},
+                'target': {'kind': 'buildings', 'id': '1:0', 'at': [lat, lon], 'box': [a[0], a[1], b[0], b[1]]}}]}
+        files['settings/earthng/edits/mine.json'] = doc('20')
+        lua, mod, cv = self.make(files)
+        mod.land(cv(dict(seq=1, lat=lat, lon=lon)))
+        self.pump(mod)
+        self.assertEqual(mod.status().stream.edits, 1)
+        seen = list(lua.globals().seenEdits.values())
+        self.assertTrue(seen, 'a tile under the edit got it')
+        self.assertTrue(all(abs(s.i * 500 + 250 - 1750) <= 500 and abs(s.j * 500 + 250 - 1750) <= 500 for s in seen))
+        self.assertAlmostEqual(seen[0].edits[1].at[1], 1750, places=3)
+        # the same file again: nothing to build; a changed edit: the built tiles under its box
+        self.assertEqual(len(mod.reloadEdits()), 0)
+        lua.globals().files['settings/earthng/edits/mine.json'] = cv(doc('30'))
+        keys = list(mod.reloadEdits().values())
+        self.assertIn('3_3', keys)
+        self.assertNotIn('0_0', keys)
 
     def test_editor_objects_load_at_landing_in_active_region(self):
         lat, lon = geographic(1750, 1750)

@@ -15,9 +15,11 @@ def runtime():
     lua = LuaRuntime(unpack_returned_tuples=True)
     coordinates = lua.execute((ROOT / 'mod/lua/ge/extensions/e2r/coordinates.lua').read_text(encoding='utf-8'))
     lua.globals().coordinates = coordinates
+    lua.globals().osmrules = lua.execute((ROOT / 'mod/lua/ge/extensions/e2r/osmrules.lua').read_text(encoding='utf-8'))
     lua.execute("""
       require = function(name)
         if name == 'ge/extensions/e2r/coordinates' then return coordinates end
+        if name == 'ge/extensions/e2r/osmrules' then return osmrules end
         error('unexpected require ' .. tostring(name))
       end
     """)

@@ -1,0 +1,345 @@
+"""The player's edits over a pack (edits.lua, editstore.lua): format, the tile's share, applying
+them to a tile's cells, and the generator building the edited cells.
+
+python -m unittest discover -s earthng -p test_edits.py
+"""
+import unittest
+import uuid
+from pathlib import Path
+
+from lupa.luajit21 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+LUA = ROOT / 'mod/lua'
+E2R = LUA / 'ge/extensions/e2r'
+
+# the frame of the tests: 1 degree of latitude = 100 km, of longitude = 100 km, origin (50, 30)
+FRAME = '''
+  project = function(lat, lon) return (lon - 30) * 100000, (lat - 50) * 100000 end
+'''
+
+
+def geo(x, y):
+    """lat, lon of a frame point"""
+    return 50 + y / 100000, 30 + x / 100000
+
+
+def new_id():
+    return str(uuid.uuid4())
+
+
+def runtime():
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(f"package.path = '{LUA.as_posix()}/?.lua;' .. package.path")
+    lua.execute(FRAME)
+    return lua
+
+
+def box(x0, y0, x1, y1):
+    a, b = geo(x0, y0)
+    c, d = geo(x1, y1)
+    return [a, b, c, d]
+
+
+def ring(x0, y0, x1, y1, z=10):
+    return [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z]]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.lua = runtime()
+        self.edits = self.lua.eval("require('ge/extensions/e2r/edits')")
+
+    def table(self, value):
+        if isinstance(value, dict):
+            return self.lua.table_from({k: self.table(v) for k, v in value.items()})
+        if isinstance(value, (list, tuple)):
+            return self.lua.table_from([self.table(v) for v in value])
+        return value
+
+    def plain(self, value):
+        if self.lua.eval('type')(value) == 'table':
+            keys = list(value.keys())
+            if keys and all(isinstance(k, int) for k in keys):
+                return [self.plain(value[k]) for k in sorted(keys)]
+            return {k: self.plain(v) for k, v in value.items()}
+        return value
+
+    def doc(self, *edits):
+        return {'schema': 'earthng-edits-v1', 'edits': list(edits)}
+
+    def building_target(self, fid='100:0', x=50, y=50):
+        return {'kind': 'buildings', 'id': fid, 'at': list(geo(x, y)), 'box': box(x - 10, y - 10, x + 10, y + 10)}
+
+    def road_target(self, nodes=('1', '2'), a=(0, 0), b=(100, 0)):
+        return {'kind': 'roads', 'nodes': list(nodes), 'at': list(geo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)),
+                'ends': [list(geo(*a)), list(geo(*b))], 'box': box(min(a[0], b[0]), min(a[1], b[1]) - 5,
+                                                                   max(a[0], b[0]), max(a[1], b[1]) + 5)}
+
+    def prepare(self, doc, name='mine'):
+        edits, err = self.edits.validate(self.table(doc))
+        self.assertIsNotNone(edits, err)
+        layers = self.table([{'name': name}])
+        layers[1].edits = edits
+        return self.edits.prepare(layers, self.lua.globals().project)
+
+    def cells(self):
+        building = {'id': '100:0', 'kind': 'building', 'height': 9.0, 'minHeight': 0.0,
+                    'tags': {'building': 'yes', 'building:levels': '3'}, 'rings': [ring(40, 40, 60, 60)]}
+        other = {'id': '101:0', 'kind': 'building', 'height': 6.0, 'minHeight': 0.0,
+                 'tags': {'building': 'yes'}, 'rings': [ring(140, 40, 160, 60)]}
+        road = {'id': '7', 'width': 6.0, 'tags': {'highway': 'residential'}, 'nodes': ['1', '2'],
+                'points': [[0, 0, 10], [100, 0, 10]]}
+        area = {'id': '500:0', 'kind': 'meadow', 'tags': {'landuse': 'meadow'}, 'rings': [ring(0, 100, 200, 200)]}
+        terrain = {'rect': [0, 0, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [10, 10, 10, 10]}
+        a = {'terrain': terrain, 'roads': [road], 'buildings': [building, other], 'areas': [area],
+             'lines': [], 'points': [], 'junctions': []}
+        # the second cell holds its own copy of the building and the road (they cross into it)
+        b = {'roads': [dict(road)], 'buildings': [dict(building)], 'areas': [], 'lines': [], 'points': [],
+             'junctions': []}
+        return self.table([a, b])
+
+    def apply(self, prepared, cells, rect=(0, 0, 500, 500)):
+        stats = self.lua.table()
+        listed = self.edits.forRect(prepared, self.table(list(rect)))
+        out = self.edits.apply(cells, listed, self.table(list(rect)), stats)
+        return out, stats
+
+
+class FormatTests(Base):
+    def test_valid_document_and_every_reason_to_refuse_one(self):
+        good = {'id': new_id(), 'op': 'hide', 'target': self.building_target()}
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(good)))[0])
+        bad = [
+            self.doc(dict(good, op='melt')),
+            self.doc(dict(good, id='x')),
+            self.doc(good, dict(good)),                                    # repeated id
+            self.doc(dict(good, target=dict(self.building_target(), kind='clouds'))),
+            self.doc(dict(good, colour='red')),                            # unknown field
+            self.doc({'id': new_id(), 'op': 'tag', 'target': self.building_target()}),  # nothing to change
+            self.doc({'id': new_id(), 'op': 'tag', 'target': self.building_target(), 'set': {'height': 5}}),
+            {'schema': 'earthng-edits-v0', 'edits': []},
+        ]
+        for doc in bad:
+            edits, err = self.edits.validate(self.table(doc))
+            self.assertIsNone(edits, doc)
+            self.assertTrue(err)
+
+    def test_a_tile_gets_the_edits_whose_box_reaches_it_in_order(self):
+        first = {'id': new_id(), 'op': 'hide', 'target': self.building_target(x=50, y=50)}
+        far = {'id': new_id(), 'op': 'hide', 'target': self.building_target(fid='9:0', x=5000, y=50)}
+        second = {'id': new_id(), 'op': 'tag', 'target': self.building_target(x=50, y=50),
+                  'set': {'roof:shape': 'gabled'}}
+        prepared = self.prepare(self.doc(first, far, second))
+        here = self.plain(self.edits.forRect(prepared, self.table([0, 0, 500, 500])))
+        self.assertEqual([e['id'] for e in here], [first['id'], second['id']])
+        self.assertAlmostEqual(here[0]['at'][0], 50, places=3)
+        self.assertIsNone(self.edits.forRect(prepared, self.table([1000, 1000, 1500, 1500])))
+        # the pad: a tile 40 m from the box still takes it
+        self.assertIsNotNone(self.edits.forRect(prepared, self.table([100, 0, 600, 500])))
+
+    def test_a_signature_changes_with_any_field(self):
+        e = self.table({'id': 'a', 'set': {'height': '9'}})
+        f = self.table({'id': 'a', 'set': {'height': '12'}})
+        self.assertNotEqual(self.edits.sig(e), self.edits.sig(f))
+        self.assertEqual(self.edits.sig(e), self.edits.sig(self.table({'set': {'height': '9'}, 'id': 'a'})))
+
+
+class ApplyTests(Base):
+    def test_hide_takes_every_copy_and_leaves_the_cells_untouched(self):
+        cells = self.cells()
+        prepared = self.prepare(self.doc({'id': new_id(), 'op': 'hide', 'target': self.building_target()}))
+        out, stats = self.apply(prepared, cells)
+        ids = [[f.id for f in out[n].buildings.values()] for n in (1, 2)]
+        self.assertEqual(ids, [['101:0'], []])
+        self.assertEqual(len(cells[1].buildings), 2, 'the input cell is not changed')
+        same = self.lua.eval('rawequal')
+        self.assertTrue(same(out[1].roads, cells[1].roads), 'an unchanged list stays the same table')
+        self.assertTrue(same(out[1].terrain, cells[1].terrain))
+        self.assertEqual(stats.found, 1)
+        self.assertEqual(len(stats.missed), 0)
+
+    def test_levels_recompute_the_height_the_pack_wrote(self):
+        prepared = self.prepare(self.doc({'id': new_id(), 'op': 'tag', 'target': self.building_target(),
+                                          'set': {'building:levels': '9', 'roof:shape': 'hipped'}}))
+        out, _ = self.apply(prepared, self.cells())
+        b = out[1].buildings[1]
+        self.assertEqual(b.id, '100:0')
+        self.assertEqual(b.height, 27)
+        self.assertEqual(b.tags['roof:shape'], 'hipped')
+        self.assertEqual(out[2].buildings[1].height, 27, 'the copy in the other cell alike')
+
+    def test_road_found_by_its_end_nodes_and_rewidened(self):
+        prepared = self.prepare(self.doc({'id': new_id(), 'op': 'tag', 'target': self.road_target(nodes=('2', '1')),
+                                          'set': {'highway': 'primary', 'lanes': '4'}}))
+        out, stats = self.apply(prepared, self.cells())
+        road = out[1].roads[1]
+        self.assertEqual(road.tags.highway, 'primary')
+        self.assertGreater(road.width, 13)
+        self.assertEqual(stats.found, 1)
+
+    def test_road_retagged_as_a_footway_becomes_a_path(self):
+        prepared = self.prepare(self.doc({'id': new_id(), 'op': 'tag', 'target': self.road_target(),
+                                          'set': {'highway': 'footway'}}))
+        out, _ = self.apply(prepared, self.cells())
+        self.assertEqual(len(out[1].roads), 0)
+        self.assertEqual(out[1].lines[1].kind, 'path')
+
+    def test_area_kind_from_tags_or_given(self):
+        target = {'kind': 'areas', 'id': '500:0', 'at': list(geo(100, 150)), 'box': box(0, 100, 200, 200)}
+        out, _ = self.apply(self.prepare(self.doc({'id': new_id(), 'op': 'tag', 'target': target,
+                                                   'set': {'landuse': 'forest'}})), self.cells())
+        self.assertEqual(out[1].areas[1].kind, 'forest')
+        out, _ = self.apply(self.prepare(self.doc({'id': new_id(), 'op': 'tag', 'target': target,
+                                                   'kind': 'park'})), self.cells())
+        self.assertEqual(out[1].areas[1].kind, 'park')
+
+    def test_a_rebuilt_pack_is_found_by_place_and_a_lost_target_is_reported(self):
+        # the pack was built again: the road has another number and the building's part another id
+        moved = self.building_target(fid='100:7')
+        lost = self.building_target(fid='999:0', x=300, y=300)
+        road = self.road_target(nodes=('77', '88'))
+        prepared = self.prepare(self.doc({'id': new_id(), 'op': 'hide', 'target': moved},
+                                         {'id': new_id(), 'op': 'hide', 'target': road},
+                                         {'id': new_id(), 'op': 'hide', 'target': lost}))
+        out, stats = self.apply(prepared, self.cells())
+        self.assertEqual([f.id for f in out[1].buildings.values()], ['101:0'])
+        self.assertEqual(len(out[1].roads), 0)
+        self.assertEqual(stats.found, 2)
+        self.assertEqual(len(stats.missed), 1)
+
+    def test_a_later_layer_wins(self):
+        target = self.building_target()
+        a = {'id': new_id(), 'op': 'tag', 'target': target, 'set': {'building:colour': 'red'}}
+        b = {'id': new_id(), 'op': 'tag', 'target': target, 'set': {'building:colour': 'blue'}}
+        edits_a, _ = self.edits.validate(self.table(self.doc(a)))
+        edits_b, _ = self.edits.validate(self.table(self.doc(b)))
+        layers = self.table([{'name': 'shared'}, {'name': 'mine'}])
+        layers[1].edits, layers[2].edits = edits_a, edits_b
+        prepared = self.edits.prepare(layers, self.lua.globals().project)
+        out, _ = self.apply(prepared, self.cells())
+        self.assertEqual(out[1].buildings[1].tags['building:colour'], 'blue')
+
+
+class ZoneTests(Base):
+    def zone(self, tags=None, options=None, force=None, x0=0, y0=0, x1=120, y1=120):
+        e = {'id': new_id(), 'op': 'zone', 'name': 'test',
+             'area': [list(geo(x0, y0)), list(geo(x1, y0)), list(geo(x1, y1)), list(geo(x0, y1))]}
+        if tags is not None:
+            e['tags'] = tags
+        if options is not None:
+            e['options'] = options
+        if force is not None:
+            e['force'] = force
+        return e
+
+    def test_features_inside_take_the_tags_they_lack(self):
+        z = self.zone(tags={'buildings': {'building:material': 'brick', 'building:levels': '5'}})
+        out, stats = self.apply(self.prepare(self.doc(z)), self.cells())
+        inside, outside = out[1].buildings[1], out[1].buildings[2]
+        self.assertEqual(inside.tags['building:material'], 'brick')
+        self.assertEqual(inside.tags['building:levels'], '3', 'its own levels stay')
+        self.assertEqual(inside.height, 9)
+        self.assertIsNone(outside.tags['building:material'], 'the other building is outside the zone')
+        self.assertEqual(out[2].buildings[1].tags['building:material'], 'brick', 'the copy alike')
+
+    def test_force_and_a_hand_edit_win_in_their_order(self):
+        z = self.zone(tags={'buildings': {'building:levels': '5', 'roof:colour': 'red'}}, force=True)
+        hand = {'id': new_id(), 'op': 'tag', 'target': self.building_target(), 'set': {'roof:colour': 'green'}}
+        out, _ = self.apply(self.prepare(self.doc(hand, z)), self.cells())
+        b = out[1].buildings[1]
+        self.assertEqual(b.height, 15)
+        self.assertEqual(b.tags['roof:colour'], 'red', 'a forcing zone goes over a hand edit (zones apply after)')
+        out, _ = self.apply(self.prepare(self.doc(hand, self.zone(tags={'buildings': {'roof:colour': 'red'}}))),
+                            self.cells())
+        self.assertEqual(out[1].buildings[1].tags['roof:colour'], 'green')
+
+    def test_zone_options_for_the_tile_middle(self):
+        z = self.zone(options={'houseStyle': 'brick_cottage', 'maxTrees': 0}, x1=300, y1=300)
+        listed = self.edits.forRect(self.prepare(self.doc(z)), self.table([0, 0, 500, 500]))
+        opts = self.edits.zoneOptions(listed, 250, 250)
+        self.assertEqual(opts.houseStyle, 'brick_cottage')
+        self.assertEqual(opts.maxTrees, 0)
+        self.assertIsNone(self.edits.zoneOptions(listed, 400, 400))
+
+    def test_bad_zones_are_refused(self):
+        good = self.zone(tags={'buildings': {'building:material': 'brick'}})
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(good)))[0])
+        for bad in (dict(good, area=good['area'][:2]), dict(good, options={'gravity': 1}),
+                    dict(good, options={'maxTrees': 'many'}), {k: v for k, v in good.items() if k != 'tags'},
+                    dict(good, tags={'clouds': {'a': 'b'}})):
+            self.assertIsNone(self.edits.validate(self.table(self.doc(bad)))[0], bad)
+
+
+class GeneratorTests(Base):
+    def test_the_generator_builds_the_edited_cells_in_ge_and_in_a_worker(self):
+        gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
+        prepared = self.prepare(self.doc({'id': new_id(), 'op': 'hide', 'target': self.building_target()}))
+        listed = self.edits.forRect(prepared, self.table([0, 0, 500, 500]))
+
+        def build(with_edits):
+            opts = self.table({'tileSize': 500, 'terrainStep': 100, 'maxTrees': 0, 'maxGrass': 0, 'propSpacing': 0})
+            if with_edits:
+                opts.edits = listed
+            road, scene = gen.build(self.cells(), 0, 0, opts)[:2]
+            return scene
+
+        plain = build(False)
+        edited = build(True)
+        self.assertEqual(gen.editStats.found, 1)
+        self.assertNotEqual(len(plain['items']), len(edited['items']), 'the hidden building is not built')
+
+
+class StoreTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.lua.execute('''
+          disk = {}; writes = 0
+          FS = {fileExists = function(_, path) return disk[path] ~= nil end,
+                findFiles = function(_, dir, pattern)
+                  local out = {}
+                  for path in pairs(disk) do
+                    if path:sub(1, #dir) == dir and path:match('%.json$') then out[#out + 1] = path end
+                  end
+                  return out
+                end,
+                directoryCreate = function() return true end}
+          jsonReadFile = function(path) return disk[path] end
+          jsonWriteFile = function(path, data, pretty, precision, atomic)
+            assert(atomic == true); writes = writes + 1; disk[path] = data; return true
+          end
+        ''')
+        self.store = self.lua.eval("require('ge/extensions/e2r/editstore')")
+
+    def test_put_replace_remove_and_refuse_a_bad_edit_without_writing(self):
+        a = {'id': new_id(), 'op': 'hide', 'target': self.building_target()}
+        b = {'id': new_id(), 'op': 'tag', 'target': self.building_target(), 'set': {'height': '20'}}
+        self.assertEqual(self.store.apply(self.table({'put': [a, b]})), 2)
+        b2 = dict(b, set={'height': '30'})
+        self.assertEqual(self.store.apply(self.table({'put': [b2], 'remove': [a['id']]})), 1)
+        doc = self.lua.globals().disk['settings/earthng/edits/mine.json']
+        self.assertEqual(doc.edits[1].set.height, '30')
+        writes = self.lua.globals().writes
+        ok, err = self.store.apply(self.table({'put': [dict(a, op='melt')]}))
+        self.assertIsNone(ok)
+        self.assertTrue(err)
+        self.assertEqual(self.lua.globals().writes, writes)
+
+    def test_layers_order_off_and_shared_ones_first(self):
+        hide = {'id': new_id(), 'op': 'hide', 'target': self.building_target()}
+        disk = self.lua.globals().disk
+        disk['settings/earthng/edits/mine.json'] = self.table(self.doc(hide))
+        disk['/earthng/edits/kyiv-fixes/edits.json'] = self.table(self.doc(dict(hide, id=new_id())))
+        disk['settings/earthng/edits/broken.json'] = self.table({'schema': 'nope'})
+        names = [layer.name for layer in self.store.list().values()]
+        self.assertEqual(names, ['kyiv-fixes', 'broken', 'mine'])
+        layers, errors = self.store.load()
+        self.assertEqual([layer.name for layer in layers.values()], ['kyiv-fixes', 'mine'])
+        self.assertEqual(len(errors), 1)
+        self.store.saveSettings(self.table({'order': ['mine', 'kyiv-fixes'], 'off': {'kyiv-fixes': True}}))
+        layers, _ = self.store.load()
+        self.assertEqual([layer.name for layer in layers.values()], ['mine'])
+
+
+if __name__ == '__main__':
+    unittest.main()

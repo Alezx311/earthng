@@ -8274,6 +8274,9 @@ end
 function BLD.houseStyle(building, h)
   local scope = BLD.hsNow
   if not scope then return nil end
+  -- the player's pin (edits.lua, the inspector's Style): e2r:style names a style of houses.lua
+  local pinned = building.tags and building.tags['e2r:style']
+  if pinned and scope.H.styles[pinned] then return scope.H.styles[pinned] end
   if scope.one then return scope.one end
   local p = building.rings and building.rings[1] and building.rings[1][1]
   local x, y, place = p and p[1], p and p[2], nil
@@ -8510,7 +8513,7 @@ end
 
 local function wallMaterial(building, look, height, footprint)
   local tags = building.tags or {}
-  local h = hash(tostring(tags.e2r_of or building.id or ''))
+  local h = hash(tostring(tags['e2r:seed'] or tags.e2r_of or building.id or ''))
   height = height or building.height or number(tags.height, number(tags['building:levels'], 3) * 3)
   local material = tags['building:material'] or tags['facade:material']
   local b = tags.building
@@ -10838,7 +10841,7 @@ function BLD.span(building, ground, far)
   if #exterior < 3 then return nil end
   local twice = 0
   for k, p in ipairs(exterior) do local q = exterior[k % #exterior + 1]; twice = twice + p[1] * q[2] - q[1] * p[2] end
-  local footprint, h = math.abs(twice) / 2, hash(tostring(tags.e2r_of or building.id or ''))
+  local footprint, h = math.abs(twice) / 2, hash(tostring(tags['e2r:seed'] or tags.e2r_of or building.id or ''))
   -- Buildings can cross source-cell boundaries. Their full exported footprint Z
   -- gives both tiles the same datum even when the centroid's DEM cell is absent.
   local sourceLow, sourceSum, sourceCount = math.huge, 0, 0
@@ -20485,7 +20488,8 @@ local function build(cells, i, j, options)
   local gridStep = math.huge
   for _, grid in ipairs(terrain) do
     local r = grid.rect
-    if r and (grid.nx or 0) > 1 then gridStep = math.min(gridStep, (r[3] - r[1]) / (grid.nx - 1)) end
+    -- (a grid an edit's height stamp sampled finer keeps the step of its source: edits.lua)
+    if r and (grid.nx or 0) > 1 then gridStep = math.min(gridStep, grid.step or (r[3] - r[1]) / (grid.nx - 1)) end
   end
   if gridStep < tune.terrainStep - EPS then
     tune.terrainStep = gridStep
@@ -25153,8 +25157,9 @@ local function build(cells, i, j, options)
   -- procedural furniture/yard/vegetation planners. Include neighbours in the
   -- plan so their keep-out area crosses tile boundaries; draw only one tile.
   OFFROAD.manual = not distant and options.manualPlan and options.manualPlan(rect, lists, segments, scene, OFFROAD.signs) or NONE
-  if not distant and options.editorPlan then
-    local authored = options.editorPlan(rect)
+  if not distant and (options.editorItems or options.editorPlan) then
+    -- (editorItems: GE Lua's plan for the tile as data, so a worker builds it too)
+    local authored = options.editorItems or options.editorPlan(rect)
     if #authored > 0 then
       -- Do not mutate the shared empty sentinel or a result owned by the caller.
       local both = {}
@@ -26756,7 +26761,22 @@ function M.resumeBuild(co)
   return ok, result
 end
 
-M.build = build
+-- The player's edits (edits.lua) reach the tile as options.edits, plain data GE Lua picked for
+-- it: they change the tile's cells before anything is built, in GE and in a worker alike.
+-- M.editStats: what the last build's edits found (found, missed, changed).
+local okEdits, editsModule = pcall(require, 'ge/extensions/e2r/edits')
+M.editStats = nil
+function M.build(cells, i, j, options)
+  if options and options.edits and okEdits then
+    local size = options.tileSize or 500
+    local stats = {}
+    cells = editsModule.apply(cells, options.edits, {i * size, j * size, (i + 1) * size, (j + 1) * size}, stats)
+    M.editStats = stats
+  end
+  return build(cells, i, j, options)
+end
+-- the build itself, without the edits (the tests read its upvalues)
+M.buildCore = build
 -- the waters of the last build (ROADS.waters: the shoreline index and each node's distance,
 -- bank and level), for the tools that look at a shore (shore_census.py)
 function M.waters() return ROADS.waters end

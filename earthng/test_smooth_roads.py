@@ -45,7 +45,7 @@ class SmoothRoadsTests(unittest.TestCase):
             if name == 'ROADS' then return value end
           end
           error('ROADS not found')
-        ''', self.generator.build)
+        ''', self.generator.buildCore)
 
     def table(self, value):
         if isinstance(value, dict):

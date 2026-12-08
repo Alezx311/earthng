@@ -1,0 +1,164 @@
+"""The editing tool (edittool.lua) and its World Editor window (editor/earthngEdit.lua) on mocks:
+picking, the edits a change makes, undo.
+
+python -m unittest discover -s earthng -p test_edit_tool.py
+"""
+import unittest
+from pathlib import Path
+
+from test_edits import Base, geo, ring, new_id, LUA, ROOT
+
+
+class ToolTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.tool = self.lua.eval("require('ge/extensions/e2r/edittool')")
+        self.lua.execute('toGeo = function(x, y) return 50 + y / 100000, 30 + x / 100000 end')
+
+    def building(self):
+        return self.table({'id': '100:0', 'kind': 'building', 'height': 9.0,
+                           'tags': {'building': 'yes', 'building:levels': '3'}, 'rings': [ring(40, 40, 60, 60)]})
+
+    def test_diff_set_and_unset(self):
+        set_, unset = self.tool.diff(self.table({'a': '1', 'b': '2', 'c': '3'}),
+                                     self.table({'a': '1', 'b': '5', 'c': '', 'd': '4'}))
+        self.assertEqual(dict(set_), {'b': '5', 'd': '4'})
+        self.assertEqual(list(unset.values()), ['c'])
+        self.assertEqual(self.tool.diff(self.table({'a': '1'}), self.table({'a': '1'})), (None, None))
+
+    def test_tag_edit_is_valid_and_one_per_feature(self):
+        doc = self.table({'schema': 'earthng-edits-v1', 'edits': []})
+        f = self.building()
+        put, old = self.tool.tagEdit(doc, 'buildings', f, self.table({'building': 'yes', 'building:levels': '9'}),
+                                     self.lua.globals().toGeo)[:2]
+        self.assertIsNone(old)
+        self.assertEqual(put.set['building:levels'], '9')
+        self.assertEqual(put.target.id, '100:0')
+        doc.edits[1] = put
+        self.assertIsNotNone(self.edits.validate(doc)[0])
+        # a second change of the same building goes into the same edit, on top of the first
+        shown = self.table({'building': 'yes', 'building:levels': '9'})
+        f.tags = shown
+        put2, old2 = self.tool.tagEdit(doc, 'buildings', f, self.table({'building': 'house', 'building:levels': '9'}),
+                                       self.lua.globals().toGeo)[:2]
+        self.assertEqual(put2.id, put.id)
+        self.assertEqual(dict(put2.set), {'building': 'house', 'building:levels': '9'})
+
+    def test_a_road_is_targeted_by_its_nodes_and_ends(self):
+        road = self.table({'id': '7', 'width': 6, 'tags': {'highway': 'residential'}, 'nodes': ['1', '2'],
+                           'points': [[0, 0, 10], [100, 0, 10]]})
+        t = self.edits.targetOf('roads', road, self.lua.globals().toGeo)
+        self.assertIsNone(t.id)
+        self.assertEqual(list(t.nodes.values()), ['1', '2'])
+        self.assertAlmostEqual(t.ends[2][2], 30.001, places=6)
+
+    def test_pick_order_and_inside(self):
+        cells = self.cells()
+        hits = self.edits.pick(cells, 50, 50, 4)
+        self.assertEqual([(h.kind, h.feature.id) for h in hits.values()], [('buildings', '100:0')])
+        hits = self.edits.pick(cells, 50, 1, 4)
+        self.assertEqual(hits[1].kind, 'roads')
+        hits = self.edits.pick(cells, 150, 150, 4)
+        self.assertEqual(hits[1].kind, 'areas')
+
+    def test_outline_of_a_road_has_both_edges(self):
+        road = self.table({'id': '7', 'width': 6, 'points': [[0, 0, 10], [100, 0, 10]]})
+        lines = self.tool.outline('roads', road)
+        self.assertEqual(len(lines), 2)
+        self.assertAlmostEqual(lines[1][1][2], 3)
+        self.assertAlmostEqual(lines[2][1][2], -3)
+
+    def test_uuid_shape(self):
+        ids = {self.tool.uuid() for _ in range(50)}
+        self.assertEqual(len(ids), 50)
+        self.assertTrue(all(self.edits.uuid(i) for i in ids))
+
+
+class WindowTests(Base):
+    """earthngEdit.lua with the game mocked: a click picks, Apply writes, undo restores."""
+
+    def setUp(self):
+        super().setUp()
+        self.lua.execute('''
+          disk = {}; rebuilt = 0; history = {}
+          FS = {fileExists = function(_, path) return disk[path] ~= nil end,
+                findFiles = function(_, dir)
+                  local out = {}
+                  for path in pairs(disk) do if path:sub(1, #dir) == dir then out[#out + 1] = path end end
+                  return out
+                end, directoryCreate = function() return true end}
+          jsonReadFile = function(path) return disk[path] end
+          jsonWriteFile = function(path, data, pretty, precision, atomic) disk[path] = data; return true end
+          getCurrentLevelIdentifier = function() return 'e2r_world' end
+          extensions = {e2r_world = {editsChanged = function() rebuilt = rebuilt + 1; return 1 end}}
+          editor = {history = {commitAction = function(self, name, data, undo, redo)
+            history[#history + 1] = {name = name, undo = undo, redo = redo}; redo() end}}
+        ''')
+        self.lua.globals().pickCells = self.cells()
+        self.lua.execute('''
+          local edits = require('ge/extensions/e2r/edits')
+          local store = require('ge/extensions/e2r/editstore')
+          package.loaded['ge/extensions/e2r/native'] = {
+            toGeo = function(x, y) return 50 + y / 100000, 30 + x / 100000 end,
+            localPoint = function(lat, lon) return (lon - 30) * 100000, (lat - 50) * 100000 end,
+            status = function() return {stream = {}} end,
+            featuresAt = function(x, y, r)
+              -- the cells as the game would read them: the player's layer applied
+              local layers = store.load()
+              local prepared = edits.prepare(layers, project)
+              local list = edits.forRect(prepared, {x - 100, y - 100, x + 100, y + 100})
+              local cells = list and edits.apply(pickCells, list, {0, 0, 500, 500}) or pickCells
+              return edits.pick(cells, x, y, r)
+            end}
+        ''')
+        self.window = self.lua.execute((LUA / 'ge/extensions/editor/earthngEdit.lua').read_text(encoding='utf8'))
+
+    def mine(self):
+        return self.lua.globals().disk['settings/earthng/edits/mine.json']
+
+    def test_pick_change_apply_undo_redo(self):
+        w = self.window
+        hits = w.pickAt(50, 50, 10)
+        self.assertEqual(hits[1].feature.id, '100:0')
+        w.state.tags['building:levels'] = '12'
+        w.applyTags()
+        doc = self.mine()
+        self.assertEqual(len(doc.edits), 1)
+        self.assertEqual(doc.edits[1].set['building:levels'], '12')
+        self.assertEqual(self.lua.globals().rebuilt, 1)
+        # the window reads the point again: the building is shown edited
+        self.assertEqual(w.state.hits[1].feature.height, 36)
+        history = self.lua.globals().history
+        history[1].undo()
+        self.assertEqual(len(self.mine().edits), 0)
+        history[1].redo()
+        self.assertEqual(len(self.mine().edits), 1)
+
+    def test_hide_then_remove_the_edit(self):
+        w = self.window
+        w.pickAt(50, 50, 10)
+        w.hide()
+        self.assertEqual(self.mine().edits[1].op, 'hide')
+        self.assertNotIn('100:0', [h.feature.id for h in w.state.hits.values()], 'the hidden building is gone')
+        w.removeEdit(self.mine().edits[1])
+        self.assertEqual(len(self.mine().edits), 0)
+
+    def test_zone_drawn_by_clicks_and_saved_with_a_preset(self):
+        w = self.window
+        w.state.mode = 'zone'
+        for x, y in ((0, 0), (120, 0), (120, 120), (0, 120)):
+            w.modes.zone.click(x, y, 10)
+        w.state.preset = 2   # panel blocks
+        w.saveZone()
+        e = self.mine().edits[1]
+        self.assertEqual(e.op, 'zone')
+        self.assertEqual(e.tags.buildings['building:material'], 'panel')
+        self.assertEqual(len(w.state.ring), 0)
+        self.assertIsNotNone(self.edits.validate(self.mine())[0])
+        # the inspector shows the building inside with the zone's tags
+        hits = w.pickAt(50, 50, 10)
+        self.assertEqual(hits[1].feature.tags['building:material'], 'panel')
+
+
+if __name__ == '__main__':
+    unittest.main()
