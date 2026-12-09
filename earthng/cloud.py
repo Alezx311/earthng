@@ -48,9 +48,10 @@ TYPES = {'.zip': 'application/zip', '.json': 'application/json', '.txt': 'text/p
 
 
 class CloudError(Exception):
-    def __init__(self, text, codes=()):
+    def __init__(self, text, codes=(), status=None):
         super().__init__(text)
         self.codes = tuple(codes)
+        self.status = status
 
 
 def parse_env(text):
@@ -90,9 +91,10 @@ class Api:
         self.account = creds['CLOUDFLARE_ACCOUNT_ID']
         self.open = opener or urllib.request.urlopen
 
-    def call(self, method, path, body=None, data=None, headers=None, timeout=120):
+    def call(self, method, path, body=None, data=None, headers=None, timeout=120, plain=False, whole=False):
         """One request. `path` starts at the API root; {account} is filled in. A JSON `body` or
-        raw `data` (bytes or an open file, with Content-Length in `headers`)."""
+        raw `data` (bytes or an open file, with Content-Length in `headers`). `plain` returns the
+        answer's bytes (an object's content), `whole` the answer with its paging beside the result."""
         url = API + path.format(account=self.account)
         head = {'Authorization': f'Bearer {self.token}', 'User-Agent': AGENT}
         if body is not None:
@@ -105,10 +107,14 @@ class Api:
                 text = answer.read()
         except urllib.error.HTTPError as error:
             text = error.read()
-            raise CloudError(f'{method} {path}: HTTP {error.code}: {_errors(text)}', _codes(text)) from None
+            raise CloudError(f'{method} {path}: HTTP {error.code}: {_errors(text)}', _codes(text), error.code) from None
+        if plain:
+            return text
         doc = json.loads(text) if text else {}
         if isinstance(doc, dict) and doc.get('success') is False:
             raise CloudError(f'{method} {path}: {_errors(text)}', _codes(text))
+        if whole:
+            return doc
         return doc.get('result') if isinstance(doc, dict) else doc
 
 
@@ -228,16 +234,48 @@ def content_type(key):
     return TYPES.get(suffix) or mimetypes.guess_type(key)[0] or 'application/octet-stream'
 
 
-def put(api, bucket, key, path, cache):
-    """One file into a bucket under `key`, with the cache rule the download domain will serve."""
-    path = Path(path)
+def put(api, bucket, key, source, cache):
+    """One file (a path) or bytes into a bucket under `key`, with the cache rule the download
+    domain will serve."""
+    target = f'/accounts/{{account}}/r2/buckets/{bucket}/objects/{urllib.parse.quote(key)}'
+    headers = {'Content-Type': content_type(key), 'Cache-Control': cache_control(cache)}
+    if isinstance(source, (bytes, bytearray)):
+        api.call('PUT', target, data=bytes(source), headers=dict(headers, **{'Content-Length': str(len(source))}))
+        return len(source)
+    path = Path(source)
     size = path.stat().st_size
-    headers = {'Content-Length': str(size), 'Content-Type': content_type(key),
-               'Cache-Control': cache_control(cache)}
     with open(path, 'rb') as handle:
-        api.call('PUT', f'/accounts/{{account}}/r2/buckets/{bucket}/objects/{urllib.parse.quote(key)}',
-                 data=handle, headers=headers, timeout=3600)
+        api.call('PUT', target, data=handle, headers=dict(headers, **{'Content-Length': str(size)}), timeout=3600)
     return size
+
+
+def fetch(api, bucket, key):
+    """An object's bytes, or None when the bucket has no such key. Read through the API, not the
+    download domain: the edge may still hold the copy from a minute ago."""
+    try:
+        return api.call('GET', f'/accounts/{{account}}/r2/buckets/{bucket}/objects/{urllib.parse.quote(key)}',
+                        plain=True, timeout=600)
+    except CloudError as error:
+        if error.status == 404:
+            return None
+        raise
+
+
+def listing(api, bucket, prefix=''):
+    """{key: size} of the objects under a prefix."""
+    found, cursor = {}, None
+    while True:
+        query = {'prefix': prefix, 'per_page': '1000'}
+        if cursor:
+            query['cursor'] = cursor
+        doc = api.call('GET', f'/accounts/{{account}}/r2/buckets/{bucket}/objects?' + urllib.parse.urlencode(query),
+                       whole=True)
+        for item in doc.get('result') or []:
+            found[item['key']] = item.get('size')
+        info = doc.get('result_info') or {}
+        cursor = info.get('cursor')
+        if not cursor or not info.get('is_truncated'):
+            return found
 
 
 def wrangler(creds, project, args):
