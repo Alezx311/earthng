@@ -10191,6 +10191,17 @@ function M.editKey(name)
   local ok, ui = pcall(require, 'ge/extensions/e2r/editui')
   if ok and ui and ui.key then return ui.key(name) end
 end
+-- "Edit this place" (the pause menu's Edits tab, Alt+E): the edit tool in the game itself
+-- (editplay.lua), or its window in the World Editor when that is open; called again, it leaves
+function M.editPlace()
+  if not extensions.e2r_editplay then extensions.load('e2r_editplay') end
+  local play = extensions.e2r_editplay
+  if not play then return end
+  if play.isOn() then return play.stop() end
+  local router = extensions.ui_router or rawget(_G, 'ui_router')
+  if router and router.navigate then pcall(router.navigate, 'play') end
+  return play.start()
+end
 function M.editsRestore(layerName, n)
   if not okStore then return end
   local count, err = editstore.restore(layerName, n)

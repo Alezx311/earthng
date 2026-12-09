@@ -151,5 +151,68 @@
   "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('hide') end",
   "title": "Edit: hide",
   "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_delete": {
+  "cat": "editor",
+  "order": 900,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('delete') end",
+  "title": "Edit: delete the point or hide",
+  "desc": "Edit: delete the point or hide"
+ },
+ "earthngEdit_copy": {
+  "cat": "editor",
+  "order": 900,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('copy') end",
+  "title": "Edit: copy the look",
+  "desc": "Edit: copy the look"
+ },
+ "earthngEdit_paste": {
+  "cat": "editor",
+  "order": 900,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('paste') end",
+  "title": "Edit: paste the look",
+  "desc": "Edit: paste the look"
+ },
+ "earthngEdit_duplicate": {
+  "cat": "editor",
+  "order": 900,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('duplicate') end",
+  "title": "Edit: copy an own feature",
+  "desc": "Edit: copy an own feature"
+ },
+ "earthngEdit_undo": {
+  "cat": "editor",
+  "order": 900,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('undo') end",
+  "title": "Edit: undo",
+  "desc": "Edit: undo"
+ },
+ "earthngEdit_redo": {
+  "cat": "editor",
+  "order": 900,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('redo') end",
+  "title": "Edit: redo",
+  "desc": "Edit: redo"
+ },
+ "earthng_editPlace": {
+  "cat": "gameplay",
+  "order": 900,
+  "ctx": "tlua",
+  "actionMap": "Normal",
+  "onDown": "if e2r_world and e2r_world.editPlace then e2r_world.editPlace() end",
+  "title": "EarthNG: edit this place",
+  "desc": "The map edit tool in the game, without the World Editor"
  }
 }

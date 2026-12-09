@@ -6,6 +6,9 @@
     </div>
     <div class="eng-body">
       <div class="eng-info">{{ T.about }}</div>
+      <div class="eng-bar">
+        <button class="eng-btn" bng-nav-item @click="world('editPlace')">{{ T.editHere }}</button>
+      </div>
       <div v-if="!data" class="eng-empty">{{ T.empty }}</div>
       <template v-else>
         <div v-if="!layers.length" class="eng-empty">{{ T.none }}</div>
@@ -51,8 +54,8 @@ import { ensureStyle } from "./style.js"
 // The layers of the player's edits (editstore.lua): own ones (settings/earthng/edits) and shared
 // ones (a mod or a pack brings /earthng/edits/<name>/edits.json). The page turns a layer on or off,
 // moves it in the order (a later layer wins over an earlier one's edit of the same feature) and
-// shares an own layer as a mod folder. The edits themselves are made in the World Editor (F11,
-// Window > EarthNG edit). EarthNGEdits carries the list.
+// shares an own layer as a mod folder. "Edit this place" opens the edit tool in the game
+// (editplay.lua); in the World Editor it is Window > EarthNG edit. EarthNGEdits carries the list.
 ensureStyle()
 const { events } = useBridge()
 const data = ref(null)
@@ -62,7 +65,8 @@ const layers = computed(() => list(data.value?.layers))
 const T = computed(() => lang.value === "en"
   ? {
       title: "Edits", sub: "layers", empty: "The layers appear once the mod has loaded.",
-      about: "Your changes to the map: make them in the World Editor (F11, Window > EarthNG edit).",
+      about: "Your changes to the map. Edit this place (Alt+E) opens the tool in the game; in the World Editor it is Window > EarthNG edit.",
+      editHere: "Edit this place",
       none: "No edits yet.", shared: "shared", own: "yours", edits: "edits", off: "off",
       turnOn: "Turn on", turnOff: "Turn off", up: "Earlier", down: "Later", share: "Share as a mod",
       order: "Layers apply top to bottom: a later layer wins.",
@@ -70,7 +74,8 @@ const T = computed(() => lang.value === "en"
     }
   : {
       title: "Правки", sub: "шари", empty: "Шари з’являться, щойно мод завантажиться.",
-      about: "Ваші зміни карти: робляться у World Editor (F11, Window > EarthNG edit).",
+      about: "Ваші зміни карти. «Редагувати це місце» (Alt+E) відкриває інструмент просто в грі; у World Editor це Window > EarthNG edit.",
+      editHere: "Редагувати це місце",
       none: "Правок ще немає.", shared: "спільний", own: "ваш", edits: "правок", off: "вимкнено",
       turnOn: "Увімкнути", turnOff: "Вимкнути", up: "Раніше", down: "Пізніше", share: "Поділитися як мод",
       order: "Шари діють згори донизу: нижчий перемагає.",

@@ -310,6 +310,35 @@ class WindowTests(Base):
         self.assertEqual(self.mine().edits[1].set['width'], '6.5')
         self.assertFalse(w.wheel(1, False, False))
 
+    def test_edit_this_place_in_the_game_has_its_own_undo_and_leaves_on_esc(self):
+        self.lua.execute('''
+          camera = 'game'; maps = {}
+          commands = {isFreeCamera = function() return camera == 'free' end,
+                      setFreeCamera = function() camera = 'free' end, setGameCamera = function() camera = 'game' end}
+          pushActionMapHighestPriority = function(name) maps[#maps + 1] = name; return true end
+          popActionMap = function(name) maps[#maps] = nil; return true end
+        ''')
+        play = self.lua.eval("require('ge/extensions/e2r/editplay')")
+        w = self.window
+        self.assertTrue(play.start())
+        g = self.lua.globals()
+        self.assertEqual((g.camera, g.maps[1]), ('free', 'EarthNGEdit'))
+        before = len(g.history)
+        w.pickAt(50, 50, 10)
+        w.levels(1)
+        self.assertEqual(len(g.history), before, "the editor's history is not the game's")
+        self.assertEqual(self.mine().edits[1].set['building:levels'], '4')
+        w.key('undo')
+        self.assertEqual(len(self.mine().edits), 0)
+        w.key('redo')
+        self.assertEqual(len(self.mine().edits), 1)
+        w.key('cancel')
+        self.assertTrue(play.isOn(), 'the first Esc lets go of the chosen building')
+        w.key('cancel')
+        self.assertFalse(play.isOn())
+        self.assertEqual(g.camera, 'game')
+        self.assertEqual(len(g.maps), 0)
+
     def test_keys(self):
         w = self.window
         self.assertTrue(w.key('mode3'))

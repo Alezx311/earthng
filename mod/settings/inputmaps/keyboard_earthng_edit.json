@@ -67,6 +67,34 @@
   {
    "control": "h",
    "action": "earthngEdit_hide"
+  },
+  {
+   "control": "delete",
+   "action": "earthngEdit_delete"
+  },
+  {
+   "control": "ctrl c",
+   "action": "earthngEdit_copy"
+  },
+  {
+   "control": "ctrl v",
+   "action": "earthngEdit_paste"
+  },
+  {
+   "control": "ctrl d",
+   "action": "earthngEdit_duplicate"
+  },
+  {
+   "control": "ctrl z",
+   "action": "earthngEdit_undo"
+  },
+  {
+   "control": "ctrl y",
+   "action": "earthngEdit_redo"
+  },
+  {
+   "control": "alt e",
+   "action": "earthng_editPlace"
   }
  ]
 }

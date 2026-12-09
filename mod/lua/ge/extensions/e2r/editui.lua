@@ -938,7 +938,14 @@ function M.key(name)
   elseif name == 'cancel' then
     if #S.ring > 0 then S.ring = {}
     elseif S.mode == 'redraw' then S.redraw, S.mode = nil, 'pick'
-    else S.hits, S.handles, S.selection, S.moving = nil, nil, nil, nil end
+    elseif S.hits or S.selection or S.moving then S.hits, S.handles, S.selection, S.moving = nil, nil, nil, nil
+    elseif M.host and M.host.exit then M.host.exit() end
+  elseif name == 'undo' or name == 'redo' then
+    local host = M.host
+    if host and host[name] then host[name]()
+    elseif editor and editor.history then
+      if name == 'undo' then editor.history:undo() else editor.history:redo() end
+    end
   elseif name == 'undoPoint' then
     if #S.ring > 0 then S.ring[#S.ring] = nil end
   elseif name == 'variant' then M.newVariant()
