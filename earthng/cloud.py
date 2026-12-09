@@ -37,6 +37,7 @@ import mimetypes
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -52,6 +53,10 @@ R2_ENV_FILE = Path.home() / '.earthng' / 'r2.env'
 R2_KEYS = ('R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'CLOUDFLARE_ACCOUNT_ID')
 R2_HOST = '{account}.r2.cloudflarestorage.com'
 EMPTY_SHA256 = hashlib.sha256(b'').hexdigest()
+# A file above PART goes up in parts of that size (S3 multipart): one request holds 5 GB at most, a
+# country can be more, and a part that failed is sent again alone.
+PART = 64 << 20
+TRIES = 4
 AGENT = 'earthng-cloud/1'
 # A file whose name carries its hash never changes: a year, and no revalidation. The index is the
 # one name that is rewritten, so it is the one that must stay fresh.
@@ -199,22 +204,23 @@ class S3:
         return head
 
     def call(self, method, bucket, key='', query=None, data=None, headers=None, digest=EMPTY_SHA256,
-             length=None, timeout=120):
-        """One request; the answer's bytes. `data` is bytes or an open file with its `length` and
-        the sha256 of what it holds in `digest`."""
+             length=None, timeout=120, head=False):
+        """One request; the answer's bytes (`head`: the bytes and the answer's headers). `data` is
+        bytes or an open file with its `length` and the sha256 of what it holds in `digest`."""
         path = '/' + urllib.parse.quote(bucket, safe='') + ('/' + urllib.parse.quote(key, safe='/-_.~') if key else '')
         asked = '&'.join(f'{urllib.parse.quote(str(k), safe="-_.~")}={urllib.parse.quote(str(v), safe="-_.~")}'
                          for k, v in sorted((query or {}).items()))
-        head = self.signed(method, path, asked, headers or {}, digest)
-        head['User-Agent'] = AGENT
+        sent = self.signed(method, path, asked, headers or {}, digest)
+        sent['User-Agent'] = AGENT
         if length is not None:
-            head['Content-Length'] = str(length)
+            sent['Content-Length'] = str(length)
         url = f'https://{self.host}{path}' + (f'?{asked}' if asked else '')
-        request = urllib.request.Request(url, data=data, method=method, headers=head)
+        request = urllib.request.Request(url, data=data, method=method, headers=sent)
         what = f'{method} s3://{bucket}/{key}'
         try:
             with self.open(request, timeout=timeout) as answer:
-                return answer.read()
+                text = answer.read()
+                return (text, dict(answer.headers.items())) if head else text
         except urllib.error.HTTPError as error:
             raise CloudError(f'{what}: HTTP {error.code}: {_s3_error(error.read())}', (), error.code) from None
 
@@ -226,12 +232,55 @@ class S3:
             return len(data)
         path = Path(source)
         size, digest = path.stat().st_size, hashlib.sha256()
+        if size > PART:
+            return self.put_parts(bucket, key, path, headers)
         with open(path, 'rb') as handle:
             for block in iter(lambda: handle.read(1 << 20), b''):
                 digest.update(block)
             handle.seek(0)
             self.call('PUT', bucket, key, data=handle, headers=headers, digest=digest.hexdigest(), length=size,
                       timeout=3600)
+        return size
+
+    def put_parts(self, bucket, key, path, headers, part=None, sleep=time.sleep):
+        """A large file in parts. A part that fails is tried again; an upload that cannot be
+        finished is called off, so the bucket keeps no half of it."""
+        part = part or PART
+        opened = ElementTree.fromstring(self.call('POST', bucket, key, query={'uploads': ''}, headers=headers))
+        upload = next(node.text for node in opened if node.tag.rsplit('}', 1)[-1] == 'UploadId')
+        size, done = Path(path).stat().st_size, []
+        try:
+            with open(path, 'rb') as handle:
+                number = 0
+                while True:
+                    data = handle.read(part)
+                    if not data:
+                        break
+                    number += 1
+                    for attempt in range(TRIES):
+                        try:
+                            _, answer = self.call('PUT', bucket, key, query={'partNumber': number, 'uploadId': upload},
+                                                  data=data, digest=hashlib.sha256(data).hexdigest(),
+                                                  length=len(data), timeout=1800, head=True)
+                            break
+                        except (CloudError, OSError) as error:
+                            status = getattr(error, 'status', None)
+                            if attempt == TRIES - 1 or (status is not None and status < 500 and status != 429):
+                                raise
+                            sleep(5 * (attempt + 1))
+                    tag = next((value for name, value in answer.items() if name.lower() == 'etag'), '')
+                    done.append((number, tag))
+            body = ('<CompleteMultipartUpload>' + ''.join(
+                f'<Part><PartNumber>{n}</PartNumber><ETag>{tag}</ETag></Part>' for n, tag in done)
+                + '</CompleteMultipartUpload>').encode()
+            self.call('POST', bucket, key, query={'uploadId': upload}, data=body,
+                      digest=hashlib.sha256(body).hexdigest(), length=len(body), timeout=600)
+        except BaseException:
+            try:
+                self.call('DELETE', bucket, key, query={'uploadId': upload})
+            except (CloudError, OSError):
+                pass
+            raise
         return size
 
     def fetch(self, bucket, key):
@@ -403,6 +452,18 @@ def cache_control(value):
     return f'public, max-age={seconds}'
 
 
+def as_s3(api):
+    """A developer's token as a key of the S3 API (its id, and the sha256 of its value: so R2
+    derives one from the other), for what the REST API does not take: a file in parts."""
+    if isinstance(api, S3):
+        return api
+    if not getattr(api, '_s3', None):
+        ident = api.call('GET', '/user/tokens/verify')['id']
+        api._s3 = S3({'R2_ACCESS_KEY_ID': ident, 'R2_SECRET_ACCESS_KEY': hashlib.sha256(api.token.encode()).hexdigest(),
+                      'CLOUDFLARE_ACCOUNT_ID': api.account})
+    return api._s3
+
+
 def content_type(key):
     suffix = Path(key).suffix.lower()
     return TYPES.get(suffix) or mimetypes.guess_type(key)[0] or 'application/octet-stream'
@@ -420,6 +481,8 @@ def put(api, bucket, key, source, cache):
         return len(source)
     path = Path(source)
     size = path.stat().st_size
+    if size > PART and isinstance(api, Api):
+        return as_s3(api).put(bucket, key, path, headers)
     with open(path, 'rb') as handle:
         api.call('PUT', target, data=handle, headers=dict(headers, **{'Content-Length': str(size)}), timeout=3600)
     return size

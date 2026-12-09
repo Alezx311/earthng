@@ -3,6 +3,8 @@
 In the bucket (https://dl.earthng.com/):
 
     packs/<country>/<hash>/earthng_<country>_r-<region>.zip   a section; <hash> is 16 hex of its sha256
+    packs/<country>/<hash>/earthng_<country>.zip              the country whole, as it was built: one
+                                                              download for who wants all of it
     packs/<country>/index.<hash>.json                         the country: its sections with size,
                                                               sha256, bounds, title, key and numbers
                                                               (pack_stats.py: area, roads, buildings)
@@ -16,7 +18,7 @@ again, which also makes a publication that broke off safe to run again.
 Nothing is deleted here: the sections of the previous publication stay until someone prunes them,
 so a player in the middle of a download finishes it.
 
-python earthng/cloud_publish.py PACK.zip [--work DIR] [--dry] [--only REGION ...]
+python earthng/cloud_publish.py PACK.zip [--work DIR] [--dry] [--only REGION ...] [--no-whole]
 """
 import argparse
 import datetime
@@ -38,7 +40,15 @@ def section_key(country, section):
     return f'packs/{country}/{section["sha256"][:16]}/{section["file"]}'
 
 
-def country_index(result, published, recipe=None):
+def whole_entry(country, pack):
+    """The country's pack as one download: the file as it was built, under its own hash."""
+    digest = pack_sections.sha256(pack)
+    file = f'earthng_{country}.zip'
+    return {'file': file, 'size': Path(pack).stat().st_size, 'sha256': digest,
+            'key': f'packs/{country}/{digest[:16]}/{file}'}
+
+
+def country_index(result, published, recipe=None, whole=None):
     """What a client needs to offer, fetch and check the sections of one country. `recipe` is what
     the pack was built from (cloud_fleet.py): the fleet reads it back to see what is out of date."""
     sections = [{'id': s['id'], 'region': s['region'], 'title': s['title'], 'file': s['file'], 'size': s['size'],
@@ -53,6 +63,8 @@ def country_index(result, published, recipe=None):
         index['stats'] = pack_stats.summed(s.get('stats') for s in sections)
     if recipe:
         index['recipe'] = recipe
+    if whole:
+        index['whole'] = whole
     return index
 
 
@@ -77,6 +89,8 @@ def merged(index, country, key, published):
         entry['recipe'] = country['recipe']
     if country.get('stats'):
         entry['stats'] = country['stats']
+    if country.get('whole'):
+        entry['whole'] = country['whole']
     others = [c for c in index.get('countries') or [] if c.get('id') != country['id']]
     return {'schema': SCHEMA, 'updated': published, 'countries': sorted(others + [entry], key=lambda c: c['id'])}
 
@@ -92,18 +106,20 @@ def counted(result, work, emit=print, count=pack_stats.whole):
     return result
 
 
-def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=print, recipe=None):
+def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=print, recipe=None, whole=True):
     """Cut `pack`, send what the bucket lacks, then the country's index, then index.json.
 
-    Returns {'country', 'sent', 'kept', 'bytes', 'index', 'stale', 'changed'}: `stale` are the keys of
-    this country that the index no longer names, `changed` is False when the country was already
-    published with exactly these sections (then no index is written)."""
+    Returns {'country', 'sent', 'kept', 'bytes', 'index', 'stale', 'changed', 'whole'}: `stale` are the
+    keys of this country that the index no longer names, `changed` is False when the country was
+    already published with exactly these sections (then no index is written), `whole` is the key of
+    the country in one file ('' when it is not published: `whole=False`, or only some regions)."""
     published = published or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     work = Path(work)
     result = counted(pack_sections.cut(pack, work, only, emit), work, emit)
     if result['left']:
         emit(f'{len(result["left"])} entries of the pack went into no section, first: {result["left"][0]}')
-    country = country_index(result, published, recipe)
+    entire = whole_entry(result['country'], pack) if whole and not only else None
+    country = country_index(result, published, recipe, entire)
     have = cloud.listing(api, bucket, f'packs/{country["id"]}/')
     sent, kept, total = [], [], 0
     for n, section in enumerate(country['sections']):
@@ -117,12 +133,18 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
             cloud.put(api, bucket, key, work / section['file'], 'immutable')
         sent.append(key)
         total += section['size']
+    if entire and have.get(entire['key']) != entire['size']:
+        emit(f'{"would send" if dry else "sending"} the whole country {entire["key"]} {entire["size"] / 1e6:.1f} MB')
+        if not dry:
+            cloud.put(api, bucket, entire['key'], pack, 'immutable')
+        total += entire['size']
     before = cloud.fetch(api, bucket, 'index.json')
     index = json.loads(before) if before else None
     listed = next((c for c in (index or {}).get('countries') or [] if c.get('id') == country['id']), None)
     current = cloud.fetch(api, bucket, listed['index']) if listed and listed.get('index') else None
     was = json.loads(current) if current else {}
-    if was.get('sections') == country['sections'] and (recipe is None or was.get('recipe') == recipe):
+    if (was.get('sections') == country['sections'] and was.get('whole') == country.get('whole')
+            and (recipe is None or was.get('recipe') == recipe)):
         # the same sections as are published now: the country keeps its index and its date
         own, changed = listed['index'], False
     else:
@@ -131,10 +153,10 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
         if not dry:
             cloud.put(api, bucket, own, data, 'immutable')
             cloud.put(api, bucket, 'index.json', encode(merged(index, country, own, published)), 'index')
-    named = {s['key'] for s in country['sections']} | {own}
+    named = {s['key'] for s in country['sections']} | {own} | ({entire['key']} if entire else set())
     stale = sorted(key for key in have if key not in named)
     return {'country': country['id'], 'sent': sent, 'kept': kept, 'bytes': total, 'index': own, 'stale': stale,
-            'changed': changed}
+            'changed': changed, 'whole': entire['key'] if entire else ''}
 
 
 def main(argv=None):
@@ -144,12 +166,14 @@ def main(argv=None):
     parser.add_argument('--bucket')
     parser.add_argument('--only', nargs='*', help='region ids to publish (the country index then names only these)')
     parser.add_argument('--dry', action='store_true', help='cut and compare, send nothing')
+    parser.add_argument('--no-whole', action='store_true', help='sections only, not the country in one file')
     args = parser.parse_args(argv)
     try:
         api = cloud.store()
         bucket = args.bucket or cloud.resources()['buckets'][0]['name']
         work = args.work or ROOT / 'out' / 'publish' / args.pack.stem
-        done = publish(api, bucket, args.pack, work, set(args.only) if args.only else None, args.dry)
+        done = publish(api, bucket, args.pack, work, set(args.only) if args.only else None, args.dry,
+                       whole=not args.no_whole)
     except (cloud.CloudError, ValueError) as error:
         print(f'publish: {error}', file=sys.stderr)
         return 1

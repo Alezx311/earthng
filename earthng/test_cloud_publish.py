@@ -97,13 +97,36 @@ class Publish(unittest.TestCase):
         self.assertIn(EAST, again['sent'][0])
         self.assertEqual(len(again['kept']), 1)
         self.assertIn(WEST, again['kept'][0])
-        self.assertEqual(sorted(again['stale']), sorted([first['index']] + [k for k in first['sent'] if EAST in k]))
+        self.assertEqual(sorted(again['stale']),
+                         sorted([first['index'], first['whole']] + [k for k in first['sent'] if EAST in k]))
         self.assertIn(again['stale'][0], self.bucket.objects)   # stale is named, not deleted
 
     def test_a_dry_run_sends_nothing(self):
         done = self.publish(dry=True)
         self.assertEqual(len(done['sent']), 2)
         self.assertEqual(self.bucket.objects, {})
+
+    def test_the_country_goes_up_whole_too_and_both_indexes_name_it(self):
+        done = self.publish()
+        country = json.loads(self.bucket.objects[done['index']])
+        whole = country['whole']
+        self.assertEqual(done['whole'], whole['key'])
+        self.assertEqual(self.bucket.objects[whole['key']], self.pack.read_bytes())
+        self.assertEqual((whole['file'], whole['size']), ('earthng_testland.zip', self.pack.stat().st_size))
+        self.assertEqual(whole['key'], f'packs/testland/{whole["sha256"][:16]}/earthng_testland.zip')
+        self.assertIn('immutable', self.bucket.headers[whole['key']]['Cache-Control'])
+        self.assertEqual(json.loads(self.bucket.objects['index.json'])['countries'][0]['whole'], whole)
+        self.assertEqual(done['bytes'], whole['size'] + sum(s['size'] for s in country['sections']))
+        before = list(self.bucket.puts)
+        again = self.publish(when='2026-12-12T00:00:00Z')
+        self.assertEqual((self.bucket.puts, again['changed'], again['stale']), (before, False, []))
+
+    def test_sections_alone_when_asked_or_when_only_some_regions_go(self):
+        done = self.publish(whole=False)
+        self.assertEqual(done['whole'], '')
+        self.assertNotIn('whole', json.loads(self.bucket.objects[done['index']]))
+        self.assertNotIn('whole', json.loads(self.bucket.objects['index.json'])['countries'][0])
+        self.assertEqual(self.publish(only={EAST})['whole'], '')
 
     def test_another_country_keeps_its_place_in_the_index(self):
         self.bucket.objects['index.json'] = json.dumps({'schema': 'earthng-index-v1', 'countries': [

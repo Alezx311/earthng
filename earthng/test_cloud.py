@@ -243,6 +243,75 @@ class BucketKey(unittest.TestCase):
         self.assertEqual(cloud.listing(s3, 'packs', 'packs/a/'), {'packs/a/1.zip': 7, 'packs/a/2 b.zip': 9})
         self.assertIn('continuation-token=t%2F2%3D&list-type=2&max-keys=1000&prefix=packs%2Fa%2F', asked[-1][1])
 
+    def test_a_large_file_goes_up_in_parts_and_a_failed_part_is_sent_again(self):
+        asked, fails = [], [True]
+
+        class Answer:
+            def __init__(self, data, headers=None):
+                self.data, self.headers = data, headers or {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self):
+                return self.data
+
+        def opener(request, timeout=None):
+            url, method = request.full_url, request.get_method()
+            body = request.data if isinstance(request.data, (bytes, type(None))) else request.data.read()
+            asked.append((method, url.split('/', 3)[3], body))
+            if method == 'POST' and url.endswith('?uploads='):
+                return Answer(b'<InitiateMultipartUploadResult><UploadId>up1</UploadId></InitiateMultipartUploadResult>')
+            if method == 'PUT' and 'partNumber=2' in url and fails and fails.pop():
+                raise urllib.error.HTTPError(url, 503, 'Busy', {}, io.BytesIO(b'<Error><Code>SlowDown</Code></Error>'))
+            if method == 'PUT':
+                return Answer(b'', {'ETag': '"tag%s"' % url.split('partNumber=')[1].split('&')[0]})
+            return Answer(b'<CompleteMultipartUploadResult/>')
+
+        s3 = self.s3(opener)
+        with tempfile.TemporaryDirectory() as folder:
+            pack = Path(folder) / 'big.zip'
+            pack.write_bytes(b'a' * 10 + b'b' * 10 + b'c' * 4)
+            size = s3.put_parts('packs', 'packs/a/big.zip', pack, {'Content-Type': 'application/zip'}, part=10,
+                                sleep=lambda _: None)
+        self.assertEqual(size, 24)
+        self.assertEqual([(m, u) for m, u, _ in asked], [
+            ('POST', 'packs/packs/a/big.zip?uploads='),
+            ('PUT', 'packs/packs/a/big.zip?partNumber=1&uploadId=up1'),
+            ('PUT', 'packs/packs/a/big.zip?partNumber=2&uploadId=up1'),
+            ('PUT', 'packs/packs/a/big.zip?partNumber=2&uploadId=up1'),
+            ('PUT', 'packs/packs/a/big.zip?partNumber=3&uploadId=up1'),
+            ('POST', 'packs/packs/a/big.zip?uploadId=up1')])
+        self.assertEqual([b for _, _, b in asked[1:5]], [b'a' * 10, b'b' * 10, b'b' * 10, b'c' * 4])
+        self.assertIn(b'<Part><PartNumber>3</PartNumber><ETag>"tag3"</ETag></Part>', asked[-1][2])
+
+    def test_an_upload_that_cannot_be_finished_is_called_off(self):
+        asked = []
+
+        def opener(request, timeout=None):
+            asked.append(request.get_method())
+            if request.get_method() == 'POST':
+                class Answer:
+                    headers = {}
+                    __enter__ = lambda self: self
+                    __exit__ = lambda self, *_: False
+                    read = lambda self: b'<R><UploadId>up1</UploadId></R>'
+                return Answer()
+            if request.get_method() == 'DELETE':
+                raise urllib.error.HTTPError(request.full_url, 204, 'gone', {}, io.BytesIO(b''))
+            raise urllib.error.HTTPError(request.full_url, 403, 'Forbidden', {}, io.BytesIO(
+                b'<Error><Code>AccessDenied</Code><Message>no</Message></Error>'))
+
+        with tempfile.TemporaryDirectory() as folder:
+            pack = Path(folder) / 'big.zip'
+            pack.write_bytes(b'x' * 30)
+            with self.assertRaises(cloud.CloudError):
+                self.s3(opener).put_parts('packs', 'k.zip', pack, {}, part=10, sleep=lambda _: None)
+        self.assertEqual(asked, ['POST', 'PUT', 'DELETE'])
+
     def test_an_error_names_the_object_and_never_the_key(self):
         def opener(request, timeout=None):
             raise urllib.error.HTTPError(request.full_url, 403, 'Forbidden', {}, io.BytesIO(
