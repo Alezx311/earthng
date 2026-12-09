@@ -117,7 +117,7 @@ class PaletteLuaTests(unittest.TestCase):
         # (5.12, the world tour's drive: the block's texture array built again stalled the next
         # frame 0.4-0.9 s, every palette met while driving; ~20 reloads a frame 100-360 ms)
         self.lua.execute('''
-          E2R_T = {updates = 0, reloads = 0, mats = {}}
+          E2R_T = {updates = 0, reloads = 0, writes = 0, mats = {}}
           local function mat(name)
             local m = {f = {baseColorFactor = '1 1 1 1', baseColorBaseTex = '/old.png'}}
             function m:getField(k) return self.f[k] end
@@ -135,12 +135,12 @@ class PaletteLuaTests(unittest.TestCase):
               for n in pairs(E2R_T.mats) do out[#out + 1] = n end
               return out
             end}
-          writeFile = function() end
+          writeFile = function() E2R_T.writes = E2R_T.writes + 1 end
         ''')
         P, T = self.P, self.lua.eval('E2R_T')
         P.reset()
         names = self.lua.table_from(['e2rLandGrass', 'e2rLandSand'])
-        far = self.lua.eval("function(P) local d, best = 0, nil for _, p in ipairs(P.LIB.places) do "
+        far =self.lua.eval("function(P) local d, best = 0, nil for _, p in ipairs(P.LIB.places) do "
                             "local x = P.distance(P.LIB.base, p.colours) if x > d then d, best = x, p end end return best end")(P)
         P.calm = False
         P.apply(far.colours, 'test', names)
@@ -151,10 +151,77 @@ class PaletteLuaTests(unittest.TestCase):
         self.assertEqual(T.updates, 0)
         self.assertGreater(T.reloads, 0)
         self.assertIsNotNone(P.S.held)
+        self.assertEqual(T.writes, 0)        # layers that wait are not written
         P.calm = True
-        P.step(0, 0, 0, names)
+        for _ in range(4):                   # a map a frame, then the swap
+            P.step(0, 0, 0, names)
         self.assertEqual(T.updates, 1)
+        self.assertEqual(T.writes, 2)
         self.assertIsNone(P.S.held)
+        self.lua.execute('scenetree, writeFile, E2R_T = nil, nil, nil')
+        P.reset()
+
+    def test_a_standing_car_gets_its_place_in_one_swap(self):
+        # (9.12, the user on the world tour: a calm car took the layers of every step of the drift,
+        # a 3.0-3.6 s frame each in the player's game, one every look or two for as long as it stood)
+        self.lua.execute('''
+          E2R_T = {updates = 0, writes = 0, mats = {}}
+          local function mat(name)
+            local m = {f = {baseColorFactor = '1 1 1 1', baseColorBaseTex = '/old.png'}}
+            function m:getField(k) return self.f[k] end
+            function m:setField(k, _, v) self.f[k] = v end
+            function m:flush() end
+            function m:reload() end
+            E2R_T.mats[name] = m
+          end
+          mat('e2rLandGrass'); mat('e2rLandSand'); mat('e2rf_ground')
+          local block = {updateMaterial = function() E2R_T.updates = E2R_T.updates + 1 end}
+          scenetree = {findObject = function(n) return n == 'e2rTurf' and block or E2R_T.mats[n] end,
+            findClassObjects = function() return {'e2rLandGrass', 'e2rLandSand', 'e2rf_ground'} end}
+          writeFile = function() E2R_T.writes = E2R_T.writes + 1 end
+        ''')
+        P, T = self.P, self.lua.eval('E2R_T')
+        P.reset()
+        names = self.lua.table_from(['e2rLandGrass', 'e2rLandSand'])
+        pick = self.lua.eval('''function(P)
+          local a, b, d = nil, nil, 0
+          for _, p in ipairs(P.LIB.places) do
+            for _, q in ipairs(P.LIB.places) do
+              local x = P.distance(p.colours, q.colours)
+              if x > d then a, b, d = p, q, x end
+            end
+          end
+          return a, b, d
+        end''')
+        a, b, d = pick(P)
+        self.assertGreater(d, 3 * P.DRIFT)   # the drift would be many steps
+        at = {'p': a}
+        P.where = lambda x, y: (at['p'].lon, at['p'].lat, self.lua.table_from({'class': at['p']['class'],
+                                                                                 'group': at['p'].group}))
+        P.calm = True
+        now = 0.0
+
+        def run(seconds):
+            nonlocal now
+            for _ in range(int(seconds * 10)):
+                now += .1
+                P.step(now, 0, 0, names)
+
+        run(20)                              # the landing: the place's palette, one swap
+        self.assertEqual(T.updates, 1)
+        at['p'] = b                          # the car stands at another place of the tour
+        run(P.SWAP_EVERY - 25)
+        self.assertEqual(T.updates, 1)       # too soon after the last swap: the layers wait
+        self.assertIsNotNone(P.S.held)
+        self.assertLess(P.distance(P.S.current, b.colours), P.CHANGE + 7)   # its materials at once
+        run(120)                             # and it stands on: one swap, however long
+        self.assertEqual(T.updates, 2)
+        self.assertIsNone(P.S.held)
+        P.calm = False                       # driving on to a third place: the drift, no swap
+        at['p'] = a
+        run(60)
+        self.assertEqual(T.updates, 2)
+        P.where = None
         self.lua.execute('scenetree, writeFile, E2R_T = nil, nil, nil')
         P.reset()
 

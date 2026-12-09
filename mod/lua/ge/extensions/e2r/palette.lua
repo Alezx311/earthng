@@ -361,10 +361,30 @@ function M.factorFor(name, factor)
   return M.scaled(factor, S.gains[key])
 end
 
+-- The maps of earlier sessions go before this session's first (9.12: a player's profile held 1937
+-- of them, 380 MB; every step of every palette had written its own). Not after a reload of Lua
+-- alone: the layers may still show a file of this session.
+local cleaned
+local function cleanMaps()
+  if cleaned then return end
+  cleaned = true
+  pcall(function()
+    if not (FS and FS.findFiles and FS.removeFile and scenetree) then return end
+    for layer in pairs(M.LAYER_KEY) do
+      local mat = scenetree.findObject(layer)
+      if mat and tostring(mat:getField('baseColorBaseTex', 0)):find('e2r_world/land/', 1, true) then return end
+    end
+    for _, file in ipairs(FS:findFiles('/e2r_world/land/', '*.png', 0, false, false) or {}) do
+      if file:find('e2r_world/land/', 1, true) then FS:removeFile(file) end
+    end
+  end)
+end
+
 -- the layer's base map for a colour: written once a colour
 local written = {}
 local function layerMap(layer, c)
   local file = string.format('e2r_world/land/%s_%02x%02x%02x.png', layer, c[1], c[2], c[3])
+  cleanMaps()
   if not written[file] then
     local ok = pcall(function() writeFile(file, M.flatPng(c)) end)
     if not ok then return nil end
@@ -393,7 +413,18 @@ end
 -- world tour's drive 5.12, out/polygon/tour-run/b: every stall of it). So the block is told only
 -- while M.calm is true (world.lua: the landing, or a car that stands): a palette met while driving
 -- holds its layers (S.held) until then, its materials applied at once.
+-- (9.12, the user on the world tour: the grass is made again and the game freezes over and over
+-- while the car stands. A calm car took the layers of every step of the drift, one every look or
+-- two: the live profile's e2r-hang.txt had a 3.0-3.6 s frame for each, fourteen in one session, as
+-- the player's settings build the array far longer than the dev session's. Now a calm look goes to
+-- its place's palette at once (M.step), so a stand is one swap, and two swaps are SWAP_EVERY s
+-- apart whatever asks; layers that wait are not written either.)
 M.LAYER_CHANGE = 3     -- sRGB units: a layer nearer than this to what it shows keeps its map
+M.SWAP_EVERY = 45      -- s between two swaps of the block's layers at the least
+-- whether the block may be told of its layers now (M.now: M.step's clock)
+local function swapDue()
+  return M.calm and (not S.swapAt or (M.now or 0) - S.swapAt >= M.SWAP_EVERY or (M.now or 0) < S.swapAt)
+end
 local function writeOne(it)
   local mat = scenetree.findObject(it.layer)
   if mat and not S.layerOrig[it.layer] then S.layerOrig[it.layer] = mat:getField('baseColorBaseTex', 0) end
@@ -446,17 +477,18 @@ local function stepWork()
   if not todo then return false end
   local t0 = os.clock()
   local phase
+  -- (layers met while driving, or too soon after a swap, wait unwritten: S.held, M.step)
+  if todo.layers and not swapDue() then S.held, todo.layers, todo.w = todo.layers, nil, 1 end
   if todo.layers and todo.w <= #todo.layers then
     phase = 'write'
     writeOne(todo.layers[todo.w])
     todo.w = todo.w + 1
-  elseif todo.layers and M.calm then
+  elseif todo.layers then
     phase = 'swap'
     swapLayers(todo.layers)
-    todo.layers = nil
+    todo.layers, S.swapAt = nil, M.now or 0
+    S.stats.swaps = (S.stats.swaps or 0) + 1
   else
-    -- (layers met while driving wait for a calm moment: S.held, M.step)
-    if todo.layers then S.held, todo.layers = todo.layers, nil end
     phase = 'materials'
     local list, g, reloads = todo.materials, todo.gains, 0
     while todo.k <= #list do
@@ -503,17 +535,19 @@ end
 -- Every frame from world.lua: the clock, the car's point in the landing's frame and the block's
 -- layer names. A look every EVERY s, through M.where(x, y) -> lon, lat, climate (world.lua sets
 -- it; nil: not known); a palette that differs by CHANGE or more is moved toward by DRIFT at a
--- look, so a border of climates is a slow turn of colour, not a jump.
+-- look, so a border of climates is a slow turn of colour, not a jump. A calm car (M.calm) takes
+-- the place's palette whole at its look: its layers are then one swap, not one a step.
 M.DRIFT = 10
 function M.step(now, x, y, layerNames)
+  M.now = now
   afterPhase()
   if S.todo then return stepWork() end
-  if S.held and M.calm then
-    swapLayers(S.held)
+  if S.held and swapDue() then
+    -- (their maps a frame each, then the swap: stepWork)
+    S.todo = {layers = S.held, w = 1, materials = {}, k = 1, gains = S.gains}
     S.held = nil
     S.stats.heldSwaps = (S.stats.heldSwaps or 0) + 1
-    S.phase, S.phaseAt = 'swap', os.clock()
-    return true
+    return stepWork()
   end
   if not M.where or (S.at and now - S.at < M.EVERY) then return false end
   S.at = now
@@ -522,13 +556,14 @@ function M.step(now, x, y, layerNames)
   local target, label = M.at(lon, lat, place)
   if not target then return false end
   if S.current and M.distance(target, S.current) < M.CHANGE then return false end
-  M.apply(M.toward(S.current, target, S.current and M.DRIFT or 255), label, layerNames)
+  M.apply(M.toward(S.current, target, S.current and not M.calm and M.DRIFT or 255), label, layerNames)
   return true
 end
 
 -- A new landing: the palette is chosen again at once (no drift), the materials found anew.
 function M.reset()
   S.current, S.label, S.at, S.todo, S.list, S.scanAt, S.held = nil, nil, nil, nil, nil, nil, nil
+  S.swapAt = nil
   S.layerColour = {}
   keyCache = {}
 end
