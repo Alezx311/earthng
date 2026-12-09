@@ -1346,6 +1346,23 @@ class GeneratorTests(unittest.TestCase):
         tube = way('t', ['a', 'b'], [[k * 20, 0, z] for k, z in enumerate(dive)], tunnel='yes', layer='-1')
         self.assertEqual(lifted([tube])['t'], dive)
 
+    def test_a_players_deck_height_holds_inside_the_grade_of_its_ends(self):
+        pause = self.lua.eval('function() end')
+
+        def lifted(z):
+            deck = {'id': 'd', 'nodes': ['a', 'b'], 'width': 8, 'points': [[k * 20, 0, 20] for k in range(11)],
+                    'tags': {'highway': 'secondary', 'bridge': 'yes', 'layer': '1', 'e2r:z': z}}
+            table = self.table([deck])
+            self.generator.liftDecks(table, pause, True)
+            return [p[3] for p in table[1]['points'].values()]
+        got = lifted('6')
+        self.assertEqual((got[0], got[-1]), (20, 20), 'the ends stay with the roads they share')
+        self.assertAlmostEqual(got[5], 26, places=6, msg='the middle at 6 m over the ground')
+        self.assertLessEqual(max(abs(b - a) for a, b in zip(got, got[1:])) / 20, .081, 'no steeper than its class')
+        got = lifted('0.5')
+        self.assertAlmostEqual(got[5], 20.5, places=6)
+        self.assertEqual(lifted('x')[5], 20, 'not a number: the deck as the pack has it')
+
     def test_a_deck_running_downhill_from_its_end_gets_no_step(self):
         # Bern, 46.9718 7.4183: a bridge 16 % down from its abutment and never raised was taken
         # for a clearance ramp, and the eased curve ran out in a 6 m step in the deck

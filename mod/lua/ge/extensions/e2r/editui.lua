@@ -36,6 +36,8 @@ local S = {
   force = false,     -- the zone's tags over the features' own
   styles = nil,      -- the styles of houses, for the Style field
   ground = {mode = 1, level = nil, dz = 1, falloff = 10, kind = 'meadow', roads = true}, -- the Ground panel
+  grade = {za = nil, zb = nil, width = 8, falloff = 6, roads = true}, -- Level a road
+  clear = {trees = true, props = true}, -- Clear here: what goes
   draw = {choice = 1, levels = nil}, -- the Draw panel: which of edittool.DRAW, the levels of a building
   moving = nil,      -- the hit a Move waits a click for
   redraw = nil,      -- the hit the Redraw mode draws again
@@ -104,6 +106,17 @@ local UK = {
   ['Choose a set and sweep over the buildings with the left button held.'] = 'Виберіть набір і ведіть по будинках із затиснутою лівою кнопкою.',
   ['Drag a point to move it, Alt+click an edge for a new one, right-click a point to take it away; drag the body to move it.']
     = 'Тягніть точку, Alt+клік по краю додає точку, правий клік прибирає; тягніть сам об\'єкт, щоб перенести.',
+  ['Level a road'] = 'Вирівняти дорогу', ['Clear here'] = 'Очистити тут',
+  ['Click the two ends of the stretch of road, then save: an even slope between them.']
+    = 'Клацніть два кінці відрізка дороги й збережіть: між ними буде рівний ухил.',
+  ['Height at the first end (m)'] = 'Висота на першому кінці (м)', ['Height at the second end (m)'] = 'Висота на другому кінці (м)',
+  ['Width (m)'] = 'Ширина (м)', ['Save the slope'] = 'Зберегти ухил',
+  ['Click the corners of the place to clear, choose what goes, then save.']
+    = 'Клацніть кути місця, виберіть, що прибрати, і збережіть.',
+  ['Trees, bushes, grass'] = 'Дерева, кущі, трава', ['Props and poles'] = 'Дрібниці й стовпи', ['Fences'] = 'Паркани',
+  ['Buildings'] = 'Будинки', ['Save the clearing'] = 'Зберегти очищення',
+  ['Open this place in the OSM editor'] = 'Відкрити це місце в редакторі OSM',
+  ['Shift+wheel: width or levels, Ctrl+wheel: class or roof'] = 'Shift+колесо: ширина чи поверхи, Ctrl+колесо: клас чи дах',
 }
 local function lang()
   local w = world()
@@ -500,6 +513,53 @@ function M.saveDraw(pts)
   return e
 end
 
+-- Level a road: S.ring holds its two ends; S.grade the heights, width and soft edge
+function M.saveGrade()
+  local g = S.grade
+  local a, b = S.ring[1], S.ring[2]
+  local levels = {g.za or (a and a[3]), g.zb or (b and b[3])}
+  local e, err = tool.gradeEdit(a, b, levels, g.width, g.falloff, toGeo, g.roads)
+  if not e then say(err); return end
+  commit('level road', e, nil)
+  S.ring, g.za, g.zb = {}, nil, nil
+  say(tool.describe(e))
+  return e
+end
+
+-- Clear here: S.ring the corners, S.clear the kinds
+function M.saveClear()
+  local e, err = tool.clearEdit(S.ring, S.clear, toGeo)
+  if not e then say(err); return end
+  commit('clear here', e, nil)
+  S.ring = {}
+  say(tool.describe(e))
+  return e
+end
+
+-- the wheel with Shift (width, levels) or Ctrl (class, roof) on the chosen road or building
+function M.wheel(by, shift, ctrl)
+  local hit = chosen()
+  if not hit or by == 0 or not (shift or ctrl) then return false end
+  local t = tool.wheeled(hit.kind, hit.feature, S.tags, by, shift, ctrl)
+  if not t then return false end
+  S.tags = t
+  S.fields = {}
+  M.applyTags()
+  return true
+end
+
+-- the place in the OpenStreetMap editor, in the system's browser
+function M.openOsm()
+  local p = S.at
+  if not p then return end
+  local la, lo = toGeo(p[1], p[2])
+  if not la then return end
+  local url = tool.osmUrl(la, lo)
+  if type(openWebBrowser) == 'function' then openWebBrowser(url) end
+  say(url)
+  return url
+end
+
 function M.saveZone(name)
   local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
   local e, err = tool.zoneEdit(S.ring, preset, toGeo, name, S.force)
@@ -675,6 +735,22 @@ M.modes.ground = {
   click = M.modes.zone.click,
   draw = function() drawRing(S.ring, {.55, .9, .3, 1}, #S.ring >= 3, 3) end,
 }
+-- Level a road: two clicks, the ends of the slope (a third starts again)
+M.modes.grade = {
+  click = function(x, y, z)
+    if #S.ring >= 2 then S.ring = {} end
+    if #S.ring == 0 then S.grade.za, S.grade.zb = nil, nil end
+    S.ring[#S.ring + 1] = {x, y, z}
+  end,
+  draw = function()
+    drawRing(S.ring, {.95, .75, .2, 1}, false, S.grade.width * 4)
+    for _, p in ipairs(S.ring) do drawCircle(p[1], p[2], p[3], S.grade.width / 2, {.95, .75, .2, .9}) end
+  end,
+}
+M.modes.clear = {
+  click = M.modes.zone.click,
+  draw = function() drawRing(S.ring, {1, .35, .3, 1}, #S.ring >= 3, 3) end,
+}
 -- Draw: a click adds a point of the new feature; a tree or lamp is planted at once. A road's
 -- first and last points join a road there (its end node, or its middle: a tee).
 M.modes.draw = {
@@ -828,6 +904,10 @@ local function update(dtReal)
       handler.click(p.x, p.y, p.z, p)
     end
   end
+  -- the wheel with Shift or Ctrl on the chosen road or building (the mouse over the world)
+  if free and S.mode == 'pick' and (io.KeyShift or io.KeyCtrl) and io.MouseWheel and io.MouseWheel ~= 0 then
+    M.wheel(io.MouseWheel, io.KeyShift, io.KeyCtrl)
+  end
   -- right click on a handle: that point goes
   if free and S.mode == 'pick' and S.hoverHandle and im.IsMouseClicked(1) then M.removeHandle(S.hoverHandle) end
   if handler.draw then handler.draw() end
@@ -850,6 +930,8 @@ function M.key(name)
   if name == 'save' then
     if S.mode == 'zone' and #S.ring >= 3 then M.saveZone()
     elseif S.mode == 'ground' and #S.ring >= 3 then M.saveGround()
+    elseif S.mode == 'grade' and #S.ring >= 2 then M.saveGrade()
+    elseif S.mode == 'clear' and #S.ring >= 3 then M.saveClear()
     elseif S.mode == 'draw' then M.saveDraw()
     elseif S.mode == 'redraw' and S.redraw then M.saveShape(S.redraw, S.ring); S.ring, S.redraw, S.mode = {}, nil, 'pick'
     elseif S.mode == 'pick' then M.applyTags() end
@@ -961,6 +1043,9 @@ local function inspector(hit)
   end
   im.SameLine()
   if im.Button(L('Select similar nearby')) then M.selectSimilar(100) end
+  if hit.kind == 'roads' or hit.kind == 'buildings' then
+    im.TextDisabled(L('Shift+wheel: width or levels, Ctrl+wheel: class or roof'))
+  end
   if im.CollapsingHeader1 and im.CollapsingHeader1(L('Details')) or not im.CollapsingHeader1 then
     for _, spec in ipairs(tool.QUICK[hit.kind] or {}) do quickField(spec) end
     if hit.kind == 'areas' then
@@ -1012,6 +1097,11 @@ local function inspector(hit)
   if im.Button(L('Redraw')) then
     S.redraw, S.ring, S.mode = hit, {}, 'redraw'
   end
+  if hit.kind == 'roads' then
+    im.SameLine()
+    if im.Button(L('Level a road')) then S.mode, S.ring = 'grade', {} end
+  end
+  if im.Button(L('Open this place in the OSM editor')) then M.openOsm() end
 end
 
 local function selectionPanel()
@@ -1088,6 +1178,38 @@ local function groundPanel()
     if im.Checkbox(L('Roads follow the ground') .. '##groads', S.roadsBox) then g.roads = S.roadsBox[0] end
   end
   pointsBar('Save ground', #S.ring >= 3, function() M.saveGround() end)
+  im.Separator()
+  if im.Button(L('Level a road')) then S.mode, S.ring = 'grade', {} end
+  im.SameLine()
+  if im.Button(L('Clear here')) then S.mode, S.ring = 'clear', {} end
+end
+
+local function gradePanel()
+  local g = S.grade
+  im.TextWrapped(L('Click the two ends of the stretch of road, then save: an even slope between them.'))
+  local a, b = S.ring[1], S.ring[2]
+  -- (blank until typed: the height of the clicked point; a new point shows its own)
+  local ka, kb = 'za' .. (a and string.format('%.1f', a[3]) or ''), 'zb' .. (b and string.format('%.1f', b[3]) or '')
+  local v, typed = numberField(L('Height at the first end (m)'), ka, g.za or (a and math.floor(a[3] * 10 + .5) / 10))
+  if typed then g.za = v end
+  v, typed = numberField(L('Height at the second end (m)'), kb, g.zb or (b and math.floor(b[3] * 10 + .5) / 10))
+  if typed then g.zb = v end
+  g.width = numberField(L('Width (m)'), 'gwidth', g.width) or g.width
+  g.falloff = numberField(L('Soft edge (m)'), 'gfall', g.falloff) or g.falloff
+  S.gradeRoads = S.gradeRoads or im.BoolPtr(true)
+  if im.Checkbox(L('Roads follow the ground') .. '##graderoads', S.gradeRoads) then g.roads = S.gradeRoads[0] end
+  pointsBar('Save the slope', #S.ring >= 2, function() M.saveGrade() end)
+end
+
+local function clearPanel()
+  im.TextWrapped(L('Click the corners of the place to clear, choose what goes, then save.'))
+  S.clearBoxes = S.clearBoxes or {}
+  for _, k in ipairs(tool.CLEAR_KINDS) do
+    local box = S.clearBoxes[k[1]]
+    if not box then box = im.BoolPtr(S.clear[k[1]] == true); S.clearBoxes[k[1]] = box end
+    if im.Checkbox(L(k[2]) .. '##clr' .. k[1], box) then S.clear[k[1]] = box[0] or nil end
+  end
+  pointsBar('Save the clearing', #S.ring >= 3, function() M.saveClear() end)
 end
 
 local function drawPanel()
@@ -1154,7 +1276,7 @@ local function paintPanel()
 end
 
 M.panels = {zone = zonePanel, ground = groundPanel, draw = drawPanel, redraw = redrawPanel, brush = brushPanel,
-  paint = paintPanel}
+  paint = paintPanel, grade = gradePanel, clear = clearPanel}
 
 -- the window's body (the host opens and closes the window round it)
 function M.body(hint)

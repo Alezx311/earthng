@@ -13294,11 +13294,13 @@ function VEG.streetProps(strips, lines, buildings, segmentBins, rect, spacing, l
   end
   for _, area in ipairs(context.areas or NONE) do
     pause()
-    if area.kind == 'water' or area.kind == 'parking' or (area.tags or NONE).amenity == 'parking' then
+    -- (a player's 'clear here' with props, edits.lua: as water, nothing of the street in it)
+    local cleared = area.kind == 'clear' and ((area.tags or NONE)['e2r:clear'] or ''):find('props', 1, true)
+    if area.kind == 'water' or cleared or area.kind == 'parking' or (area.tags or NONE).amenity == 'parking' then
       local b = ringBounds(area.rings)
       if boundsTouch(b, rect, 1) then
         -- a car park keeps furniture out, not the lamps and trees at its edge
-        local entry = {rings = area.rings, bounds = b, parking = area.kind ~= 'water'}
+        local entry = {rings = area.rings, bounds = b, parking = area.kind ~= 'water' and not cleared}
         for by = math.floor((b[2] - 1) / 50), math.floor((b[4] + 1) / 50) do
           for bx = math.floor((b[1] - 1) / 50), math.floor((b[3] + 1) / 50) do
             local bin = walls[bx * 65536 + by] or {}
@@ -18161,6 +18163,13 @@ function SCATTER.build(ctx)
     local b = ringBounds(building.rings)
     if boundsTouch(b, rect, 2) then walls[#walls + 1] = {b, building.rings} end
   end
+  -- a player's 'clear here' with props (edits.lua): nothing laid on a lattice inside it
+  for _, area in ipairs(lists.areas or NONE) do
+    if area.kind == 'clear' and ((area.tags or NONE)['e2r:clear'] or ''):find('props', 1, true) then
+      local b = ringBounds(area.rings)
+      if boundsTouch(b, rect, 2) then walls[#walls + 1] = {b, area.rings} end
+    end
+  end
   function ctx.blocked(x, y, m)
     if VEG.streetBlocked(reserved, x, y) then return true end
     for _, s in ipairs(ctx.segmentBins[(math.floor(x / 50) + 32768) * 65536 + math.floor(y / 50) + 32768] or NONE) do
@@ -19438,6 +19447,25 @@ local function liftDecks(roads, pause, realStyle)
           if m.level >= 0 and #m.points >= 2 and sweep(m) then moved = true end
         end
         if not moved then break end
+      end
+    end
+  end
+  -- A player's deck height (edits.lua, tag e2r:z: metres over the pack's ground under the road):
+  -- the inner points go to it, held within the class grade of both ends, which stay where the
+  -- roads they share have them.
+  for _, m in ipairs(meta) do
+    local want = tonumber(m.tags['e2r:z'])
+    local pts = m.points
+    if want and m.level > 0 and #pts >= 3 then
+      local dist, n = m.dist, #pts
+      local grade = math.max(m.grade, .04)
+      local za, zb, total = pts[1][3], pts[n][3], dist[n]
+      for i = 2, n - 1 do
+        local z = m.base[i] + want
+        local da, db = dist[i], total - dist[i]
+        z = math.max(za - grade * da, math.min(za + grade * da, z))
+        z = math.max(zb - grade * db, math.min(zb + grade * db, z))
+        pts[i][3] = z
       end
     end
   end
@@ -25312,8 +25340,10 @@ local function build(cells, i, j, options)
     end
     BLD.homeBlockers(scene, blockers)
     for _, area in ipairs(lists.areas) do
-      -- a playground keeps its sand free of the tree scatter (YARD)
-      if (area.kind == 'water' or area.kind == 'paved' or area.kind == 'playground') and ringsTouch(area.rings, rect) then
+      -- a playground keeps its sand free of the tree scatter (YARD); a player's 'clear here' (edits.lua)
+      -- keeps out trees, grass and stones
+      if (area.kind == 'water' or area.kind == 'paved' or area.kind == 'playground' or area.kind == 'clear')
+          and ringsTouch(area.rings, rect) then
         blockers[#blockers + 1] = {rings = area.rings, bounds = ringBounds(area.rings), paved = area.kind == 'paved'}
       end
     end

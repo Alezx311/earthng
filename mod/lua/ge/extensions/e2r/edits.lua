@@ -87,7 +87,9 @@ local function shapePath(s)
     and not s:find('[%c\\:]') and (s:match('%.dae$') or s:match('%.cdae$') or s:match('%.dts$')) ~= nil
 end
 M.shapePath = shapePath
-local SHAPE_NUMBERS = {['e2r:yaw'] = {-360, 360}, ['e2r:scale'] = {.05, 50}, ['e2r:height'] = {-50, 500}}
+-- (e2r:z: a bridge's deck, metres over the ground the pack has under it: ROADS.liftDecks)
+local SHAPE_NUMBERS = {['e2r:yaw'] = {-360, 360}, ['e2r:scale'] = {.05, 50}, ['e2r:height'] = {-50, 500},
+  ['e2r:z'] = {-30, 80}}
 local function shapeTags(t)
   if not t then return true end
   if t['e2r:shape'] ~= nil and not shapePath(t['e2r:shape']) then return false end
@@ -136,9 +138,13 @@ M.ZONE_OPTIONS = {houseStyle = 'string', houseCountry = 'string', kitStyle = 'st
   floraZone = 'string', climate = 'string', maxTrees = 'number', maxGrass = 'number', maxRocks = 'number',
   forestSpacing = 'number', groundSpacing = 'number', propSpacing = 'number', parkedCars = 'number',
   block = 'string', buildingsLook = 'string', treesLook = 'string'}
+-- What a zone may clear ('Clear here'): trees (the trees, bushes, grass and stones the generator
+-- scatters, and the mapped trees and tree rows), props (the points of the map and the things laid on
+-- a lattice), fences (barriers), buildings.
+M.CLEAR = {trees = true, props = true, fences = true, buildings = true}
 M.check.zone = function(e)
   if not keys(e, {id = true, op = true, area = true, name = true, tags = true, force = true, options = true,
-      preset = true, note = true}) then
+      preset = true, note = true, clear = true}) then
     return nil, 'unknown field'
   end
   if not geoRing(e.area) then return nil, 'bad area' end
@@ -158,7 +164,11 @@ M.check.zone = function(e)
       end
     end
   end
-  if e.tags == nil and e.options == nil then return nil, 'nothing to change' end
+  if e.clear ~= nil then
+    if not keyList(e.clear) or #e.clear == 0 then return nil, 'bad clear' end
+    for _, k in ipairs(e.clear) do if not M.CLEAR[k] then return nil, 'bad clear ' .. tostring(k) end end
+  end
+  if e.tags == nil and e.options == nil and e.clear == nil then return nil, 'nothing to change' end
   return true
 end
 M.OPS.zone = true
@@ -451,6 +461,10 @@ M.prep.zone = function(e, out, project)
     for kind, t in pairs(e.tags) do out.tags[kind] = copyTags(t) end
   end
   out.options = e.options and copyTags(e.options) or nil
+  if e.clear then
+    out.clear = {}
+    for _, k in ipairs(e.clear) do out.clear[k] = true end
+  end
 end
 
 -- A string that changes with any field of the edit (keys sorted): a changed edit rebuilds its tiles.
@@ -1390,6 +1404,99 @@ M.adders[#M.adders + 1] = function(out, list, rect, stats)
     end
     out[n] = copyCell or cell
   end
+end
+
+-- Clear here: a zone with `clear` takes out of the pack's cells the features of those kinds whose
+-- middle lies in it (not the player's own new ones: they are drawn on purpose), and leaves an area
+-- of kind 'clear' in a cell of its own. The generator keeps its scatter out of that area (trees,
+-- grass and stones; with props the lattice things too).
+-- props: the street's furniture and poles, not the places a building shows (a shop, a door)
+M.CLEAR_PROPS = {
+  highway = {street_lamp = true}, power = {pole = true, tower = true, portal = true, catenary_mast = true},
+  amenity = {bench = true, waste_basket = true, bicycle_parking = true, recycling = true, waste_disposal = true,
+    vending_machine = true, post_box = true, telephone = true, drinking_water = true, shelter = true,
+    parcel_locker = true, atm = true, clock = true},
+  man_made = {mast = true, utility_pole = true, street_cabinet = true, flagpole = true, pole = true, tower = true,
+    water_tap = true, manhole = true},
+  leisure = {picnic_table = true, playground = true}, emergency = {fire_hydrant = true},
+  barrier = true, advertising = true, telecom = true, playground = true}
+local function prop(t)
+  for k, v in pairs(M.CLEAR_PROPS) do
+    local tv = t[k]
+    if tv and (v == true or v[tv]) then return true end
+  end
+  return false
+end
+local function clearKind(kind, f)
+  local t = f.tags or {}
+  if kind == 'buildings' then return 'buildings' end
+  if kind == 'points' then
+    if f.kind == 'tree' or t.natural == 'tree' then return 'trees' end
+    return prop(t) and 'props' or nil
+  end
+  if kind == 'lines' then
+    if t.natural == 'tree_row' or f.kind == 'tree_row' then return 'trees' end
+    if t.barrier or f.kind == 'barrier' or f.kind == 'fence' or f.kind == 'wall' or f.kind == 'hedge' then return 'fences' end
+  end
+end
+M.clearKind = clearKind
+M.adders[#M.adders + 1] = function(out, list, rect, stats)
+  local zones = {}
+  for _, e in ipairs(list) do if e.zone and e.clear then zones[#zones + 1] = e end end
+  if #zones == 0 then return end
+  for n, cell in ipairs(out) do
+    if not cell.edits then
+      local copyCell
+      for _, kind in ipairs({'buildings', 'points', 'lines'}) do
+        local src = cell[kind]
+        if src and #src > 0 then
+          local list2
+          for idx, f in ipairs(src) do
+            local gone = false
+            local what = clearKind(kind, f)
+            if what then
+              local x, y = centre(f, kind)
+              if x then
+                for _, z in ipairs(zones) do
+                  local b = z.box
+                  if z.clear[what] and x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and insideXY(x, y, z.ring) then
+                    gone = true
+                    break
+                  end
+                end
+              end
+            end
+            if gone and not list2 then
+              list2 = {}
+              for k = 1, idx - 1 do list2[k] = src[k] end
+            elseif list2 and not gone then
+              list2[#list2 + 1] = f
+            end
+            if gone then stats.cleared = (stats.cleared or 0) + 1 end
+          end
+          if list2 then
+            copyCell = copyCell or copy(cell)
+            copyCell[kind] = list2
+          end
+        end
+      end
+      out[n] = copyCell or cell
+    end
+  end
+  local extra = {roads = {}, junctions = {}, buildings = {}, areas = {}, lines = {}, points = {}, edits = true}
+  for _, z in ipairs(zones) do
+    if z.clear.trees or z.clear.props then
+      local ring = {}
+      for k, p in ipairs(z.ring) do ring[k] = {p[1], p[2], 0} end
+      if ring[1][1] ~= ring[#ring][1] or ring[1][2] ~= ring[#ring][2] then ring[#ring + 1] = {ring[1][1], ring[1][2], 0} end
+      local what = {}
+      for k in pairs(z.clear) do what[#what + 1] = k end
+      table.sort(what)
+      extra.areas[#extra.areas + 1] = {id = 'clear:' .. z.id, kind = 'clear', rings = {ring},
+        tags = {['e2r:clear'] = table.concat(what, ';'), ['e2r:edit'] = z.id}}
+    end
+  end
+  if #extra.areas > 0 then out[#out + 1] = extra end
 end
 
 -- The options of the zones whose ring holds (x, y) (a tile's middle), later zones over earlier.

@@ -140,6 +140,26 @@ class ToolTests(Base):
         self.assertAlmostEqual(c.z + c.dz, 5, places=6, msg='flattened to the height where it began')
         self.assertIsNone(self.tool.strokeEdit(self.tool.newStroke(5), self.lua.globals().toGeo)[0])
 
+    def test_grade_clear_wheel_and_the_osm_link(self):
+        g = self.lua.globals().toGeo
+        e = self.tool.gradeEdit(self.table([0, 0]), self.table([100, 0]), self.table([10, 12]), 8, 6, g)
+        self.assertEqual(e.mode, 'grade')
+        self.assertTrue(self.edits.check.ground(e))
+        self.assertIsNone(self.tool.gradeEdit(self.table([0, 0]), self.table([1, 0]), self.table([10, 12]), 8, 6, g)[0])
+        c = self.tool.clearEdit(self.table([[0, 0], [50, 0], [50, 50]]), self.table({'trees': True, 'props': True}), g)
+        self.assertEqual(list(c.clear.values()), ['trees', 'props'])
+        self.assertTrue(self.edits.check.zone(c))
+        self.assertIsNone(self.tool.clearEdit(self.table([[0, 0], [50, 0], [50, 50]]), self.table({}), g)[0])
+        road = self.table({'id': '7', 'width': 6, 'tags': {'highway': 'residential'}, 'points': [[0, 0, 0], [9, 0, 0]]})
+        self.assertEqual(self.tool.wheeled('roads', road, None, 1, True, False).width, '6.5')
+        self.assertEqual(self.tool.wheeled('roads', road, None, 1, False, True).highway, 'unclassified')
+        self.assertEqual(self.tool.wheeled('roads', road, None, -1, False, True).highway, 'living_street')
+        self.assertIsNone(self.tool.wheeled('roads', road, None, 1, False, False))
+        b = self.building()
+        self.assertEqual(self.tool.wheeled('buildings', b, None, 1, True, False)['building:levels'], '4')
+        self.assertEqual(self.tool.wheeled('buildings', b, None, 1, False, True)['roof:shape'], 'gabled')
+        self.assertEqual(self.tool.osmUrl(50.45, 30.52), 'https://www.openstreetmap.org/edit?editor=id#map=19/50.450000/30.520000')
+
     def test_uuid_shape(self):
         ids = {self.tool.uuid() for _ in range(50)}
         self.assertEqual(len(ids), 50)
@@ -266,6 +286,29 @@ class WindowTests(Base):
         self.assertEqual(w.state.pending, 2)
         w.flush()
         self.assertEqual(self.lua.globals().rebuilt, rebuilt + 1, 'both in one rebuild')
+
+    def test_level_a_road_and_clear_here_from_the_window(self):
+        w = self.window
+        w.key('mode1')
+        w.state.mode = 'grade'
+        w.modes.grade.click(0, 0, 10)
+        w.modes.grade.click(100, 0, 14)
+        e = w.saveGrade()
+        self.assertEqual(list(e.levels.values()), [10, 14])
+        w.state.mode = 'clear'
+        for p in ((0, 0), (90, 0), (90, 90)):
+            w.modes.clear.click(p[0], p[1], 10)
+        c = w.saveClear()
+        self.assertEqual(sorted(c.clear.values()), ['props', 'trees'])
+        self.assertEqual(len(self.mine().edits), 2)
+
+    def test_the_wheel_widens_the_chosen_road(self):
+        w = self.window
+        w.pickAt(50, 1, 10)
+        self.assertEqual(w.chosen().kind, 'roads')
+        self.assertTrue(w.wheel(1, True, False))
+        self.assertEqual(self.mine().edits[1].set['width'], '6.5')
+        self.assertFalse(w.wheel(1, False, False))
 
     def test_keys(self):
         w = self.window

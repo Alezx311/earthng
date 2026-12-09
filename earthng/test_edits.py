@@ -308,6 +308,42 @@ class GroundTests(Base):
         self.assertEqual(out[1].roads[1].points[1][3], 10, 'the road is beyond the falloff')
         self.assertEqual(stats.stamped, 1)
 
+    def test_clear_here_takes_out_trees_and_fences_and_leaves_an_area_for_the_scatter(self):
+        def clear(*kinds, x0=0, y0=0, x1=300, y1=300):
+            return {'id': new_id(), 'op': 'zone', 'clear': list(kinds),
+                    'area': [list(geo(x0, y0)), list(geo(x1, y0)), list(geo(x1, y1)), list(geo(x0, y1))]}
+        self.assertIsNone(self.edits.validate(self.table(self.doc(clear('lava'))))[0])
+        self.assertIsNone(self.edits.validate(self.table(self.doc(clear())))[0])
+        cells = self.cells()
+        cells[1].points = self.table([{'id': 't1', 'kind': 'tree', 'tags': {'natural': 'tree'}, 'pos': [30, 30, 10]},
+                                      {'id': 'b1', 'kind': 'bench', 'tags': {'amenity': 'bench'}, 'pos': [32, 30, 10]},
+                                      {'id': 's1', 'kind': 'pin', 'tags': {'shop': 'bakery'}, 'pos': [34, 30, 10]}])
+        cells[1].lines = self.table([{'id': 'f1', 'kind': 'barrier', 'tags': {'barrier': 'fence'},
+                                      'points': [[10, 20, 10], [20, 20, 10]]},
+                                     {'id': 'f2', 'kind': 'barrier', 'tags': {'barrier': 'fence'},
+                                      'points': [[400, 400, 10], [410, 400, 10]]}])
+        e = clear('trees', 'fences')
+        out, stats = self.apply(self.prepare(self.doc(e)), cells)
+        self.assertEqual([p.id for p in out[1].points.values()], ['b1', 's1'], 'the bench stays: props were not asked')
+        out2, _ = self.apply(self.prepare(self.doc(clear('props'))), cells)
+        self.assertEqual([p.id for p in out2[1].points.values()], ['t1', 's1'], 'a shop is no prop: its building shows it')
+        self.assertEqual([l.id for l in out[1].lines.values()], ['f2'], 'the fence outside stays')
+        self.assertEqual(len(out[1].buildings), 2)
+        self.assertEqual(stats.cleared, 2)
+        area = out[len(out)].areas[1]
+        self.assertEqual(area.kind, 'clear')
+        self.assertEqual(area.tags['e2r:clear'], 'fences;trees')
+        self.assertEqual(len(cells[1].points), 3, 'the cell of the pack is not changed')
+        out, _ = self.apply(self.prepare(self.doc(clear('buildings', x1=100, y1=100))), self.cells())
+        self.assertEqual([b.id for b in out[1].buildings.values()], ['101:0'])
+        self.assertEqual(len(out), 2, 'no area when nothing of the scatter goes')
+
+    def test_a_deck_height_is_a_number_in_reach(self):
+        good = {'id': new_id(), 'op': 'tag', 'target': self.road_target(), 'set': {'e2r:z': '7.5'}}
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(good)))[0])
+        for bad in ('high', '500'):
+            self.assertIsNone(self.edits.validate(self.table(self.doc(dict(good, set={'e2r:z': bad}))))[0])
+
     def raster(self, dz, nx=3, ny=3, x0=30, y0=30, step=10, **more):
         e = {'id': new_id(), 'op': 'ground', 'mode': 'raster', 'origin': list(geo(x0, y0)), 'step': step,
              'nx': nx, 'ny': ny, 'dz': dz}

@@ -41,6 +41,8 @@ M.QUICK = {
     {'lit', 'Lit', {'', 'yes', 'no'}},
     {'maxspeed', 'Speed limit'},
     {'lane_markings', 'Markings', {'', 'yes', 'no'}},
+    {'bridge', 'Bridge', {'', 'yes', 'viaduct'}},
+    {'e2r:z', 'Deck over the ground, m'},
     {'name', 'Name'},
   },
   areas = {
@@ -169,6 +171,82 @@ table.sort(M.COVER_KINDS)
 
 -- A ground edit from a drawn ring: spec = {mode, level, dz, falloff, kind, roads}. A flat stamp
 -- with no level takes the mean height of the clicked points.
+-- Grade a road: an even slope along the line a -> b ({x, y}), levels {za, zb} at its ends, width
+-- metres of flat ground across it, falloff metres of soft edge past that
+function M.gradeEdit(a, b, levels, width, falloff, toGeo, roads)
+  if not (a and b) then return nil, 'click both ends' end
+  if (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 < 4 then return nil, 'the ends are too close' end
+  if not (levels and tonumber(levels[1]) and tonumber(levels[2])) then return nil, 'give both heights' end
+  local la, lo = toGeo(a[1], a[2])
+  local lb, lob = toGeo(b[1], b[2])
+  if not (la and lb) then return nil, 'a point is outside the map' end
+  local e = {id = M.uuid(), op = 'ground', mode = 'grade', line = {{la, lo}, {lb, lob}},
+    levels = {tonumber(levels[1]), tonumber(levels[2])}, width = math.max(1, math.min(60, width or 8)),
+    falloff = math.max(0, math.min(100, falloff or 6))}
+  if roads == false then e.roads = false end
+  local ok, err = edits.check.ground(e)
+  if not ok then return nil, err end
+  return e
+end
+
+-- Clear here: a zone that takes out trees, props, fences or buildings (kinds: a list of edits.CLEAR)
+M.CLEAR_KINDS = {{'trees', 'Trees, bushes, grass'}, {'props', 'Props and poles'}, {'fences', 'Fences'},
+  {'buildings', 'Buildings'}}
+function M.clearEdit(ring, kinds, toGeo)
+  local area, err = ringToGeo(ring, toGeo)
+  if not area then return nil, err end
+  local list = {}
+  for _, k in ipairs(M.CLEAR_KINDS) do if kinds[k[1]] then list[#list + 1] = k[1] end end
+  if #list == 0 then return nil, 'choose what to clear' end
+  return {id = M.uuid(), op = 'zone', area = area, name = 'Clear', clear = list}
+end
+
+-- The mouse wheel with Shift or Ctrl on the chosen feature: the tags it changes (a copy), or nil.
+-- A road: Shift its width by half a metre, Ctrl its class along QUICK's list. A building: Shift
+-- its levels, Ctrl its roof along QUICK's list.
+local function step(list, now, by)
+  local at = 1
+  for k, v in ipairs(list) do if v == now then at = k end end
+  return list[math.max(1, math.min(#list, at + by))]
+end
+local function choicesOf(kind, key)
+  for _, q in ipairs(M.QUICK[kind] or {}) do
+    if q[1] == key and type(q[3]) == 'table' then
+      local out = {}
+      for _, v in ipairs(q[3]) do if v ~= '' then out[#out + 1] = v end end
+      return out
+    end
+  end
+  return {}
+end
+function M.wheeled(kind, f, tags, by, shift, ctrl)
+  by = by > 0 and 1 or -1
+  local t = edits.copyTags(tags or f.tags or {})
+  if kind == 'roads' then
+    if shift then
+      local w = tonumber(t.width) or f.width or 6
+      t.width = string.format('%g', math.max(1, math.min(60, math.floor((w + .5 * by) * 2 + .5) / 2)))
+    elseif ctrl then
+      -- (the list runs from the largest class down: the wheel up makes the road larger)
+      t.highway = step(choicesOf('roads', 'highway'), t.highway, -by)
+    else return nil end
+  elseif kind == 'buildings' then
+    if shift then
+      t['building:levels'] = M.levelsBy(t, f.height, by)
+    elseif ctrl then
+      t['roof:shape'] = step(choicesOf('buildings', 'roof:shape'), t['roof:shape'] or 'flat', by)
+    else return nil end
+  else
+    return nil
+  end
+  return t
+end
+
+-- The place in the OpenStreetMap editor (iD) at zoom 19: the map's own error is fixed there
+function M.osmUrl(lat, lon, zoom)
+  return string.format('https://www.openstreetmap.org/edit?editor=id#map=%d/%.6f/%.6f', zoom or 19, lat, lon)
+end
+
 function M.groundEdit(ring, spec, toGeo)
   local area, err = ringToGeo(ring, toGeo)
   if not area then return nil, err end
@@ -514,6 +592,7 @@ function M.describe(e)
     if #text > 60 then text = text:sub(1, 57) .. '...' end
     return what .. ': ' .. text
   end
+  if e.op == 'zone' and e.clear then return 'Cleared: ' .. table.concat(e.clear, ', ') end
   if e.op == 'zone' then return 'Zone: ' .. tostring(e.name or e.preset or '') end
   if e.op == 'shape' then return what .. ': drawn again' end
   if e.op == 'add' then
