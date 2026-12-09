@@ -191,7 +191,7 @@ def consume_update_error():
     return text or None
 
 
-NETWORK = {'geocode', 'app_update'}
+NETWORK = {'geocode', 'app_update', 'features'}
 
 
 class Service:
@@ -908,6 +908,77 @@ class Service:
         project['edits'] = doc['edits']
         self.cmd_project_save(project)
         return {'id': project['id'], 'edits': len(doc['edits'])}
+
+    # ------------------------------------------------------------------ edits on the 2D map
+    def cmd_edit_layers(self):
+        """The player's own layers in the game folder, and the country packs installed there."""
+        import edit_layers
+        return {'layers': edit_layers.list_layers(self.mods), 'packs': edit_layers.installed_packs(self.mods)}
+
+    def cmd_edit_layer_load(self, name):
+        import edit_layers
+        return {'layer': edit_layers.load_layer(self.mods, name)}
+
+    def cmd_edit_layer_save(self, name, layer):
+        """Write a layer into the game's settings/earthng/edits (the game reads it at its next landing)."""
+        import edit_layers
+        path = edit_layers.save_layer(self.mods, name, layer)
+        return {'path': str(path), 'edits': len(layer['edits'])}
+
+    def cmd_edit_share(self, name):
+        """A layer as a mod zip in the app's shared folder, which opens."""
+        import edit_layers
+        path = edit_layers.share_layer(self.mods, name, self.root / 'shared')
+        try:
+            open_in_file_manager(path.parent)
+        except OSError:
+            pass
+        return {'path': str(path)}
+
+    def pack_path(self, pack):
+        """An installed pack's zip by its file name (nothing outside the game's mods folder)."""
+        path = self.mods / 'mods' / Path(str(pack)).name
+        if path.suffix != '.zip' or not path.is_file():
+            raise ValueError(f'no installed pack {pack}')
+        return path
+
+    def cmd_features(self, pack, box):
+        """The features of an installed pack in box [lat0, lon0, lat1, lon1] (at most ~3 km across)."""
+        import edit_layers
+        return edit_layers.features(self.pack_path(pack), [float(v) for v in box])
+
+    def cmd_import_osc(self, text):
+        """A JOSM change file's text as edits."""
+        import edit_layers
+        edits, stats = edit_layers.import_osc(text)
+        return {'edits': edits, 'stats': stats}
+
+    def cmd_osm_update(self, pack, box, name='osm-update'):
+        """Job: the map's changes in the box since the pack, written as the game layer `name`."""
+        import edit_layers
+        import osm_update
+        path = self.pack_path(pack)
+        box = [float(v) for v in box]
+
+        def target(cancel):
+            self.log('Asking OpenStreetMap (Overpass) for the buildings of the square...')
+            doc, stats = osm_update.update(path, box)
+            self.log('OSM update: ' + ', '.join(f'{k} {v}' for k, v in stats.items()))
+            return edit_layers.save_layer(self.mods, name, doc)
+        return self.start_job('osm_update', target)
+
+    def cmd_bake_edits(self, name, pack):
+        """Job: a game layer baked into an installed pack (pack_edits.bake)."""
+        import edit_layers
+        import pack_edits
+        path = self.pack_path(pack)
+        doc = edit_layers.load_layer(self.mods, name)
+
+        def target(cancel):
+            baked = pack_edits.bake(path, doc, name)
+            self.log(f'Layer {baked} baked into {path.name}: {len(doc["edits"])} edits.')
+            return path
+        return self.start_job('bake_edits', target)
 
     def cmd_project_load(self, name):
         """name: the project's id ('id' itself is the request's)."""

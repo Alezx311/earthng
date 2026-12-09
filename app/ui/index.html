@@ -95,6 +95,50 @@
       </details>
     </div>
 
+    <div class="card" id="card-edits" hidden>
+      <div class="row between"><h2 data-i18n="ed.title"></h2><button class="link" id="ed-close" data-i18n="ed.close"></button></div>
+      <p class="muted small" data-i18n="ed.about"></p>
+      <label class="field"><span data-i18n="ed.layer"></span><select id="ed-layer"></select></label>
+      <div class="actions"><button id="ed-open" data-i18n="ed.open"></button>
+        <input id="ed-new" data-i18n-placeholder="ed.newName">
+        <button id="ed-save" class="primary" data-i18n="ed.save"></button></div>
+      <p class="small muted" id="ed-count"></p>
+      <h3 data-i18n="ed.draw"></h3>
+      <div class="chips" id="ed-tools">
+        <button class="chip" data-tool="pick" data-i18n="ed.t.pick"></button>
+        <button class="chip" data-tool="clear" data-i18n="ed.t.clear"></button>
+        <button class="chip" data-tool="cover" data-i18n="ed.t.cover"></button>
+        <button class="chip" data-tool="building" data-i18n="ed.t.building"></button>
+        <button class="chip" data-tool="road" data-i18n="ed.t.road"></button>
+      </div>
+      <select id="ed-cover-kind" hidden></select>
+      <select id="ed-road-class" hidden></select>
+      <div id="ed-draft" hidden>
+        <div id="ed-clear" class="toggles">
+          <label><input type="checkbox" value="trees" checked> <span data-i18n="ed.c.trees"></span></label>
+          <label><input type="checkbox" value="props" checked> <span data-i18n="ed.c.props"></span></label>
+          <label><input type="checkbox" value="fences"> <span data-i18n="ed.c.fences"></span></label>
+          <label><input type="checkbox" value="buildings"> <span data-i18n="ed.c.buildings"></span></label>
+        </div>
+        <label class="field"><span data-i18n="ed.levels"></span><input id="ed-levels" type="number" min="1" max="60" value="3"></label>
+        <p class="small muted" id="ed-draft-count"></p>
+        <div class="actions"><button id="ed-finish" class="primary" data-i18n="ed.finish"></button>
+          <button id="ed-undo" data-i18n="route.undo"></button><button id="ed-cancel" data-i18n="route.cancel"></button></div>
+      </div>
+      <h3 data-i18n="ed.pack"></h3>
+      <label class="field"><span data-i18n="ed.packLabel"></span><select id="ed-pack"></select></label>
+      <div class="actions"><button id="ed-features" data-i18n="ed.features"></button>
+        <button id="ed-osm" data-i18n="ed.osm"></button></div>
+      <div id="ed-inspector"></div>
+      <p class="small muted" id="ed-status" aria-live="polite"></p>
+      <details class="more"><summary data-i18n="ed.list"></summary><ul class="list" id="ed-list"></ul></details>
+      <details class="more"><summary data-i18n="ed.more"></summary>
+        <div class="actions column"><button id="ed-osc" data-i18n="ed.osc"></button>
+          <button id="ed-share" data-i18n="ed.share"></button><button id="ed-bake" data-i18n="ed.bake"></button></div>
+        <input id="ed-osc-file" type="file" accept=".osc,.xml" hidden>
+      </details>
+    </div>
+
     <div class="card" id="card-pbf" hidden>
       <div class="step"><span class="num">2</span><h2 data-i18n="pbf.title"></h2></div>
       <p id="pbf-lead"></p>
@@ -197,5 +241,6 @@
 <script src="i18n.js"></script>
 <script src="route.js"></script>
 <script src="app.js"></script>
+<script src="edit.js"></script>
 </body>
 </html>

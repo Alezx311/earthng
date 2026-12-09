@@ -141,3 +141,14 @@ details.more[open] > summary { color: var(--text); }
 .actions.column button.big { margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border-radius: 14px; padding: 4px 12px; font-size: 12.5px; }
+
+/* edits on the 2D map (edit.js) */
+.ed-vertex { background: #fff; border: 2px solid var(--edit); border-radius: 50%; }
+.ed-tags { width: 100%; font: 12px/1.4 Consolas, monospace; background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px; resize: vertical; }
+#ed-tools .chip.on { background: var(--accent); color: var(--accent-text); }
+#card-edits h3 { margin: 14px 0 6px; font-size: 13px; }
+#card-edits select { margin-top: 6px; }
+#ed-list li span.link { cursor: pointer; text-decoration: underline; }
+#ed-clear label { display: flex; gap: 6px; align-items: center; }
+#ed-clear input { width: auto; }

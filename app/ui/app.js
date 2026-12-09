@@ -64,6 +64,24 @@ function mockService(m) {
       reason: 'rough estimate', cached_tiles: false, cached_pbf: false, pbf_bytes: 54466814, planet: 'missing', addons: ['polygon', 'flora'],
       source: m.selection ? 'overpass' : 'pbf', pbf_seconds: 40, ask_pbf: !m.selection });
     case 'projects': return answer({ projects: [] });
+    case 'edit_layers': return answer({ layers: [{ name: 'mine', title: 'mine', count: 0 }],
+      packs: [{ file: 'earthng_ukraine.zip', path: 'mods/earthng_ukraine.zip', id: 'ukraine', title: 'Ukraine' }] });
+    case 'edit_layer_load': return answer({ layer: { schema: 'earthng-edits-v1', title: m.name, edits: [] } });
+    case 'edit_layer_save': return answer({ path: `settings/earthng/edits/${m.name}.json`, edits: m.layer.edits.length });
+    case 'edit_share': return answer({ path: `shared/earthng_edits_${m.name}.zip` });
+    case 'import_osc': return answer({ edits: [], stats: { add: 0, tag: 0, hide: 0, skipped: 0 } });
+    case 'features': {
+      const [s, w, n, e] = m.box, cy = (s + n) / 2, cx = (w + e) / 2, d = (n - s) / 8;
+      const ring = [[cy - d, cx - d], [cy - d, cx + d], [cy + d, cx + d], [cy + d, cx - d]];
+      const box = [cy - d, cx - d, cy + d, cx + d];
+      return answer({ region: 'demo', cut: {}, features: { buildings: [{ id: '20:0', kind: 'building', tags: { building: 'yes', 'building:levels': '5' },
+        geo: ring, target: { kind: 'buildings', id: '20:0', at: [cy, cx], box } }], roads: [], areas: [], lines: [], points: [] } });
+    }
+    case 'osm_update': case 'bake_edits': {
+      answer({ job: m.cmd });
+      setTimeout(() => window.earthng.receive({ event: 'done', job: m.cmd, result: 'complete', path: m.pack }), 600);
+      return undefined;
+    }
     case 'ready_packs': return answer({ packs: [] });
     case 'install_ready_pack': {
       answer({ job: m.cmd });
@@ -121,8 +139,18 @@ let boxLayer = null;
 let boundaryLayer = null;
 const editLayer = L.layerGroup().addTo(map);
 
+let cardBeforeEdits = null;
 function setMode(mode) {
+  const was = state.mode;
   state.mode = state.mode === mode ? null : mode;
+  if (state.mode === 'edit' && was !== 'edit') {
+    cardBeforeEdits = ['empty', 'area', 'route', 'pbf', 'build', 'done'].find(n => !$(`card-${n}`).hidden) || 'empty';
+    showCard('edits');
+    if (window.EarthEdit) window.EarthEdit.onEditMode(true);
+  } else if (was === 'edit' && state.mode !== 'edit') {
+    showCard(cardBeforeEdits || 'empty');
+    if (window.EarthEdit) window.EarthEdit.onEditMode(false);
+  }
   renderMode();
 }
 
@@ -164,18 +192,13 @@ map.on('mouseup', e => {
 map.on('click', e => {
   if (routeDraft && !state.building) { addRoutePoint(e.latlng.lng, e.latlng.lat); return; }
   if (state.mode !== 'edit' || state.building) return;
-  state.edits.push({ op: 'add', kind: 'point', lat: +e.latlng.lat.toFixed(7), lon: +e.latlng.lng.toFixed(7) });
-  drawEdits();
+  if (window.EarthEdit) window.EarthEdit.click(e);
 });
 
+// the edits on the map (edit.js): earthng-edits-v1, the same as the game writes
 function drawEdits() {
-  editLayer.clearLayers();
-  state.edits.forEach((edit, i) => {
-    L.circleMarker([edit.lat, edit.lon], { radius: 6, color: getComputedStyle(document.body).getPropertyValue('--edit') })
-      .on('click', ev => { L.DomEvent.stop(ev); if (state.mode === 'edit') { state.edits.splice(i, 1); drawEdits(); } })
-      .addTo(editLayer);
-  });
-  $('edits-count').textContent = t('edits.count', state.edits.length);
+  if (window.EarthEdit) window.EarthEdit.draw();
+  else $('edits-count').textContent = t('edits.count', state.edits.length);
 }
 
 // ------------------------------------------------------------------ selection
@@ -442,13 +465,14 @@ async function build(allowPbf = false) {
       pbf_bytes: est.pbf_bytes, pbf_seconds: est.pbf_seconds });
     return;
   }
-  saveProject(true);
+  await saveProject(true);
   const stages = (est && est.stages) || ['Sources', 'Cut tiles', 'Elevation', 'Region index', 'Export', 'Install'];
   startProgress('build', stages, est && est.seconds ? est.seconds.map(v => Math.max(1, v)) : null);
   job.allowPbf = allowPbf;
   jobStarted();
   try {
-    await call('build', { place: state.place.id, selection: state.selection, look: state.look, include: state.include, allow_pbf: allowPbf });
+    await call('build', { place: state.place.id, selection: state.selection, look: state.look, include: state.include, allow_pbf: allowPbf,
+      project: state.edits.length ? state.projectId : null });
   } catch (err) {
     finishBuild('failed', err.message);
   }
@@ -809,7 +833,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.search')) $('s
 
 // ------------------------------------------------------------------ layout
 function showCard(name) {
-  ['empty', 'area', 'route', 'pbf', 'build', 'done'].forEach(n => { $(`card-${n}`).hidden = n !== name; });
+  ['empty', 'area', 'route', 'pbf', 'build', 'done', 'edits'].forEach(n => { $(`card-${n}`).hidden = n !== name; });
 }
 
 function showSection(name) {
@@ -975,6 +999,7 @@ listeners.push(message => {
     drawProgress();
   }
   else if (message.event === 'stage') onStage(message.name, message.seconds);
+  else if (message.event === 'done' && window.EarthEdit && window.EarthEdit.jobDone(message)) return;
   else if (message.event === 'done' && message.result === 'needs_pbf') needsPbf(message);
   else if (message.event === 'done') finishBuild(message.result, message.error, message.path, message.warnings);
   else if (message.event === 'ready') refreshStatus().catch(() => {});

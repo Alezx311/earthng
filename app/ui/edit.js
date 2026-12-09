@@ -1,0 +1,423 @@
+// The edits on the 2D map (docs/PACK_EDITS.md, EarthNG.exe): the game's layers of edits
+// (earthng-edits-v1, the same as the World Editor and "Edit this place" write), drawn on the map,
+// drawn anew by hand (clear here, ground cover, a building, a road), the installed pack's features
+// picked to change their tags or hide them, a JOSM .osc taken in, the map's changes since the pack
+// (OSM update), a layer saved into the game, shared as a zip or baked into a pack.
+// app.js gives map, state, call, $, el, t; state.edits holds the layer's edits.
+'use strict';
+
+const ED = {
+  tool: 'pick',        // pick | clear | cover | building | road
+  draft: [],           // the points drawn so far, [lat, lon]
+  draftLayer: null,
+  picked: null,        // {kind, f} a pack feature, or {edit: index}
+  features: null,      // the pack's features of the last box
+  featureLayer: L.layerGroup(),
+  vertexLayer: L.layerGroup(),
+  layers: [], packs: [],
+  layerName: 'mine',
+};
+const MAX_BOX = 0.025;                // degrees: the pack's features are read for at most ~2.5 km
+const COVERS = ['meadow', 'grass', 'forest', 'park', 'paved', 'farmland', 'orchard', 'water', 'wetland', 'scrub', 'beach', 'bare_rock'];
+const ROAD_CLASSES = ['residential', 'tertiary', 'secondary', 'primary', 'service', 'track', 'unclassified'];
+
+function uuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+  });
+}
+const r7 = v => +(+v).toFixed(7);
+const color = name => getComputedStyle(document.body).getPropertyValue(name).trim() || '#2b6fe0';
+
+// ---------------------------------------------------------------- what an edit looks like on the map
+function geometryOf(e) {
+  if (e.ring) return { ring: e.ring };
+  if (e.area) return { ring: e.area };
+  if (e.line) return { line: e.line };
+  if (e.pos) return { pos: e.pos };
+  if (e.target) return { pos: e.target.at };
+  if (e.origin) return { pos: e.origin };
+  return null;
+}
+
+function describe(e) {
+  const k = e.kind || (e.target && e.target.kind) || '';
+  if (e.op === 'zone' && e.clear) return t('ed.d.clear', e.clear.join(', '));
+  if (e.op === 'zone') return t('ed.d.zone', e.name || e.preset || '');
+  if (e.op === 'ground') return t('ed.d.ground', e.mode === 'cover' ? e.kind : e.mode);
+  if (e.op === 'add') return t('ed.d.add', k, Object.entries(e.tags || {}).slice(0, 2).map(([a, b]) => `${a}=${b}`).join(' '));
+  if (e.op === 'tag') return t('ed.d.tag', k, Object.entries(e.set || {}).map(([a, b]) => `${a}=${b}`).concat((e.unset || []).map(a => `-${a}`)).join(' '));
+  if (e.op === 'hide') return t('ed.d.hide', k);
+  if (e.op === 'shape') return t('ed.d.shape', k);
+  return e.op;
+}
+
+function styleOf(e, on) {
+  const c = e.op === 'zone' && e.clear ? '#d0392b' : e.op === 'hide' ? '#777' : e.op === 'ground' ? '#3a9b3a' : color('--edit');
+  return { color: c, weight: on ? 4 : 2, dashArray: e.op === 'zone' ? '6 4' : null, fillOpacity: on ? .25 : .12 };
+}
+
+function drawEditsOnMap() {
+  editLayer.clearLayers();
+  ED.vertexLayer.clearLayers();
+  (state.edits || []).forEach((e, i) => {
+    const g = geometryOf(e);
+    if (!g) return;
+    const on = ED.picked && ED.picked.edit === i;
+    const style = styleOf(e, on);
+    const shape = g.ring ? L.polygon(g.ring, style) : g.line ? L.polyline(g.line, style)
+      : L.circleMarker(g.pos, { radius: e.op === 'hide' ? 5 : 6, ...style });
+    shape.bindTooltip(describe(e), { sticky: true });
+    shape.on('click', ev => { if (state.mode === 'edit' && ED.tool === 'pick') { L.DomEvent.stop(ev); pickEdit(i); } });
+    shape.addTo(editLayer);
+    if (on && (g.ring || g.line) && (e.op === 'add' || e.op === 'zone' || e.op === 'ground' || e.op === 'shape')) drawVertices(i, g);
+  });
+  ED.vertexLayer.addTo(map);
+  const n = (state.edits || []).length;
+  if ($('edits-count')) $('edits-count').textContent = t('edits.count', n);
+  if ($('ed-count')) $('ed-count').textContent = t('ed.count', n, ED.layerName);
+  renderList();
+}
+
+// the points of a picked own edit, to drag
+function drawVertices(i, g) {
+  const pts = g.ring || g.line;
+  pts.forEach((p, k) => {
+    L.marker(p, { draggable: true, icon: L.divIcon({ className: 'ed-vertex', iconSize: [12, 12] }) })
+      .on('dragend', ev => {
+        const ll = ev.target.getLatLng();
+        const e = state.edits[i];
+        const key = e.ring ? 'ring' : e.area ? 'area' : 'line';
+        e[key] = e[key].map((q, j) => (j === k ? [r7(ll.lat), r7(ll.lng)] : q));
+        changed();
+      })
+      .on('contextmenu', () => {
+        const e = state.edits[i];
+        const key = e.ring ? 'ring' : e.area ? 'area' : 'line';
+        if (e[key].length > (key === 'line' ? 2 : 3)) { e[key].splice(k, 1); changed(); }
+      })
+      .addTo(ED.vertexLayer);
+  });
+}
+
+function changed() {
+  drawEditsOnMap();
+  renderInspector();
+}
+
+// ---------------------------------------------------------------- drawing new ones
+function setTool(tool) {
+  ED.tool = tool;
+  ED.draft = [];
+  ED.picked = null;
+  document.querySelectorAll('#ed-tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+  $('ed-cover-kind').hidden = tool !== 'cover';
+  $('ed-road-class').hidden = tool !== 'road';
+  $('ed-draft').hidden = tool === 'pick';
+  $('hint').textContent = t(tool === 'pick' ? 'hint.edit' : 'ed.hint.draw');
+  redrawDraft();
+  renderInspector();
+}
+
+function redrawDraft() {
+  ED.draftLayer?.remove();
+  ED.draftLayer = null;
+  if (ED.draft.length) {
+    const s = { color: '#e0a02b', weight: 3, dashArray: '4 4' };
+    ED.draftLayer = (ED.tool === 'road' ? L.polyline(ED.draft, s) : L.polygon(ED.draft, s)).addTo(map);
+  }
+  $('ed-draft-count').textContent = t('ed.points', ED.draft.length);
+}
+
+function finishDraft() {
+  const ring = ED.draft.map(p => [r7(p[0]), r7(p[1])]);
+  const need = ED.tool === 'road' ? 2 : 3;
+  if (ring.length < need) return;
+  let e;
+  if (ED.tool === 'clear') {
+    const kinds = [...document.querySelectorAll('#ed-clear input:checked')].map(i => i.value);
+    if (!kinds.length) return alert(t('ed.clearNone'));
+    e = { id: uuid(), op: 'zone', name: 'Clear', area: ring, clear: kinds };
+  } else if (ED.tool === 'cover') {
+    e = { id: uuid(), op: 'ground', mode: 'cover', kind: $('ed-cover-kind').value, area: ring };
+  } else if (ED.tool === 'building') {
+    const levels = Math.max(1, Math.min(60, parseInt($('ed-levels').value, 10) || 3));
+    e = { id: uuid(), op: 'add', kind: 'buildings', tags: { building: 'yes', 'building:levels': String(levels) }, ring };
+  } else if (ED.tool === 'road') {
+    e = { id: uuid(), op: 'add', kind: 'roads', tags: { highway: $('ed-road-class').value }, line: ring };
+  }
+  if (!e) return;
+  state.edits.push(e);
+  ED.draft = [];
+  redrawDraft();
+  changed();
+}
+
+function mapClick(e) {
+  if (ED.tool === 'pick') return false;
+  ED.draft.push([e.latlng.lat, e.latlng.lng]);
+  redrawDraft();
+  return true;
+}
+
+// ---------------------------------------------------------------- the pack's features
+function viewBox() {
+  const b = map.getBounds();
+  return [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
+}
+
+// the installed pack whose coverage holds the middle of the view (the choice stays the player's)
+function packHere() {
+  const c = map.getCenter();
+  const p = ED.packs.find(p => (p.coverage || []).some(b => b[0] <= c.lng && c.lng <= b[2] && b[1] <= c.lat && c.lat <= b[3]));
+  if (p && !ED.packChosen) $('ed-pack').value = p.file;
+}
+
+async function loadFeatures() {
+  packHere();
+  const pack = $('ed-pack').value;
+  if (!pack) return alert(t('ed.noPack'));
+  const box = viewBox();
+  if (box[2] - box[0] > MAX_BOX || box[3] - box[1] > MAX_BOX * 1.6) return alert(t('ed.zoomIn'));
+  $('ed-status').textContent = t('ed.reading');
+  try {
+    const got = await call('features', { pack, box: box.map(v => +v.toFixed(6)) });
+    ED.features = got.features;
+    drawFeatures();
+    const n = Object.values(got.features).reduce((a, l) => a + l.length, 0);
+    $('ed-status').textContent = t('ed.read', n);
+  } catch (err) {
+    $('ed-status').textContent = err.message;
+  }
+}
+
+function drawFeatures() {
+  ED.featureLayer.clearLayers();
+  const F = ED.features || {};
+  const thin = { color: '#555', weight: 1, fillOpacity: .05 };
+  for (const kind of ['areas', 'buildings', 'roads', 'lines']) {
+    for (const f of F[kind] || []) {
+      const shape = (kind === 'buildings' || kind === 'areas') ? L.polygon(f.geo, thin)
+        : L.polyline(f.geo, { ...thin, weight: kind === 'roads' ? Math.max(2, (f.width || 6) / 3) : 1, opacity: .6 });
+      shape.on('click', ev => { if (state.mode === 'edit' && ED.tool === 'pick') { L.DomEvent.stop(ev); pickFeature(kind, f); } });
+      shape.addTo(ED.featureLayer);
+    }
+  }
+  ED.featureLayer.addTo(map);
+}
+
+function pickFeature(kind, f) {
+  ED.picked = { kind, f };
+  renderInspector();
+}
+
+function pickEdit(i) {
+  ED.picked = { edit: i };
+  drawEditsOnMap();
+  renderInspector();
+}
+
+// the edits already made of a pack feature (its target's id, or a road's nodes)
+function sameTarget(a, b) {
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.id && b.id) return a.id === b.id;
+  return !!(a.nodes && b.nodes && a.nodes.join() === b.nodes.join());
+}
+
+function parseTags(text) {
+  const out = {};
+  for (const line of text.split('\n')) {
+    const k = line.indexOf('=');
+    if (k > 0) out[line.slice(0, k).trim()] = line.slice(k + 1).trim();
+  }
+  return out;
+}
+
+function applyTags(kind, f, text) {
+  const now = parseTags(text);
+  const had = f.tags || {};
+  const set = {}, unset = [];
+  for (const [k, v] of Object.entries(now)) if (had[k] !== v && v !== '') set[k] = v;
+  for (const k of Object.keys(had)) if (!(k in now) || now[k] === '') unset.push(k);
+  if (!Object.keys(set).length && !unset.length) return;
+  const old = state.edits.findIndex(e => e.op === 'tag' && sameTarget(e.target, f.target));
+  const e = { id: old >= 0 ? state.edits[old].id : uuid(), op: 'tag', target: f.target };
+  if (Object.keys(set).length) e.set = set;
+  if (unset.length) e.unset = unset;
+  if (old >= 0) state.edits[old] = e; else state.edits.push(e);
+  changed();
+}
+
+function hideFeature(f) {
+  if (!state.edits.some(e => e.op === 'hide' && sameTarget(e.target, f.target))) {
+    state.edits.push({ id: uuid(), op: 'hide', target: f.target });
+  }
+  ED.picked = null;
+  changed();
+}
+
+function renderInspector() {
+  const box = $('ed-inspector');
+  if (!box) return;
+  const p = ED.picked;
+  if (!p) { box.replaceChildren(el('p', { className: 'muted small', textContent: t('ed.pickHint') })); return; }
+  if (p.edit != null) {
+    const e = state.edits[p.edit];
+    if (!e) { ED.picked = null; box.replaceChildren(); return; }
+    box.replaceChildren(
+      el('p', { textContent: describe(e) }),
+      el('p', { className: 'muted small', textContent: t('ed.dragHint') }),
+      Object.assign(el('button', { className: 'danger', textContent: t('ed.remove') }),
+        { onclick: () => { state.edits.splice(p.edit, 1); ED.picked = null; changed(); } }));
+    return;
+  }
+  const { kind, f } = p;
+  const area = el('textarea', { rows: 8, className: 'ed-tags', value: Object.entries(f.tags || {}).map(([k, v]) => `${k}=${v}`).join('\n') });
+  box.replaceChildren(
+    el('p', {}, el('strong', { textContent: `${t('ed.kind.' + kind)} ${f.id}` })),
+    area,
+    el('div', { className: 'actions' },
+      Object.assign(el('button', { className: 'primary', textContent: t('ed.apply') }), { onclick: () => applyTags(kind, f, area.value) }),
+      Object.assign(el('button', { textContent: t('ed.hide') }), { onclick: () => hideFeature(f) })));
+}
+
+function renderList() {
+  const list = $('ed-list');
+  if (!list) return;
+  list.replaceChildren(...(state.edits || []).map((e, i) => el('li', {},
+    Object.assign(el('span', { className: 'link', textContent: describe(e) }), { onclick: () => {
+      const g = geometryOf(e);
+      if (g) map.fitBounds(L.latLngBounds(g.ring || g.line || [g.pos]).pad(0.5), { maxZoom: 18 });
+      pickEdit(i);
+    } }),
+    Object.assign(el('button', { className: 'link', textContent: '✕', title: t('ed.remove') }),
+      { onclick: () => { state.edits.splice(i, 1); ED.picked = null; changed(); } }))));
+}
+
+// ---------------------------------------------------------------- layers of the game
+async function refreshLayers() {
+  try {
+    const got = await call('edit_layers');
+    ED.layers = got.layers || [];
+    ED.packs = got.packs || [];
+  } catch (err) {
+    ED.layers = []; ED.packs = [];
+  }
+  $('ed-layer').replaceChildren(...ED.layers.map(l => el('option', { value: l.name, textContent: `${l.title} (${l.count})` })));
+  if (!ED.layers.some(l => l.name === ED.layerName)) $('ed-layer').append(el('option', { value: ED.layerName, textContent: ED.layerName }));
+  $('ed-layer').value = ED.layerName;
+  $('ed-pack').replaceChildren(...ED.packs.map(p => el('option', { value: p.file, textContent: p.title })));
+  packHere();
+}
+
+async function openLayer() {
+  ED.layerName = $('ed-layer').value || 'mine';
+  const { layer } = await call('edit_layer_load', { name: ED.layerName });
+  state.edits = layer.edits || [];
+  ED.picked = null;
+  changed();
+  const pts = state.edits.map(geometryOf).filter(Boolean).flatMap(g => g.ring || g.line || [g.pos]);
+  if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 17 });
+}
+
+async function saveLayer() {
+  const name = ($('ed-new').value.trim() || ED.layerName).replace(/[^A-Za-z0-9_-]+/g, '-');
+  try {
+    const got = await call('edit_layer_save', { name, layer: { schema: 'earthng-edits-v1', title: name, edits: state.edits } });
+    ED.layerName = name;
+    $('ed-new').value = '';
+    $('ed-status').textContent = t('ed.saved', got.edits, name);
+    refreshLayers();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function shareLayer() {
+  try {
+    await saveLayer();
+    const got = await call('edit_share', { name: ED.layerName });
+    $('ed-status').textContent = got.path;
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function osmUpdate() {
+  const pack = $('ed-pack').value;
+  if (!pack) return alert(t('ed.noPack'));
+  const box = viewBox();
+  if (box[2] - box[0] > MAX_BOX || box[3] - box[1] > MAX_BOX * 1.6) return alert(t('ed.zoomIn'));
+  $('ed-status').textContent = t('ed.osmAsking');
+  ED.waiting = 'osm_update';
+  try { await call('osm_update', { pack, box: box.map(v => +v.toFixed(6)), name: 'osm-update' }); } catch (err) { ED.waiting = null; alert(err.message); }
+}
+
+async function bake() {
+  const pack = $('ed-pack').value;
+  if (!pack) return alert(t('ed.noPack'));
+  if (!confirm(t('ed.bakeAsk', ED.layerName, pack))) return;
+  await saveLayer();
+  ED.waiting = 'bake_edits';
+  try { await call('bake_edits', { name: ED.layerName, pack }); } catch (err) { ED.waiting = null; alert(err.message); }
+}
+
+async function importOsc(file) {
+  if (!file) return;
+  try {
+    const got = await call('import_osc', { text: await file.text() });
+    state.edits.push(...got.edits);
+    $('ed-status').textContent = t('ed.oscDone', got.stats.add, got.stats.tag, got.stats.hide, got.stats.skipped);
+    changed();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+// a job of ours ended (app.js passes the done event here first)
+function jobDone(message) {
+  if (!ED.waiting || message.job !== ED.waiting) return false;
+  ED.waiting = null;
+  if (message.result !== 'complete') { $('ed-status').textContent = message.error || message.result; return true; }
+  if (message.job === 'osm_update') {
+    ED.layerName = 'osm-update';
+    refreshLayers().then(openLayer);
+    $('ed-status').textContent = t('ed.osmDone');
+  } else {
+    $('ed-status').textContent = t('ed.baked', message.path || '');
+  }
+  return true;
+}
+
+function onEditMode(on) {
+  if (on) { refreshLayers(); setTool(ED.tool); } else { ED.draft = []; redrawDraft(); }
+}
+
+// ---------------------------------------------------------------- wiring
+document.querySelectorAll('#ed-tools button').forEach(b => { b.onclick = () => setTool(b.dataset.tool); });
+$('ed-cover-kind').replaceChildren(...COVERS.map(k => el('option', { value: k, textContent: k })));
+$('ed-road-class').replaceChildren(...ROAD_CLASSES.map(k => el('option', { value: k, textContent: k })));
+$('ed-finish').onclick = finishDraft;
+$('ed-close').onclick = () => { if (state.mode === 'edit') setMode('edit'); };
+$('ed-undo').onclick = () => { ED.draft.pop(); redrawDraft(); };
+$('ed-cancel').onclick = () => { ED.draft = []; redrawDraft(); };
+$('ed-open').onclick = () => openLayer().catch(err => alert(err.message));
+$('ed-save').onclick = saveLayer;
+$('ed-share').onclick = shareLayer;
+$('ed-features').onclick = loadFeatures;
+$('ed-pack').onchange = () => { ED.packChosen = true; };
+$('ed-osm').onclick = osmUpdate;
+$('ed-bake').onclick = bake;
+$('ed-osc').onclick = () => $('ed-osc-file').click();
+$('ed-osc-file').onchange = e => { importOsc(e.target.files[0]); e.target.value = ''; };
+document.addEventListener('keydown', e => {
+  if (state.mode !== 'edit' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'Enter') finishDraft();
+  if (e.key === 'Backspace' && ED.draft.length) { ED.draft.pop(); redrawDraft(); }
+});
+// colour of one edited thing to drag: styles in app.css (.ed-vertex)
+
+window.EarthEdit = { draw: drawEditsOnMap, click: mapClick, jobDone, onEditMode, describe, uuid, setTool };
+drawEditsOnMap();
