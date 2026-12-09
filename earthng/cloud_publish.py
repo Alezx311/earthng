@@ -36,13 +36,17 @@ def section_key(country, section):
     return f'packs/{country}/{section["sha256"][:16]}/{section["file"]}'
 
 
-def country_index(result, published):
-    """What a client needs to offer, fetch and check the sections of one country."""
+def country_index(result, published, recipe=None):
+    """What a client needs to offer, fetch and check the sections of one country. `recipe` is what
+    the pack was built from (cloud_fleet.py): the fleet reads it back to see what is out of date."""
     sections = [{'id': s['id'], 'region': s['region'], 'title': s['title'], 'file': s['file'], 'size': s['size'],
                  'sha256': s['sha256'], 'bounds': s['bounds'], 'key': section_key(result['country'], s)}
                 for s in sorted(result['sections'], key=lambda s: s['id'])]
-    return {'schema': COUNTRY_SCHEMA, 'id': result['country'], 'title': result['title'],
-            'version': result.get('version'), 'published': published, 'sections': sections}
+    index = {'schema': COUNTRY_SCHEMA, 'id': result['country'], 'title': result['title'],
+             'version': result.get('version'), 'published': published, 'sections': sections}
+    if recipe:
+        index['recipe'] = recipe
+    return index
 
 
 def encode(value):
@@ -62,11 +66,13 @@ def merged(index, country, key, published):
              'published': published, 'sections': len(country['sections']),
              'size': sum(s['size'] for s in country['sections']),
              'bounds': pack_sections.bounds(boxes), 'index': key}
+    if country.get('recipe'):
+        entry['recipe'] = country['recipe']
     others = [c for c in index.get('countries') or [] if c.get('id') != country['id']]
     return {'schema': SCHEMA, 'updated': published, 'countries': sorted(others + [entry], key=lambda c: c['id'])}
 
 
-def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=print):
+def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=print, recipe=None):
     """Cut `pack`, send what the bucket lacks, then the country's index, then index.json.
 
     Returns {'country', 'sent', 'kept', 'bytes', 'index', 'stale', 'changed'}: `stale` are the keys of
@@ -77,7 +83,7 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
     result = pack_sections.cut(pack, work, only, emit)
     if result['left']:
         emit(f'{len(result["left"])} entries of the pack went into no section, first: {result["left"][0]}')
-    country = country_index(result, published)
+    country = country_index(result, published, recipe)
     have = cloud.listing(api, bucket, f'packs/{country["id"]}/')
     sent, kept, total = [], [], 0
     for n, section in enumerate(country['sections']):
@@ -95,7 +101,8 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
     index = json.loads(before) if before else None
     listed = next((c for c in (index or {}).get('countries') or [] if c.get('id') == country['id']), None)
     current = cloud.fetch(api, bucket, listed['index']) if listed and listed.get('index') else None
-    if current and json.loads(current).get('sections') == country['sections']:
+    was = json.loads(current) if current else {}
+    if was.get('sections') == country['sections'] and (recipe is None or was.get('recipe') == recipe):
         # the same sections as are published now: the country keeps its index and its date
         own, changed = listed['index'], False
     else:

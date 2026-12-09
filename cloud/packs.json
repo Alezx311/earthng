@@ -1,0 +1,28 @@
+{
+  "schema": "earthng-fleet-v1",
+  "note": "The packs the server keeps. Raise `revision` after a change that needs every pack built again (a new cell format, new facts in the cells, new rules of the cut): `python earthng/cloud_fleet.py run` then builds and publishes each one in turn. A pack's own `revision` is added to it, to build that one pack again. `options` are country_fetch.py build's: block, a look slot, local_dem, road_register, landing.",
+  "revision": 1,
+  "packs": [
+    {"place": "liechtenstein"},
+    {"place": "moldova"},
+    {"place": "slovakia"},
+    {"place": "serbia"},
+    {"place": "romania"},
+    {"place": "ukraine"},
+    {"place": "berlin"},
+    {"place": "brandenburg"},
+    {"place": "bremen"},
+    {"place": "hamburg"},
+    {"place": "mecklenburg-vorpommern"},
+    {"place": "rheinland-pfalz"},
+    {"place": "saarland"},
+    {"place": "sachsen"},
+    {"place": "sachsen-anhalt"},
+    {"place": "schleswig-holstein"},
+    {"place": "thueringen"},
+    {"place": "us/nevada"},
+    {"place": "us/arizona"},
+    {"place": "us/new-york"},
+    {"place": "us/california"}
+  ]
+}
