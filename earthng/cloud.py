@@ -22,6 +22,7 @@ bucket), in ~/.earthng/r2.env (EARTHNG_R2_ENV names another file):
 `store()` gives whichever of the two this machine has: the bucket key first, the token otherwise.
 put, fetch and listing work with both.
 
+python earthng/cloud.py check                     what this machine reaches the bucket with, tried
 python earthng/cloud.py status                    what is declared and what exists
 python earthng/cloud.py ensure [--dry]            create what is missing
 python earthng/cloud.py put FILE KEY [--cache immutable|index|SECONDS] [--bucket NAME]
@@ -466,6 +467,18 @@ def d1_rows(api, name, sql):
     return (answer[0].get('results') or []) if answer else []
 
 
+def check(environ=None):
+    """What this machine reaches the download bucket with, tried: the index read, the packs counted.
+    Nothing is written."""
+    api = store(environ)
+    bucket = resources()['buckets'][0]['name']
+    index = fetch(api, bucket, 'index.json')
+    count = len(json.loads(index).get('countries') or []) if index else 0
+    held = len(listing(api, bucket, 'packs/'))
+    kind = 'the bucket key' if isinstance(api, S3) else "the account's token"
+    return f'{bucket} through {kind}: the index names {count} maps, {held} objects under packs/'
+
+
 def wrangler(creds, project, args):
     """wrangler from cloud/node_modules, run inside cloud/<project> with the token in its environment."""
     folder = CLOUD / project
@@ -482,6 +495,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('status')
+    sub.add_parser('check')
     ensure = sub.add_parser('ensure')
     ensure.add_argument('--dry', action='store_true')
     upload = sub.add_parser('put')
@@ -494,6 +508,9 @@ def main(argv=None):
     tool.add_argument('args', nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     try:
+        if args.command == 'check':
+            print(check())
+            return 0
         creds = credentials()
         if args.command == 'wrangler':
             return wrangler(creds, args.project, args.args)
