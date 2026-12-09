@@ -50,6 +50,7 @@ MODULES = {
     'editstore': _m(A),
     'stylepack': _m(A, True, note='the styles it installed into houses.lua stay until the next landing'),
     'edittool': _m(A, note='the editor window (editor/earthngEdit.lua) requires it each frame'),
+    'editui': _m(A, note='the edit window (editor/earthngEdit.lua, editplay.lua) is this table; a swap keeps M.state'),
     'fifo': _m(A),
     'flag_lib': _m(DATA, True, holders=['generator']),
     'tour_names_lib': _m(DATA, True, holders=['generator']),

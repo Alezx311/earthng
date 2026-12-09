@@ -165,17 +165,54 @@ M.OPS.zone = true
 
 -- Ground: a stamp of height over an area (flat to a level, raise or lower by dz, falloff metres of
 -- smooth edge outside it) or a cover (the area drawn as a ground kind: a meadow, a wood, paving).
-M.GROUND_MODES = {flat = true, raise = true, lower = true, cover = true}
+-- raster: a brush's strokes, a grid of height changes over the ground (origin = its south-west
+-- corner, step metres between nodes along the frame's x and y, dz in centimetres row by row from
+-- the south); no area. grade: the ground along a line from one height to another (a road's bump
+-- or dip levelled): line = two points, levels = {za, zb}, width metres, falloff past it; no area.
+M.GROUND_MODES = {flat = true, raise = true, lower = true, cover = true, raster = true, grade = true}
+M.RASTER = {most = 40000, side = 400, stepLo = 1, stepHi = 25, cm = 20000}
 M.COVER_KINDS = {meadow = true, forest = true, park = true, paved = true, residential = true, water = true,
   farmland = true, orchard = true, vineyard = true, scrub = true, heath = true, wetland = true, beach = true,
   bare_ground = true, bare_rock = true, scree = true, playground = true, parking = true, grass = true}
+local function checkRaster(e)
+  local R = M.RASTER
+  if not point(e.origin) then return nil, 'raster needs an origin' end
+  if not (finite(e.step) and e.step >= R.stepLo and e.step <= R.stepHi) then return nil, 'bad raster step' end
+  local nx, ny = e.nx, e.ny
+  if not (finite(nx) and finite(ny) and nx % 1 == 0 and ny % 1 == 0 and nx >= 2 and ny >= 2
+      and nx <= R.side and ny <= R.side and nx * ny <= R.most) then
+    return nil, 'bad raster size'
+  end
+  if type(e.dz) ~= 'table' or count(e.dz) ~= nx * ny then return nil, 'raster needs nx * ny heights' end
+  for k = 1, nx * ny do
+    local v = e.dz[k]
+    if not (finite(v) and v % 1 == 0 and math.abs(v) <= R.cm) then return nil, 'bad raster height' end
+  end
+  return true
+end
+local function checkGrade(e)
+  if not geoRing(e.line, 2) or count(e.line) ~= 2 then return nil, 'grade needs a line of two points' end
+  if type(e.levels) ~= 'table' or count(e.levels) ~= 2 or not finite(e.levels[1]) or not finite(e.levels[2])
+      or math.abs(e.levels[1]) > 20000 or math.abs(e.levels[2]) > 20000 then
+    return nil, 'grade needs two levels'
+  end
+  if not (finite(e.width) and e.width > 0 and e.width <= 100) then return nil, 'bad grade width' end
+  return true
+end
 M.check.ground = function(e)
   if not keys(e, {id = true, op = true, area = true, mode = true, level = true, dz = true, falloff = true,
-      kind = true, tags = true, name = true, note = true, roads = true}) then
+      kind = true, tags = true, name = true, note = true, roads = true, origin = true, step = true, nx = true,
+      ny = true, line = true, levels = true, width = true}) then
     return nil, 'unknown field'
   end
-  if not geoRing(e.area) then return nil, 'bad area' end
   if not M.GROUND_MODES[e.mode] then return nil, 'bad mode' end
+  if e.mode == 'raster' or e.mode == 'grade' then
+    if e.area ~= nil then return nil, e.mode .. ' takes no area' end
+    local ok, why = (e.mode == 'raster' and checkRaster or checkGrade)(e)
+    if not ok then return nil, why end
+  elseif not geoRing(e.area) then
+    return nil, 'bad area'
+  end
   if e.falloff ~= nil and not (finite(e.falloff) and e.falloff >= 0 and e.falloff <= 200) then return nil, 'bad falloff' end
   if e.mode == 'flat' and not (finite(e.level) and math.abs(e.level) < 20000) then return nil, 'flat needs a level' end
   if (e.mode == 'raise' or e.mode == 'lower') and not (finite(e.dz) and e.dz > 0 and e.dz <= 100) then
@@ -319,6 +356,28 @@ local function prepRing(r, project)
 end
 M.prepRing = prepRing
 M.prep.ground = function(e, out, project)
+  if e.mode == 'raster' then
+    local x0, y0 = project(e.origin[1], e.origin[2])
+    local x1, y1 = x0 + (e.nx - 1) * e.step, y0 + (e.ny - 1) * e.step
+    local dz = {}
+    for k = 1, e.nx * e.ny do dz[k] = e.dz[k] / 100 end
+    out.stamp = {mode = 'raster', x0 = x0, y0 = y0, step = e.step, nx = e.nx, ny = e.ny, dz = dz,
+      falloff = 0, roads = e.roads ~= false}
+    out.ring = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}
+    out.box = {x0, y0, x1, y1}
+    return
+  elseif e.mode == 'grade' then
+    local ax, ay = project(e.line[1][1], e.line[1][2])
+    local bx, by = project(e.line[2][1], e.line[2][2])
+    local f = e.falloff or 10
+    local half = e.width / 2
+    out.stamp = {mode = 'grade', ax = ax, ay = ay, bx = bx, by = by, za = e.levels[1], zb = e.levels[2],
+      half = half, falloff = f, roads = e.roads ~= false}
+    local r = half + f
+    out.ring = {{ax, ay}, {bx, by}}
+    out.box = {math.min(ax, bx) - r, math.min(ay, by) - r, math.max(ax, bx) + r, math.max(ay, by) + r}
+    return
+  end
   out.ring, out.box = prepRing(e.area, project)
   if e.mode == 'cover' then
     local tags = e.tags and copyTags(e.tags) or {}
@@ -815,8 +874,31 @@ local function weight(d, falloff)
   return t * t * (3 - 2 * t)
 end
 
+-- a raster stamp's change at (x, y): bilinear between its nodes, 0 off it
+local function rasterAt(st, x, y)
+  local fx, fy = (x - st.x0) / st.step, (y - st.y0) / st.step
+  if fx < 0 or fy < 0 or fx > st.nx - 1 or fy > st.ny - 1 then return 0 end
+  local i, j = math.min(math.floor(fx), st.nx - 2), math.min(math.floor(fy), st.ny - 2)
+  local tx, ty = fx - i, fy - j
+  local d = st.dz
+  local a, b = d[j * st.nx + i + 1], d[j * st.nx + i + 2]
+  local c, e = d[(j + 1) * st.nx + i + 1], d[(j + 1) * st.nx + i + 2]
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + e * tx) * ty
+end
+M.rasterAt = rasterAt
+
 -- A stamp on a height h at (x, y)
 local function stamped(st, ring, x, y, h)
+  if st.mode == 'raster' then return h + rasterAt(st, x, y) end
+  if st.mode == 'grade' then
+    local dx, dy = st.bx - st.ax, st.by - st.ay
+    local d2 = dx * dx + dy * dy
+    local t = d2 > 0 and math.max(0, math.min(1, ((x - st.ax) * dx + (y - st.ay) * dy) / d2)) or 0
+    local off = math.sqrt((x - st.ax - t * dx) ^ 2 + (y - st.ay - t * dy) ^ 2) - st.half
+    local w = weight(off, st.falloff)
+    if w <= 0 then return h end
+    return h + (st.za + (st.zb - st.za) * t - h) * w
+  end
   local w = weight(signedDistance(x, y, ring), st.falloff)
   if w <= 0 then return h end
   if st.mode == 'flat' then return h + (st.level - h) * w end
@@ -1484,6 +1566,28 @@ function M.pick(cells, x, y, radius)
     if ORDER[a.kind] ~= ORDER[b.kind] then return ORDER[a.kind] < ORDER[b.kind] end
     return tostring(a.feature.id) < tostring(b.feature.id)
   end)
+  return out
+end
+
+-- The features whose middle lies in rect {x0, y0, x1, y1} (a box selection): {kind, feature},
+-- each feature once however many cells hold a copy of it.
+function M.within(cells, rect)
+  local seen, out = {}, {}
+  for _, cell in ipairs(cells or {}) do
+    for _, kind in ipairs(LISTS) do
+      seen[kind] = seen[kind] or {}
+      for _, f in ipairs(cell[kind] or {}) do
+        local id = tostring(f.id)
+        if not seen[kind][id] then
+          seen[kind][id] = true
+          local x, y = centre(f, kind == 'buildings' and 'areas' or kind)
+          if x and x >= rect[1] and x <= rect[3] and y >= rect[2] and y <= rect[4] then
+            out[#out + 1] = {kind = kind, feature = f, distance = 0}
+          end
+        end
+      end
+    end
+  end
   return out
 end
 

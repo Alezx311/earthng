@@ -68,6 +68,78 @@ class ToolTests(Base):
         self.assertAlmostEqual(lines[1][1][2], 3)
         self.assertAlmostEqual(lines[2][1][2], -3)
 
+    def test_handles_of_a_ring_a_road_and_a_point(self):
+        hs, closed = self.tool.handlesOf('buildings', self.building())
+        self.assertTrue(closed)
+        self.assertEqual(len(hs), 4, 'the closing point is not a handle')
+        road = self.table({'id': '7', 'width': 6, 'tags': {}, 'nodes': ['1', '2'],
+                           'points': [[0, 0, 10], [50, 5, 10], [100, 0, 10]]})
+        hs, closed = self.tool.handlesOf('roads', road)
+        self.assertFalse(closed)
+        self.assertTrue(hs[1].fixed and hs[3].fixed and not hs[2].fixed)
+        self.assertIsNone(self.tool.handleMoved(hs, 1, 5, 5, 10)[0], "a road's end stays")
+        moved = self.tool.handleMoved(hs, 2, 50, 20, 10)
+        self.assertEqual(moved[2][2], 20)
+        self.assertEqual(hs[2][2], 5, 'the handles given are not changed')
+        self.assertIsNone(self.tool.handleRemoved(hs, 1, False)[0])
+        self.assertEqual(len(self.tool.handleRemoved(hs, 2, False)), 2)
+        two = self.tool.handleRemoved(hs, 2, False)
+        self.assertIsNone(self.tool.handleRemoved(two, 1, False)[0], 'a line keeps two points')
+
+    def test_handle_under_a_ray_and_a_new_point_on_an_edge(self):
+        hs = self.tool.handlesOf('buildings', self.building())[0]
+        cam = self.table([40, 40, 110])
+        self.assertEqual(self.tool.handleUnder(hs, cam, self.table([0, 0, -1])), 1)
+        self.assertIsNone(self.tool.handleUnder(hs, cam, self.table([1, 0, 0])))
+        k, p = self.tool.segmentNear(hs, True, 50, 41, 3)
+        self.assertEqual(k, 1)
+        self.assertAlmostEqual(p[2], 40)
+        added = self.tool.handleAdded(hs, k, p)
+        self.assertEqual(len(added), 5)
+        self.assertAlmostEqual(added[2][1], 50)
+        k, _ = self.tool.segmentNear(hs, True, 40, 50, 3)
+        self.assertEqual(k, 4, 'the closing edge of a ring counts')
+        self.assertIsNone(self.tool.segmentNear(hs, True, 50, 50, 3)[0])
+
+    def test_turn_a_building_and_refuse_to_turn_a_road(self):
+        pts = self.tool.rotated('buildings', self.building(), 90)
+        self.assertAlmostEqual(pts[1][1], 60, places=6)
+        self.assertAlmostEqual(pts[1][2], 40, places=6)
+        road = self.table({'id': '7', 'width': 6, 'tags': {}, 'points': [[0, 0, 10], [100, 0, 10]]})
+        self.assertIsNone(self.tool.rotated('roads', road, 90)[0])
+
+    def test_look_copy_ready_sets_and_levels(self):
+        look = self.tool.lookOf('buildings', self.table({'building': 'house', 'roof:shape': 'hipped', 'name': 'X'}))
+        self.assertEqual(dict(look), {'building': 'house', 'roof:shape': 'hipped'})
+        now = self.tool.withLook('buildings', self.table({'building': 'yes', 'building:levels': '3', 'name': 'Y'}), look)
+        self.assertEqual(dict(now), {'building': 'house', 'roof:shape': 'hipped', 'name': 'Y'})
+        found = [c.id for c in self.tool.findChoices('buildings', 'панель').values()]
+        self.assertEqual(found, ['panel9'])
+        found = [c.id for c in self.tool.findChoices('roads', '', self.table(['track'])).values()]
+        self.assertEqual(found[0], 'track', 'the recent set first')
+        self.assertEqual(list(self.tool.remember(self.table(['a', 'b']), 'b').values()), ['b', 'a'])
+        self.assertEqual(self.tool.levelsBy(self.table({}), 9, 1), '4')
+        self.assertEqual(self.tool.levelsBy(self.table({'building:levels': '1'}), 3, -1), '1')
+
+    def test_a_brush_stroke_becomes_one_raster_edit(self):
+        stroke = self.tool.newStroke(5)
+        self.lua.execute('flat = function() return 10 end')
+        flat = self.lua.globals().flat
+        n = self.tool.dab(stroke, 'raise', 50, 50, 10, .5, 1, flat)
+        self.assertGreater(n, 0)
+        self.tool.dab(stroke, 'raise', 55, 50, 10, .5, 1, flat)
+        e = self.tool.strokeEdit(stroke, self.lua.globals().toGeo)
+        self.assertEqual(e.mode, 'raster')
+        self.assertTrue(self.edits.check.ground(e))
+        self.assertEqual(max(e.dz.values()), 200, 'two full dabs: 2 m in cm')
+        self.assertEqual(e.dz[1], 0, 'a ring of zero round the change')
+        flatten = self.tool.newStroke(5)
+        self.lua.execute('slope = function(x, y) return x / 10 end')
+        self.tool.dab(flatten, 'flatten', 50, 50, 10, 0, 1, self.lua.globals().slope)
+        c = flatten.cells['11_10']
+        self.assertAlmostEqual(c.z + c.dz, 5, places=6, msg='flattened to the height where it began')
+        self.assertIsNone(self.tool.strokeEdit(self.tool.newStroke(5), self.lua.globals().toGeo)[0])
+
     def test_uuid_shape(self):
         ids = {self.tool.uuid() for _ in range(50)}
         self.assertEqual(len(ids), 50)
@@ -109,12 +181,107 @@ class WindowTests(Base):
               local list = edits.forRect(prepared, {x - 100, y - 100, x + 100, y + 100})
               local cells = list and edits.apply(pickCells, list, {0, 0, 500, 500}) or pickCells
               return edits.pick(cells, x, y, r)
+            end,
+            featuresIn = function(rect)
+              local layers = store.load()
+              local prepared = edits.prepare(layers, project)
+              local list = edits.forRect(prepared, rect)
+              local cells = list and edits.apply(pickCells, list, {0, 0, 500, 500}) or pickCells
+              return edits.within(cells, rect)
             end}
         ''')
         self.window = self.lua.execute((LUA / 'ge/extensions/editor/earthngEdit.lua').read_text(encoding='utf8'))
+        self.tool = self.lua.eval("require('ge/extensions/e2r/edittool')")
 
     def mine(self):
         return self.lua.globals().disk['settings/earthng/edits/mine.json']
+
+    def test_drag_a_handle_add_and_remove_points_and_turn(self):
+        w = self.window
+        w.pickAt(50, 50, 10)
+        self.assertEqual(len(w.state.handles), 4)
+        w.moveHandle(1, 35, 35, 10)
+        self.assertEqual(self.mine().edits[1].op, 'shape')
+        w.pickAt(50, 50, 10)
+        self.assertAlmostEqual(w.state.handles[1][1], 35, places=3, msg='the building is drawn with the new corner')
+        self.assertTrue(w.insertHandle(50, 41))
+        self.assertEqual(len(w.state.handles), 5)
+        w.removeHandle(2)
+        self.assertEqual(len(w.state.handles), 4)
+        self.assertEqual(len(self.mine().edits), 1, 'one shape edit per feature')
+        w.turn(90)
+        self.assertEqual(len(self.mine().edits), 1)
+
+    def test_levels_variant_copy_and_paste_a_look(self):
+        w = self.window
+        w.pickAt(50, 50, 10)
+        w.levels(2)
+        self.assertEqual(self.mine().edits[1].set['building:levels'], '5')
+        w.copyLook()
+        w.pickAt(150, 50, 10)
+        self.assertEqual(w.chosen().feature.id, '101:0')
+        w.pasteLook()
+        edits = self.mine().edits
+        self.assertEqual(len(edits), 2)
+        self.assertEqual(edits[2].set['building:levels'], '5')
+
+    def test_a_box_selection_takes_one_undo_for_every_change(self):
+        w = self.window
+        sel = w.selectBox(0, 0, 200, 90, 'buildings')
+        self.assertEqual(len(sel), 2)
+        history = self.lua.globals().history
+        before = len(history)
+        choice = self.tool.CHOICES[3]
+        w.applyChoice(choice)
+        self.assertEqual(len(history), before + 1, 'one action')
+        self.assertEqual(len(self.mine().edits), 2)
+        history[len(history)].undo()
+        self.assertEqual(len(self.mine().edits), 0)
+        w.selectBox(0, 0, 200, 90, 'buildings')
+        self.assertEqual(w.hideSelection(), 2)
+
+    def test_a_brush_stroke_is_saved_as_one_ground_edit(self):
+        w = self.window
+        self.lua.execute('flat = function() return 10 end')
+        w.brushBegin()
+        w.state.brush.mode = 1
+        w.brushDab(250, 250, 0.5, self.lua.globals().flat)
+        w.brushDab(255, 250, 0.5, self.lua.globals().flat)
+        e = w.brushEnd()
+        self.assertEqual(e.mode, 'raster')
+        self.assertEqual(self.mine().edits[1].mode, 'raster')
+
+    def test_changes_wait_for_the_debounce_or_the_hold_in_a_frame_loop(self):
+        w = self.window
+        w.state.framed = True
+        w.pickAt(50, 50, 10)
+        rebuilt = self.lua.globals().rebuilt
+        w.levels(1)
+        self.assertEqual(self.lua.globals().rebuilt, rebuilt, 'not at once')
+        self.assertIsNotNone(w.state.rebuildAt)
+        w.state.hold = True
+        w.state.rebuildAt = None
+        w.levels(1)
+        self.assertIsNone(w.state.rebuildAt, 'held')
+        self.assertEqual(w.state.pending, 2)
+        w.flush()
+        self.assertEqual(self.lua.globals().rebuilt, rebuilt + 1, 'both in one rebuild')
+
+    def test_keys(self):
+        w = self.window
+        self.assertTrue(w.key('mode3'))
+        self.assertEqual(w.state.mode, 'ground')
+        w.state.ring = self.table([[0, 0, 0]])
+        w.key('cancel')
+        self.assertEqual(len(w.state.ring), 0)
+        w.key('mode1')
+        w.pickAt(50, 50, 10)
+        w.key('levelsUp')
+        self.assertEqual(self.mine().edits[1].set['building:levels'], '4')
+        r = w.state.brush.radius
+        w.key('brushBigger')
+        self.assertGreater(w.state.brush.radius, r)
+        self.assertFalse(w.key('nothing'))
 
     def test_pick_change_apply_undo_redo(self):
         w = self.window

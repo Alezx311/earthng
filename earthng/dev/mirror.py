@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 NAME = 'earthng_dev'
 # (source folder, where it lies in the unpacked mod)
-SOURCES = ((ROOT / 'mod/lua', 'lua'), (ROOT / 'mod/ui', 'ui'), (HERE / 'mod', ''))
+SOURCES = ((ROOT / 'mod/lua', 'lua'), (ROOT / 'mod/ui', 'ui'), (ROOT / 'mod/settings', 'settings'), (HERE / 'mod', ''))
 
 
 def folder(user):

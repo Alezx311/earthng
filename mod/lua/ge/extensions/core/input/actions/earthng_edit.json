@@ -1,0 +1,155 @@
+{
+ "earthngEdit_mode1": {
+  "cat": "editor",
+  "order": 900,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('mode1') end",
+  "title": "Edit: Pick",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_mode2": {
+  "cat": "editor",
+  "order": 901,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('mode2') end",
+  "title": "Edit: Zone",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_mode3": {
+  "cat": "editor",
+  "order": 902,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('mode3') end",
+  "title": "Edit: Ground",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_mode4": {
+  "cat": "editor",
+  "order": 903,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('mode4') end",
+  "title": "Edit: Draw",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_mode5": {
+  "cat": "editor",
+  "order": 904,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('mode5') end",
+  "title": "Edit: Ground brush",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_mode6": {
+  "cat": "editor",
+  "order": 905,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('mode6') end",
+  "title": "Edit: Paint a style",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_save": {
+  "cat": "editor",
+  "order": 906,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('save') end",
+  "title": "Edit: save what is drawn / apply",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_cancel": {
+  "cat": "editor",
+  "order": 907,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('cancel') end",
+  "title": "Edit: cancel the drawing, clear the choice",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_undoPoint": {
+  "cat": "editor",
+  "order": 908,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('undoPoint') end",
+  "title": "Edit: take the last point away",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_variant": {
+  "cat": "editor",
+  "order": 909,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('variant') end",
+  "title": "Edit: another variant of the building",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_levelsUp": {
+  "cat": "editor",
+  "order": 910,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('levelsUp') end",
+  "title": "Edit: a level more",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_levelsDown": {
+  "cat": "editor",
+  "order": 911,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('levelsDown') end",
+  "title": "Edit: a level less",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_turnLeft": {
+  "cat": "editor",
+  "order": 912,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('turnLeft') end",
+  "title": "Edit: turn left 15 degrees",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_turnRight": {
+  "cat": "editor",
+  "order": 913,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('turnRight') end",
+  "title": "Edit: turn right 15 degrees",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_brushBigger": {
+  "cat": "editor",
+  "order": 914,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('brushBigger') end",
+  "title": "Edit: a larger brush",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_brushSmaller": {
+  "cat": "editor",
+  "order": 915,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('brushSmaller') end",
+  "title": "Edit: a smaller brush",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
+ "earthngEdit_hide": {
+  "cat": "editor",
+  "order": 916,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('hide') end",
+  "title": "Edit: hide",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ }
+}

@@ -308,6 +308,42 @@ class GroundTests(Base):
         self.assertEqual(out[1].roads[1].points[1][3], 10, 'the road is beyond the falloff')
         self.assertEqual(stats.stamped, 1)
 
+    def raster(self, dz, nx=3, ny=3, x0=30, y0=30, step=10, **more):
+        e = {'id': new_id(), 'op': 'ground', 'mode': 'raster', 'origin': list(geo(x0, y0)), 'step': step,
+             'nx': nx, 'ny': ny, 'dz': dz}
+        e.update(more)
+        return e
+
+    def test_a_raster_of_brush_strokes_lifts_the_ground_between_its_nodes(self):
+        e = self.raster([0, 0, 0, 0, 400, 0, 0, 0, 0])
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(e)))[0])
+        for bad in (self.raster([0] * 8), self.raster([0] * 9, step=0.2), self.raster([0.5] + [0] * 8),
+                    self.raster([0] * 9, area=e.get('area') or [list(geo(0, 0))] * 3), self.raster([0] * 9, nx=1, ny=9)):
+            self.assertIsNone(self.edits.validate(self.table(self.doc(bad)))[0], bad)
+        out, stats = self.apply(self.prepare(self.doc(e)), self.cells())
+        t = out[1].terrain
+        st = self.table({'mode': 'raster', 'x0': 30, 'y0': 30, 'step': 10, 'nx': 3, 'ny': 3,
+                         'dz': [0, 0, 0, 0, 4, 0, 0, 0, 0]})
+        self.assertAlmostEqual(self.edits.rasterAt(st, 40, 40), 4, places=6, msg='the middle node: 4 m up')
+        self.assertAlmostEqual(self.edits.rasterAt(st, 45, 40), 2, places=6)
+        self.assertEqual(self.edits.rasterAt(st, 80, 40), 0)
+        self.assertGreater(self.edits.sampleGrids(self.table([t]), 40, 40), 11, 'the ground under it rises')
+        self.assertAlmostEqual(self.edits.sampleGrids(self.table([t]), 500, 500), 10, places=3)
+        self.assertEqual(stats.stamped, 1)
+
+    def test_a_grade_levels_the_ground_along_its_line(self):
+        e = {'id': new_id(), 'op': 'ground', 'mode': 'grade', 'line': [list(geo(0, 0)), list(geo(100, 0))],
+             'levels': [8, 12], 'width': 8, 'falloff': 5}
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(e)))[0])
+        self.assertIsNone(self.edits.validate(self.table(self.doc(dict(e, levels=[8]))))[0])
+        self.assertIsNone(self.edits.validate(self.table(self.doc(dict(e, width=0))))[0])
+        out, _ = self.apply(self.prepare(self.doc(e)), self.cells())
+        g = self.table([out[1].terrain])
+        self.assertAlmostEqual(self.edits.sampleGrids(g, 50, 0), 10, delta=.3, msg='half way: half the rise')
+        self.assertAlmostEqual(self.edits.sampleGrids(g, 50, 200), 10, places=3, msg='off the line: as it was')
+        road = out[1].roads[1]
+        self.assertLess(road.points[1][3], road.points[2][3], 'the road on it climbs with it')
+
     def test_a_lowered_road_follows_but_a_bridge_keeps_its_deck(self):
         cells = self.cells()
         bridge = self.table({'id': '8', 'width': 6.0, 'tags': {'highway': 'residential', 'bridge': 'yes'},

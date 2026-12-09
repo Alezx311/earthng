@@ -1,0 +1,1236 @@
+-- The EarthNG edit tool: the window, the mouse and the keys. Its host is the World Editor
+-- (editor/earthngEdit.lua: Window > EarthNG edit, an edit mode) or the game itself
+-- (editplay.lua: "Edit this place" from the pause menu, no F11). The host gives a window, a
+-- history for Ctrl+Z and a notice; the rest is here, the same in both.
+--
+-- Click the world: the tool picks the pack's feature there and the window shows its tags. Drag a
+-- handle on its points (a road's ends stay: they are junctions), Alt+click its edge for a new
+-- point, right-click a point to take it away, drag the feature's body to move it. A ready set
+-- ("what should be here") or the quick fields change its look; Apply writes. Every change goes at
+-- once into the player's layer (editstore.lua); the tiles it touches are built again a moment after
+-- the last change (DEBOUNCE), or together when "Collect changes" is on.
+--
+-- The logic is edittool.lua (tests run it without the game).
+local M = {}
+local tool = require('ge/extensions/e2r/edittool')
+local store = require('ge/extensions/e2r/editstore')
+local native = require('ge/extensions/e2r/native')
+local LEVEL = 'e2r_world'
+
+local im
+local ffi
+local S = {
+  hits = nil,        -- what the last click found: edits.pick's list
+  at = nil,          -- {x, y, z} of the click
+  chosen = 1,        -- which of the hits the inspector shows
+  fields = {},       -- key -> imgui text buffer of the quick fields and tag rows
+  tags = nil,        -- the tags the inspector edits (a copy of the shown feature's)
+  drawAs = nil,      -- an area's or line's kind chosen in 'Draw as'
+  newKey = nil, newValue = nil,
+  message = nil, messageAt = 0,
+  hover = nil,       -- the feature under the mouse (drawn thin before a click)
+  hoverAt = 0,
+  mode = 'pick',     -- pick | zone | ground | draw | brush | paint (and redraw, from Pick)
+  ring = {},         -- the points drawn so far, {x, y, z}
+  preset = 1,        -- which of edittool.PRESETS the zone takes
+  force = false,     -- the zone's tags over the features' own
+  styles = nil,      -- the styles of houses, for the Style field
+  ground = {mode = 1, level = nil, dz = 1, falloff = 10, kind = 'meadow', roads = true}, -- the Ground panel
+  draw = {choice = 1, levels = nil}, -- the Draw panel: which of edittool.DRAW, the levels of a building
+  moving = nil,      -- the hit a Move waits a click for
+  redraw = nil,      -- the hit the Redraw mode draws again
+  handles = nil,     -- the chosen feature's handles ({x, y, z, fixed}), closed = a ring
+  closed = false,
+  hoverHandle = nil, -- the handle under the mouse
+  press = nil,       -- the left button's press: {sx, sy, x, y, z, handle, body, alt, ctrl, shift}
+  drag = nil,        -- what a drag moves: {what = 'handle'|'body'|'box'|'brush'|'paint', ...}
+  ghost = nil,       -- the outline a drag would leave (drawn until it is written)
+  brush = {mode = 1, radius = tool.BRUSH.radius, softness = tool.BRUSH.softness, rate = tool.BRUSH.rate},
+  stroke = nil,      -- the brush stroke being laid
+  paint = nil,       -- the paint brush's set and what it has painted so far
+  search = nil,      -- the ready sets' search text buffer
+  recent = {},       -- the ids of the ready sets used last
+  clip = nil,        -- a copied look: {kind, look}
+  selection = nil,   -- more than one feature: {hits}
+  hold = false,      -- collect changes, build the tiles when the player says
+  pending = 0,       -- changes written since the tiles were last built again
+  rebuildAt = nil,   -- when the tiles go to be built again (DEBOUNCE after the last change)
+  updating = nil,    -- {n, at}: tiles sent to be built again
+  framed = false,    -- the host runs the tool every frame (else a change builds at once: tests)
+  actions = 0,
+}
+M.state = S
+M.DEBOUNCE = .3
+M.HOVER_EVERY = .12
+
+-- the host: {name, history(name, undo, redo), notify(text), begin(title) -> open, finish()}
+M.host = nil
+
+local function inLevel()
+  return type(getCurrentLevelIdentifier) == 'function' and getCurrentLevelIdentifier() == LEVEL
+end
+M.inLevel = inLevel
+local function clock() return os.clock and os.clock() or 0 end
+
+local function world() return extensions and extensions.e2r_world end
+
+-- --- the language of the window (the mod's: world.lang) ---------------------------------------
+local UK = {
+  ['Pick'] = 'Вибір', ['Zone'] = 'Зона', ['Ground'] = 'Земля', ['Draw'] = 'Малювати', ['Brush'] = 'Пензель',
+  ['Paint'] = 'Стиль пензлем',
+  ['Click a building, road, area, fence or point in the world.'] = 'Клацніть будинок, дорогу, ділянку, паркан чи точку у світі.',
+  ['Pick in the world (edit mode)'] = 'Вибирати у світі (режим редагування)',
+  ['Apply'] = 'Застосувати', ['Hide'] = 'Сховати', ['Reset fields'] = 'Скинути поля', ['Move'] = 'Перенести',
+  ['Click the new place...'] = 'Клацніть нове місце...', ['Redraw'] = 'Перемалювати', ['New variant'] = 'Інший варіант',
+  ['Tags'] = 'Теги', ['Add tag'] = 'Додати тег', ['Details'] = 'Докладно', ['What should be here'] = 'Що тут має бути',
+  ['Search'] = 'Пошук', ['Turn left'] = 'Повернути ліворуч', ['Turn right'] = 'Повернути праворуч',
+  ['Levels +'] = 'Поверх +', ['Levels -'] = 'Поверх -', ['Copy look'] = 'Копіювати вигляд', ['Paste look'] = 'Вставити вигляд',
+  ['Select similar nearby'] = 'Вибрати схожі поруч', ['Your edits here'] = 'Ваші правки тут', ['Remove'] = 'Прибрати',
+  ['Nothing of the map here.'] = 'Тут нічого з карти.', ['Here'] = 'Тут',
+  ['Collect changes, build them together'] = 'Накопичувати зміни й застосувати разом',
+  ['Build the changes now'] = 'Застосувати зміни зараз', ['Updating tiles: '] = 'Оновлюю тайли: ',
+  ['Save zone'] = 'Зберегти зону', ['Undo point'] = 'Прибрати точку', ['Clear'] = 'Очистити', ['Preset'] = 'Набір',
+  ["Over the features' own tags"] = 'Поверх власних тегів об\'єктів', [' point(s)'] = ' точ.',
+  ['Save ground'] = 'Зберегти землю', ['Do'] = 'Дія', ['Soft edge (m)'] = 'М\'який край (м)', ['By (m)'] = 'На (м)',
+  ['Roads follow the ground'] = 'Дороги йдуть за землею', ["Height (m, blank: the points' mean)"] = 'Висота (м, порожньо: середня точок)',
+  ['Save'] = 'Зберегти', ['Levels'] = 'Поверхи', ['Shape file'] = 'Файл моделі', ['Save shape'] = 'Зберегти форму',
+  ['Cancel'] = 'Скасувати', ['Radius (m)'] = 'Радіус (м)', ['Softness'] = 'М\'якість', ['Strength'] = 'Сила',
+  ['Selected: '] = 'Вибрано: ', ['Apply to all'] = 'Застосувати до всіх', ['Hide all'] = 'Сховати всі',
+  ['Clear selection'] = 'Зняти вибір',
+  ['Click the corners of the district in the world, then save the zone.'] = 'Клацніть кути району у світі й збережіть зону.',
+  ['Click the corners of the patch of ground in the world, then save.'] = 'Клацніть кути ділянки землі у світі й збережіть.',
+  ['Choose what to draw and click its corners (or its line) in the world.'] = 'Виберіть, що малювати, і клацніть кути (чи лінію) у світі.',
+  ['Hold the left button over the ground: each stroke is one edit.'] = 'Ведіть із затиснутою лівою кнопкою по землі: кожен мазок — одна правка.',
+  ['Choose a set and sweep over the buildings with the left button held.'] = 'Виберіть набір і ведіть по будинках із затиснутою лівою кнопкою.',
+  ['Drag a point to move it, Alt+click an edge for a new one, right-click a point to take it away; drag the body to move it.']
+    = 'Тягніть точку, Alt+клік по краю додає точку, правий клік прибирає; тягніть сам об\'єкт, щоб перенести.',
+}
+local function lang()
+  local w = world()
+  local ok, l = pcall(function() return w and w.lang and w.lang() end)
+  return ok and l or 'en'
+end
+local function L(text)
+  if lang() == 'uk' then return UK[text] or text end
+  return text
+end
+M.L = L
+
+local function say(text)
+  S.message, S.messageAt = text, clock()
+  local host = M.host
+  if host and host.notify then host.notify(text)
+  elseif editor and editor.showNotification then editor.showNotification('EarthNG: ' .. text) end
+  if type(log) == 'function' then log('I', 'e2r_editui', text) end
+end
+M.say = say
+
+local function toGeo(x, y) return native.toGeo(x, y) end
+local function project(lat, lon) return native.localPoint(lat, lon) end
+
+-- --- writing and building again ----------------------------------------------------------------
+
+-- the tiles the written changes touch built again now
+function M.flush()
+  S.rebuildAt = nil
+  if S.pending == 0 then return 0 end
+  S.pending = 0
+  local w = world()
+  local n = w and w.editsChanged and w.editsChanged() or 0
+  if n > 0 then S.updating = {n = n, at = clock()} end
+  M.refresh()
+  return n
+end
+
+-- Write changes ({put, remove}) into the player's layer; the tiles they touch are built again at
+-- once (no frame loop: tests), DEBOUNCE s after the last change, or when the player says (hold).
+local function write(changes)
+  local ok, err = store.apply(changes)
+  if not ok then say('not saved: ' .. tostring(err)); return false end
+  S.pending = S.pending + 1
+  if not S.framed then return true, M.flush() end
+  if not S.hold then S.rebuildAt = clock() + M.DEBOUNCE end
+  return true, 0
+end
+M.write = write
+
+-- A change with its undo in the host's history (it runs at once). changes may be a list of puts
+-- (one undo for all of them: a multi-selection, a paint stroke).
+local function history(name, undo, redo)
+  S.actions = S.actions + 1
+  local host = M.host
+  if host and host.history then return host.history('EarthNG: ' .. name, undo, redo) end
+  if editor and editor.history and editor.history.commitAction then
+    -- (data that differs every time: the history drops an action equal to the one before it)
+    editor.history:commitAction('EarthNG: ' .. name, {n = S.actions}, undo, redo)
+  else
+    redo()
+  end
+end
+local function commit(name, put, old, removeOnly)
+  local doChange = removeOnly and {remove = {removeOnly.id}} or {put = {put}}
+  local undoChange = removeOnly and {put = {removeOnly}} or tool.undoOf(put, old)
+  history(name, function() write(undoChange); M.refresh() end, function() write(doChange); M.refresh() end)
+end
+M.commit = commit
+-- many edits as one change: puts {edit}, olds {edit or nil} in the same order
+local function commitMany(name, puts, olds)
+  if #puts == 0 then return end
+  local undoPut, undoRemove = {}, {}
+  for k, p in ipairs(puts) do
+    if olds[k] then undoPut[#undoPut + 1] = olds[k] else undoRemove[#undoRemove + 1] = p.id end
+  end
+  history(name, function() write({put = undoPut, remove = undoRemove}); M.refresh() end,
+    function() write({put = puts}); M.refresh() end)
+end
+M.commitMany = commitMany
+
+-- --- picking -----------------------------------------------------------------------------------
+
+local function setHandles(hit)
+  if hit and hit.feature then S.handles, S.closed = tool.handlesOf(hit.kind, hit.feature)
+  else S.handles, S.closed = nil, false end
+end
+
+function M.pickAt(x, y, z)
+  local hits, err = native.featuresAt(x, y, 4)
+  if not hits then say('cannot read the map here: ' .. tostring(err)); return nil end
+  S.hits, S.at, S.chosen, S.selection = hits, {x, y, z}, 1, nil
+  M.choose(1)
+  return hits
+end
+
+function M.choose(n)
+  S.chosen = n
+  local hit = S.hits and S.hits[n]
+  S.tags, S.drawAs, S.fields = {}, nil, {}
+  if hit then
+    for k, v in pairs(hit.feature.tags or {}) do S.tags[k] = v end
+    S.drawAs = hit.feature.kind
+  end
+  setHandles(hit)
+end
+
+local function chosen() return S.hits and S.hits[S.chosen] end
+M.chosen = chosen
+
+-- Read the same point again (after a change was written: the tile there is being built again).
+function M.refresh()
+  if S.at then
+    local keep = chosen()
+    local kind, id = keep and keep.kind, keep and tostring(keep.feature.id)
+    local hits = native.featuresAt(S.at[1], S.at[2], 4)
+    if hits then
+      S.hits = hits
+      local n = 1
+      for k, h in ipairs(hits) do if h.kind == kind and tostring(h.feature.id) == id then n = k end end
+      M.choose(n)
+    end
+  end
+  S.ghost = nil
+end
+
+-- the tag edit of one hit with the tags now (nil when nothing changed), and the edit it replaces
+local function tagPut(doc, hit, now, drawAs)
+  local own = tool.ownEdit(doc, hit.feature)
+  if own then
+    local put, why = tool.ownTagEdit(own, now, drawAs ~= hit.feature.kind and drawAs or nil)
+    return put, own, why
+  end
+  local put, old, why = tool.tagEdit(doc, hit.kind, hit.feature, now, toGeo, drawAs)
+  return put, old, why
+end
+
+function M.applyTags()
+  local hit = chosen()
+  if not hit then return end
+  local doc, err = store.read()
+  if not doc then say(err); return end
+  local drawAs = (hit.kind == 'areas' or hit.kind == 'lines' or hit.kind == 'points') and S.drawAs or nil
+  local put, old, why = tagPut(doc, hit, S.tags, drawAs)
+  if why then say(why); return end
+  if not put then say('nothing changed'); return end
+  commit('change ' .. tool.KIND_NAMES[hit.kind]:lower(), put, old)
+  say(tool.describe(put))
+end
+
+function M.hide()
+  local hit = chosen()
+  if not hit then return end
+  local doc, err = store.read()
+  if not doc then say(err); return end
+  local own = tool.ownEdit(doc, hit.feature)
+  if own then M.removeEdit(own); return end
+  local put, why = tool.hideEdit(doc, hit.kind, hit.feature, toGeo)
+  if not put then say(why); return end
+  commit('hide ' .. tool.KIND_NAMES[hit.kind]:lower(), put, nil)
+  say(tool.describe(put))
+end
+
+function M.removeEdit(e)
+  commit('remove edit', nil, nil, e)
+  say('removed: ' .. tool.describe(e))
+end
+
+-- a ready set laid on the chosen feature (or on every selected one) and applied
+function M.applyChoice(choice)
+  S.recent = tool.remember(S.recent, choice.id)
+  if S.selection then
+    M.applyToSelection(function(tags) return tool.withChoice(tags, choice) end, 'set ' .. choice.en:lower())
+    return
+  end
+  local hit = chosen()
+  if not hit or hit.kind ~= choice.kind then return end
+  S.tags = tool.withChoice(S.tags, choice)
+  S.fields = {}
+  M.applyTags()
+end
+
+-- levels of the chosen building one up or down, written at once
+function M.levels(delta)
+  local hit = chosen()
+  if not hit or hit.kind ~= 'buildings' then return end
+  S.tags['building:levels'] = tool.levelsBy(S.tags, hit.feature.height, delta)
+  S.tags.height = nil
+  S.fields = {}
+  M.applyTags()
+end
+
+function M.newVariant()
+  local hit = chosen()
+  if not hit or hit.kind ~= 'buildings' then return end
+  S.tags['e2r:seed'] = tostring(math.random(1, 999999))
+  S.fields = {}
+  M.applyTags()
+end
+
+-- Ctrl+C / Ctrl+V: the chosen feature's look copied, and laid on another of its kind
+function M.copyLook()
+  local hit = chosen()
+  if not hit then return end
+  S.clip = {kind = hit.kind, look = tool.lookOf(hit.kind, hit.feature.tags)}
+  say('look copied')
+end
+function M.pasteLook()
+  local clip = S.clip
+  if not clip then return end
+  if S.selection then
+    M.applyToSelection(function(tags, kind) return kind == clip.kind and tool.withLook(kind, tags, clip.look) or nil end, 'paste look')
+    return
+  end
+  local hit = chosen()
+  if not hit or hit.kind ~= clip.kind then say('the copied look is of another kind'); return end
+  S.tags = tool.withLook(hit.kind, S.tags, clip.look)
+  S.fields = {}
+  M.applyTags()
+end
+
+-- Ctrl+D: a copy of a feature the player drew, 10 m along x
+function M.duplicate()
+  local hit = chosen()
+  if not hit then return end
+  local doc = store.read()
+  local own = doc and tool.ownEdit(doc, hit.feature)
+  if not own or own.op ~= 'add' or own.kind == 'roads' then say('only a feature you drew can be copied'); return end
+  local pts = tool.moved(hit.kind, hit.feature, 10, 0)
+  if not pts then return end
+  local e = tool.deepCopy(own)
+  e.id = tool.uuid()
+  local put = select(1, tool.shapeEdit({edits = {e}}, hit.kind, {tags = {['e2r:edit'] = e.id}}, pts, toGeo))
+  if put then commit('copy ' .. tool.KIND_NAMES[hit.kind]:lower(), put, nil); say(tool.describe(put)) end
+end
+
+-- --- the multi-selection ----------------------------------------------------------------------
+
+-- the features whose middle lies in the box (x0, y0)-(x1, y1), of the kind given or any
+function M.selectBox(x0, y0, x1, y1, kind)
+  local lx, hx, ly, hy = math.min(x0, x1), math.max(x0, x1), math.min(y0, y1), math.max(y0, y1)
+  local hits, err = native.featuresIn({lx, ly, hx, hy})
+  if not hits then say(tostring(err)); hits = {} end
+  local out = {}
+  for _, h in ipairs(hits) do
+    -- (areas are left out of a box of any kind: the land under everything would come with it)
+    if (kind and h.kind == kind) or (not kind and h.kind ~= 'areas') then out[#out + 1] = h end
+  end
+  S.selection = #out > 0 and {hits = out} or nil
+  return out
+end
+
+-- the features near the chosen one of its kind and type (building=*, highway=*...)
+M.SIMILAR = {buildings = 'building', roads = 'highway', areas = 'landuse', lines = 'barrier', points = 'natural'}
+function M.selectSimilar(radius)
+  local hit = chosen()
+  if not hit then return {} end
+  local key = M.SIMILAR[hit.kind]
+  local want = hit.feature.tags and hit.feature.tags[key]
+  local cx, cy = tool.middle(hit.kind, hit.feature)
+  local hits = native.featuresAt(cx, cy, radius or 100) or {}
+  local out = {}
+  for _, h in ipairs(hits) do
+    if h.kind == hit.kind and (h.feature.tags or {})[key] == want then out[#out + 1] = h end
+  end
+  S.selection = #out > 0 and {hits = out} or nil
+  return out
+end
+
+-- every selected feature changed by f(tags, kind) -> new tags (nil: that one stays), one undo
+function M.applyToSelection(f, name)
+  local sel = S.selection
+  if not sel then return 0 end
+  local doc, err = store.read()
+  if not doc then say(err); return 0 end
+  local puts, olds = {}, {}
+  for _, h in ipairs(sel.hits) do
+    local now = f(h.feature.tags or {}, h.kind)
+    if now then
+      local put, old = tagPut(doc, h, now, nil)
+      if put then puts[#puts + 1] = put; olds[#puts] = old or false end
+    end
+  end
+  for k = 1, #puts do if olds[k] == false then olds[k] = nil end end
+  commitMany(name or 'change many', puts, olds)
+  say(#puts .. ' changed')
+  return #puts
+end
+
+function M.hideSelection()
+  local sel = S.selection
+  if not sel then return 0 end
+  local doc, err = store.read()
+  if not doc then say(err); return 0 end
+  local puts = {}
+  for _, h in ipairs(sel.hits) do
+    if not tool.ownEdit(doc, h.feature) then
+      local put = tool.hideEdit(doc, h.kind, h.feature, toGeo)
+      if put then puts[#puts + 1] = put end
+    end
+  end
+  commitMany('hide many', puts, {})
+  say(#puts .. ' hidden')
+  return #puts
+end
+
+-- --- geometry: handles, move, turn -------------------------------------------------------------
+
+-- Write a feature's new geometry (a move, a redraw, a handle's drag).
+function M.saveShape(hit, pts)
+  local doc, err = store.read()
+  if not doc then say(err); return end
+  local put, old, why = tool.shapeEdit(doc, hit.kind, hit.feature, pts, toGeo)
+  if not put then say(why); return end
+  S.ghost = {pts = pts, closed = S.closed}
+  commit('reshape ' .. tool.KIND_NAMES[hit.kind]:lower(), put, old)
+  say(tool.describe(put))
+end
+
+-- handle k of the chosen feature to (x, y, z)
+function M.moveHandle(k, x, y, z)
+  local hit = chosen()
+  if not hit or not S.handles then return end
+  local pts, why = tool.handleMoved(S.handles, k, x, y, z)
+  if not pts then say(why); return end
+  M.saveShape(hit, pts)
+end
+-- a new point on the chosen feature's edge nearest (x, y)
+function M.insertHandle(x, y)
+  local hit = chosen()
+  if not hit or not S.handles or hit.kind == 'points' then return end
+  local k, p = tool.segmentNear(S.handles, S.closed, x, y, 4)
+  if not k then return false end
+  M.saveShape(hit, tool.handleAdded(S.handles, k, p))
+  return true
+end
+function M.removeHandle(k)
+  local hit = chosen()
+  if not hit or not S.handles then return end
+  local pts, why = tool.handleRemoved(S.handles, k, S.closed)
+  if not pts then say(why); return end
+  M.saveShape(hit, pts)
+end
+
+-- Move the waiting feature so its middle comes to (x, y).
+function M.moveTo(x, y)
+  local hit = S.moving
+  S.moving = nil
+  if not hit then return end
+  local f = hit.feature
+  local cx, cy = tool.middle(hit.kind, f)
+  local pts, why = tool.moved(hit.kind, f, x - cx, y - cy)
+  if not pts then say(why); return end
+  M.saveShape(hit, pts)
+end
+
+function M.turn(deg)
+  local hit = chosen()
+  if not hit then return end
+  if hit.kind == 'points' and (hit.feature.tags or {})['e2r:shape'] then
+    local yaw = (tonumber(S.tags['e2r:yaw']) or 0) + deg
+    S.tags['e2r:yaw'] = tostring((yaw % 360 + 360) % 360)
+    S.fields = {}
+    M.applyTags()
+    return
+  end
+  local pts, why = tool.rotated(hit.kind, hit.feature, deg)
+  if not pts then say(why); return end
+  M.saveShape(hit, pts)
+end
+
+-- --- the other modes' saves --------------------------------------------------------------------
+
+function M.saveGround()
+  local g = S.ground
+  local spec = {mode = tool.GROUND_MODES[g.mode][1], level = g.level, dz = g.dz, falloff = g.falloff,
+    kind = g.kind, roads = g.roads}
+  local e, err = tool.groundEdit(S.ring, spec, toGeo)
+  if not e then say(err); return end
+  commit('ground', e, nil)
+  S.ring = {}
+  say(tool.describe(e))
+end
+
+function M.saveDraw(pts)
+  local d = tool.DRAW[S.draw.choice]
+  local extra = d[3] == 'buildings' and S.draw.levels and {['building:levels'] = tostring(S.draw.levels)} or nil
+  if d[1] == 'model' then extra = {['e2r:shape'] = S.draw.shape or ''} end
+  local e, err = tool.addEdit(d, pts or S.ring, toGeo, extra)
+  if not e then say(err); return end
+  commit('new ' .. d[2]:lower(), e, nil)
+  if not pts then S.ring = {} end
+  say(tool.describe(e))
+  return e
+end
+
+function M.saveZone(name)
+  local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
+  local e, err = tool.zoneEdit(S.ring, preset, toGeo, name, S.force)
+  if not e then say(err); return end
+  commit('zone', e, nil)
+  S.ring = {}
+  say(tool.describe(e))
+end
+
+-- the ground under (x, y): a ray down onto what stands there, or nil
+local function groundAt(x, y)
+  if type(castRayStatic) == 'function' and vec3 then
+    local ok, d = pcall(castRayStatic, vec3(x, y, 3000), vec3(0, 0, -1), 6000)
+    if ok and d and d < 6000 then return 3000 - d end
+  end
+  if native.groundAt then
+    local ok, z = pcall(native.groundAt, x, y)
+    if ok then return z end
+  end
+end
+M.groundAt = groundAt
+
+-- the brush: a stroke begins, takes dabs, and is written as one edit
+function M.brushBegin() S.stroke = tool.newStroke() end
+function M.brushDab(x, y, dt, ground)
+  if not S.stroke then M.brushBegin() end
+  local b = S.brush
+  local mode = tool.BRUSH.modes[b.mode][1]
+  local amount = (mode == 'raise' or mode == 'lower') and b.rate * (dt or .05) or math.min(1, b.rate * (dt or .05))
+  return tool.dab(S.stroke, mode, x, y, b.radius, b.softness, amount, ground or groundAt)
+end
+function M.brushEnd()
+  local stroke = S.stroke
+  S.stroke = nil
+  if not stroke then return end
+  local e, why = tool.strokeEdit(stroke, toGeo)
+  if not e then say(why); return end
+  commit('ground brush', e, nil)
+  say(tool.describe(e))
+  return e
+end
+
+-- the paint brush: every building it passes takes the chosen set (one undo for the stroke)
+function M.paintAt(x, y)
+  local p = S.paint
+  if not p or not p.choice then return end
+  local hits = native.featuresAt(x, y, 2) or {}
+  for _, h in ipairs(hits) do
+    if h.kind == p.choice.kind then
+      local key = h.kind .. '|' .. tostring(h.feature.id)
+      if not p.done[key] then p.done[key] = true; p.hits[#p.hits + 1] = h end
+      break
+    end
+  end
+end
+function M.paintEnd()
+  local p = S.paint
+  if not p or #p.hits == 0 then return 0 end
+  S.selection = {hits = p.hits}
+  local n = M.applyToSelection(function(tags) return tool.withChoice(tags, p.choice) end, 'paint ' .. p.choice.en:lower())
+  S.selection = nil
+  p.hits, p.done = {}, {}
+  S.recent = tool.remember(S.recent, p.choice.id)
+  return n
+end
+
+-- --- the world under the mouse ----------------------------------------------------------------
+
+-- The ray under the mouse: the point of the world it meets (our tiles' collision), or nil.
+local function mousePoint()
+  if type(cameraMouseRayCast) == 'function' then
+    local ok, hit = pcall(cameraMouseRayCast, false)
+    if ok and hit and hit.pos then return hit.pos.x, hit.pos.y, hit.pos.z end
+  end
+  if type(getCameraMouseRay) == 'function' and type(castRayStatic) == 'function' then
+    local ray = getCameraMouseRay()
+    local ok, d = pcall(castRayStatic, ray.pos, ray.dir, 3000)
+    if ok and d and d < 3000 then
+      local p = ray.pos + ray.dir * d
+      return p.x, p.y, p.z
+    end
+  end
+end
+M.mousePoint = mousePoint
+
+local function mouseRay()
+  if type(getCameraMouseRay) ~= 'function' then return nil end
+  local ok, ray = pcall(getCameraMouseRay)
+  if not ok or not ray then return nil end
+  return {ray.pos.x, ray.pos.y, ray.pos.z}, {ray.dir.x, ray.dir.y, ray.dir.z}
+end
+
+local function edits_ring(kind) return kind == 'buildings' or kind == 'areas' end
+
+local function colourOf(c) return ColorF(c[1], c[2], c[3], c[4]) end
+-- a line of width px (screen-space, debugDrawer:drawLineInstance) or a plain one
+local function line(a, b, c, width)
+  local p, q = vec3(a[1], a[2], a[3]), vec3(b[1], b[2], b[3])
+  if width and width > 1 and debugDrawer.drawLineInstance then
+    local ok = pcall(debugDrawer.drawLineInstance, debugDrawer, p, q, width, c, width, c, c, c, 0, true)
+    if ok then return end
+  end
+  debugDrawer:drawLine(p, q, c)
+end
+
+local function drawOutline(kind, feature, colour, width)
+  if not (debugDrawer and vec3 and ColorF) then return end
+  local c = colourOf(colour)
+  for _, pts in ipairs(tool.outline(kind, feature)) do
+    for k = 1, #pts - 1 do line(pts[k], pts[k + 1], c, width) end
+  end
+end
+
+local function drawRing(ring, colour, closed, width)
+  if not (debugDrawer and vec3 and ColorF) or #ring == 0 then return end
+  local c = colourOf(colour)
+  for k = 1, #ring - (closed and 0 or 1) do
+    local a, b = ring[k], ring[k % #ring + 1]
+    line({a[1], a[2], (a[3] or 0) + .5}, {b[1], b[2], (b[3] or 0) + .5}, c, width)
+  end
+  for _, q in ipairs(ring) do debugDrawer:drawSphere(vec3(q[1], q[2], (q[3] or 0) + .5), .6, c) end
+end
+M.drawRing = drawRing
+
+local function drawHandles()
+  if not (S.handles and debugDrawer and vec3 and ColorF) then return end
+  local cam = type(getCameraPosition) == 'function' and getCameraPosition() or nil
+  for k, h in ipairs(S.handles) do
+    local d = cam and math.sqrt((h[1] - cam.x) ^ 2 + (h[2] - cam.y) ^ 2 + ((h[3] or 0) - cam.z) ^ 2) or 30
+    local r = math.max(tool.HANDLE.least, d * tool.HANDLE.size)
+    local c = h.fixed and {.6, .6, .6, .9} or (k == S.hoverHandle and {1, 1, .2, 1} or {1, .55, .1, .9})
+    debugDrawer:drawSphere(vec3(h[1], h[2], (h[3] or 0) + .4), r, colourOf(c))
+  end
+end
+
+-- a circle on the ground (the brush): segments set on what stands under them
+local function drawCircle(x, y, z, radius, colour)
+  if not (debugDrawer and vec3 and ColorF) then return end
+  local c, n, prev = colourOf(colour), 40, nil
+  for k = 0, n do
+    local a = k / n * 2 * math.pi
+    local px, py = x + math.cos(a) * radius, y + math.sin(a) * radius
+    local pz = groundAt(px, py) or z
+    local q = {px, py, pz + .3}
+    if prev then line(prev, q, c, 3) end
+    prev = q
+  end
+end
+
+-- --- what a click and a drag do in each mode --------------------------------------------------
+M.modes = {}
+M.modes.pick = {
+  click = function(x, y, z, press)
+    if S.moving then M.moveTo(x, y); return end
+    if press and press.alt and chosen() and M.insertHandle(x, y) then return end
+    M.pickAt(x, y, z)
+  end,
+  draw = function()
+    if S.hover and not (chosen() and S.hover.feature == chosen().feature) then
+      drawOutline(S.hover.kind, S.hover.feature, {1, 1, 1, .5}, 2)
+    end
+    for _, h in ipairs(S.selection and S.selection.hits or {}) do drawOutline(h.kind, h.feature, {.3, .8, 1, .9}, 3) end
+    local hit = chosen()
+    if hit then drawOutline(hit.kind, hit.feature, {1, .55, .1, 1}, 4) end
+    drawHandles()
+  end,
+}
+M.modes.zone = {
+  click = function(x, y, z) S.ring[#S.ring + 1] = {x, y, z} end,
+  draw = function() drawRing(S.ring, {.2, .8, 1, 1}, #S.ring >= 3, 3) end,
+}
+M.modes.ground = {
+  click = M.modes.zone.click,
+  draw = function() drawRing(S.ring, {.55, .9, .3, 1}, #S.ring >= 3, 3) end,
+}
+-- Draw: a click adds a point of the new feature; a tree or lamp is planted at once. A road's
+-- first and last points join a road there (its end node, or its middle: a tee).
+M.modes.draw = {
+  click = function(x, y, z)
+    local d = tool.DRAW[S.draw.choice]
+    local q = {x, y, z}
+    if d[3] == 'roads' then
+      local snap = tool.snapRoad(native.featuresAt(x, y, tool.SNAP.node + 2), x, y)
+      if snap then q = snap end
+    end
+    if d[4] == 'pos' then
+      M.saveDraw({q})
+    else
+      S.ring[#S.ring + 1] = q
+    end
+  end,
+  draw = function()
+    local d = tool.DRAW[S.draw.choice]
+    drawRing(S.ring, {1, .85, .2, 1}, d[4] == 'ring' and #S.ring >= 3, 3)
+  end,
+}
+M.modes.redraw = {
+  click = M.modes.zone.click,
+  draw = function()
+    local hit = S.redraw
+    if hit then drawOutline(hit.kind, hit.feature, {1, .55, .1, .6}, 2) end
+    drawRing(S.ring, {1, .4, .9, 1}, hit and edits_ring(hit.kind) and #S.ring >= 3, 3)
+  end,
+}
+M.modes.brush = {
+  click = function() end,
+  draw = function()
+    local x, y, z = mousePoint()
+    if x then drawCircle(x, y, z, S.brush.radius, {.55, .9, .3, .9}) end
+  end,
+}
+M.modes.paint = {
+  click = function(x, y) S.paint = S.paint or {done = {}, hits = {}}; M.paintAt(x, y); M.paintEnd() end,
+  draw = function()
+    for _, h in ipairs(S.paint and S.paint.hits or {}) do drawOutline(h.kind, h.feature, {.9, .4, 1, 1}, 3) end
+    local x, y, z = mousePoint()
+    if x then drawCircle(x, y, z, 2, {.9, .4, 1, .9}) end
+  end,
+}
+
+-- --- the frame ----------------------------------------------------------------------------------
+
+local function mouseScreen()
+  local ok, p = pcall(im.GetMousePos)
+  if ok and p then return p.x, p.y end
+  return 0, 0
+end
+
+-- what a press turns into when the mouse moves with the button held
+local function startDrag(p)
+  if S.mode == 'brush' then M.brushBegin(); return {what = 'brush'} end
+  if S.mode == 'paint' then S.paint = S.paint or {done = {}, hits = {}}; return {what = 'paint'} end
+  if S.mode ~= 'pick' then return nil end
+  if p.ctrl and p.shift then return {what = 'box', x0 = p.x, y0 = p.y} end
+  if p.handle then return {what = 'handle', k = p.handle} end
+  local hit = chosen()
+  if p.body and hit and hit.kind ~= 'roads' then
+    return {what = 'body', x0 = p.x, y0 = p.y, hit = hit}
+  end
+end
+
+local function dragMove(d, x, y, z, dt)
+  if d.what == 'handle' then
+    local pts = tool.handleMoved(S.handles, d.k, x, y, z)
+    if pts then S.ghost = {pts = pts, closed = S.closed} end
+  elseif d.what == 'body' then
+    local pts = tool.moved(d.hit.kind, d.hit.feature, x - d.x0, y - d.y0)
+    if pts then S.ghost = {pts = pts, closed = S.closed} end
+  elseif d.what == 'box' then
+    d.x1, d.y1 = x, y
+  elseif d.what == 'brush' then
+    M.brushDab(x, y, dt)
+  elseif d.what == 'paint' then
+    M.paintAt(x, y)
+  end
+end
+
+local function dragEnd(d, x, y, z)
+  if d.what == 'handle' then
+    if x then M.moveHandle(d.k, x, y, z) end
+  elseif d.what == 'body' then
+    if x then
+      local pts, why = tool.moved(d.hit.kind, d.hit.feature, x - d.x0, y - d.y0)
+      if pts then M.saveShape(d.hit, pts) else say(why) end
+    end
+  elseif d.what == 'box' then
+    if d.x1 then M.selectBox(d.x0, d.y0, d.x1, d.y1) end
+  elseif d.what == 'brush' then
+    M.brushEnd()
+  elseif d.what == 'paint' then
+    M.paintEnd()
+  end
+end
+
+-- The tool's frame (the host calls it while the tool is on): the mouse, the drags, the drawing,
+-- the debounced rebuild.
+local function update(dtReal)
+  if not inLevel() or not im then return end
+  S.framed = true
+  local dt = tonumber(dtReal) or .016
+  local io = im.GetIO()
+  local free = not io.WantCaptureMouse
+  local handler = M.modes[S.mode] or M.modes.pick
+  local sx, sy = mouseScreen()
+  local x, y, z
+  local function at()
+    if not x then x, y, z = mousePoint() end
+    return x
+  end
+  -- the handle under the mouse (a ball's ray test, as the road editor's nodes)
+  S.hoverHandle = nil
+  if free and S.mode == 'pick' and S.handles and not (S.drag and S.drag.what == 'handle') then
+    local cam, dir = mouseRay()
+    if cam then S.hoverHandle = tool.handleUnder(S.handles, cam, dir) end
+  end
+  -- what is under the mouse, a few times a second, while no button is held
+  if free and S.mode == 'pick' and not S.press and clock() - S.hoverAt >= M.HOVER_EVERY then
+    S.hoverAt = clock()
+    if at() then
+      local hits = native.featuresAt(x, y, 4)
+      S.hover = hits and hits[1] or nil
+    end
+  end
+  if free and im.IsMouseClicked(0) and at() then
+    local hit = chosen()
+    local body = false
+    if hit and S.hover and S.hover.feature == hit.feature then body = true end
+    S.press = {sx = sx, sy = sy, x = x, y = y, z = z, handle = S.hoverHandle, body = body,
+      alt = io.KeyAlt, ctrl = io.KeyCtrl, shift = io.KeyShift}
+    if S.mode == 'brush' then S.drag = startDrag(S.press) end
+  end
+  local p = S.press
+  if p and im.IsMouseDown(0) then
+    if not S.drag and math.sqrt((sx - p.sx) ^ 2 + (sy - p.sy) ^ 2) > tool.HANDLE.pixels then
+      S.drag = startDrag(p)
+    end
+    if S.drag and at() then dragMove(S.drag, x, y, z, dt) end
+  end
+  if p and im.IsMouseReleased(0) then
+    local d = S.drag
+    S.press, S.drag = nil, nil
+    if d then
+      at()
+      dragEnd(d, x, y, z)
+    else
+      handler.click(p.x, p.y, p.z, p)
+    end
+  end
+  -- right click on a handle: that point goes
+  if free and S.mode == 'pick' and S.hoverHandle and im.IsMouseClicked(1) then M.removeHandle(S.hoverHandle) end
+  if handler.draw then handler.draw() end
+  if S.ghost and debugDrawer then drawRing(S.ghost.pts, {1, 1, .3, .9}, S.ghost.closed, 3) end
+  if S.drag and S.drag.what == 'box' and S.drag.x1 and debugDrawer then
+    local d = S.drag
+    local zz = z or 0
+    drawRing({{d.x0, d.y0, zz}, {d.x1, d.y0, zz}, {d.x1, d.y1, zz}, {d.x0, d.y1, zz}}, {.3, .8, 1, 1}, true, 2)
+  end
+  if S.rebuildAt and clock() >= S.rebuildAt then M.flush() end
+end
+M.update = update
+
+-- --- keys (lua/ge/extensions/core/input/actions/earthng_edit.json: world.editKey) ---------------
+M.MODE_NAMES = {{'pick', 'Pick'}, {'zone', 'Zone'}, {'ground', 'Ground'}, {'draw', 'Draw'}, {'brush', 'Brush'},
+  {'paint', 'Paint'}}
+function M.key(name)
+  local n = tonumber(tostring(name):match('^mode(%d)$'))
+  if n and M.MODE_NAMES[n] then S.mode, S.ring = M.MODE_NAMES[n][1], {}; return true end
+  if name == 'save' then
+    if S.mode == 'zone' and #S.ring >= 3 then M.saveZone()
+    elseif S.mode == 'ground' and #S.ring >= 3 then M.saveGround()
+    elseif S.mode == 'draw' then M.saveDraw()
+    elseif S.mode == 'redraw' and S.redraw then M.saveShape(S.redraw, S.ring); S.ring, S.redraw, S.mode = {}, nil, 'pick'
+    elseif S.mode == 'pick' then M.applyTags() end
+  elseif name == 'cancel' then
+    if #S.ring > 0 then S.ring = {}
+    elseif S.mode == 'redraw' then S.redraw, S.mode = nil, 'pick'
+    else S.hits, S.handles, S.selection, S.moving = nil, nil, nil, nil end
+  elseif name == 'undoPoint' then
+    if #S.ring > 0 then S.ring[#S.ring] = nil end
+  elseif name == 'variant' then M.newVariant()
+  elseif name == 'levelsUp' then M.levels(1)
+  elseif name == 'levelsDown' then M.levels(-1)
+  elseif name == 'turnLeft' then M.turn(15)
+  elseif name == 'turnRight' then M.turn(-15)
+  elseif name == 'brushBigger' then S.brush.radius = math.min(100, S.brush.radius * 1.25)
+  elseif name == 'brushSmaller' then S.brush.radius = math.max(2, S.brush.radius / 1.25)
+  elseif name == 'hide' then if S.selection then M.hideSelection() else M.hide() end
+  elseif name == 'delete' then M.delete()
+  elseif name == 'copy' then M.copyLook()
+  elseif name == 'paste' then M.pasteLook()
+  elseif name == 'duplicate' then M.duplicate()
+  else return false end
+  return true
+end
+-- Delete: the point under the mouse goes, or the chosen feature hides
+function M.delete()
+  if S.mode == 'pick' and S.hoverHandle then M.removeHandle(S.hoverHandle); return end
+  if S.selection then M.hideSelection() else M.hide() end
+end
+
+-- --- the window ---------------------------------------------------------------------------------
+
+local function buffer(key, value, size)
+  local b = S.fields[key]
+  if not b then
+    b = im.ArrayChar(size or 256, value or '')
+    S.fields[key] = b
+  end
+  return b
+end
+
+local function quickField(spec)
+  local key, label, choices = spec[1], spec[2], spec[3]
+  if choices == 'styles' then
+    S.styles = S.styles or tool.styleNames()
+    choices = S.styles
+  end
+  local value = S.tags[key] or ''
+  if choices then
+    if im.BeginCombo(label .. '##q' .. key, value == '' and '-' or value) then
+      for _, c in ipairs(choices) do
+        if im.Selectable1(c == '' and '-' or c, c == value) then
+          S.tags[key] = c ~= '' and c or nil
+          S.fields['t' .. key] = nil
+        end
+      end
+      im.EndCombo()
+    end
+  else
+    local b = buffer('q' .. key, value)
+    if im.InputText(label .. '##q' .. key, b, 256) then
+      local v = ffi.string(b)
+      S.tags[key] = v ~= '' and v or nil
+      S.fields['t' .. key] = nil
+    end
+  end
+end
+
+-- the ready sets of a kind, searched by name; a click lays one on the feature (or the selection)
+local function choicePanel(kind)
+  S.search = S.search or im.ArrayChar(64, '')
+  im.Text(L('What should be here'))
+  im.InputText(L('Search') .. '##choice', S.search, 64)
+  local list = tool.findChoices(kind, ffi.string(S.search), S.recent)
+  local uk = lang() == 'uk'
+  for n, c in ipairs(list) do
+    if n > 1 and (n - 1) % 3 ~= 0 then im.SameLine() end
+    if im.Button((uk and c.uk or c.en) .. '##c' .. c.id) then M.applyChoice(c) end
+  end
+end
+
+local function inspector(hit)
+  local f = hit.feature
+  im.Text(tool.KIND_NAMES[hit.kind] .. '  ' .. tostring(f.id) .. (f.kind and ('  (' .. tostring(f.kind) .. ')') or ''))
+  if hit.kind == 'buildings' and f.height then im.Text(string.format('Height %.1f m', f.height)) end
+  if hit.kind == 'roads' and f.width then im.Text(string.format('Width %.1f m', f.width)) end
+  if hit.kind ~= 'points' then
+    im.TextWrapped(L('Drag a point to move it, Alt+click an edge for a new one, right-click a point to take it away; drag the body to move it.'))
+  end
+  im.Separator()
+  choicePanel(hit.kind)
+  im.Separator()
+  if hit.kind == 'buildings' then
+    if im.Button(L('Levels -')) then M.levels(-1) end
+    im.SameLine()
+    if im.Button(L('Levels +')) then M.levels(1) end
+    im.SameLine()
+    if im.Button(L('New variant')) then M.newVariant() end
+  end
+  if hit.kind == 'buildings' or hit.kind == 'areas' or (hit.kind == 'points' and S.tags['e2r:shape']) then
+    if im.Button(L('Turn left')) then M.turn(15) end
+    im.SameLine()
+    if im.Button(L('Turn right')) then M.turn(-15) end
+  end
+  if im.Button(L('Copy look')) then M.copyLook() end
+  if S.clip and S.clip.kind == hit.kind then
+    im.SameLine()
+    if im.Button(L('Paste look')) then M.pasteLook() end
+  end
+  im.SameLine()
+  if im.Button(L('Select similar nearby')) then M.selectSimilar(100) end
+  if im.CollapsingHeader1 and im.CollapsingHeader1(L('Details')) or not im.CollapsingHeader1 then
+    for _, spec in ipairs(tool.QUICK[hit.kind] or {}) do quickField(spec) end
+    if hit.kind == 'areas' then
+      if im.BeginCombo('Draw as##drawAs', S.drawAs or '-') then
+        for _, k in ipairs(tool.AREA_KINDS) do
+          if im.Selectable1(k, k == S.drawAs) then S.drawAs = k end
+        end
+        im.EndCombo()
+      end
+    end
+    im.Separator()
+    im.Text(L('Tags'))
+    local keys = {}
+    for k in pairs(S.tags) do keys[#keys + 1] = k end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+      local b = buffer('t' .. k, S.tags[k])
+      if im.InputText(k .. '##t' .. k, b, 256) then
+        local v = ffi.string(b)
+        S.tags[k] = v ~= '' and v or nil
+        S.fields['q' .. k] = nil
+      end
+    end
+    S.newKey = S.newKey or im.ArrayChar(64, '')
+    S.newValue = S.newValue or im.ArrayChar(256, '')
+    im.InputText('##newKey', S.newKey, 64)
+    im.SameLine()
+    im.InputText('##newValue', S.newValue, 256)
+    im.SameLine()
+    if im.Button(L('Add tag')) then
+      local k, v = ffi.string(S.newKey), ffi.string(S.newValue)
+      if k ~= '' and v ~= '' then
+        S.tags[k] = v
+        S.fields['q' .. k], S.fields['t' .. k] = nil, nil
+        S.newKey, S.newValue = nil, nil
+      end
+    end
+  end
+  im.Separator()
+  if im.Button(L('Apply')) then M.applyTags() end
+  im.SameLine()
+  if im.Button(L('Hide')) then M.hide() end
+  im.SameLine()
+  if im.Button(L('Reset fields')) then M.choose(S.chosen) end
+  if hit.kind ~= 'roads' then
+    if im.Button(S.moving and L('Click the new place...') or L('Move')) then S.moving = hit end
+    im.SameLine()
+  end
+  if im.Button(L('Redraw')) then
+    S.redraw, S.ring, S.mode = hit, {}, 'redraw'
+  end
+end
+
+local function selectionPanel()
+  local sel = S.selection
+  im.Text(L('Selected: ') .. #sel.hits)
+  local kinds = {}
+  for _, h in ipairs(sel.hits) do kinds[h.kind] = true end
+  for kind in pairs(kinds) do choicePanel(kind) end
+  if S.clip and im.Button(L('Paste look')) then M.pasteLook() end
+  if im.Button(L('Hide all')) then M.hideSelection() end
+  im.SameLine()
+  if im.Button(L('Clear selection')) then S.selection = nil end
+end
+
+local function pointsBar(saveLabel, enough, save)
+  im.Text(#S.ring .. L(' point(s)'))
+  if enough and im.Button(L(saveLabel)) then save() end
+  if #S.ring > 0 then
+    im.SameLine()
+    if im.Button(L('Undo point') .. '##u' .. saveLabel) then S.ring[#S.ring] = nil end
+    im.SameLine()
+    if im.Button(L('Clear') .. '##c' .. saveLabel) then S.ring = {} end
+  end
+end
+
+local function zonePanel()
+  im.TextWrapped(L('Click the corners of the district in the world, then save the zone.'))
+  local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
+  if im.BeginCombo(L('Preset') .. '##preset', preset.name) then
+    for n, p in ipairs(tool.presetList()) do
+      if im.Selectable1(p.name, n == S.preset) then S.preset = n end
+    end
+    im.EndCombo()
+  end
+  S.forceBox = S.forceBox or im.BoolPtr(false)
+  if im.Checkbox(L("Over the features' own tags") .. '##force', S.forceBox) then S.force = S.forceBox[0] end
+  pointsBar('Save zone', #S.ring >= 3, function() M.saveZone() end)
+end
+
+-- a number field: value or nil (blank)
+local function numberField(label, key, value)
+  local b = buffer('g' .. key, value and string.format('%g', value) or '', 32)
+  if im.InputText(label .. '##g' .. key, b, 32) then
+    return tonumber(ffi.string(b)), true
+  end
+  return value, false
+end
+
+local function groundPanel()
+  local g = S.ground
+  im.TextWrapped(L('Click the corners of the patch of ground in the world, then save.'))
+  if im.BeginCombo(L('Do') .. '##gmode', tool.GROUND_MODES[g.mode][2]) then
+    for n, m in ipairs(tool.GROUND_MODES) do
+      if im.Selectable1(m[2], n == g.mode) then g.mode = n end
+    end
+    im.EndCombo()
+  end
+  local mode = tool.GROUND_MODES[g.mode][1]
+  if mode == 'cover' then
+    if im.BeginCombo('Ground##gkind', g.kind) then
+      for _, k in ipairs(tool.COVER_KINDS) do
+        if im.Selectable1(k, k == g.kind) then g.kind = k end
+      end
+      im.EndCombo()
+    end
+  else
+    if mode == 'flat' then
+      g.level = numberField(L("Height (m, blank: the points' mean)"), 'level', g.level)
+    else
+      g.dz = numberField(L('By (m)'), 'dz', g.dz) or g.dz
+    end
+    g.falloff = numberField(L('Soft edge (m)'), 'falloff', g.falloff) or g.falloff
+    S.roadsBox = S.roadsBox or im.BoolPtr(true)
+    if im.Checkbox(L('Roads follow the ground') .. '##groads', S.roadsBox) then g.roads = S.roadsBox[0] end
+  end
+  pointsBar('Save ground', #S.ring >= 3, function() M.saveGround() end)
+end
+
+local function drawPanel()
+  local d = tool.DRAW[S.draw.choice]
+  im.TextWrapped(L('Choose what to draw and click its corners (or its line) in the world.'))
+  if im.BeginCombo(L('Draw') .. '##dkind', d[2]) then
+    for n, c in ipairs(tool.DRAW) do
+      if im.Selectable1(c[2], n == S.draw.choice) then S.draw.choice, S.ring = n, {} end
+    end
+    im.EndCombo()
+  end
+  if d[3] == 'buildings' then
+    S.draw.levels = numberField(L('Levels'), 'dlevels', S.draw.levels)
+  end
+  if d[1] == 'model' then
+    local b = buffer('dshape', S.draw.shape or '')
+    if im.InputText(L('Shape file') .. '##dshape', b, 256) then S.draw.shape = ffi.string(b) end
+    im.TextWrapped('A .dae, .cdae or .dts of a mounted mod, e.g. /art/shapes/.../thing.dae. Turn and scale it '
+      .. 'in Pick afterwards.')
+  end
+  if d[4] ~= 'pos' then
+    pointsBar('Save', #S.ring >= (d[4] == 'ring' and 3 or 2), function() M.saveDraw() end)
+  end
+end
+
+local function redrawPanel()
+  local hit = S.redraw
+  if not hit then S.mode = 'pick'; return end
+  im.TextWrapped(tool.KIND_NAMES[hit.kind] .. ' ' .. tostring(hit.feature.id) .. ': click its new '
+    .. (edits_ring(hit.kind) and 'corners' or 'line') .. (hit.kind == 'roads' and ' (its two ends stay where they are)' or '')
+    .. ', then save.')
+  im.Text(#S.ring .. L(' point(s)'))
+  local enough = #S.ring >= (edits_ring(hit.kind) and 3 or (hit.kind == 'points' and 1 or 2))
+  if enough and im.Button(L('Save shape')) then
+    M.saveShape(hit, S.ring)
+    S.ring, S.redraw, S.mode = {}, nil, 'pick'
+  end
+  im.SameLine()
+  if im.Button(L('Cancel') .. '##redraw') then S.ring, S.redraw, S.mode = {}, nil, 'pick' end
+end
+
+local function brushPanel()
+  local b = S.brush
+  im.TextWrapped(L('Hold the left button over the ground: each stroke is one edit.'))
+  for n, m in ipairs(tool.BRUSH.modes) do
+    if n > 1 then im.SameLine() end
+    if im.Button((b.mode == n and '[' .. m[2] .. ']' or m[2]) .. '##bm' .. n) then b.mode = n end
+  end
+  b.radius = numberField(L('Radius (m)'), 'bradius', b.radius) or b.radius
+  b.softness = math.max(0, math.min(1, numberField(L('Softness'), 'bsoft', b.softness) or b.softness))
+  b.rate = math.max(.05, numberField(L('Strength'), 'brate', b.rate) or b.rate)
+  im.TextWrapped('[ ] radius')
+end
+
+local function paintPanel()
+  im.TextWrapped(L('Choose a set and sweep over the buildings with the left button held.'))
+  S.paint = S.paint or {done = {}, hits = {}}
+  local uk = lang() == 'uk'
+  for n, c in ipairs(tool.findChoices('buildings', '', S.recent)) do
+    if n > 1 and (n - 1) % 3 ~= 0 then im.SameLine() end
+    local on = S.paint.choice == c
+    if im.Button((on and '[' or '') .. (uk and c.uk or c.en) .. (on and ']' or '') .. '##p' .. c.id) then S.paint.choice = c end
+  end
+end
+
+M.panels = {zone = zonePanel, ground = groundPanel, draw = drawPanel, redraw = redrawPanel, brush = brushPanel,
+  paint = paintPanel}
+
+-- the window's body (the host opens and closes the window round it)
+function M.body(hint)
+  im = im or ui_imgui
+  ffi = ffi or require('ffi')
+  if hint then hint() end
+  for n, m in ipairs(M.MODE_NAMES) do
+    if n > 1 then im.SameLine() end
+    local label = L(m[2])
+    if im.Button((S.mode == m[1] and '[' .. label .. ']' or label) .. '##mode' .. m[1]) then S.mode, S.ring = m[1], {} end
+  end
+  S.holdBox = S.holdBox or im.BoolPtr(S.hold)
+  if im.Checkbox(L('Collect changes, build them together') .. '##hold', S.holdBox) then
+    S.hold = S.holdBox[0]
+    if not S.hold and S.pending > 0 then S.rebuildAt = clock() end
+  end
+  if S.hold and S.pending > 0 then
+    im.SameLine()
+    if im.Button(L('Build the changes now') .. ' (' .. S.pending .. ')') then M.flush() end
+  end
+  if S.updating and clock() - S.updating.at < 4 then im.Text(L('Updating tiles: ') .. S.updating.n) end
+  if S.message and clock() - S.messageAt < 8 then im.TextWrapped(S.message) end
+  if M.panels[S.mode] then
+    M.panels[S.mode]()
+  elseif S.selection then
+    selectionPanel()
+  elseif S.hits and #S.hits > 0 then
+    if #S.hits > 1 then
+      local cur = chosen()
+      if im.BeginCombo(L('Here') .. '##hits', tool.KIND_NAMES[cur.kind] .. ' ' .. tostring(cur.feature.id)) then
+        for n, h in ipairs(S.hits) do
+          local label = string.format('%s %s (%.1f m)', tool.KIND_NAMES[h.kind], tostring(h.feature.id), h.distance)
+          if im.Selectable1(label, n == S.chosen) then M.choose(n) end
+        end
+        im.EndCombo()
+      end
+    end
+    inspector(chosen())
+  elseif S.hits then
+    im.Text(L('Nothing of the map here.'))
+  else
+    im.TextWrapped(L('Click a building, road, area, fence or point in the world.'))
+  end
+  if S.at then
+    local doc = store.read()
+    local near = doc and tool.near(doc, S.at[1], S.at[2], 60, project) or {}
+    if #near > 0 then
+      im.Separator()
+      im.Text(L('Your edits here'))
+      for n, e in ipairs(near) do
+        im.PushID1('edit' .. n)
+        if im.Button(L('Remove')) then M.removeEdit(e) end
+        im.SameLine()
+        im.TextWrapped(tool.describe(e))
+        im.PopID()
+      end
+    end
+  end
+  local s = native.status and native.status().stream
+  if s and s.editErrors then
+    im.Separator()
+    for _, err in ipairs(s.editErrors) do im.TextColored(im.ImVec4(1, .5, .3, 1), err) end
+  end
+end
+
+-- the host's window round the body: host.begin(title) -> open, host.finish()
+function M.window(hint)
+  local host = M.host
+  if not (host and host.begin) then return end
+  im = im or ui_imgui
+  if host.begin('EarthNG edit') then M.body(hint) end
+  if host.finish then host.finish() end
+end
+
+function M.setup()
+  im, ffi = ui_imgui, require('ffi')
+end
+
+return M

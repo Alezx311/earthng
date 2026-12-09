@@ -3346,6 +3346,32 @@ end
 -- The pack's features at (x, y) of the frame with the player's edits applied, nearest first
 -- (edits.pick): what the editor's inspector shows. Reads the cells there now, outside the
 -- builder's coroutine (its pause does nothing meanwhile).
+-- the features (edits applied) whose middle lies in rect {x0, y0, x1, y1}: the edit tool's box
+-- selection; at most 1 km across
+function M.featuresIn(rect)
+  if not active then return nil, 'no landing' end
+  if not (finite(rect[1]) and finite(rect[2]) and finite(rect[3]) and finite(rect[4])) then return nil, 'bad box' end
+  if rect[3] - rect[1] > 1000 or rect[4] - rect[2] > 1000 then return nil, 'the box is too large' end
+  local r = active.region
+  local s = r.data.cellSize
+  local pad = {rect[1] - 60, rect[2] - 60, rect[3] + 60, rect[4] + 60}
+  local pause = active.pause
+  active.pause = function() end
+  local ok, out = pcall(function()
+    local cells, memo = {}, {}
+    for i = math.floor(pad[1] / s), math.floor(pad[3] / s) do
+      for j = math.floor(pad[2] / s), math.floor(pad[4] / s) do
+        if hasCell(r, i, j) then cells[#cells + 1] = loadCell(keyOf(i, j), i, j, pad, memo) end
+      end
+    end
+    local list = edits.forRect(active.edits, pad)
+    if list then cells = edits.apply(cells, list, pad) end
+    return edits.within(cells, rect)
+  end)
+  active.pause = pause
+  if not ok then return nil, tostring(out) end
+  return out
+end
 function M.featuresAt(x, y, radius)
   if not active then return nil, 'no landing' end
   if not (finite(x) and finite(y)) then return nil, 'bad point' end

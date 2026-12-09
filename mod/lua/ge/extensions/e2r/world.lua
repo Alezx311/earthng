@@ -10184,6 +10184,13 @@ function M.editsMove(layerName, delta)
   if ok then M.editsChanged() end
   M.editsList(err)
 end
+-- the UI language (the edit window follows it)
+function M.lang() return lang end
+-- a key of the edit tool (the EarthNGEdit action map: core/input/actions/earthng_edit.json)
+function M.editKey(name)
+  local ok, ui = pcall(require, 'ge/extensions/e2r/editui')
+  if ok and ui and ui.key then return ui.key(name) end
+end
 function M.editsRestore(layerName, n)
   if not okStore then return end
   local count, err = editstore.restore(layerName, n)

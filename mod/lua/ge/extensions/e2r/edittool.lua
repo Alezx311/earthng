@@ -528,6 +528,8 @@ function M.describe(e)
   if e.op == 'ground' then
     if e.mode == 'cover' then return 'Ground: cover with ' .. tostring(e.kind) end
     if e.mode == 'flat' then return string.format('Ground: level to %.1f m', e.level or 0) end
+    if e.mode == 'raster' then return string.format('Ground: brush strokes over %d x %d m', (e.nx - 1) * e.step, (e.ny - 1) * e.step) end
+    if e.mode == 'grade' then return string.format('Ground: graded %.1f to %.1f m', e.levels[1], e.levels[2]) end
     return string.format('Ground: %s %.1f m', e.mode, e.dz or 0)
   end
   return (e.op or '?') .. ' ' .. what:lower()
@@ -583,6 +585,337 @@ function M.outline(kind, f, lift)
     return {lifted(f.points)}
   end
   return {}
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Direct handling (9.12): handles on a feature's points, turning, copying a look, ready sets,
+-- brush strokes. All in the frame's metres; the window turns them into the edits above.
+
+local GEOM = {buildings = 'ring', areas = 'ring', roads = 'line', lines = 'line', points = 'pos'}
+
+-- The handles of a feature: {{x, y, z, fixed = true for a road's ends}, ...}, and whether they
+-- close a ring. A ring's closing point is not a handle of its own.
+function M.handlesOf(kind, f)
+  local src = f.pos and {f.pos} or f.points or (f.rings and f.rings[1])
+  if not src then return {}, false end
+  local out = {}
+  for k, q in ipairs(src) do out[k] = {q[1], q[2], q[3] or 0} end
+  local closed = GEOM[kind] == 'ring'
+  if closed and #out > 3 and out[1][1] == out[#out][1] and out[1][2] == out[#out][2] then out[#out] = nil end
+  if kind == 'roads' and #out >= 2 then out[1].fixed, out[#out].fixed = true, true end
+  return out, closed
+end
+
+M.HANDLE = {size = .012, least = .5, pixels = 5}
+-- The handle the ray from cam along dir passes through: its index or nil. A handle is a ball of
+-- radius distance * HANDLE.size (as the road editor's nodes), HANDLE.least m at the least.
+function M.handleUnder(handles, cam, dir)
+  local dl = math.sqrt(dir[1] ^ 2 + dir[2] ^ 2 + dir[3] ^ 2)
+  if dl < 1e-9 then return nil end
+  local best, bd
+  for k, h in ipairs(handles) do
+    local vx, vy, vz = h[1] - cam[1], h[2] - cam[2], (h[3] or 0) - cam[3]
+    local along = (vx * dir[1] + vy * dir[2] + vz * dir[3]) / dl
+    if along > 0 then
+      local cx, cy, cz = vy * dir[3] - vz * dir[2], vz * dir[1] - vx * dir[3], vx * dir[2] - vy * dir[1]
+      local off = math.sqrt(cx * cx + cy * cy + cz * cz) / dl
+      local r = math.max(M.HANDLE.least, math.sqrt(vx * vx + vy * vy + vz * vz) * M.HANDLE.size)
+      if off <= r and (not bd or along < bd) then best, bd = k, along end
+    end
+  end
+  return best
+end
+
+-- The segment of the handles nearest (x, y), within most metres: k (the new point goes after
+-- handle k) and the point on it, or nil.
+function M.segmentNear(handles, closed, x, y, most)
+  local n = #handles
+  local best, bd, bp
+  for k = 1, closed and n or n - 1 do
+    local a, b = handles[k], handles[k % n + 1]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local d2 = dx * dx + dy * dy
+    local t = d2 > 0 and math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / d2)) or 0
+    local px, py = a[1] + t * dx, a[2] + t * dy
+    local d = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+    if d <= (most or 3) and (not bd or d < bd) then
+      best, bd, bp = k, d, {px, py, (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t}
+    end
+  end
+  return best, bp
+end
+
+local function copyHandles(handles)
+  local out = {}
+  for k, h in ipairs(handles) do out[k] = {h[1], h[2], h[3], fixed = h.fixed} end
+  return out
+end
+-- handle k at (x, y, z): a road's end stays (nil, why)
+function M.handleMoved(handles, k, x, y, z)
+  if not handles[k] then return nil, 'no such point' end
+  if handles[k].fixed then return nil, "a road's end stays: it is a junction" end
+  local out = copyHandles(handles)
+  out[k] = {x, y, z or handles[k][3]}
+  return out
+end
+function M.handleAdded(handles, k, p)
+  local out = copyHandles(handles)
+  table.insert(out, k + 1, {p[1], p[2], p[3]})
+  return out
+end
+-- handle k taken away: a ring keeps three, a line two (nil, why)
+function M.handleRemoved(handles, k, closed)
+  if not handles[k] then return nil, 'no such point' end
+  if handles[k].fixed then return nil, "a road's end stays: it is a junction" end
+  if #handles <= (closed and 3 or 2) then return nil, closed and 'a ring keeps three points' or 'a line keeps two points' end
+  local out = copyHandles(handles)
+  table.remove(out, k)
+  return out
+end
+
+-- The geometry of a feature turned by deg (counter-clockwise) round its middle; a road cannot turn.
+function M.rotated(kind, f, deg)
+  if kind == 'roads' then return nil, 'a road keeps its junctions: move its points instead' end
+  if kind == 'points' then return nil, 'a point has no outline to turn' end
+  local cx, cy = M.middle(kind, f)
+  local pts = M.handlesOf(kind, f)
+  if not cx or #pts == 0 then return nil, 'nothing to turn' end
+  local a = math.rad(deg)
+  local c, s = math.cos(a), math.sin(a)
+  local out = {}
+  for k, q in ipairs(pts) do
+    local dx, dy = q[1] - cx, q[2] - cy
+    out[k] = {cx + dx * c - dy * s, cy + dx * s + dy * c, q[3]}
+  end
+  return out
+end
+
+-- The tags that make a feature's look (what Ctrl+C copies and Ctrl+V lays on another): not its
+-- name, address or place in a network.
+M.LOOK = {
+  buildings = {'building', 'building:levels', 'height', 'min_height', 'roof:shape', 'roof:colour', 'roof:material',
+    'roof:levels', 'roof:height', 'building:material', 'building:colour', 'e2r:style', 'e2r:seed'},
+  roads = {'highway', 'lanes', 'width', 'surface', 'smoothness', 'sidewalk', 'lit', 'lane_markings', 'maxspeed'},
+  areas = {'landuse', 'natural', 'leisure', 'leaf_type', 'surface', 'amenity', 'place'},
+  lines = {'barrier', 'fence_type', 'height', 'highway', 'surface', 'width', 'natural'},
+  points = {'natural', 'leaf_type', 'height', 'highway', 'amenity', 'e2r:shape', 'e2r:yaw', 'e2r:scale', 'e2r:height'},
+}
+function M.lookOf(kind, tags)
+  local out = {}
+  for _, k in ipairs(M.LOOK[kind] or {}) do if tags and tags[k] then out[k] = tags[k] end end
+  return out
+end
+-- tags with a copied look laid over them: the look's keys replace theirs (one it has not, goes)
+function M.withLook(kind, tags, look)
+  local out = {}
+  for k, v in pairs(tags or {}) do out[k] = v end
+  for _, k in ipairs(M.LOOK[kind] or {}) do out[k] = look[k] end
+  return out
+end
+
+-- Ready sets ("what should be here"): a name in both languages and the tags it lays on a feature
+-- of its kind. The window's search finds them by name; the last ones used come first.
+M.CHOICES = {
+  {id = 'house', kind = 'buildings', uk = 'Приватний будинок', en = 'Private house',
+    tags = {building = 'house', ['building:levels'] = '1', ['roof:shape'] = 'gabled', ['building:material'] = 'plaster'}},
+  {id = 'cottage', kind = 'buildings', uk = 'Котедж, 2 поверхи', en = 'Cottage, 2 floors',
+    tags = {building = 'detached', ['building:levels'] = '2', ['roof:shape'] = 'hipped', ['roof:material'] = 'roof_tiles'}},
+  {id = 'khrushchevka', kind = 'buildings', uk = 'Хрущовка, 5 поверхів, цегла', en = 'Five-storey brick block',
+    tags = {building = 'apartments', ['building:levels'] = '5', ['building:material'] = 'brick', ['roof:shape'] = 'flat'}},
+  {id = 'panel9', kind = 'buildings', uk = 'Панельна дев\'ятиповерхівка', en = 'Nine-storey panel block',
+    tags = {building = 'apartments', ['building:levels'] = '9', ['building:material'] = 'panel', ['roof:shape'] = 'flat'}},
+  {id = 'panel16', kind = 'buildings', uk = 'Шістнадцятиповерхівка', en = 'Sixteen-storey tower',
+    tags = {building = 'apartments', ['building:levels'] = '16', ['building:material'] = 'panel', ['roof:shape'] = 'flat'}},
+  {id = 'newbuild', kind = 'buildings', uk = 'Новобудова, 24 поверхи', en = 'New tower, 24 floors',
+    tags = {building = 'apartments', ['building:levels'] = '24', ['building:material'] = 'concrete', ['roof:shape'] = 'flat'}},
+  {id = 'garage', kind = 'buildings', uk = 'Гараж', en = 'Garage', tags = {building = 'garage', ['building:levels'] = '1'}},
+  {id = 'garages', kind = 'buildings', uk = 'Ряд гаражів', en = 'Row of garages',
+    tags = {building = 'garages', ['building:levels'] = '1', ['roof:shape'] = 'flat'}},
+  {id = 'shed', kind = 'buildings', uk = 'Сарай', en = 'Shed', tags = {building = 'shed', ['building:levels'] = '1'}},
+  {id = 'shop', kind = 'buildings', uk = 'Магазин', en = 'Shop',
+    tags = {building = 'retail', ['building:levels'] = '1', shop = 'convenience', ['roof:shape'] = 'flat'}},
+  {id = 'kiosk', kind = 'buildings', uk = 'Кіоск', en = 'Kiosk', tags = {building = 'kiosk', ['building:levels'] = '1'}},
+  {id = 'school', kind = 'buildings', uk = 'Школа', en = 'School',
+    tags = {building = 'school', ['building:levels'] = '3', ['building:material'] = 'brick', ['roof:shape'] = 'flat'}},
+  {id = 'kindergarten', kind = 'buildings', uk = 'Дитячий садок', en = 'Kindergarten',
+    tags = {building = 'kindergarten', ['building:levels'] = '2', ['building:material'] = 'brick'}},
+  {id = 'office', kind = 'buildings', uk = 'Офіс', en = 'Office',
+    tags = {building = 'office', ['building:levels'] = '6', ['building:material'] = 'glass', ['roof:shape'] = 'flat'}},
+  {id = 'warehouse', kind = 'buildings', uk = 'Склад', en = 'Warehouse',
+    tags = {building = 'warehouse', ['building:levels'] = '1', ['building:material'] = 'metal', ['roof:shape'] = 'flat'}},
+  {id = 'church', kind = 'buildings', uk = 'Церква', en = 'Church', tags = {building = 'church', ['roof:shape'] = 'onion'}},
+  {id = 'street', kind = 'roads', uk = 'Житлова вулиця', en = 'Residential street',
+    tags = {highway = 'residential', surface = 'asphalt'}},
+  {id = 'drive', kind = 'roads', uk = 'Проїзд у двір', en = 'Driveway', tags = {highway = 'service', surface = 'asphalt'}},
+  {id = 'track', kind = 'roads', uk = 'Ґрунтовка', en = 'Dirt track', tags = {highway = 'track', surface = 'dirt'}},
+  {id = 'gravel', kind = 'roads', uk = 'Гравійка', en = 'Gravel road', tags = {highway = 'unclassified', surface = 'gravel'}},
+  {id = 'cobbles', kind = 'roads', uk = 'Бруківка', en = 'Cobbled street', tags = {highway = 'residential', surface = 'sett'}},
+  {id = 'main', kind = 'roads', uk = 'Головна дорога, 4 смуги', en = 'Main road, 4 lanes',
+    tags = {highway = 'primary', lanes = '4', surface = 'asphalt', lit = 'yes'}},
+  {id = 'worn', kind = 'roads', uk = 'Розбитий асфальт', en = 'Worn asphalt',
+    tags = {surface = 'asphalt', smoothness = 'bad', lane_markings = 'no'}},
+  {id = 'footway', kind = 'roads', uk = 'Пішохідна доріжка', en = 'Footway', tags = {highway = 'footway'}},
+  {id = 'lawn', kind = 'areas', uk = 'Газон', en = 'Lawn', tags = {landuse = 'grass'}},
+  {id = 'park', kind = 'areas', uk = 'Парк', en = 'Park', tags = {leisure = 'park'}},
+  {id = 'forest', kind = 'areas', uk = 'Ліс', en = 'Wood', tags = {landuse = 'forest'}},
+  {id = 'pines', kind = 'areas', uk = 'Сосновий ліс', en = 'Pine wood', tags = {landuse = 'forest', leaf_type = 'needleleaved'}},
+  {id = 'square', kind = 'areas', uk = 'Бруківка, площа', en = 'Paved square', tags = {place = 'square', surface = 'paving_stones'}},
+  {id = 'parking', kind = 'areas', uk = 'Стоянка', en = 'Parking', tags = {amenity = 'parking'}},
+  {id = 'field', kind = 'areas', uk = 'Поле', en = 'Field', tags = {landuse = 'farmland'}},
+  {id = 'garden', kind = 'areas', uk = 'Город, садок', en = 'Garden', tags = {landuse = 'allotments'}},
+  {id = 'pond', kind = 'areas', uk = 'Ставок', en = 'Pond', tags = {natural = 'water'}},
+  {id = 'fence', kind = 'lines', uk = 'Паркан', en = 'Fence', tags = {barrier = 'fence'}},
+  {id = 'chainlink', kind = 'lines', uk = 'Сітка-рабиця', en = 'Chain-link fence', tags = {barrier = 'fence', fence_type = 'chain_link'}},
+  {id = 'concretefence', kind = 'lines', uk = 'Бетонний паркан', en = 'Concrete fence', tags = {barrier = 'fence', fence_type = 'concrete'}},
+  {id = 'hedge', kind = 'lines', uk = 'Живопліт', en = 'Hedge', tags = {barrier = 'hedge'}},
+  {id = 'wall', kind = 'lines', uk = 'Стіна', en = 'Wall', tags = {barrier = 'wall'}},
+  {id = 'tree', kind = 'points', uk = 'Дерево', en = 'Tree', tags = {natural = 'tree'}},
+  {id = 'pine', kind = 'points', uk = 'Сосна', en = 'Pine', tags = {natural = 'tree', leaf_type = 'needleleaved'}},
+  {id = 'lamp', kind = 'points', uk = 'Ліхтар', en = 'Street lamp', tags = {highway = 'street_lamp'}},
+  {id = 'bench', kind = 'points', uk = 'Лавка', en = 'Bench', tags = {amenity = 'bench'}},
+  {id = 'bin', kind = 'points', uk = 'Урна', en = 'Waste basket', tags = {amenity = 'waste_basket'}},
+}
+-- lower case for Latin and Cyrillic (string.lower knows only ASCII)
+local UPPER = 'АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯЁЫЭЪ'
+local LOWER = 'абвгґдеєжзиіїйклмнопрстуфхцчшщьюяёыэъ'
+local LOW = {}
+do
+  local u, l = {}, {}
+  for ch in UPPER:gmatch('[\192-\223][\128-\191]') do u[#u + 1] = ch end
+  for ch in LOWER:gmatch('[\192-\223][\128-\191]') do l[#l + 1] = ch end
+  for k = 1, #u do LOW[u[k]] = l[k] end
+end
+function M.lower(text)
+  return (tostring(text or ''):lower():gsub('[\192-\223][\128-\191]', LOW))
+end
+
+-- the ready sets of a kind whose name holds text (any case, either language), the recent ids first
+function M.findChoices(kind, text, recent)
+  text = M.lower(text)
+  local rank = {}
+  for n, id in ipairs(recent or {}) do rank[id] = n end
+  local out = {}
+  for _, c in ipairs(M.CHOICES) do
+    if c.kind == kind and (text == '' or M.lower(c.uk):find(text, 1, true) or M.lower(c.en):find(text, 1, true)
+        or c.id:find(text, 1, true)) then
+      out[#out + 1] = c
+    end
+  end
+  table.sort(out, function(a, b)
+    local ra, rb = rank[a.id] or math.huge, rank[b.id] or math.huge
+    if ra ~= rb then return ra < rb end
+    return a.id < b.id
+  end)
+  return out
+end
+-- a choice laid on tags: its tags replace the feature's of the same keys
+function M.withChoice(tags, choice)
+  local out = {}
+  for k, v in pairs(tags or {}) do out[k] = v end
+  for k, v in pairs(choice.tags) do out[k] = v end
+  return out
+end
+-- the recent list with id first (at most n)
+function M.remember(recent, id, n)
+  local out = {id}
+  for _, r in ipairs(recent or {}) do if r ~= id and #out < (n or 8) then out[#out + 1] = r end end
+  return out
+end
+
+-- Levels of a building one up or down (from its own tag, or from its height at 3 m a level).
+function M.levelsBy(tags, height, delta)
+  local now = tonumber(tags and tags['building:levels'])
+  if not now then now = math.max(1, math.floor((height or 3) / 3 + .5)) end
+  local n = math.max(1, math.min(200, now + delta))
+  return tostring(n)
+end
+
+-- ---- the ground brush: a stroke is a sparse grid of height changes ({step, cells = {"i_j" =
+-- {dz, z}}}, z the ground under the node when the stroke first reached it) laid by dabs; the
+-- edit is its dense raster.
+M.BRUSH = {step = 5, modes = {{'raise', 'Raise'}, {'lower', 'Lower'}, {'smooth', 'Smooth'}, {'flatten', 'Flatten'}},
+  rate = 2, radius = 12, softness = .5}
+function M.newStroke(step) return {step = step or M.BRUSH.step, cells = {}, level = nil} end
+
+local function falloff(d, radius, softness)
+  if d >= radius then return 0 end
+  local hard = radius * (1 - softness)
+  if d <= hard then return 1 end
+  local t = 1 - (d - hard) / (radius - hard)
+  return t * t * (3 - 2 * t)
+end
+M.brushWeight = falloff
+
+-- One dab at (x, y): mode, radius, softness, amount (m for raise/lower; 0-1 of the way for smooth
+-- and flatten), ground(x, y) -> z (read once per node). Returns how many nodes it changed.
+function M.dab(stroke, mode, x, y, radius, softness, amount, ground)
+  local s = stroke.step
+  local n = 0
+  local i0, i1 = math.floor((x - radius) / s), math.ceil((x + radius) / s)
+  local j0, j1 = math.floor((y - radius) / s), math.ceil((y + radius) / s)
+  local cells = stroke.cells
+  local function cell(i, j)
+    local k = i .. '_' .. j
+    local c = cells[k]
+    if not c then c = {dz = 0, z = ground(i * s, j * s) or 0, i = i, j = j}; cells[k] = c end
+    return c
+  end
+  if mode == 'flatten' and not stroke.level then stroke.level = ground(x, y) or 0 end
+  local mean
+  if mode == 'smooth' then
+    local sum, m = 0, 0
+    for j = j0, j1 do for i = i0, i1 do
+      if falloff(math.sqrt((i * s - x) ^ 2 + (j * s - y) ^ 2), radius, softness) > 0 then
+        local c = cell(i, j)
+        sum, m = sum + c.z + c.dz, m + 1
+      end
+    end end
+    mean = m > 0 and sum / m or nil
+  end
+  for j = j0, j1 do
+    for i = i0, i1 do
+      local w = falloff(math.sqrt((i * s - x) ^ 2 + (j * s - y) ^ 2), radius, softness)
+      if w > 0 then
+        local c = cell(i, j)
+        if mode == 'raise' then c.dz = c.dz + amount * w
+        elseif mode == 'lower' then c.dz = c.dz - amount * w
+        elseif mode == 'smooth' and mean then c.dz = c.dz + (mean - (c.z + c.dz)) * amount * w
+        elseif mode == 'flatten' then c.dz = c.dz + (stroke.level - (c.z + c.dz)) * amount * w end
+        n = n + 1
+      end
+    end
+  end
+  return n
+end
+
+-- The stroke as a ground edit (mode raster): nil, why when it changed nothing or is too large.
+function M.strokeEdit(stroke, toGeo)
+  local i0, j0, i1, j1 = math.huge, math.huge, -math.huge, -math.huge
+  local any = false
+  for _, c in pairs(stroke.cells) do
+    if math.abs(c.dz) >= .005 then any = true end
+    i0, j0, i1, j1 = math.min(i0, c.i), math.min(j0, c.j), math.max(i1, c.i), math.max(j1, c.j)
+  end
+  if not any then return nil, 'the stroke changed nothing' end
+  -- a ring of zero round it: the change fades to nothing at the raster's edge
+  i0, j0, i1, j1 = i0 - 1, j0 - 1, i1 + 1, j1 + 1
+  local nx, ny = i1 - i0 + 1, j1 - j0 + 1
+  local R = edits.RASTER
+  if nx > R.side or ny > R.side or nx * ny > R.most then return nil, 'the stroke is too large: save it in parts' end
+  local dz = {}
+  for j = j0, j1 do
+    for i = i0, i1 do
+      local c = stroke.cells[i .. '_' .. j]
+      local v = c and math.floor(c.dz * 100 + .5) or 0
+      dz[#dz + 1] = math.max(-R.cm, math.min(R.cm, v))
+    end
+  end
+  local la, lo = toGeo(i0 * stroke.step, j0 * stroke.step)
+  if not la then return nil, 'the stroke is outside the map' end
+  local e = {id = M.uuid(), op = 'ground', mode = 'raster', origin = {la, lo}, step = stroke.step, nx = nx, ny = ny, dz = dz}
+  local ok, why = edits.check.ground(e)
+  if not ok then return nil, why end
+  return e
 end
 
 return M

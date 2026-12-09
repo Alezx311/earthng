@@ -1,0 +1,72 @@
+{
+ "bindings": [
+  {
+   "control": "1",
+   "action": "earthngEdit_mode1"
+  },
+  {
+   "control": "2",
+   "action": "earthngEdit_mode2"
+  },
+  {
+   "control": "3",
+   "action": "earthngEdit_mode3"
+  },
+  {
+   "control": "4",
+   "action": "earthngEdit_mode4"
+  },
+  {
+   "control": "5",
+   "action": "earthngEdit_mode5"
+  },
+  {
+   "control": "6",
+   "action": "earthngEdit_mode6"
+  },
+  {
+   "control": "enter",
+   "action": "earthngEdit_save"
+  },
+  {
+   "control": "escape",
+   "action": "earthngEdit_cancel"
+  },
+  {
+   "control": "backspace",
+   "action": "earthngEdit_undoPoint"
+  },
+  {
+   "control": "v",
+   "action": "earthngEdit_variant"
+  },
+  {
+   "control": "pageup",
+   "action": "earthngEdit_levelsUp"
+  },
+  {
+   "control": "pagedown",
+   "action": "earthngEdit_levelsDown"
+  },
+  {
+   "control": "comma",
+   "action": "earthngEdit_turnLeft"
+  },
+  {
+   "control": "period",
+   "action": "earthngEdit_turnRight"
+  },
+  {
+   "control": "]",
+   "action": "earthngEdit_brushBigger"
+  },
+  {
+   "control": "[",
+   "action": "earthngEdit_brushSmaller"
+  },
+  {
+   "control": "h",
+   "action": "earthngEdit_hide"
+  }
+ ]
+}
