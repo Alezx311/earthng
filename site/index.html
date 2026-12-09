@@ -1132,6 +1132,250 @@
       color: var(--ink-blog-summary);
     }
 
+    .maps-facts {
+      margin-top: 10px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-feed {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-faint);
+      list-style: none;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 4px 24px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-feed[hidden] {
+      display: none;
+    }
+
+    .maps-feed li {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .maps-feed strong {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .maps-feed time {
+      margin-left: auto;
+      color: var(--ink-blog-date);
+      flex-shrink: 0;
+    }
+
+    .maps-find-box {
+      margin-top: 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 16px;
+    }
+
+    .maps-find-box[hidden],
+    .maps-card[hidden] {
+      display: none;
+    }
+
+    .maps-find-box label {
+      font-size: 16px;
+      line-height: 24px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .maps-find-box input,
+    .maps-trip select {
+      flex: 0 1 320px;
+      min-width: 0;
+      padding: 9px 12px;
+      border: 1px solid var(--border-faint);
+      border-radius: 5px;
+      background-color: var(--surface-blog-row);
+      color: var(--ink-primary);
+      font: inherit;
+      font-size: 16px;
+    }
+
+    .maps-find-box input:focus-visible,
+    .maps-trip select:focus-visible,
+    .maps-trip input:focus-visible,
+    .maps-tab:focus-visible,
+    .maps-rank-row:focus-visible,
+    .maps-where:focus-visible {
+      outline: 2px solid var(--ink-primary);
+      outline-offset: 2px;
+    }
+
+    .maps-find-note {
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-date);
+    }
+
+    .maps-two {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+
+    .maps-card {
+      background-color: var(--surface-blog-row);
+      border: 1px solid var(--border-faint);
+      border-radius: 5px;
+      padding: 16px;
+    }
+
+    .maps-card h3 {
+      font-size: 18px;
+      line-height: 24px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .maps-tabs {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .maps-tab,
+    .maps-where {
+      padding: 5px 10px;
+      border: 1px solid var(--border-faint);
+      border-radius: 5px;
+      background-color: transparent;
+      color: var(--ink-blog-summary);
+      font: inherit;
+      font-size: 14px;
+      line-height: 20px;
+      cursor: pointer;
+    }
+
+    .maps-tab:hover,
+    .maps-where:hover {
+      color: var(--ink-primary);
+      background-color: var(--surface-blog-row-hover);
+    }
+
+    .maps-tab[aria-pressed="true"] {
+      border-color: #e4b639;
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .maps-rank {
+      margin-top: 12px;
+      list-style: none;
+      display: grid;
+      gap: 2px;
+    }
+
+    .maps-rank-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(90px, 9em) 1fr minmax(64px, auto);
+      align-items: center;
+      gap: 10px;
+      padding: 5px 4px;
+      border: 0;
+      border-radius: 4px;
+      background-color: transparent;
+      color: var(--ink-primary);
+      font: inherit;
+      font-size: 14px;
+      line-height: 20px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .maps-rank-row:hover {
+      background-color: var(--surface-blog-row-hover);
+    }
+
+    .maps-rank-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .maps-rank-track {
+      height: 8px;
+      border-radius: 4px;
+      background-color: rgba(228, 182, 57, 0.14);
+    }
+
+    .maps-rank-bar {
+      display: block;
+      height: 100%;
+      border-radius: 4px;
+      background-color: var(--accent-patreon);
+      transition: width 400ms ease;
+    }
+
+    .maps-rank-value {
+      text-align: right;
+      color: var(--ink-blog-summary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .maps-card-note {
+      margin-top: 10px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-date);
+    }
+
+    .maps-trip {
+      margin-top: 12px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .maps-trip label {
+      display: grid;
+      gap: 6px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-trip select {
+      flex: none;
+      width: 100%;
+    }
+
+    .maps-trip input[type="range"] {
+      width: 100%;
+      accent-color: #e4b639;
+    }
+
+    .maps-trip-out {
+      display: grid;
+      gap: 4px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-trip-out strong {
+      font-size: 18px;
+      line-height: 26px;
+      color: var(--ink-primary);
+    }
+
     .maps-map-box {
       margin-top: 12px;
     }
@@ -1221,6 +1465,14 @@
       text-decoration: none;
     }
 
+    .maps-map a.maps-pop-all {
+      margin-top: 2px;
+      color: var(--ink-primary);
+      text-align: center;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
     .maps-map a.maps-pop-ask {
       color: var(--ink-primary);
       text-decoration: underline;
@@ -1276,6 +1528,7 @@
 
     .maps-country summary {
       display: flex;
+      flex-wrap: wrap;
       align-items: baseline;
       justify-content: space-between;
       gap: 16px;
@@ -1305,11 +1558,56 @@
     }
 
     .maps-country-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
       font-size: 14px;
       line-height: 20px;
       color: var(--ink-blog-date);
       flex-shrink: 0;
       font-variant-numeric: tabular-nums;
+    }
+
+    a.maps-country-get {
+      padding: 5px 10px;
+      border-radius: 5px;
+      background-color: var(--accent-patreon);
+      color: #14110f;
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    a.maps-country-get:hover {
+      filter: brightness(1.1);
+    }
+
+    a.maps-country-get:focus-visible {
+      outline: 2px solid var(--ink-primary);
+      outline-offset: 2px;
+    }
+
+    .maps-country[hidden] {
+      display: none;
+    }
+
+    .maps-country-tools {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      padding: 0 16px 8px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-pick {
+      grid-column: 1 / -1;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-date);
     }
 
     .maps-sections {
@@ -2302,12 +2600,14 @@
       <div class="blog-panel">
         <h2 class="sub-heading blog-heading" id="maps-heading">Maps ready to download</h2>
         <p class="maps-lead">
-          Country packs built on the EarthNG server from fresh OpenStreetMap data. A country comes in
-          regions: find your place on the map below, download the regions you want, put the zip files
-          into the <code>mods</code> folder of BeamNG.drive next to the planet, and choose where to start
-          on the EarthNG map. Any number of regions of one country work together.
+          Country packs built on the EarthNG server from fresh OpenStreetMap data, so nobody has to
+          build a large one at home. Download a whole country in one file, or find your place on the
+          map and take only its regions. Put the zip into the <code>mods</code> folder of BeamNG.drive
+          next to the planet and choose where to start on the EarthNG map. Take a country whole or by
+          regions, not both; any number of regions of one country work together.
         </p>
         <div class="maps-stats" id="maps-stats" aria-label="What the published maps hold"></div>
+        <p class="maps-facts" id="maps-facts"></p>
         <div class="maps-build" id="maps-build" hidden>
           <div class="maps-build-top">
             <span class="maps-build-now" id="maps-build-now"></span>
@@ -2317,6 +2617,12 @@
             <div class="maps-meter-fill" id="maps-meter-fill"></div>
           </div>
           <p class="maps-build-next" id="maps-build-next"></p>
+          <ul class="maps-feed" id="maps-feed" aria-label="The latest maps the server built" hidden></ul>
+        </div>
+        <div class="maps-find-box" id="maps-find-box" hidden>
+          <label for="maps-find">Find a country or a region</label>
+          <input type="search" id="maps-find" placeholder="Malta, Bremen, St Helier" autocomplete="off" spellcheck="false">
+          <span class="maps-find-note" id="maps-find-note" role="status"></span>
         </div>
         <div class="maps-map-box" id="maps-map-box" hidden>
           <div class="maps-map" id="maps-map" aria-label="Where the published maps are. The same regions are listed under the map."></div>
@@ -2325,6 +2631,26 @@
             <span class="maps-key-empty">open water or bare ground, nothing to drive on</span>
             <span class="maps-key-none">Click anywhere else to ask for a place.</span>
           </p>
+        </div>
+        <div class="maps-two">
+          <div class="maps-card" id="maps-rank-box" hidden>
+            <h3>The maps side by side</h3>
+            <div class="maps-tabs" id="maps-rank-tabs" role="group" aria-label="What to compare the maps by"></div>
+            <ol class="maps-rank" id="maps-rank"></ol>
+            <p class="maps-card-note" id="maps-rank-note"></p>
+          </div>
+          <div class="maps-card" id="maps-trip-box" hidden>
+            <h3>Road trip calculator</h3>
+            <div class="maps-trip">
+              <label>Which map
+                <select id="maps-trip-map"></select>
+              </label>
+              <label>How fast: <span id="maps-trip-pace">90 km/h</span>
+                <input type="range" id="maps-trip-speed" min="20" max="300" step="10" value="90">
+              </label>
+              <div class="maps-trip-out" id="maps-trip-out" role="status"></div>
+            </div>
+          </div>
         </div>
         <p class="maps-status" id="maps-status" role="status">Loading the list of maps…</p>
         <div class="maps-list" id="maps-list"></div>
@@ -2634,299 +2960,6 @@
     })();
   </script>
 
-  <script>
-    // Maps ready to download: the countries of the server's index, each opening into its regions.
-    (function () {
-      const ROOT = 'https://dl.earthng.com/';
-      const list = document.getElementById('maps-list');
-      const status = document.getElementById('maps-status');
-      if (!list || !status || !window.fetch) return;
-
-      const size = (bytes) => bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB'
-        : (bytes >= 1e7 ? Math.round(bytes / 1e6) : Math.max(0.1, bytes / 1e6).toFixed(1)) + ' MB';
-      const day = (stamp) => {
-        const date = new Date(stamp);
-        return isNaN(date) ? '' : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-      };
-      const make = (tag, className, text) => {
-        const node = document.createElement(tag);
-        if (className) node.className = className;
-        if (text !== undefined) node.textContent = text;
-        return node;
-      };
-
-      // 1,284 stays whole, 12.9K and 4.2M are shortened; the exact number is in the tile's title.
-      const compact = (number) => number >= 10000
-        ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(number)
-        : Math.round(number).toLocaleString('en');
-      const tiles = (index, status) => {
-        const box = document.getElementById('maps-stats');
-        if (!box) return;
-        const countries = index.countries || [];
-        const sum = (key) => countries.reduce((total, country) => total + ((country.stats || {})[key] || 0), 0);
-        const rows = [
-          [countries.length, 'maps published'],
-          [countries.reduce((total, country) => total + (country.sections || 0), 0), 'regions to download'],
-        ];
-        if (countries.some((country) => country.stats)) {
-          rows.push([sum('area_km2'), 'km² of mapped ground'], [sum('road_km'), 'km of roads and paths'],
-            [sum('buildings'), 'buildings'], [sum('points'), 'trees, signs and street objects']);
-        }
-        if (status && status.hub) rows.push([status.hub.edits, 'community edits']);
-        box.textContent = '';
-        rows.forEach(([value, label]) => {
-          const tile = make('div', 'maps-stat');
-          tile.title = Math.round(value).toLocaleString('en') + ' ' + label;
-          tile.appendChild(make('span', 'maps-stat-value', compact(value)));
-          tile.appendChild(make('span', 'maps-stat-label', label));
-          box.appendChild(tile);
-        });
-      };
-      const building = (index, status) => {
-        const box = document.getElementById('maps-build');
-        if (!box || !status || !status.declared) return;
-        const now = status.building || [];
-        const waiting = status.waiting || [];
-        const planned = new Set(status.planned || []);
-        const done = planned.size
-          ? (index.countries || []).filter((country) => planned.has(country.id)).length
-          : Math.min(status.declared, (index.countries || []).length);
-        document.getElementById('maps-build-now').textContent = now.length
-          ? 'The server is building ' + now.map((job) => job.title).join(', ')
-          : (waiting.length ? 'The server is between two maps' : 'Every planned map is built');
-        document.getElementById('maps-build-count').textContent = done + ' of ' + status.declared + ' planned maps published';
-        const meter = document.getElementById('maps-meter');
-        meter.setAttribute('aria-valuemax', status.declared);
-        meter.setAttribute('aria-valuenow', done);
-        document.getElementById('maps-meter-fill').style.width = (100 * done / status.declared).toFixed(1) + '%';
-        const next = waiting.slice(0, 4).map((job) => job.title);
-        document.getElementById('maps-build-next').textContent = next.length
-          ? 'Next: ' + next.join(', ') + (waiting.length > next.length ? ' and ' + (waiting.length - next.length) + ' more' : '') + '.'
-          : '';
-        box.hidden = false;
-      };
-
-      // A country's own index, read once for the list and the map.
-      const held = {};
-      const indexOf = (country) => {
-        if (!held[country.id]) {
-          held[country.id] = fetch(ROOT + country.index).then((answer) => {
-            if (!answer.ok) throw new Error(answer.status);
-            return answer.json();
-          }).catch((error) => {
-            delete held[country.id];
-            throw error;
-          });
-        }
-        return held[country.id];
-      };
-      // A region the pack keeps for its ground alone: sea or bare land, no road and no building.
-      const bare = (section) => !!section.stats && !section.stats.roads && !section.stats.buildings;
-      const named = (country, section) => {
-        const b = section.bounds;
-        if (bare(section)) {
-          return 'Open water or bare ground' + (b ? ' (' + ((b[1] + b[3]) / 2).toFixed(2) + ', ' + ((b[0] + b[2]) / 2).toFixed(2) + ')' : '');
-        }
-        return section.title.replace(country.title + ': ', '') || country.title;
-      };
-      const whole = (number) => Math.round(number).toLocaleString('en');
-      const holds = (section) => section.stats && !bare(section)
-        ? whole(section.stats.area_km2) + ' km² · ' + whole(section.stats.road_km) + ' km of roads · ' + whole(section.stats.buildings) + ' buildings'
-        : '';
-      const download = (section, className, text) => {
-        const link = make('a', className, text);
-        link.href = ROOT + section.key;
-        link.setAttribute('download', section.file);
-        return link;
-      };
-
-      const regions = (country, holder) => {
-        holder.textContent = '';
-        holder.appendChild(make('span', 'maps-status', 'Loading…'));
-        indexOf(country).then((doc) => {
-          holder.textContent = '';
-          const row = (section, into) => {
-            const line = make('div', 'maps-section');
-            line.title = holds(section);
-            line.appendChild(download(section, '', named(country, section)));
-            line.appendChild(make('span', '', (section.stats && !bare(section) ? whole(section.stats.area_km2) + ' km² · ' : '') + size(section.size)));
-            into.appendChild(line);
-          };
-          const sorted = doc.sections.slice().sort((a, b) => named(country, a).localeCompare(named(country, b)));
-          sorted.filter((section) => !bare(section)).forEach((section) => row(section, holder));
-          const rest = sorted.filter(bare);
-          if (rest.length) {
-            const more = make('details', 'maps-bare');
-            more.appendChild(make('summary', '', rest.length + (rest.length > 1 ? ' more regions' : ' more region')
-              + ' with nothing to drive on (sea or bare ground)'));
-            const inner = make('div', 'maps-sections');
-            rest.forEach((section) => row(section, inner));
-            more.appendChild(inner);
-            holder.appendChild(more);
-          }
-        }).catch(() => {
-          holder.textContent = '';
-          holder.appendChild(make('span', 'maps-status', 'The regions did not load. Close and open the country to try again.'));
-        });
-      };
-
-      // The map: every published country as a box, opened into its regions when the view comes near
-      // or the box is clicked. The library and the street tiles are asked for only when the block is
-      // about to be seen.
-      const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet';
-      const ASK = 'https://github.com/Alezx311/earthng/issues/new';
-      const chart = (L, countries) => {
-        // no keyboard handler: it takes the focus on a click and the page jumps under the pointer;
-        // the list under the map is the way in without a mouse
-        const map = L.map('maps-map', { preferCanvas: true, scrollWheelZoom: false, worldCopyJump: true,
-          keyboard: false, minZoom: 2, maxZoom: 12, zoomSnap: 0.5 });
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        }).addTo(map);
-        // the wheel scrolls the page until the map is clicked
-        map.on('click', () => map.scrollWheelZoom.enable());
-        map.on('mouseout', () => map.scrollWheelZoom.disable());
-        const corners = (b) => [[b[1], b[0]], [b[3], b[2]]];
-        const COUNTRY = { color: '#e4b639', weight: 1.5, fillColor: '#e4b639', fillOpacity: 0.14, bubblingMouseEvents: false };
-        const REGION = { color: '#e4b639', weight: 1, fillColor: '#e4b639', fillOpacity: 0.26, bubblingMouseEvents: false };
-        const BARE = { color: '#9a9186', weight: 1, dashArray: '4 4', fillColor: '#9a9186', fillOpacity: 0.04, bubblingMouseEvents: false };
-        const card = (country, section) => {
-          const box = make('div', 'maps-pop');
-          const name = named(country, section);
-          box.appendChild(make('strong', '', name));
-          if (name !== country.title) box.appendChild(make('span', '', country.title));
-          box.appendChild(make('span', '', bare(section) ? 'No roads or buildings here: you can leave it out.' : holds(section)));
-          box.appendChild(download(section, 'maps-pop-get', 'Download · ' + size(section.size)));
-          return box;
-        };
-        const open = (entry) => {
-          if (entry.opened) return;
-          entry.opened = true;
-          indexOf(entry.country).then((doc) => {
-            map.removeLayer(entry.box);
-            // bare regions first: where two boxes meet the one with roads takes the click
-            doc.sections.filter((section) => section.bounds).sort((a, b) => bare(b) - bare(a)).forEach((section) => {
-              const style = bare(section) ? BARE : REGION;
-              const box = L.rectangle(corners(section.bounds), style).addTo(map);
-              box.bindTooltip(named(entry.country, section) + ' · ' + size(section.size), { sticky: true });
-              box.bindPopup(() => card(entry.country, section));
-              box.on('mouseover', () => box.setStyle({ fillOpacity: style.fillOpacity + 0.2 }));
-              box.on('mouseout', () => box.setStyle({ fillOpacity: style.fillOpacity }));
-            });
-          }).catch(() => {
-            entry.opened = false;
-          });
-        };
-        const all = L.latLngBounds([]);
-        const entries = countries.filter((country) => country.bounds).map((country) => {
-          const box = L.rectangle(corners(country.bounds), COUNTRY).addTo(map);
-          const entry = { country, box };
-          box.bindTooltip(country.title + ' · ' + size(country.size), { sticky: true });
-          box.on('click', () => {
-            map.fitBounds(box.getBounds(), { maxZoom: 9 });
-            open(entry);
-          });
-          all.extend(box.getBounds());
-          return entry;
-        });
-        map.on('moveend', () => {
-          if (map.getZoom() < 6) return;
-          const view = map.getBounds();
-          entries.forEach((entry) => {
-            if (view.intersects(entry.box.getBounds())) open(entry);
-          });
-        });
-        map.on('click', (event) => {
-          const at = event.latlng.wrap();
-          const place = at.lat.toFixed(3) + ', ' + at.lng.toFixed(3);
-          const box = make('div', 'maps-pop');
-          box.appendChild(make('strong', '', 'No map here yet'));
-          box.appendChild(make('span', '', 'The maps the server will build next are named above the map.'));
-          const ask = make('a', 'maps-pop-ask', 'Ask for this place (' + place + ')');
-          ask.href = ASK + '?title=' + encodeURIComponent('Map request: ' + place);
-          ask.target = '_blank';
-          ask.rel = 'noopener';
-          box.appendChild(ask);
-          L.popup().setLatLng(event.latlng).setContent(box).openOn(map);
-        });
-        if (all.isValid()) map.fitBounds(all.pad(0.1), { maxZoom: 6 });
-        else map.setView([50, 15], 4);
-      };
-      const mapped = (countries) => {
-        const holder = document.getElementById('maps-map-box');
-        if (!holder || !('IntersectionObserver' in window)) return;
-        holder.hidden = false;
-        const start = () => {
-          const style = document.createElement('link');
-          style.rel = 'stylesheet';
-          style.href = LEAFLET + '.css';
-          style.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
-          style.crossOrigin = '';
-          const code = document.createElement('script');
-          code.src = LEAFLET + '.js';
-          code.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
-          code.crossOrigin = '';
-          code.onload = () => chart(window.L, countries);
-          code.onerror = () => { holder.hidden = true; };   // the list under it still works
-          document.head.appendChild(style);
-          document.head.appendChild(code);
-        };
-        const seen = new IntersectionObserver((found) => {
-          if (found.some((one) => one.isIntersecting)) {
-            seen.disconnect();
-            start();
-          }
-        }, { rootMargin: '600px' });
-        seen.observe(holder);
-      };
-
-      // What the build server is doing: read beside the index, and the page works without it.
-      const server = fetch(ROOT + 'status.json').then((answer) => answer.ok ? answer.json() : null).catch(() => null);
-
-      fetch(ROOT + 'index.json').then((answer) => {
-        if (!answer.ok) throw new Error(answer.status);
-        return answer.json();
-      }).then((index) => {
-        tiles(index, null);
-        server.then((doc) => {
-          if (doc) {
-            tiles(index, doc);
-            building(index, doc);
-          }
-        });
-        const countries = (index.countries || []).slice().sort((a, b) => a.title.localeCompare(b.title));
-        if (!countries.length) {
-          status.textContent = 'No maps are published yet.';
-          return;
-        }
-        mapped(countries);
-        const total = countries.reduce((sum, country) => sum + country.size, 0);
-        status.textContent = countries.length + ' maps, ' + size(total) + ' in all. Updated ' + day(index.updated) + '.';
-        countries.forEach((country) => {
-          const box = make('details', 'maps-country');
-          const head = make('summary');
-          head.appendChild(make('span', 'maps-country-title', country.title));
-          head.appendChild(make('span', 'maps-country-meta',
-            (country.sections > 1 ? country.sections + ' regions · ' : '') + size(country.size)));
-          const holder = make('div', 'maps-sections');
-          box.appendChild(head);
-          box.appendChild(holder);
-          let loaded = false;
-          box.addEventListener('toggle', () => {
-            if (box.open && !loaded) {
-              loaded = true;
-              regions(country, holder);
-            } else if (!box.open && holder.querySelector('.maps-status')) {
-              loaded = false;
-            }
-          });
-          list.appendChild(box);
-        });
-      }).catch(() => {
-        status.textContent = 'The list of maps did not load. Reload the page to try again.';
-      });
-    })();
-  </script>
+  <script src="hub.js" defer></script>
 </body>
 </html>
