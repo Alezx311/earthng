@@ -146,7 +146,7 @@ def main(argv=None):
     parser.add_argument('--dry', action='store_true', help='cut and compare, send nothing')
     args = parser.parse_args(argv)
     try:
-        api = cloud.Api(cloud.credentials())
+        api = cloud.store()
         bucket = args.bucket or cloud.resources()['buckets'][0]['name']
         work = args.work or ROOT / 'out' / 'publish' / args.pack.stem
         done = publish(api, bucket, args.pack, work, set(args.only) if args.only else None, args.dry)

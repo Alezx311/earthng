@@ -11,12 +11,26 @@ The token never lives in the repository. It is read from the environment (CI) or
     CLOUDFLARE_API_TOKEN=...
     CLOUDFLARE_ACCOUNT_ID=...
 
+A build server holds no token of the account. It gets a key of R2's S3 API that reaches the objects
+of the download bucket and nothing else (R2 > Manage API tokens > Object Read & Write, that one
+bucket), in ~/.earthng/r2.env (EARTHNG_R2_ENV names another file):
+
+    R2_ACCESS_KEY_ID=...
+    R2_SECRET_ACCESS_KEY=...
+    CLOUDFLARE_ACCOUNT_ID=...
+
+`store()` gives whichever of the two this machine has: the bucket key first, the token otherwise.
+put, fetch and listing work with both.
+
 python earthng/cloud.py status                    what is declared and what exists
 python earthng/cloud.py ensure [--dry]            create what is missing
 python earthng/cloud.py put FILE KEY [--cache immutable|index|SECONDS] [--bucket NAME]
 python earthng/cloud.py wrangler site deploy      wrangler in cloud/site with the token set
 """
 import argparse
+import datetime
+import hashlib
+import hmac
 import json
 import mimetypes
 import os
@@ -26,12 +40,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent.parent
 CLOUD = ROOT / 'cloud'
 API = 'https://api.cloudflare.com/client/v4'
 ENV_FILE = Path.home() / '.earthng' / 'cloudflare.env'
 KEYS = ('CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID')
+R2_ENV_FILE = Path.home() / '.earthng' / 'r2.env'
+R2_KEYS = ('R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'CLOUDFLARE_ACCOUNT_ID')
+R2_HOST = '{account}.r2.cloudflarestorage.com'
+EMPTY_SHA256 = hashlib.sha256(b'').hexdigest()
 AGENT = 'earthng-cloud/1'
 # A file whose name carries its hash never changes: a year, and no revalidation. The index is the
 # one name that is rewritten, so it is the one that must stay fresh.
@@ -70,20 +89,46 @@ def parse_env(text):
     return found
 
 
+def _read(keys, environ, path):
+    found = {}
+    if path.is_file():
+        found = parse_env(path.read_text(encoding='utf-8-sig'))
+    for key in keys:
+        if environ.get(key):
+            found[key] = environ[key]
+    return {key: found[key] for key in keys if found.get(key)}
+
+
 def credentials(environ=None, path=None):
     """The token and the account: the environment first, then the env file."""
     environ = os.environ if environ is None else environ
     path = Path(path or environ.get('EARTHNG_CLOUD_ENV') or ENV_FILE)
-    found = {}
-    if path.is_file():
-        found = parse_env(path.read_text(encoding='utf-8-sig'))
-    for key in KEYS:
-        if environ.get(key):
-            found[key] = environ[key]
-    missing = [key for key in KEYS if not found.get(key)]
+    found = _read(KEYS, environ, path)
+    missing = [key for key in KEYS if key not in found]
     if missing:
         raise CloudError(f'{", ".join(missing)} not set: put them in {path} or in the environment')
-    return {key: found[key] for key in KEYS}
+    return found
+
+
+def bucket_key(environ=None, path=None):
+    """The bucket key of a build server, or None where there is none. Half a key is an error: a
+    server must not fall back to a token it should not hold."""
+    environ = os.environ if environ is None else environ
+    path = Path(path or environ.get('EARTHNG_R2_ENV') or R2_ENV_FILE)
+    found = _read(R2_KEYS, environ, path)
+    if not any(key in found for key in R2_KEYS[:2]):
+        return None
+    missing = [key for key in R2_KEYS if key not in found]
+    if missing:
+        raise CloudError(f'{", ".join(missing)} not set: put them in {path} or in the environment')
+    return found
+
+
+def store(environ=None, path=None, token_path=None):
+    """What reads and writes the download bucket on this machine: S3 with the bucket key of a build
+    server when there is one, the account's Api with a developer's token otherwise."""
+    key = bucket_key(environ, path)
+    return S3(key) if key else Api(credentials(environ, token_path))
 
 
 class Api:
@@ -117,6 +162,109 @@ class Api:
         if whole:
             return doc
         return doc.get('result') if isinstance(doc, dict) else doc
+
+
+class S3:
+    """R2 through its S3 API, signed with a bucket key (AWS Signature Version 4, region `auto`).
+    Only what publishing needs: one object in, one object out, the keys under a prefix."""
+
+    def __init__(self, creds, opener=None, clock=None, host=None, region='auto'):
+        self.key = creds['R2_ACCESS_KEY_ID']
+        self.secret = creds['R2_SECRET_ACCESS_KEY']
+        self.host = host or R2_HOST.format(account=creds['CLOUDFLARE_ACCOUNT_ID'])
+        self.region = region
+        self.open = opener or urllib.request.urlopen
+        self.clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
+
+    def signed(self, method, path, query, headers, digest):
+        """The headers of one request with its Authorization. `path` and `query` are already
+        percent-encoded, `headers` are the ones to sign beside host and the two x-amz ones."""
+        now = self.clock()
+        stamp, day = now.strftime('%Y%m%dT%H%M%SZ'), now.strftime('%Y%m%d')
+        head = {name.lower(): ' '.join(str(value).split()) for name, value in headers.items()}
+        head.update({'host': self.host, 'x-amz-content-sha256': digest, 'x-amz-date': stamp})
+        names = ';'.join(sorted(head))
+        request = '\n'.join([method, path, query, ''.join(f'{name}:{head[name]}\n' for name in sorted(head)),
+                             names, digest])
+        scope = f'{day}/{self.region}/s3/aws4_request'
+        text = '\n'.join(['AWS4-HMAC-SHA256', stamp, scope, hashlib.sha256(request.encode()).hexdigest()])
+        key = ('AWS4' + self.secret).encode()
+        for part in (day, self.region, 's3', 'aws4_request'):
+            key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+        signature = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+        head['authorization'] = (f'AWS4-HMAC-SHA256 Credential={self.key}/{scope}, SignedHeaders={names}, '
+                                 f'Signature={signature}')
+        del head['host']   # urllib writes it from the address
+        return head
+
+    def call(self, method, bucket, key='', query=None, data=None, headers=None, digest=EMPTY_SHA256,
+             length=None, timeout=120):
+        """One request; the answer's bytes. `data` is bytes or an open file with its `length` and
+        the sha256 of what it holds in `digest`."""
+        path = '/' + urllib.parse.quote(bucket, safe='') + ('/' + urllib.parse.quote(key, safe='/-_.~') if key else '')
+        asked = '&'.join(f'{urllib.parse.quote(str(k), safe="-_.~")}={urllib.parse.quote(str(v), safe="-_.~")}'
+                         for k, v in sorted((query or {}).items()))
+        head = self.signed(method, path, asked, headers or {}, digest)
+        head['User-Agent'] = AGENT
+        if length is not None:
+            head['Content-Length'] = str(length)
+        url = f'https://{self.host}{path}' + (f'?{asked}' if asked else '')
+        request = urllib.request.Request(url, data=data, method=method, headers=head)
+        what = f'{method} s3://{bucket}/{key}'
+        try:
+            with self.open(request, timeout=timeout) as answer:
+                return answer.read()
+        except urllib.error.HTTPError as error:
+            raise CloudError(f'{what}: HTTP {error.code}: {_s3_error(error.read())}', (), error.code) from None
+
+    def put(self, bucket, key, source, headers):
+        if isinstance(source, (bytes, bytearray)):
+            data = bytes(source)
+            self.call('PUT', bucket, key, data=data, headers=headers, digest=hashlib.sha256(data).hexdigest(),
+                      length=len(data))
+            return len(data)
+        path = Path(source)
+        size, digest = path.stat().st_size, hashlib.sha256()
+        with open(path, 'rb') as handle:
+            for block in iter(lambda: handle.read(1 << 20), b''):
+                digest.update(block)
+            handle.seek(0)
+            self.call('PUT', bucket, key, data=handle, headers=headers, digest=digest.hexdigest(), length=size,
+                      timeout=3600)
+        return size
+
+    def fetch(self, bucket, key):
+        try:
+            return self.call('GET', bucket, key, timeout=600)
+        except CloudError as error:
+            if error.status == 404:
+                return None
+            raise
+
+    def listing(self, bucket, prefix=''):
+        found, token = {}, None
+        while True:
+            query = {'list-type': '2', 'prefix': prefix, 'max-keys': '1000'}
+            if token:
+                query['continuation-token'] = token
+            root = ElementTree.fromstring(self.call('GET', bucket, query=query))
+            tag = lambda node, name: next((child.text or '' for child in node if child.tag.rsplit('}', 1)[-1] == name), '')
+            for node in root:
+                if node.tag.rsplit('}', 1)[-1] == 'Contents':
+                    found[tag(node, 'Key')] = int(tag(node, 'Size') or 0)
+            token = tag(root, 'NextContinuationToken')
+            if tag(root, 'IsTruncated') != 'true' or not token:
+                return found
+
+
+def _s3_error(text):
+    """Code and message of an S3 error document; never anything of the request."""
+    try:
+        root = ElementTree.fromstring(text)
+        parts = {child.tag.rsplit('}', 1)[-1]: (child.text or '') for child in root}
+        return f'{parts.get("Code", "")} {parts.get("Message", "")}'.strip()[:300]
+    except ElementTree.ParseError:
+        return text[:200].decode('utf-8', 'replace') if isinstance(text, bytes) else str(text)[:200]
 
 
 def _errors(text):
@@ -262,8 +410,10 @@ def content_type(key):
 def put(api, bucket, key, source, cache):
     """One file (a path) or bytes into a bucket under `key`, with the cache rule the download
     domain will serve."""
-    target = f'/accounts/{{account}}/r2/buckets/{bucket}/objects/{urllib.parse.quote(key)}'
     headers = {'Content-Type': content_type(key), 'Cache-Control': cache_control(cache)}
+    if isinstance(api, S3):
+        return api.put(bucket, key, source, headers)
+    target = f'/accounts/{{account}}/r2/buckets/{bucket}/objects/{urllib.parse.quote(key)}'
     if isinstance(source, (bytes, bytearray)):
         api.call('PUT', target, data=bytes(source), headers=dict(headers, **{'Content-Length': str(len(source))}))
         return len(source)
@@ -277,6 +427,8 @@ def put(api, bucket, key, source, cache):
 def fetch(api, bucket, key):
     """An object's bytes, or None when the bucket has no such key. Read through the API, not the
     download domain: the edge may still hold the copy from a minute ago."""
+    if isinstance(api, S3):
+        return api.fetch(bucket, key)
     try:
         return api.call('GET', f'/accounts/{{account}}/r2/buckets/{bucket}/objects/{urllib.parse.quote(key)}',
                         plain=True, timeout=600)
@@ -288,6 +440,8 @@ def fetch(api, bucket, key):
 
 def listing(api, bucket, prefix=''):
     """{key: size} of the objects under a prefix."""
+    if isinstance(api, S3):
+        return api.listing(bucket, prefix)
     found, cursor = {}, None
     while True:
         query = {'prefix': prefix, 'per_page': '1000'}

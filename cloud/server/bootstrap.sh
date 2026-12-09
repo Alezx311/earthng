@@ -43,7 +43,7 @@ fi
 
 # SSH by key only, and only when a key is there to come back in with
 if [ -s /root/.ssh/authorized_keys ]; then
-  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' \
+  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nAllowUsers root earthng\nX11Forwarding no\nAllowAgentForwarding no\n' \
     > /etc/ssh/sshd_config.d/00-earthng.conf
   sshd -t
   systemctl reload ssh 2>/dev/null || systemctl reload sshd

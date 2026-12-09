@@ -303,7 +303,7 @@ def do_pack(job, queue, emit):
     import cloud
     import cloud_fleet
     item = fleet_item(job['place'], job.get('options'))
-    api = cloud.Api(cloud.credentials())
+    api = cloud.store()
     bucket = cloud.resources()['buckets'][0]['name']
     row = dict(item, why=job.get('why') or 'queued')
     result = cloud_fleet.run(api, bucket, [row], ROOT / 'out' / 'fleet', fresh=bool(job.get('fresh')), emit=emit)[0]
@@ -322,7 +322,7 @@ def do_pack(job, queue, emit):
 def do_fleet(job, queue, emit):
     import cloud
     import cloud_fleet
-    api = cloud.Api(cloud.credentials())
+    api = cloud.store()
     bucket = cloud.resources()['buckets'][0]['name']
     before = cloud.fetch(api, bucket, 'index.json')
     rows = cloud_fleet.plan(cloud_fleet.load(), json.loads(before) if before else None)
@@ -512,14 +512,15 @@ def announce(queue, emit=print):
     try:
         import cloud
         import cloud_fleet
-        api = cloud.Api(cloud.credentials())
+        api = cloud.store()
         wanted = cloud.resources()
         hub = None
-        try:
-            rows = cloud.d1_rows(api, wanted['databases'][0]['name'], HUB_COUNTS)
-            hub = {key: int(rows[0].get(key) or 0) for key in ('edits', 'authors', 'layers')} if rows else None
-        except (cloud.CloudError, OSError, LookupError, ValueError) as error:
-            emit(f'status: the hub did not answer ({error})')
+        if isinstance(api, cloud.Api):   # a build server's bucket key cannot ask the hub, and should not
+            try:
+                rows = cloud.d1_rows(api, wanted['databases'][0]['name'], HUB_COUNTS)
+                hub = {key: int(rows[0].get(key) or 0) for key in ('edits', 'authors', 'layers')} if rows else None
+            except (cloud.CloudError, OSError, LookupError, ValueError) as error:
+                emit(f'status: the hub did not answer ({error})')
         doc = public_status(queue, [item['id'] for item in cloud_fleet.wanted(cloud_fleet.load())], hub)
         data = json.dumps(doc, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         cloud.put(api, wanted['buckets'][0]['name'], STATUS_KEY, data, 'index')

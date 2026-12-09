@@ -237,7 +237,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         fleet = load()
-        api = cloud.Api(cloud.credentials())
+        api = cloud.store()
         bucket = args.bucket or cloud.resources()['buckets'][0]['name']
         before = cloud.fetch(api, bucket, 'index.json')
         rows = plan(fleet, json.loads(before) if before else None)

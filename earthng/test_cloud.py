@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import tempfile
@@ -173,6 +174,99 @@ class Calls(unittest.TestCase):
         self.assertEqual(cloud.cache_control('3600'), 'public, max-age=3600')
         with self.assertRaises(ValueError):
             cloud.cache_control('-1')
+
+
+class BucketKey(unittest.TestCase):
+    """A build server's key: R2's S3 API, signed as AWS documents it."""
+    AWS = {'R2_ACCESS_KEY_ID': 'AKIAIOSFODNN7EXAMPLE', 'R2_SECRET_ACCESS_KEY': 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+           'CLOUDFLARE_ACCOUNT_ID': 'acc'}
+
+    def s3(self, opener=None, **more):
+        import datetime
+        clock = lambda: datetime.datetime(2013, 5, 24, tzinfo=datetime.timezone.utc)
+        return cloud.S3(self.AWS, opener=opener, clock=clock, **more)
+
+    def test_signatures_match_the_examples_of_the_s3_reference(self):
+        s3 = self.s3(host='examplebucket.s3.amazonaws.com', region='us-east-1')
+        head = s3.signed('GET', '/test.txt', '', {'Range': 'bytes=0-9'}, cloud.EMPTY_SHA256)
+        self.assertTrue(head['authorization'].endswith(
+            'SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, '
+            'Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41'), head['authorization'])
+        head = s3.signed('GET', '/', 'max-keys=2&prefix=J', {}, cloud.EMPTY_SHA256)
+        self.assertTrue(head['authorization'].endswith(
+            'Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7'), head['authorization'])
+
+    def test_put_fetch_and_listing_go_to_the_bucket_of_the_account(self):
+        asked = []
+
+        class Answer:
+            def __init__(self, data):
+                self.data = data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self):
+                return self.data
+
+        pages = [b'<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>true</IsTruncated>'
+                 b'<NextContinuationToken>t/2=</NextContinuationToken>'
+                 b'<Contents><Key>packs/a/1.zip</Key><Size>7</Size></Contents></ListBucketResult>',
+                 b'<ListBucketResult><IsTruncated>false</IsTruncated>'
+                 b'<Contents><Key>packs/a/2 b.zip</Key><Size>9</Size></Contents></ListBucketResult>']
+
+        def opener(request, timeout=None):
+            body = request.data if isinstance(request.data, (bytes, type(None))) else request.data.read()
+            asked.append((request.get_method(), request.full_url, dict(request.header_items()), body))
+            if request.get_method() == 'GET' and 'list-type' in request.full_url:
+                return Answer(pages.pop(0))
+            if request.get_method() == 'GET':
+                raise urllib.error.HTTPError(request.full_url, 404, 'Not Found', {}, io.BytesIO(
+                    b'<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>'))
+            return Answer(b'')
+
+        s3 = self.s3(opener)
+        with tempfile.TemporaryDirectory() as folder:
+            pack = Path(folder) / 'p.zip'
+            pack.write_bytes(b'zipzip')
+            self.assertEqual(cloud.put(s3, 'packs', 'packs/a/p q.zip', pack, 'immutable'), 6)
+        method, url, head, body = asked[0]
+        self.assertEqual((method, url, body), ('PUT', 'https://acc.r2.cloudflarestorage.com/packs/packs/a/p%20q.zip', b'zipzip'))
+        self.assertEqual(head['X-amz-content-sha256'], hashlib.sha256(b'zipzip').hexdigest())
+        self.assertEqual((head['Content-type'], head['Cache-control'], head['Content-length']),
+                         ('application/zip', 'public, max-age=31536000, immutable', '6'))
+        self.assertIn('SignedHeaders=cache-control;content-type;host;x-amz-content-sha256;x-amz-date', head['Authorization'])
+        self.assertIsNone(cloud.fetch(s3, 'packs', 'index.json'))
+        self.assertEqual(cloud.listing(s3, 'packs', 'packs/a/'), {'packs/a/1.zip': 7, 'packs/a/2 b.zip': 9})
+        self.assertIn('continuation-token=t%2F2%3D&list-type=2&max-keys=1000&prefix=packs%2Fa%2F', asked[-1][1])
+
+    def test_an_error_names_the_object_and_never_the_key(self):
+        def opener(request, timeout=None):
+            raise urllib.error.HTTPError(request.full_url, 403, 'Forbidden', {}, io.BytesIO(
+                b'<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>'))
+
+        with self.assertRaises(cloud.CloudError) as caught:
+            cloud.put(self.s3(opener), 'packs', 'index.json', b'{}', 'index')
+        self.assertIn('PUT s3://packs/index.json: HTTP 403: AccessDenied Access Denied', str(caught.exception))
+        self.assertNotIn('wJalr', str(caught.exception))
+        self.assertNotIn('AKIA', str(caught.exception))
+
+    def test_a_machine_with_a_bucket_key_uses_it_and_never_looks_for_the_token(self):
+        with tempfile.TemporaryDirectory() as folder:
+            key = Path(folder) / 'r2.env'
+            none = Path(folder) / 'none.env'
+            self.assertIsNone(cloud.bucket_key({}, none))
+            key.write_text('R2_ACCESS_KEY_ID=a\nR2_SECRET_ACCESS_KEY=b\nCLOUDFLARE_ACCOUNT_ID=c\n', encoding='utf-8')
+            self.assertIsInstance(cloud.store({}, key, none), cloud.S3)
+            token = Path(folder) / 'cloudflare.env'
+            token.write_text('CLOUDFLARE_API_TOKEN=t\nCLOUDFLARE_ACCOUNT_ID=c\n', encoding='utf-8')
+            self.assertIsInstance(cloud.store({}, none, token), cloud.Api)
+            key.write_text('R2_ACCESS_KEY_ID=a\n', encoding='utf-8')
+            with self.assertRaisesRegex(cloud.CloudError, 'R2_SECRET_ACCESS_KEY'):
+                cloud.store({}, key, token)
 
 
 class Declared(unittest.TestCase):

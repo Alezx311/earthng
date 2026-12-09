@@ -14,6 +14,17 @@ Restart=always
 RestartSec=10
 TimeoutStopSec=30
 Nice=5
+# The worker builds from data fetched off the net: it may write its own folders and nothing else of
+# the machine, and can never gain a right it was not started with.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/earthng /home/earthng
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
