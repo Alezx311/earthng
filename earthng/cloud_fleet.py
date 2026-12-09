@@ -128,14 +128,26 @@ def forget_source(root, ident):
     shutil.rmtree(country_fetch.tiles_dir(root, ident, None), ignore_errors=True)
 
 
-def build(item, work, fresh=False, emit=print, run=subprocess.call):
+def stamped_call(command, cwd=None, stdout=None, stderr=None, env=None, clock=time.monotonic):
+    """subprocess.call that writes each line with the seconds since the start in front of it: a
+    build of hours says where its time went."""
+    started = clock()
+    process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                               text=True, encoding='utf-8', errors='replace')
+    for line in process.stdout:
+        stdout.write(f'{clock() - started:7.0f} {line}')
+        stdout.flush()
+    return process.wait()
+
+
+def build(item, work, fresh=False, emit=print, run=stamped_call):
     """Build one pack in its own process. Returns the zip in the staging folder."""
     staging = work / 'staging'
     staging.mkdir(parents=True, exist_ok=True)
     if fresh:
         forget_source(ROOT, item['id'])
     log = work / f'{item["id"]}.log'
-    environ = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
+    environ = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1', PYTHONUNBUFFERED='1')
     with open(log, 'w', encoding='utf-8') as handle:
         code = run(build_command(item, staging), cwd=str(ROOT), stdout=handle, stderr=subprocess.STDOUT, env=environ)
     pack = staging / 'mods' / f'earthng_{item["id"]}.zip'
