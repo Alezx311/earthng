@@ -29,6 +29,10 @@
    "action": "earthngEdit_save"
   },
   {
+   "control": "ctrl enter",
+   "action": "earthngEdit_build"
+  },
+  {
    "control": "escape",
    "action": "earthngEdit_cancel"
   },

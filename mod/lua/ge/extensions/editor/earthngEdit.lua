@@ -78,6 +78,13 @@ local function onEditorInitialized()
   if editor.AuxControl_Delete then aux[editor.AuxControl_Delete] = 'Hide' end
 end
 
+-- the editor closes (F11): the changes collected in it are built (the game's own host does the
+-- same when it leaves: editplay.lua M.stop)
+local function onEditorDeactivated()
+  if M.host == M.editorHost and (M.state.pending or 0) > 0 then M.flush() end
+end
+
 M.onEditorInitialized = onEditorInitialized
 M.onEditorGui = onEditorGui
+M.onEditorDeactivated = onEditorDeactivated
 return M

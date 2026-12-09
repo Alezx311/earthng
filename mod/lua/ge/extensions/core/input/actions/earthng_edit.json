@@ -62,6 +62,15 @@
   "title": "Edit: save what is drawn / apply",
   "desc": "EarthNG edit tool (World Editor or Edit this place)"
  },
+ "earthngEdit_build": {
+  "cat": "editor",
+  "order": 917,
+  "ctx": "tlua",
+  "actionMap": "EarthNGEdit",
+  "onDown": "if e2r_world and e2r_world.editKey then e2r_world.editKey('build') end",
+  "title": "Edit: build the collected changes",
+  "desc": "EarthNG edit tool (World Editor or Edit this place)"
+ },
  "earthngEdit_cancel": {
   "cat": "editor",
   "order": 907,

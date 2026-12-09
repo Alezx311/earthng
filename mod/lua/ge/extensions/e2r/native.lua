@@ -3314,14 +3314,34 @@ function M.loadEdits()
   end
   return active.edits
 end
+-- Pure: a prepared list's edits by id, {sig, box}: what M.reloadEdits tells a changed edit by.
+function M.editSigs(prepared)
+  local out = {}
+  for _, e in ipairs(prepared and prepared.list or {}) do out[e.id] = {e.sig, e.box} end
+  return out
+end
+-- (9.12) The layers read again and nothing built: the edit tool collects changes and the player
+-- builds them together (editui.lua S.hold), and what it picks meanwhile must be the map as the
+-- changes leave it (a second change of a feature was made from the map before the first one).
+-- active.editsBuilt keeps the edits the tiles in the game were built with, for M.reloadEdits. A
+-- tile built meanwhile for any other reason has the collected changes already.
+function M.stageEdits()
+  if not active then return false end
+  local r = active.region
+  active.editsBuilt = active.editsBuilt or M.editSigs(active.edits)
+  local layers = editstore and editstore.load() or nil
+  active.edits = edits.prepare(layers, function(lat, lon) return editorPoint(r, lat, lon) end)
+  state.stream.edits = #active.edits.list
+  return true
+end
 -- Read the layers again; returns the keys of the built tiles an added, changed or removed edit
 -- reaches (world.lua builds them again in place: M.editsChanged there).
 function M.reloadEdits()
   if not active then return {} end
-  local before = active.edits
+  -- (the edits the standing tiles were built with: M.stageEdits may have read newer ones since)
+  local sig = active.editsBuilt or M.editSigs(active.edits)
+  active.editsBuilt = nil
   local after = M.loadEdits()
-  local sig = {}
-  for _, e in ipairs(before and before.list or {}) do sig[e.id] = {e.sig, e.box} end
   local boxes = {}
   local now = {}
   for _, e in ipairs(after.list) do

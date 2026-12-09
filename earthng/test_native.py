@@ -236,6 +236,27 @@ class NativeTests(unittest.TestCase):
         keys = list(mod.reloadEdits().values())
         self.assertIn('3_3', keys)
         self.assertNotIn('0_0', keys)
+        # collected changes (the edit tool's hold): the game reads them at once, so what it picks and
+        # the tiles built from now on have them, and the build that follows still names the tiles
+        lua.globals().files['settings/earthng/edits/mine.json'] = cv(doc('40'))
+        self.assertTrue(mod.stageEdits())
+        self.assertEqual(mod.status().stream.edits, 1)
+        two = doc('40')
+        two['edits'].append(dict(two['edits'][0], id='b17fe504-2403-4129-81b7-53724bf21875',
+                                 target=dict(two['edits'][0]['target'], id='2:0')))
+        lua.globals().files['settings/earthng/edits/mine.json'] = cv(two)
+        self.assertTrue(mod.stageEdits())
+        self.assertEqual(mod.status().stream.edits, 2, 'read at once')
+        lua.globals().files['settings/earthng/edits/mine.json'] = cv(doc('50'))
+        self.assertTrue(mod.stageEdits())
+        self.assertIn('3_3', list(mod.reloadEdits().values()))
+        self.assertEqual(len(mod.reloadEdits()), 0, 'built: nothing left to build')
+        # changes that undo each other before the build leave nothing to build
+        lua.globals().files['settings/earthng/edits/mine.json'] = cv(doc('60'))
+        mod.stageEdits()
+        lua.globals().files['settings/earthng/edits/mine.json'] = cv(doc('50'))
+        mod.stageEdits()
+        self.assertEqual(len(mod.reloadEdits()), 0)
 
     def test_edit_keys_reach_horizon_and_vista_blocks_by_their_own_size(self):
         lua, mod, cv = self.make(fixture())

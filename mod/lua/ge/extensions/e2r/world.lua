@@ -10133,10 +10133,42 @@ end
 function M.editsChanged()
   if not (NATIVE and native.reloadEdits) then return 0 end
   local keys = native.reloadEdits()
+  -- (what stood of each: M.editsBuilding says when it stands again)
+  local build = {keys = {}, n = 0, at = S.now or 0}
   for _, k in ipairs(keys) do
+    local what
+    if k:find(':', 1, true) then what = S.horizon and S.horizon[k] and 'horizon' or nil
+    else what = S.tiles and S.tiles[k] and 'near' or (S.far and S.far[k] and 'far' or nil) end
+    if what then build.keys[k], build.n = what, build.n + 1 end
     if k:find(':', 1, true) then M.horizonAgain(k) else M.tileAgain(k) end
   end
+  S.editBuild = build.n > 0 and build or nil
   return #keys
+end
+
+-- How many of the tiles and blocks the last change of the edits sent to be built again do not
+-- stand yet, and of how many (the edit tool's staged layer keeps a change's outline until then:
+-- editui.lua). A near tile stands with its scene; one nobody is near any more is given up after
+-- LIMIT.editBuildMost s.
+LIMIT.editBuildMost = 90
+function M.editsBuilding()
+  local B = S.editBuild
+  if not B then return 0, 0 end
+  local left = 0
+  for k, what in pairs(B.keys) do
+    local done
+    if what == 'near' then
+      local t = S.tiles and S.tiles[k]
+      done = t and (t.sceneComplete or t.failed) and true or false
+    elseif what == 'far' then done = S.far ~= nil and S.far[k] ~= nil
+    else done = S.horizon ~= nil and S.horizon[k] ~= nil end
+    if done then B.keys[k] = nil else left = left + 1 end
+  end
+  if left == 0 or (S.now or 0) - B.at > LIMIT.editBuildMost then
+    S.editBuild = nil
+    return 0, B.n
+  end
+  return left, B.n
 end
 
 -- A horizon or vista block built again (its edits changed): the band in sight is buried as when

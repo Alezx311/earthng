@@ -7,14 +7,17 @@
 -- handle on its points (a road's ends stay: they are junctions), Alt+click its edge for a new
 -- point, right-click a point to take it away, drag the feature's body to move it. A ready set
 -- ("what should be here") or the quick fields change its look; Apply writes. Every change goes at
--- once into the player's layer (editstore.lua); the tiles it touches are built again a moment after
--- the last change (DEBOUNCE), or together when "Collect changes" is on.
+-- once into the player's layer (editstore.lua). The tiles it touches are built again together when
+-- the player says ("Build the changes", Ctrl+Enter): "Collect changes" is on from the start, and
+-- until then every change stands in the world as an outline (the staged layer, below). With it off
+-- they are built a moment after the last change (DEBOUNCE).
 --
 -- The logic is edittool.lua (tests run it without the game).
 local M = {}
 local tool = require('ge/extensions/e2r/edittool')
 local store = require('ge/extensions/e2r/editstore')
 local native = require('ge/extensions/e2r/native')
+local edits = require('ge/extensions/e2r/edits')
 local LEVEL = 'e2r_world'
 
 local im
@@ -54,8 +57,11 @@ local S = {
   recent = {},       -- the ids of the ready sets used last
   clip = nil,        -- a copied look: {kind, look}
   selection = nil,   -- more than one feature: {hits}
-  hold = false,      -- collect changes, build the tiles when the player says
+  hold = true,       -- collect changes, build the tiles when the player says
   pending = 0,       -- changes written since the tiles were last built again
+  staged = {},       -- the changes not standing in the world yet, by edit id (the staged layer)
+  shapes = {},       -- the outline of every edit written in this session, by id
+  building = nil,    -- {at, n, left}: the tiles of the last build that are not standing yet
   rebuildAt = nil,   -- when the tiles go to be built again (DEBOUNCE after the last change)
   updating = nil,    -- {n, at}: tiles sent to be built again
   framed = false,    -- the host runs the tool every frame (else a change builds at once: tests)
@@ -91,6 +97,8 @@ local UK = {
   ['Nothing of the map here.'] = 'Тут нічого з карти.', ['Here'] = 'Тут',
   ['Collect changes, build them together'] = 'Накопичувати зміни й застосувати разом',
   ['Build the changes now'] = 'Застосувати зміни зараз', ['Updating tiles: '] = 'Оновлюю тайли: ',
+  ['The changes stand as outlines until they are built.'] = 'До застосування зміни показано контурами.',
+  ['Building tiles: '] = 'Перебудовую тайли: ',
   ['Only for (key=value, * any, empty none)'] = 'Лише для (ключ=значення, * будь-яке, порожньо — немає)',
   ['For the whole map (a rule)'] = 'Для всієї карти (правило)',
   ['Save zone'] = 'Зберегти зону', ['Undo point'] = 'Прибрати точку', ['Clear'] = 'Очистити', ['Preset'] = 'Набір',
@@ -152,6 +160,88 @@ local function project(lat, lon) return native.localPoint(lat, lon) end
 
 -- --- writing and building again ----------------------------------------------------------------
 
+-- The staged layer (9.12, the user: a change should be seen at once, not after its tiles are built
+-- again; collect the changes, then build them with one button). Every change written and not yet
+-- standing in the world is drawn as an outline over it: amber while it waits for the build, blue
+-- while its tiles are being built again, red for an edit taken away. Until 9.12 a dragged shape's
+-- outline went in the frame it was written (M.refresh), seconds before its tile changed.
+M.STAGED = {waiting = {1, .78, .1, .95}, building = {.3, .75, 1, .9}, removed = {1, .3, .2, .9},
+  most = 90,         -- s a build's outlines stay at the most (a tile nobody is near is never built)
+  plain = 4}         -- s they stay when the world cannot say what is still being built
+-- Pure but for the ground's height: the outline of an edit in the frame, a list of {pts, closed};
+-- nil for an edit that has no place (a rule).
+function M.stagedParts(e, heightAt)
+  local prep = type(e) == 'table' and edits.prep[e.op]
+  if not prep then return nil end
+  local out = {}
+  if not pcall(prep, e, out, project) or out.rule then return nil end
+  local parts = {}
+  local function add(pts, closed)
+    local ring = {}
+    for k, p in ipairs(pts) do ring[k] = {p[1], p[2], heightAt and heightAt(p[1], p[2]) or 0} end
+    parts[#parts + 1] = {pts = ring, closed = closed}
+  end
+  if out.ring then add(out.ring, #out.ring >= 3) end
+  if out.line then add(out.line, false) end
+  if out.pos then
+    local ring = {}
+    for k = 0, 11 do
+      local a = k / 12 * 2 * math.pi
+      ring[#ring + 1] = {out.pos[1] + math.cos(a) * 1.5, out.pos[2] + math.sin(a) * 1.5}
+    end
+    add(ring, true)
+  end
+  if out.from and out.to then add({out.from, out.to}, false) end
+  -- (a change of tags, a hidden feature: the box of what it changes)
+  if #parts == 0 and out.box then
+    local b = out.box
+    add({{b[1], b[2]}, {b[3], b[2]}, {b[3], b[4]}, {b[1], b[4]}}, true)
+  end
+  return #parts > 0 and parts or nil
+end
+
+local function stage(changes)
+  for _, e in ipairs(changes.put or {}) do
+    if e.id then
+      local parts = M.stagedParts(e, M.groundAt) or S.shapes[e.id]
+      S.shapes[e.id] = parts
+      S.staged[e.id] = parts and {parts = parts, state = 'waiting'} or nil
+    end
+  end
+  for _, id in ipairs(changes.remove or {}) do
+    local parts = S.shapes[id]
+    S.staged[id] = parts and {parts = parts, state = 'waiting', removed = true} or nil
+  end
+end
+
+-- how many changes stand as outlines (the window's line, tests)
+function M.stagedCount()
+  local n = 0
+  for _ in pairs(S.staged) do n = n + 1 end
+  return n
+end
+
+-- every frame: the outlines of a build go once its tiles stand
+local function stagedStep()
+  local B = S.building
+  if not B then return end
+  local w = world()
+  local age = clock() - B.at
+  local over
+  if w and w.editsBuilding then
+    B.left = w.editsBuilding()
+    over = B.left == 0 or age > M.STAGED.most
+  else
+    over = age > M.STAGED.plain
+  end
+  if not over then return end
+  for id, st in pairs(S.staged) do
+    if st.state == 'building' then S.staged[id] = nil end
+  end
+  S.building = nil
+end
+M.stagedStep = stagedStep
+
 -- the tiles the written changes touch built again now
 function M.flush()
   S.rebuildAt = nil
@@ -159,18 +249,29 @@ function M.flush()
   S.pending = 0
   local w = world()
   local n = w and w.editsChanged and w.editsChanged() or 0
-  if n > 0 then S.updating = {n = n, at = clock()} end
+  if n > 0 then
+    S.updating = {n = n, at = clock()}
+    S.building = {at = clock(), n = n, left = n}
+    for _, st in pairs(S.staged) do st.state = 'building' end
+  else
+    -- (nothing built reaches them, or the changes undid each other)
+    S.staged, S.building = {}, nil
+  end
   M.refresh()
   return n
 end
 
 -- Write changes ({put, remove}) into the player's layer; the tiles they touch are built again at
--- once (no frame loop: tests), DEBOUNCE s after the last change, or when the player says (hold).
+-- once (no frame loop: tests), when the player says (hold), or DEBOUNCE s after the last change.
+-- Until then the game reads them (native.stageEdits: what the tool picks is the map with them) and
+-- they stand as outlines.
 local function write(changes)
   local ok, err = store.apply(changes)
   if not ok then say('not saved: ' .. tostring(err)); return false end
   S.pending = S.pending + 1
   if not S.framed then return true, M.flush() end
+  stage(changes)
+  if native.stageEdits then pcall(native.stageEdits) end
   if not S.hold then S.rebuildAt = clock() + M.DEBOUNCE end
   return true, 0
 end
@@ -995,6 +1096,14 @@ local function update(dtReal)
   if free and S.mode == 'pick' and S.hoverHandle and im.IsMouseClicked(1) then M.removeHandle(S.hoverHandle) end
   if handler.draw then handler.draw() end
   if S.ghost and debugDrawer then drawRing(S.ghost.pts, {1, 1, .3, .9}, S.ghost.closed, 3) end
+  -- the staged layer: what is written and not standing yet
+  stagedStep()
+  if debugDrawer then
+    for _, st in pairs(S.staged) do
+      local c = st.removed and M.STAGED.removed or M.STAGED[st.state]
+      for _, part in ipairs(st.parts) do drawRing(part.pts, c, part.closed, 3) end
+    end
+  end
   if S.drag and S.drag.what == 'box' and S.drag.x1 and debugDrawer then
     local d = S.drag
     local zz = z or 0
@@ -1031,6 +1140,7 @@ function M.key(name)
     end
   elseif name == 'undoPoint' then
     if #S.ring > 0 then S.ring[#S.ring] = nil end
+  elseif name == 'build' then M.flush()
   elseif name == 'variant' then M.newVariant()
   elseif name == 'levelsUp' then M.levels(1)
   elseif name == 'levelsDown' then M.levels(-1)
@@ -1428,10 +1538,12 @@ function M.body(hint)
     if not S.hold and S.pending > 0 then S.rebuildAt = clock() end
   end
   if S.hold and S.pending > 0 then
-    im.SameLine()
-    if im.Button(L('Build the changes now') .. ' (' .. S.pending .. ')') then M.flush() end
+    if im.Button(L('Build the changes now') .. ' (' .. S.pending .. ')  Ctrl+Enter') then M.flush() end
+    im.TextWrapped(L('The changes stand as outlines until they are built.'))
   end
-  if S.updating and clock() - S.updating.at < 4 then im.Text(L('Updating tiles: ') .. S.updating.n) end
+  if S.building then
+    im.Text(L('Building tiles: ') .. (S.building.n - (S.building.left or S.building.n)) .. ' / ' .. S.building.n)
+  elseif S.updating and clock() - S.updating.at < 4 then im.Text(L('Updating tiles: ') .. S.updating.n) end
   if S.message and clock() - S.messageAt < 8 then im.TextWrapped(S.message) end
   if M.panels[S.mode] then
     M.panels[S.mode]()

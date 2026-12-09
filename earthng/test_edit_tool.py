@@ -327,6 +327,8 @@ class WindowTests(Base):
     def test_changes_wait_for_the_debounce_or_the_hold_in_a_frame_loop(self):
         w = self.window
         w.state.framed = True
+        self.assertTrue(w.state.hold, 'changes are collected from the start')
+        w.state.hold = False
         w.pickAt(50, 50, 10)
         rebuilt = self.lua.globals().rebuilt
         w.levels(1)
@@ -339,6 +341,68 @@ class WindowTests(Base):
         self.assertEqual(w.state.pending, 2)
         w.flush()
         self.assertEqual(self.lua.globals().rebuilt, rebuilt + 1, 'both in one rebuild')
+
+    def test_collected_changes_stand_as_outlines_until_their_tiles_are_built(self):
+        # (9.12, the user: see a change at once, collect the changes, build them with one button)
+        w = self.window
+        self.lua.execute('''
+          staged, left = 0, 2
+          package.loaded['ge/extensions/e2r/native'].stageEdits = function() staged = staged + 1; return true end
+          extensions.e2r_world.editsBuilding = function() return left, 2 end
+        ''')
+        g = self.lua.globals()
+        w.state.framed = True
+        w.pickAt(50, 50, 10)
+        rebuilt = g.rebuilt
+        w.levels(1)
+        w.levels(1)
+        # nothing is built, the game has read both, and the second was made from the first
+        self.assertEqual(g.rebuilt, rebuilt)
+        self.assertIsNone(w.state.rebuildAt)
+        self.assertEqual(g.staged, 2)
+        self.assertEqual(self.mine().edits[1].set['building:levels'], '5')
+        self.assertEqual(w.state.pending, 2)
+        # one edit, one outline, waiting: the box of the building it changes
+        self.assertEqual(w.stagedCount(), 1)
+        st = list(w.state.staged.values())[0]
+        self.assertEqual(st.state, 'waiting')
+        self.assertTrue(st.parts[1].closed)
+        self.assertGreaterEqual(len(st.parts[1].pts), 4)
+        # the build: the outline stays, as building, until the world says the tiles stand
+        self.assertTrue(w.key('build'))
+        self.assertEqual(g.rebuilt, rebuilt + 1)
+        self.assertEqual(w.state.pending, 0)
+        self.assertEqual(list(w.state.staged.values())[0].state, 'building')
+        w.stagedStep()
+        self.assertEqual(w.stagedCount(), 1)
+        self.assertEqual(w.state.building.left, 2)
+        g.left = 0
+        w.stagedStep()
+        self.assertEqual(w.stagedCount(), 0)
+        self.assertIsNone(w.state.building)
+        # undo: the edit as it was before waits again; undone to nothing, it is an outline of what
+        # goes until its tile is built without it
+        g.history[len(g.history)].undo()
+        self.assertEqual(w.stagedCount(), 1)
+        self.assertEqual(self.mine().edits[1].set['building:levels'], '4')
+        self.assertIsNone(list(w.state.staged.values())[0].removed)
+        g.history[len(g.history) - 1].undo()
+        self.assertEqual(w.stagedCount(), 1)
+        self.assertTrue(list(w.state.staged.values())[0].removed)
+
+    def test_the_outline_of_a_drawn_shape_and_none_for_a_rule(self):
+        w = self.window
+        lat, lon = 50.001, 30.001
+        ring = [[lat, lon], [lat + .0002, lon], [lat + .0002, lon + .0002], [lat, lon + .0002]]
+        parts = w.stagedParts(self.table({'id': 'x', 'op': 'add', 'kind': 'buildings', 'tags': self.table({'building': 'yes'}),
+                                          'ring': self.table([self.table(p) for p in ring])}),
+                              lambda x, y: 7)
+        self.assertEqual(len(parts[1].pts), 4)
+        self.assertTrue(parts[1].closed)
+        self.assertEqual(parts[1].pts[1][3], 7)
+        self.assertAlmostEqual(parts[1].pts[1][1], 100, places=3)
+        rule = self.table({'id': 'r', 'op': 'rule', 'kind': 'buildings', 'where': self.table({}), 'tags': self.table({'a': 'b'})})
+        self.assertIsNone(w.stagedParts(rule, None))
 
     def test_level_a_road_and_clear_here_from_the_window(self):
         w = self.window
