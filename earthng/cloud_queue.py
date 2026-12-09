@@ -499,8 +499,9 @@ def public_status(queue, declared=None, hub=None, last=12):
            'recent': [{'place': job['place'], 'title': title_of(job['place']), 'finished': job.get('finished'),
                        'seconds': job.get('seconds'), 'megabytes': (job.get('result') or {}).get('megabytes')}
                       for job in sorted(done, key=lambda j: j.get('finished', ''))[-last:]][::-1]}
-    if declared is not None:
-        doc['declared'] = declared
+    if declared is not None:   # the ids of the fleet: the site counts which of them the index has
+        doc['declared'] = len(declared)
+        doc['planned'] = list(declared)
     if hub:
         doc['hub'] = hub
     return doc
@@ -519,7 +520,7 @@ def announce(queue, emit=print):
             hub = {key: int(rows[0].get(key) or 0) for key in ('edits', 'authors', 'layers')} if rows else None
         except (cloud.CloudError, OSError, LookupError, ValueError) as error:
             emit(f'status: the hub did not answer ({error})')
-        doc = public_status(queue, len(cloud_fleet.wanted(cloud_fleet.load())), hub)
+        doc = public_status(queue, [item['id'] for item in cloud_fleet.wanted(cloud_fleet.load())], hub)
         data = json.dumps(doc, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         cloud.put(api, wanted['buckets'][0]['name'], STATUS_KEY, data, 'index')
     except Exception as error:   # noqa: BLE001 - a sign for the site, not a part of the work

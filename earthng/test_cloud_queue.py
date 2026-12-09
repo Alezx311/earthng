@@ -202,10 +202,10 @@ class Words(Case):
 
         cloud_queue.run_job(self.queue.take(), self.queue, {'pack': fail})
         self.queue.take()
-        doc = cloud_queue.public_status(self.queue, declared=88, hub={'edits': 4, 'authors': 2, 'layers': 1})
+        doc = cloud_queue.public_status(self.queue, declared=['monaco', 'malta'], hub={'edits': 4, 'authors': 2, 'layers': 1})
         self.assertEqual([b['title'] for b in doc['building']], ['Isle of Man'])
         self.assertEqual(doc['waiting'], [])
-        self.assertEqual((doc['built'], doc['failed'], doc['declared']), (1, 1, 88))
+        self.assertEqual((doc['built'], doc['failed'], doc['declared'], doc['planned']), (1, 1, 2, ['monaco', 'malta']))
         self.assertEqual(doc['recent'][0]['title'], 'Monaco')
         self.assertEqual(doc['recent'][0]['megabytes'], 3.0)
         self.assertEqual(doc['hub']['edits'], 4)

@@ -1045,6 +1045,93 @@
       color: var(--ink-blog-date);
     }
 
+    .maps-stats {
+      margin-top: 28px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+    }
+
+    .maps-stat {
+      background-color: var(--surface-blog-row);
+      border: 1px solid var(--border-faint);
+      border-radius: 5px;
+      padding: 16px;
+    }
+
+    .maps-stat-value {
+      display: block;
+      font-size: 30px;
+      line-height: 36px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .maps-stat-label {
+      display: block;
+      margin-top: 4px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-build {
+      margin-top: 12px;
+      background-color: var(--surface-blog-row);
+      border: 1px solid var(--border-faint);
+      border-radius: 5px;
+      padding: 16px;
+    }
+
+    .maps-build[hidden] {
+      display: none;
+    }
+
+    .maps-build-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 16px;
+      line-height: 24px;
+      color: var(--ink-primary);
+    }
+
+    .maps-build-now {
+      font-weight: 700;
+    }
+
+    .maps-build-count {
+      font-size: 14px;
+      color: var(--ink-blog-date);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .maps-meter {
+      margin-top: 10px;
+      height: 8px;
+      border-radius: 4px;
+      background-color: rgba(228, 182, 57, 0.18);
+      overflow: hidden;
+    }
+
+    .maps-meter-fill {
+      height: 100%;
+      width: 0;
+      border-radius: 4px;
+      background-color: var(--accent-patreon);
+      transition: width 600ms ease;
+    }
+
+    .maps-build-next {
+      margin-top: 10px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
     .maps-list {
       margin-top: 24px;
       display: grid;
@@ -2071,6 +2158,17 @@
           BeamNG.drive next to the planet, and choose where to start on the EarthNG map. Any number of
           regions of one country work together.
         </p>
+        <div class="maps-stats" id="maps-stats" aria-label="What the published maps hold"></div>
+        <div class="maps-build" id="maps-build" hidden>
+          <div class="maps-build-top">
+            <span class="maps-build-now" id="maps-build-now"></span>
+            <span class="maps-build-count" id="maps-build-count"></span>
+          </div>
+          <div class="maps-meter" id="maps-meter" role="progressbar" aria-valuemin="0" aria-label="Planned maps published">
+            <div class="maps-meter-fill" id="maps-meter-fill"></div>
+          </div>
+          <p class="maps-build-next" id="maps-build-next"></p>
+        </div>
         <p class="maps-status" id="maps-status" role="status">Loading the list of maps…</p>
         <div class="maps-list" id="maps-list"></div>
         <noscript>
@@ -2399,6 +2497,55 @@
         return node;
       };
 
+      // 1,284 stays whole, 12.9K and 4.2M are shortened; the exact number is in the tile's title.
+      const compact = (number) => number >= 10000
+        ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(number)
+        : Math.round(number).toLocaleString('en');
+      const tiles = (index, status) => {
+        const box = document.getElementById('maps-stats');
+        if (!box) return;
+        const countries = index.countries || [];
+        const sum = (key) => countries.reduce((total, country) => total + ((country.stats || {})[key] || 0), 0);
+        const rows = [
+          [countries.length, 'maps published'],
+          [countries.reduce((total, country) => total + (country.sections || 0), 0), 'regions to download'],
+        ];
+        if (countries.some((country) => country.stats)) {
+          rows.push([sum('area_km2'), 'km² of mapped ground'], [sum('road_km'), 'km of roads and paths'],
+            [sum('buildings'), 'buildings'], [sum('points'), 'trees, signs and street objects']);
+        }
+        if (status && status.hub) rows.push([status.hub.edits, 'community edits']);
+        box.textContent = '';
+        rows.forEach(([value, label]) => {
+          const tile = make('div', 'maps-stat');
+          tile.title = Math.round(value).toLocaleString('en') + ' ' + label;
+          tile.appendChild(make('span', 'maps-stat-value', compact(value)));
+          tile.appendChild(make('span', 'maps-stat-label', label));
+          box.appendChild(tile);
+        });
+      };
+      const building = (index, status) => {
+        const box = document.getElementById('maps-build');
+        if (!box || !status || !status.declared) return;
+        const now = status.building || [];
+        const waiting = status.waiting || [];
+        const planned = new Set(status.planned || []);
+        const done = (index.countries || []).filter((country) => planned.has(country.id)).length;
+        document.getElementById('maps-build-now').textContent = now.length
+          ? 'The server is building ' + now.map((job) => job.title).join(', ')
+          : (waiting.length ? 'The server is between two maps' : 'Every planned map is built');
+        document.getElementById('maps-build-count').textContent = done + ' of ' + status.declared + ' planned maps published';
+        const meter = document.getElementById('maps-meter');
+        meter.setAttribute('aria-valuemax', status.declared);
+        meter.setAttribute('aria-valuenow', done);
+        document.getElementById('maps-meter-fill').style.width = (100 * done / status.declared).toFixed(1) + '%';
+        const next = waiting.slice(0, 4).map((job) => job.title);
+        document.getElementById('maps-build-next').textContent = next.length
+          ? 'Next: ' + next.join(', ') + (waiting.length > next.length ? ' and ' + (waiting.length - next.length) + ' more' : '') + '.'
+          : '';
+        box.hidden = false;
+      };
+
       const regions = (country, holder) => {
         holder.textContent = '';
         holder.appendChild(make('span', 'maps-status', 'Loading…'));
@@ -2422,10 +2569,20 @@
         });
       };
 
+      // What the build server is doing: read beside the index, and the page works without it.
+      const server = fetch(ROOT + 'status.json').then((answer) => answer.ok ? answer.json() : null).catch(() => null);
+
       fetch(ROOT + 'index.json').then((answer) => {
         if (!answer.ok) throw new Error(answer.status);
         return answer.json();
       }).then((index) => {
+        tiles(index, null);
+        server.then((doc) => {
+          if (doc) {
+            tiles(index, doc);
+            building(index, doc);
+          }
+        });
         const countries = (index.countries || []).slice().sort((a, b) => a.title.localeCompare(b.title));
         if (!countries.length) {
           status.textContent = 'No maps are published yet.';
