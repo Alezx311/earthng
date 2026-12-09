@@ -190,6 +190,36 @@ class Words(Case):
         self.assertIn('3.0 MB sent', text)
         json.dumps(doc)
 
+    def test_the_public_status_names_packs_and_times_and_no_error_text(self):
+        self.queue.add('pack', place='monaco')
+        self.queue.add('pack', place='us/new-york')
+        self.queue.add('pack', place='isle-of-man')
+        self.queue.add('update')
+        cloud_queue.run_job(self.queue.take(), self.queue, {'pack': lambda job, queue, emit: {'megabytes': 3.0}})
+
+        def fail(job, queue, emit):
+            raise cloud_queue.JobError('/srv/earthng/app/secret/path broke')
+
+        cloud_queue.run_job(self.queue.take(), self.queue, {'pack': fail})
+        self.queue.take()
+        doc = cloud_queue.public_status(self.queue, declared=88, hub={'edits': 4, 'authors': 2, 'layers': 1})
+        self.assertEqual([b['title'] for b in doc['building']], ['Isle of Man'])
+        self.assertEqual(doc['waiting'], [])
+        self.assertEqual((doc['built'], doc['failed'], doc['declared']), (1, 1, 88))
+        self.assertEqual(doc['recent'][0]['title'], 'Monaco')
+        self.assertEqual(doc['recent'][0]['megabytes'], 3.0)
+        self.assertEqual(doc['hub']['edits'], 4)
+        self.assertNotIn('secret', json.dumps(doc))
+
+    def test_the_worker_tells_when_it_starts_a_job_and_when_it_runs_dry(self):
+        self.queue.add('pack', place='monaco')
+        self.queue.add('pack', place='malta')
+        told = []
+        cloud_queue.work(self.queue, once=True, sleep=lambda _: None, say=lambda _: None,
+                         doers={'pack': lambda job, queue, emit: {}},
+                         tell=lambda: told.append((len(self.queue.jobs('running')), len(self.queue.jobs('done')))))
+        self.assertEqual(told, [(1, 0), (1, 1), (0, 2)])
+
     def test_a_worker_that_stopped_beating_is_not_running(self):
         self.queue.beat()
         self.queue.clock.now += 600

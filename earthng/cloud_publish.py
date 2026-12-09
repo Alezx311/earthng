@@ -4,7 +4,8 @@ In the bucket (https://dl.earthng.com/):
 
     packs/<country>/<hash>/earthng_<country>_r-<region>.zip   a section; <hash> is 16 hex of its sha256
     packs/<country>/index.<hash>.json                         the country: its sections with size,
-                                                              sha256, bounds, title and key
+                                                              sha256, bounds, title, key and numbers
+                                                              (pack_stats.py: area, roads, buildings)
     index.json                                                every country and the key of its index
 
 A key that carries a hash is written once and never changed, so it is cached for a year; index.json
@@ -26,6 +27,7 @@ from pathlib import Path
 
 import cloud
 import pack_sections
+import pack_stats
 
 SCHEMA = 'earthng-index-v1'
 COUNTRY_SCHEMA = 'earthng-country-index-v1'
@@ -42,8 +44,13 @@ def country_index(result, published, recipe=None):
     sections = [{'id': s['id'], 'region': s['region'], 'title': s['title'], 'file': s['file'], 'size': s['size'],
                  'sha256': s['sha256'], 'bounds': s['bounds'], 'key': section_key(result['country'], s)}
                 for s in sorted(result['sections'], key=lambda s: s['id'])]
+    for section, source in zip(sections, sorted(result['sections'], key=lambda s: s['id'])):
+        if source.get('stats'):
+            section['stats'] = source['stats']
     index = {'schema': COUNTRY_SCHEMA, 'id': result['country'], 'title': result['title'],
              'version': result.get('version'), 'published': published, 'sections': sections}
+    if any(s.get('stats') for s in sections):
+        index['stats'] = pack_stats.summed(s.get('stats') for s in sections)
     if recipe:
         index['recipe'] = recipe
     return index
@@ -68,8 +75,21 @@ def merged(index, country, key, published):
              'bounds': pack_sections.bounds(boxes), 'index': key}
     if country.get('recipe'):
         entry['recipe'] = country['recipe']
+    if country.get('stats'):
+        entry['stats'] = country['stats']
     others = [c for c in index.get('countries') or [] if c.get('id') != country['id']]
     return {'schema': SCHEMA, 'updated': published, 'countries': sorted(others + [entry], key=lambda c: c['id'])}
+
+
+def counted(result, work, emit=print, count=pack_stats.whole):
+    """Give every cut section its numbers (pack_stats.py). A section whose cells cannot be read is
+    published without them: the numbers are for the site, and never a reason not to publish."""
+    for section in result['sections']:
+        try:
+            section['stats'] = count(Path(work) / section['file'])
+        except (ValueError, IndexError, KeyError, OSError) as error:
+            emit(f'no numbers for {section["file"]}: {error}')
+    return result
 
 
 def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=print, recipe=None):
@@ -80,7 +100,7 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
     published with exactly these sections (then no index is written)."""
     published = published or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     work = Path(work)
-    result = pack_sections.cut(pack, work, only, emit)
+    result = counted(pack_sections.cut(pack, work, only, emit), work, emit)
     if result['left']:
         emit(f'{len(result["left"])} entries of the pack went into no section, first: {result["left"][0]}')
     country = country_index(result, published, recipe)

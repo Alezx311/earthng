@@ -9,6 +9,10 @@ A job is a JSON file. Its folder is its state, and moving the file is the only w
     <queue>/logs/      <job>.log, everything the job printed
     <queue>/worker.json  who works and on what, refreshed every half a minute
 
+With EARTHNG_QUEUE_STATUS=1 (the server) the worker also writes status.json into the download
+bucket whenever what it runs changes: the packs being built, waiting and built, and the hub's
+count of edits. The site reads it.
+
 Kinds of job:
 
     pack PLACE      build the pack of a place and publish it (cloud_fleet.py does both); the place's
@@ -69,6 +73,8 @@ FREE_GB = float(os.environ.get('EARTHNG_QUEUE_FREE_GB', '60'))
 # Only a machine that says so drops a pack's sources after publishing it: the build server does
 # (its service sets this), a developer's computer keeps its cuts and caches.
 CLEAN = os.environ.get('EARTHNG_QUEUE_CLEAN', '0').strip() in ('1', 'yes', 'on', 'true')
+# And only the server tells the site what its queue is doing (status.json in the download bucket).
+PUBLIC = os.environ.get('EARTHNG_QUEUE_STATUS', '0').strip() in ('1', 'yes', 'on', 'true')
 
 
 class JobError(Exception):
@@ -388,11 +394,13 @@ def run_job(job, queue, doers=DOERS):
             return queue.finish(job, False, error=text, seconds=round(queue.clock() - started))
 
 
-def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print):
+def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, tell=None):
     """Take jobs until there are none (`once`) or for ever. Ends after an `update` so that whoever
     keeps the worker alive starts the new code."""
     for name in queue.recover():
         say(f'back in the queue after a stop: {name}')
+    tell = tell or (lambda: None)   # the public status, after every change of what runs
+    quiet = False
     current = {'job': None, 'since': None}
     stop = threading.Event()
 
@@ -407,12 +415,17 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print):
             if job is None:
                 current.update(job=None, since=None)
                 queue.beat()
+                if not quiet:
+                    tell()
+                    quiet = True
                 if once:
                     return 0
                 sleep(idle)
                 continue
+            quiet = False
             current.update(job=job, since=job['started'])
             queue.beat(job, job['started'])
+            tell()
             say(f'{job["started"]} start {job["name"]}')
             done = run_job(job, queue, doers)
             say(f'{done["finished"]} {"done" if done["ok"] else "FAILED"} {job["name"]} in {done["seconds"]} s'
@@ -457,6 +470,60 @@ def describe(doc):
         extra = f'{result["megabytes"]} MB sent' if 'megabytes' in result else (job.get('error') or '')
         lines.append(f'  {"ok    " if job.get("ok") else "FAILED"} {job["name"]}  {job.get("seconds", "?")} s  {extra}')
     return '\n'.join(lines)
+
+
+# ---- what everybody sees: status.json beside the packs, read by the site
+
+STATUS_KEY = 'status.json'
+STATUS_SCHEMA = 'earthng-status-v1'
+HUB_COUNTS = ('SELECT (SELECT count(*) FROM edits) AS edits, (SELECT count(*) FROM authors) AS authors, '
+              '(SELECT count(*) FROM layers) AS layers')
+
+
+def title_of(place):
+    import places
+    return places.readable(place, place)
+
+
+def public_status(queue, declared=None, hub=None, last=12):
+    """The queue as the site shows it: names and times of packs, never a path or an error text."""
+    packs = lambda jobs: [job for job in jobs if job['kind'] == 'pack']
+    running = packs(queue.jobs('running'))
+    done = [job for job in packs(queue.jobs('done')) if job.get('ok')]
+    doc = {'schema': STATUS_SCHEMA, 'updated': stamp(queue.clock()),
+           'building': [{'place': job['place'], 'title': title_of(job['place']), 'since': job.get('started')}
+                        for job in running],
+           'waiting': [{'place': job['place'], 'title': title_of(job['place'])} for job in packs(queue.jobs('pending'))],
+           'built': len(done), 'failed': len(packs(queue.jobs('failed'))),
+           'build_seconds': sum(int(job.get('seconds') or 0) for job in done),
+           'recent': [{'place': job['place'], 'title': title_of(job['place']), 'finished': job.get('finished'),
+                       'seconds': job.get('seconds'), 'megabytes': (job.get('result') or {}).get('megabytes')}
+                      for job in sorted(done, key=lambda j: j.get('finished', ''))[-last:]][::-1]}
+    if declared is not None:
+        doc['declared'] = declared
+    if hub:
+        doc['hub'] = hub
+    return doc
+
+
+def announce(queue, emit=print):
+    """Write status.json into the download bucket. The queue never waits on it or fails with it."""
+    try:
+        import cloud
+        import cloud_fleet
+        api = cloud.Api(cloud.credentials())
+        wanted = cloud.resources()
+        hub = None
+        try:
+            rows = cloud.d1_rows(api, wanted['databases'][0]['name'], HUB_COUNTS)
+            hub = {key: int(rows[0].get(key) or 0) for key in ('edits', 'authors', 'layers')} if rows else None
+        except (cloud.CloudError, OSError, LookupError, ValueError) as error:
+            emit(f'status: the hub did not answer ({error})')
+        doc = public_status(queue, len(cloud_fleet.wanted(cloud_fleet.load())), hub)
+        data = json.dumps(doc, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        cloud.put(api, wanted['buckets'][0]['name'], STATUS_KEY, data, 'index')
+    except Exception as error:   # noqa: BLE001 - a sign for the site, not a part of the work
+        emit(f'status: not published ({type(error).__name__}: {error})')
 
 
 # ---- from a developer's computer
@@ -522,7 +589,8 @@ def main(argv=None):
     try:
         if args.command == 'work':
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-            return work(queue, args.once, say=lambda line: print(line, flush=True))
+            say = lambda line: print(line, flush=True)
+            return work(queue, args.once, say=say, tell=(lambda: announce(queue, say)) if PUBLIC else None)
         if args.command == 'add':
             if args.kind == 'pack':
                 if not args.what:

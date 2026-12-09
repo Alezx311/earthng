@@ -303,6 +303,15 @@ def listing(api, bucket, prefix=''):
             return found
 
 
+def d1_rows(api, name, sql):
+    """The rows one statement gives in the database called `name`."""
+    found = {d['name']: d['uuid'] for d in api.call('GET', '/accounts/{account}/d1/database?per_page=100') or []}
+    if name not in found:
+        raise CloudError(f'no database {name}')
+    answer = api.call('POST', f'/accounts/{{account}}/d1/database/{found[name]}/query', {'sql': sql}) or []
+    return (answer[0].get('results') or []) if answer else []
+
+
 def wrangler(creds, project, args):
     """wrangler from cloud/node_modules, run inside cloud/<project> with the token in its environment."""
     folder = CLOUD / project

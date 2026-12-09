@@ -8,7 +8,7 @@ Wants=network-online.target
 [Service]
 User=earthng
 WorkingDirectory=/srv/earthng/app
-Environment=EARTHNG_QUEUE=/srv/earthng/queue EARTHNG_QUEUE_CLEAN=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1 HOME=/home/earthng
+Environment=EARTHNG_QUEUE=/srv/earthng/queue EARTHNG_QUEUE_CLEAN=1 EARTHNG_QUEUE_STATUS=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1 HOME=/home/earthng
 ExecStart=/srv/earthng/app/.venv/bin/python earthng/cloud_queue.py work
 Restart=always
 RestartSec=10
