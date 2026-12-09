@@ -25,6 +25,16 @@ if [ -s /root/.ssh/authorized_keys ]; then
 fi
 [ -d "$BASE/repo.git" ] || runuser -u earthng -- git init -q --bare "$BASE/repo.git"
 
+# logind removes a user's semaphores and shared memory when their last login ends (RemoveIPC): an
+# SSH visit as `earthng` that closed while a build was starting its process pool killed the build
+# (Andorra, 2026-12-09: SemLock._rebuild, FileNotFoundError). Keep them, and keep the user alive.
+install -d /etc/systemd/logind.conf.d
+printf '[Login]
+RemoveIPC=no
+' > /etc/systemd/logind.conf.d/earthng.conf
+systemctl restart systemd-logind
+loginctl enable-linger earthng
+
 # a country build fills the memory in bursts: swap turns a burst into a slow minute, not a killed build
 if ! swapon --show | grep -q .; then
   fallocate -l 16G /swapfile && chmod 600 /swapfile && mkswap -q /swapfile && swapon /swapfile
