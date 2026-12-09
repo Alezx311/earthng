@@ -935,6 +935,12 @@
       transition: color 150ms ease;
     }
 
+    .support-card-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 24px;
+    }
+
     .support-card-link:hover {
       color: var(--ink-white);
     }
@@ -1634,7 +1640,7 @@
           forests and traffic from OpenStreetMap and elevation data, right around your car.
         </p>
         <p class="hero-dev">
-          Free and open source · by <a href="https://github.com/Alezx311/earthng" target="_blank" rel="noopener noreferrer">AlezKorolov</a> and contributors
+          Free and open source · by <a href="https://github.com/Alezx311/earthng" target="_blank" rel="noopener noreferrer">alezx311</a> and contributors
         </p>
         <div class="hero-actions">
           <a href="https://github.com/Alezx311/earthng/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-download">
@@ -2009,8 +2015,11 @@
             <div class="support-glow support-glow--green" aria-hidden="true"></div>
             <div class="support-card">
               <h3 class="support-card-title">Back development</h3>
-              <p class="support-card-desc">Patreon support pays for map data, art and the long hours of testing. Supporters who want to be named get their name on the billboard of the Supporters' Alley on the proving ground.</p>
-              <a href="https://www.patreon.com/c/alezx311" target="_blank" rel="noopener noreferrer" class="support-card-link">Visit Patreon</a>
+              <p class="support-card-desc">Patreon and Ko-fi support pays for map data, art and the long hours of testing. Supporters who want to be named get their name on the billboard of the Supporters' Alley on the proving ground.</p>
+              <div class="support-card-links">
+                <a href="https://www.patreon.com/c/alezx311" target="_blank" rel="noopener noreferrer" class="support-card-link">Visit Patreon</a>
+                <a href="https://ko-fi.com/alezx311" target="_blank" rel="noopener noreferrer" class="support-card-link">Buy a coffee on Ko-fi</a>
+              </div>
             </div>
           </div>
 
@@ -2069,6 +2078,13 @@
               <rect x="4" y="4" width="3.5" height="16" rx="1"/>
             </svg>
             <span>Support on Patreon</span>
+          </a>
+          <a href="https://ko-fi.com/alezx311" target="_blank" rel="noopener noreferrer" class="footer-patreon-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="14" height="14" style="color: var(--accent-patreon);">
+              <path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/>
+              <path d="M17 9h1.5a2.5 2.5 0 0 1 0 5H17"/>
+            </svg>
+            <span>Support on Ko-fi</span>
           </a>
         </div>
       </div>
