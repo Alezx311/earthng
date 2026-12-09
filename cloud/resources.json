@@ -1,0 +1,19 @@
+{
+  "zone": "earthng.com",
+  "buckets": [
+    {
+      "name": "earthng-packs",
+      "location": "weur",
+      "domain": "dl.earthng.com",
+      "cache": true,
+      "purpose": "packs cut by region, the index of what is published, the compiled community layers"
+    }
+  ],
+  "databases": [
+    {
+      "name": "earthng-hub",
+      "location": "weur",
+      "purpose": "community edits: authors, layers, revisions, every edit and its review"
+    }
+  ]
+}

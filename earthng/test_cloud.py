@@ -1,0 +1,172 @@
+import io
+import json
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+
+import cloud
+
+
+class Answer:
+    def __init__(self, doc):
+        self.text = json.dumps(doc).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return self.text
+
+
+class Fake:
+    """An opener that records the requests and answers each from a list."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.seen = []
+
+    def __call__(self, request, timeout=None):
+        self.seen.append(request)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return Answer(answer)
+
+
+CREDS = {'CLOUDFLARE_API_TOKEN': 'secret-token', 'CLOUDFLARE_ACCOUNT_ID': 'acc'}
+WANTED = {'zone': 'example.org',
+          'buckets': [{'name': 'packs', 'location': 'weur', 'domain': 'dl.example.org'}],
+          'databases': [{'name': 'hub', 'location': 'weur'}]}
+
+
+class EnvFile(unittest.TestCase):
+    def test_lines_comments_quotes_and_windows_endings(self):
+        text = '# the token\r\nCLOUDFLARE_API_TOKEN="abc=def"\r\n\r\nCLOUDFLARE_ACCOUNT_ID = 123 \r\nnoise\r\n'
+        self.assertEqual(cloud.parse_env(text), {'CLOUDFLARE_API_TOKEN': 'abc=def', 'CLOUDFLARE_ACCOUNT_ID': '123'})
+
+    def test_the_environment_wins_over_the_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'cloudflare.env'
+            path.write_text('CLOUDFLARE_API_TOKEN=file\nCLOUDFLARE_ACCOUNT_ID=acc\n', encoding='utf-8')
+            found = cloud.credentials({'CLOUDFLARE_API_TOKEN': 'ci'}, path)
+        self.assertEqual(found, {'CLOUDFLARE_API_TOKEN': 'ci', 'CLOUDFLARE_ACCOUNT_ID': 'acc'})
+
+    def test_a_missing_key_is_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(cloud.CloudError) as raised:
+                cloud.credentials({}, Path(folder) / 'none.env')
+        self.assertIn('CLOUDFLARE_API_TOKEN', str(raised.exception))
+
+
+class Plan(unittest.TestCase):
+    def test_an_empty_account_gets_everything_in_order(self):
+        have = {'zone': 'z1', 'buckets': set(), 'domains': {}, 'databases': {}}
+        steps = cloud.plan(WANTED, have)
+        self.assertEqual([s['do'] for s in steps], ['bucket', 'domain', 'database'])
+        self.assertEqual(steps[1], {'do': 'domain', 'bucket': 'packs', 'domain': 'dl.example.org', 'zone': 'z1'})
+
+    def test_what_exists_is_left_alone(self):
+        have = {'zone': 'z1', 'buckets': {'packs', 'someone-elses'},
+                'domains': {'packs': {'dl.example.org': {}}}, 'databases': {'hub': 'uuid', 'other': 'u2'}}
+        self.assertEqual(cloud.plan(WANTED, have), [])
+
+    def test_a_bucket_without_its_domain_gets_only_the_domain(self):
+        have = {'zone': 'z1', 'buckets': {'packs'}, 'domains': {'packs': {}}, 'databases': {'hub': 'uuid'}}
+        self.assertEqual([s['do'] for s in cloud.plan(WANTED, have)], ['domain'])
+
+    def test_a_cached_domain_gets_its_rule_once_and_keeps_the_rules_already_there(self):
+        wanted = {'zone': 'example.org', 'buckets': [{'name': 'packs', 'domain': 'dl.example.org', 'cache': True}]}
+        mine = {'id': 'r1', 'version': '3', 'ref': 'by_hand', 'expression': 'true', 'action': 'set_cache_settings',
+                'action_parameters': {'cache': False}}
+        have = {'zone': 'z1', 'buckets': {'packs'}, 'domains': {'packs': {'dl.example.org': {}}}, 'databases': {},
+                'rules': [mine]}
+        steps = cloud.plan(wanted, have)
+        self.assertEqual([s['do'] for s in steps], ['cache'])
+        fake = Fake([{'success': True, 'result': {}}])
+        cloud.apply(cloud.Api(CREDS, fake), steps[0])
+        sent = json.loads(fake.seen[0].data)
+        self.assertEqual(fake.seen[0].get_method(), 'PUT')
+        self.assertTrue(fake.seen[0].full_url.endswith('/zones/z1/rulesets/phases/http_request_cache_settings/entrypoint'))
+        self.assertEqual([r['ref'] for r in sent['rules']], ['by_hand', 'earthng_cache_dl_example_org'])
+        self.assertNotIn('id', sent['rules'][0])
+        self.assertEqual(sent['rules'][1]['expression'], '(http.host eq "dl.example.org")')
+        have['rules'].append(sent['rules'][1])
+        self.assertEqual(cloud.plan(wanted, have), [])
+
+    def test_a_zone_without_a_cache_ruleset_reads_as_no_rules(self):
+        wanted = {'zone': 'example.org', 'buckets': [{'name': 'packs', 'domain': 'dl.example.org', 'cache': True}]}
+        body = io.BytesIO(json.dumps({'success': False, 'errors': [{'code': 10003, 'message': 'no entrypoint'}]}).encode())
+        fake = Fake([
+            {'success': True, 'result': [{'id': 'z1'}]},
+            {'success': True, 'result': {'buckets': []}},
+            {'success': True, 'result': []},
+            urllib.error.HTTPError('https://x', 404, 'Not Found', {}, body),
+        ])
+        self.assertEqual(cloud.state(cloud.Api(CREDS, fake), wanted)['rules'], [])
+
+    def test_a_zone_in_another_account_stops_the_plan(self):
+        with self.assertRaises(cloud.CloudError):
+            cloud.plan(WANTED, {'zone': None, 'buckets': set(), 'domains': {}, 'databases': {}})
+
+
+class Calls(unittest.TestCase):
+    def test_state_reads_zone_buckets_domains_and_databases(self):
+        fake = Fake([
+            {'success': True, 'result': [{'id': 'z1'}]},
+            {'success': True, 'result': {'buckets': [{'name': 'packs'}]}},
+            {'success': True, 'result': {'domains': [{'domain': 'dl.example.org', 'status': {'ssl': 'active'}}]}},
+            {'success': True, 'result': [{'name': 'hub', 'uuid': 'u1'}]},
+        ])
+        have = cloud.state(cloud.Api(CREDS, fake), WANTED)
+        self.assertEqual(have['zone'], 'z1')
+        self.assertEqual(have['buckets'], {'packs'})
+        self.assertIn('dl.example.org', have['domains']['packs'])
+        self.assertEqual(have['databases'], {'hub': 'u1'})
+        self.assertTrue(fake.seen[1].full_url.endswith('/accounts/acc/r2/buckets'))
+        self.assertEqual(fake.seen[0].get_header('Authorization'), 'Bearer secret-token')
+
+    def test_an_error_names_the_call_and_never_the_token(self):
+        body = io.BytesIO(json.dumps({'success': False, 'errors': [{'code': 10000, 'message': 'Authentication error'}]}).encode())
+        fake = Fake([urllib.error.HTTPError('https://x', 403, 'Forbidden', {}, body)])
+        with self.assertRaises(cloud.CloudError) as raised:
+            cloud.Api(CREDS, fake).call('GET', '/accounts/{account}/r2/buckets')
+        text = str(raised.exception)
+        self.assertIn('10000 Authentication error', text)
+        self.assertIn('HTTP 403', text)
+        self.assertNotIn('secret-token', text)
+
+    def test_put_sends_the_file_with_its_type_and_cache_rule(self):
+        fake = Fake([{'success': True, 'result': {}}])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'region.zip'
+            path.write_bytes(b'PK' + b'\0' * 98)
+            size = cloud.put(cloud.Api(CREDS, fake), 'packs', 'packs/uk/e0300-n500.abc.zip', path, 'immutable')
+        request = fake.seen[0]
+        self.assertEqual(size, 100)
+        self.assertEqual(request.get_method(), 'PUT')
+        self.assertTrue(request.full_url.endswith('/r2/buckets/packs/objects/packs/uk/e0300-n500.abc.zip'))
+        self.assertEqual(request.get_header('Content-type'), 'application/zip')
+        self.assertEqual(request.get_header('Cache-control'), 'public, max-age=31536000, immutable')
+        self.assertEqual(request.get_header('Content-length'), '100')
+
+    def test_cache_rules(self):
+        self.assertEqual(cloud.cache_control('index'), 'public, max-age=60')
+        self.assertEqual(cloud.cache_control('3600'), 'public, max-age=3600')
+        with self.assertRaises(ValueError):
+            cloud.cache_control('-1')
+
+
+class Declared(unittest.TestCase):
+    def test_the_repository_declares_a_download_bucket_and_the_hub(self):
+        wanted = cloud.resources()
+        self.assertEqual(wanted['zone'], 'earthng.com')
+        self.assertTrue(all(b['domain'].endswith('.' + wanted['zone']) for b in wanted['buckets']))
+        self.assertIn('earthng-hub', [d['name'] for d in wanted['databases']])
+
+
+if __name__ == '__main__':
+    unittest.main()

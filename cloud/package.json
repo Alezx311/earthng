@@ -1,0 +1,8 @@
+{
+  "name": "earthng-cloud",
+  "private": true,
+  "description": "Pinned tools for the Cloudflare side of EarthNG. Run them through earthng/cloud.py.",
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  }
+}
