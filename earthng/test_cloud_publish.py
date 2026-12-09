@@ -128,6 +128,52 @@ class Publish(unittest.TestCase):
         self.assertNotIn('whole', json.loads(self.bucket.objects['index.json'])['countries'][0])
         self.assertEqual(self.publish(only={EAST})['whole'], '')
 
+    def test_a_recount_gives_new_numbers_and_touches_no_file(self):
+        first = self.publish()
+        country = json.loads(self.bucket.objects[first['index']])
+        for section in country['sections']:                 # as an older pack_stats left them
+            section['stats'] = {'cells': 1, 'roads': 1}
+        old = cloud_publish.index_key('testland', cloud_publish.encode(country))
+        self.bucket.objects[old] = cloud_publish.encode(country)
+        top = json.loads(self.bucket.objects['index.json'])
+        top['countries'][0]['index'] = old
+        self.bucket.objects['index.json'] = cloud_publish.encode(top)
+        self.bucket.puts.clear()
+        # the test pack's blocks are not real ones: the counting itself is pack_stats' own test
+        count = lambda path: cloud_publish.pack_stats.rounded(dict(cloud_publish.pack_stats.empty(), roads=7))
+        done = cloud_publish.recount(self.bucket, 'packs', self.folder / 'again', emit=self.quiet, count=count,
+                                     now='2026-12-10T08:00:00Z')
+        self.assertEqual(done, {'testland': 2})
+        self.assertEqual([key.rsplit('.', 1)[1] for key in self.bucket.puts], ['json', 'json'])   # no zip sent
+        top = json.loads(self.bucket.objects['index.json'])
+        entry = top['countries'][0]
+        self.assertEqual(top['updated'], '2026-12-10T08:00:00Z')
+        self.assertEqual(entry['published'], '2026-12-09T20:00:00Z')
+        self.assertEqual((entry['stats']['v'], entry['stats']['roads']), (cloud_publish.pack_stats.VERSION, 14))
+        after = json.loads(self.bucket.objects[entry['index']])
+        self.assertEqual([s['key'] for s in after['sections']], [s['key'] for s in country['sections']])
+        self.assertEqual(after['whole'], country['whole'])
+        self.assertTrue(all(s['stats']['v'] == cloud_publish.pack_stats.VERSION for s in after['sections']))
+        self.assertEqual(list((self.folder / 'again').iterdir()), [])
+        # counted once: a second pass finds nothing to do
+        self.bucket.puts.clear()
+        self.assertEqual(cloud_publish.recount(self.bucket, 'packs', self.folder / 'again', emit=self.quiet,
+                                               count=count), {})
+        self.assertEqual(self.bucket.puts, [])
+
+    def test_a_recount_leaves_a_section_that_is_not_the_file_the_index_names(self):
+        first = self.publish()
+        country = json.loads(self.bucket.objects[first['index']])
+        country['sections'][0]['stats'] = {'cells': 1}
+        broken = country['sections'][0]['key']
+        self.bucket.objects[first['index']] = cloud_publish.encode(country)
+        self.bucket.objects[broken] = b'not the zip'
+        said = []
+        done = cloud_publish.recount(self.bucket, 'packs', self.folder / 'again', emit=said.append)
+        self.assertEqual(done, {'testland': 0})
+        self.assertTrue(any('left as it is' in line for line in said))
+        self.assertEqual(json.loads(self.bucket.objects['index.json'])['countries'][0]['index'], first['index'])
+
     def test_another_country_keeps_its_place_in_the_index(self):
         self.bucket.objects['index.json'] = json.dumps({'schema': 'earthng-index-v1', 'countries': [
             {'id': 'zanzibar', 'title': 'Zanzibar', 'index': 'packs/zanzibar/index.abc.json'}]}).encode()

@@ -159,9 +159,72 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
             'changed': changed, 'whole': entire['key'] if entire else ''}
 
 
+def recount(api, bucket, work, only=None, dry=False, emit=print, count=pack_stats.whole, now=None):
+    """Count again what is already published, without building anything: every section whose
+    numbers are missing or were counted by an older pack_stats is read back from the bucket, and
+    the country's index and index.json get the new numbers. The files, their keys and the dates
+    of the countries stay as they are. Returns {country id: sections counted}."""
+    now = now or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    before = cloud.fetch(api, bucket, 'index.json')
+    index = json.loads(before) if before else {}
+    done = {}
+    for listed in index.get('countries') or []:
+        if only and listed['id'] not in only:
+            continue
+        current = cloud.fetch(api, bucket, listed['index'])
+        if not current:
+            emit(f'{listed["id"]}: its index {listed["index"]} is not in the bucket')
+            continue
+        country = json.loads(current)
+        old = [s for s in country['sections'] if (s.get('stats') or {}).get('v') != pack_stats.VERSION]
+        if not old:
+            continue
+        emit(f'{listed["id"]}: {len(old)} of {len(country["sections"])} sections to count')
+        fresh = 0
+        for section in old:
+            data = None if dry else cloud.fetch(api, bucket, section['key'])
+            if dry:
+                continue
+            if data is None or hashlib.sha256(data).hexdigest() != section['sha256']:
+                emit(f'{section["key"]} is missing or is not the file the index names: left as it is')
+                continue
+            path = work / section['file']
+            path.write_bytes(data)
+            del data
+            try:
+                section['stats'] = count(path)
+                fresh += 1
+            except (ValueError, IndexError, KeyError, OSError) as error:
+                emit(f'no numbers for {section["file"]}: {error}')
+            finally:
+                path.unlink()
+        done[listed['id']] = fresh
+        if not fresh:
+            continue
+        country['stats'] = pack_stats.summed(s.get('stats') for s in country['sections'])
+        data = encode(country)
+        own = index_key(country['id'], data)
+        cloud.put(api, bucket, own, data, 'immutable')
+        # index.json is read again for each country: a build may have published another meanwhile
+        top = json.loads(cloud.fetch(api, bucket, 'index.json'))
+        entry = next((c for c in top['countries'] if c['id'] == country['id']), None)
+        if not entry or entry.get('index') != listed['index']:
+            emit(f'{country["id"]} was published again meanwhile: its new numbers come with that build')
+            continue
+        entry['index'], entry['stats'] = own, country['stats']
+        top['updated'] = now
+        cloud.put(api, bucket, 'index.json', encode(top), 'index')
+        emit(f'{country["id"]}: {fresh} sections counted')
+    return done
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('pack', type=Path)
+    parser.add_argument('pack', type=Path, nargs='?')
+    parser.add_argument('--recount', nargs='*', metavar='COUNTRY',
+                        help='count the published sections again without building (all countries, or the ones named)')
     parser.add_argument('--work', type=Path, help='where the sections are cut (default out/publish/<pack>)')
     parser.add_argument('--bucket')
     parser.add_argument('--only', nargs='*', help='region ids to publish (the country index then names only these)')
@@ -171,6 +234,12 @@ def main(argv=None):
     try:
         api = cloud.store()
         bucket = args.bucket or cloud.resources()['buckets'][0]['name']
+        if args.recount is not None:
+            done = recount(api, bucket, args.work or ROOT / 'out' / 'publish' / 'recount', set(args.recount), args.dry)
+            print(json.dumps({'recounted': done}))
+            return 0
+        if not args.pack:
+            parser.error('name the pack to publish, or --recount')
         work = args.work or ROOT / 'out' / 'publish' / args.pack.stem
         done = publish(api, bucket, args.pack, work, set(args.only) if args.only else None, args.dry,
                        whole=not args.no_whole)
