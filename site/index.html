@@ -2530,7 +2530,9 @@
         const now = status.building || [];
         const waiting = status.waiting || [];
         const planned = new Set(status.planned || []);
-        const done = (index.countries || []).filter((country) => planned.has(country.id)).length;
+        const done = planned.size
+          ? (index.countries || []).filter((country) => planned.has(country.id)).length
+          : Math.min(status.declared, (index.countries || []).length);
         document.getElementById('maps-build-now').textContent = now.length
           ? 'The server is building ' + now.map((job) => job.title).join(', ')
           : (waiting.length ? 'The server is between two maps' : 'Every planned map is built');
