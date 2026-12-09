@@ -157,6 +157,10 @@ def smooth(t):
 
 class Plan:
     """Points, lines and areas in frame metres with OSM tags, the relief and the list of tiles."""
+    # where the plan stands on the Earth (a pack of its own, edit_lab.py, gives its own)
+    geo_frame = staticmethod(frame)
+    package_box = staticmethod(box)
+    generator = 'EarthNG proving ground'
 
     def __init__(self):
         self.points = []                # [x, y, tags]
@@ -304,7 +308,7 @@ class Plan:
         import numpy as np
         from PIL import Image
         import fast_dem
-        fr = frame()
+        fr = self.geo_frame()
         paths = fast_dem.audit(index, dem)
         # A pixel's height is the land at its north-west corner: the pack reads a tile so
         # (fast_profile.Mosaic: the value of pixel n lies at n, the next one at n + 1). Computed
@@ -323,7 +327,7 @@ class Plan:
 
     # --- output --------------------------------------------------------------------------------
     def lonlat(self, x, y):
-        lon, lat = frame().geographic(x, y)
+        lon, lat = self.geo_frame().geographic(x, y)
         return float(lon), float(lat)
 
     def write_pbf(self, path):
@@ -333,12 +337,12 @@ class Plan:
         path.parent.mkdir(parents=True, exist_ok=True)
         part = path.with_name(path.name + '.part')
         part.unlink(missing_ok=True)
-        w, s, e, n = box()
+        w, s, e, n = self.package_box()
         header = osmium.io.Header()
         header.add_box(osmium.osm.Box(osmium.osm.Location(w, s), osmium.osm.Location(e, n)))
-        header.set('generator', 'EarthNG proving ground')
+        header.set('generator', self.generator)
         xy = np.asarray([p[:2] for p in self.points])
-        lons, lats = frame().geographic(xy[:, 0], xy[:, 1])
+        lons, lats = self.geo_frame().geographic(xy[:, 0], xy[:, 1])
         writer = osmium.SimpleWriter(osmium.io.File(str(part), 'pbf'), header=header)
         try:
             for k, p in enumerate(self.points):

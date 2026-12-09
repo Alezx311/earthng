@@ -101,6 +101,12 @@ def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False, ga
         for name in ('pin_lib', 'poi_lib', 'poi'):
             g.module_ = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
             lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = module_")
+    # the player's edits (edits.lua over osmrules.lua): native.lua prepares an empty layer list at the landing;
+    # the world tour and the edit lab's grid (tour.lua): each stop's place, country and look
+    for name in ('osmrules', 'edits', 'tour'):
+        g.module_ = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
+        lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = module_")
+        mods[name] = g.module_
     for name in ('countries', 'coordinates', 'cellformat', 'generator', 'quality', 'manual', 'manual_editor'):
         mods[name] = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
     g.mods = convert({})

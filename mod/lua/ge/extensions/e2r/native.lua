@@ -3270,7 +3270,10 @@ end
 function M.loadEdits()
   if not active then return nil end
   local r = active.region
-  local layers, errors = editstore.load()
+  -- (a host without the store, the benches' own require, has no layers: the pack as it is)
+  local layers, errors
+  if editstore then layers, errors = editstore.load() end
+  errors = errors or {}
   active.edits = edits.prepare(layers, function(lat, lon) return editorPoint(r, lat, lon) end)
   local mp = M.multiplayer()
   if mp and not active.mpLogged and rawget(_G, 'log') then
@@ -3282,7 +3285,8 @@ function M.loadEdits()
   end
   -- the style packs (stylepack.lua): into this VM's houses.lua now, to the workers with each job
   local okH, houses = pcall(require, 'ge/extensions/e2r/houses')
-  local okS, packs = pcall(editstore.loadStyles, okH and houses or nil)
+  local okS, packs = false, nil
+  if editstore then okS, packs = pcall(editstore.loadStyles, okH and houses or nil) end
   if okS and packs then
     active.styles = packs.styles
     active.packSets = packs.sets
