@@ -43,7 +43,8 @@ NO_RULESET = 10003
 RULE_KEYS = ('ref', 'expression', 'description', 'action', 'action_parameters', 'enabled')
 AUTH = 10000
 PERMISSION = {'bucket': 'Account, Workers R2 Storage, Edit', 'domain': 'Account, Workers R2 Storage, Edit',
-              'database': 'Account, D1, Edit', 'cache': 'Zone, Cache Rules, Edit'}
+              'database': 'Account, D1, Edit', 'cache': 'Zone, Cache Rules, Edit',
+              'cors': 'Account, Workers R2 Storage, Edit'}
 TYPES = {'.zip': 'application/zip', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8'}
 
 
@@ -147,6 +148,16 @@ def state(api, wanted):
             listed = api.call('GET', f'/accounts/{{account}}/r2/buckets/{bucket["name"]}/domains/custom') or {}
             domains[bucket['name']] = {d['domain']: d for d in listed.get('domains', [])}
     databases = {d['name']: d['uuid'] for d in api.call('GET', '/accounts/{account}/d1/database?per_page=100') or []}
+    cors = {}
+    for bucket in wanted.get('buckets', []):
+        if bucket.get('cors') and bucket['name'] in buckets:
+            try:
+                cors[bucket['name']] = (api.call('GET', f'/accounts/{{account}}/r2/buckets/{bucket["name"]}/cors')
+                                        or {}).get('rules') or []
+            except CloudError as error:
+                if error.status != 404:   # a bucket that never had a policy
+                    raise
+                cors[bucket['name']] = []
     zone = zones[0]['id'] if zones else None
     rules = []
     if zone and any(b.get('cache') for b in wanted.get('buckets', [])):
@@ -155,7 +166,15 @@ def state(api, wanted):
         except CloudError as error:
             if NO_RULESET not in error.codes:  # a zone that never had a cache rule has no ruleset yet
                 raise
-    return {'zone': zone, 'buckets': buckets, 'domains': domains, 'databases': databases, 'rules': rules}
+    return {'zone': zone, 'buckets': buckets, 'domains': domains, 'databases': databases, 'rules': rules,
+            'cors': cors}
+
+
+def cors_rules(origins):
+    """Any page of these origins may read the bucket's files: the downloads are public, and the
+    site lists them from index.json."""
+    return [{'allowed': {'origins': list(origins), 'methods': ['GET', 'HEAD'], 'headers': ['range']},
+             'exposeHeaders': ['Content-Length', 'Content-Range', 'ETag'], 'maxAgeSeconds': 86400}]
 
 
 def cache_ref(domain):
@@ -177,6 +196,8 @@ def plan(wanted, have):
             steps.append({'do': 'domain', 'bucket': name, 'domain': domain, 'zone': have['zone']})
         if domain and bucket.get('cache') and cache_ref(domain) not in {r.get('ref') for r in have.get('rules', [])}:
             steps.append({'do': 'cache', 'domain': domain, 'zone': have['zone'], 'rules': have.get('rules', [])})
+        if bucket.get('cors') and (have.get('cors') or {}).get(name) != cors_rules(bucket['cors']):
+            steps.append({'do': 'cors', 'bucket': name, 'rules': cors_rules(bucket['cors'])})
     for database in wanted.get('databases', []):
         if database['name'] not in have['databases']:
             steps.append({'do': 'database', 'name': database['name'], 'location': database.get('location')})
@@ -200,6 +221,8 @@ def apply(api, step):
                 'description': f'EarthNG: cache every download of {step["domain"]} for as long as the file says',
                 'action': 'set_cache_settings', 'action_parameters': {'cache': True}, 'enabled': True}
         api.call('PUT', f'/zones/{step["zone"]}/rulesets/phases/{CACHE_PHASE}/entrypoint', {'rules': kept + [rule]})
+    elif step['do'] == 'cors':
+        api.call('PUT', f'/accounts/{{account}}/r2/buckets/{step["bucket"]}/cors', {'rules': step['rules']})
     elif step['do'] == 'database':
         body = {'name': step['name']}
         if step.get('location'):
@@ -216,6 +239,8 @@ def describe(step):
         return f'serve bucket {step["bucket"]} at {step["domain"]}'
     if step['do'] == 'cache':
         return f'cache every file of {step["domain"]} at the edge'
+    if step['do'] == 'cors':
+        return f'let pages of {", ".join(step["rules"][0]["allowed"]["origins"])} read bucket {step["bucket"]}'
     return f'create database {step["name"]} ({step.get("location") or "automatic"})'
 
 

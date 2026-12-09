@@ -97,6 +97,21 @@ class Plan(unittest.TestCase):
         have['rules'].append(sent['rules'][1])
         self.assertEqual(cloud.plan(wanted, have), [])
 
+    def test_a_bucket_pages_may_read_gets_its_policy_once(self):
+        wanted = {'zone': 'example.org', 'buckets': [{'name': 'packs', 'cors': ['*']}]}
+        have = {'zone': 'z1', 'buckets': {'packs'}, 'domains': {}, 'databases': {}, 'cors': {'packs': []}}
+        steps = cloud.plan(wanted, have)
+        self.assertEqual([s['do'] for s in steps], ['cors'])
+        self.assertEqual(steps[0]['rules'][0]['allowed'], {'origins': ['*'], 'methods': ['GET', 'HEAD'], 'headers': ['range']})
+        fake = Fake([{'success': True, 'result': {}}])
+        cloud.apply(cloud.Api(CREDS, fake), steps[0])
+        self.assertEqual(fake.seen[0].get_method(), 'PUT')
+        self.assertTrue(fake.seen[0].full_url.endswith('/accounts/acc/r2/buckets/packs/cors'))
+        self.assertEqual(json.loads(fake.seen[0].data), {'rules': steps[0]['rules']})
+        self.assertIn('packs', cloud.describe(steps[0]))
+        have['cors']['packs'] = cloud.cors_rules(['*'])
+        self.assertEqual(cloud.plan(wanted, have), [])
+
     def test_a_zone_without_a_cache_ruleset_reads_as_no_rules(self):
         wanted = {'zone': 'example.org', 'buckets': [{'name': 'packs', 'domain': 'dl.example.org', 'cache': True}]}
         body = io.BytesIO(json.dumps({'success': False, 'errors': [{'code': 10003, 'message': 'no entrypoint'}]}).encode())

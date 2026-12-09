@@ -1017,6 +1017,125 @@
       max-width: 1080px;
     }
 
+    /* ==================== MAPS TO DOWNLOAD ==================== */
+    .maps-band {
+      width: 100%;
+      margin-top: 16px;
+      padding: 16px;
+    }
+
+    .maps-lead,
+    .maps-status {
+      max-width: 1080px;
+      font-size: 16px;
+      line-height: 24px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-lead code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 14px;
+      color: var(--ink-primary);
+    }
+
+    .maps-status {
+      margin-top: 12px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-date);
+    }
+
+    .maps-list {
+      margin-top: 24px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+
+    .maps-country {
+      background-color: var(--surface-blog-row);
+      border: 1px solid var(--border-faint);
+      border-radius: 5px;
+    }
+
+    .maps-country[open] {
+      grid-column: 1 / -1;
+    }
+
+    .maps-country summary {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px;
+      cursor: pointer;
+      list-style: none;
+    }
+
+    .maps-country summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .maps-country summary:hover {
+      background-color: var(--surface-blog-row-hover);
+    }
+
+    .maps-country summary:focus-visible {
+      outline: 2px solid var(--ink-primary);
+      outline-offset: -2px;
+    }
+
+    .maps-country-title {
+      font-size: 18px;
+      line-height: 24px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .maps-country-meta {
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-date);
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .maps-sections {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 4px 24px;
+      padding: 4px 16px 16px;
+    }
+
+    .maps-section {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border-faint);
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .maps-section a {
+      color: var(--ink-primary);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      overflow-wrap: anywhere;
+    }
+
+    .maps-section a:hover {
+      color: var(--ink-white);
+    }
+
+    .maps-section span {
+      color: var(--ink-blog-date);
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
     /* ==================== FOOTER ==================== */
     .site-footer {
       background-color: var(--bg-page);
@@ -1623,6 +1742,7 @@
         <li><a href="#news">Features</a></li>
         <li><a href="#builderhub">Map Builder</a></li>
         <li><a href="#media">Media</a></li>
+        <li><a href="#maps">Maps</a></li>
         <li><a href="#blog">Updates</a></li>
         <li><a href="#support">Support</a></li>
         <li><a href="https://github.com/Alezx311/earthng/releases/latest" target="_blank" rel="noopener noreferrer">Download</a></li>
@@ -1939,6 +2059,27 @@
       </section>
     </div>
 
+    <!-- ==================== MAPS TO DOWNLOAD ==================== -->
+    <!-- The list is read from https://dl.earthng.com/index.json, which the build server rewrites
+         after each pack it publishes. -->
+    <section class="maps-band" id="maps" aria-labelledby="maps-heading">
+      <div class="blog-panel">
+        <h2 class="sub-heading blog-heading" id="maps-heading">Maps ready to download</h2>
+        <p class="maps-lead">
+          Country packs built on the EarthNG server from fresh OpenStreetMap data. A country comes in
+          regions: download the ones you want, put the zip files into the <code>mods</code> folder of
+          BeamNG.drive next to the planet, and choose where to start on the EarthNG map. Any number of
+          regions of one country work together.
+        </p>
+        <p class="maps-status" id="maps-status" role="status">Loading the list of maps…</p>
+        <div class="maps-list" id="maps-list"></div>
+        <noscript>
+          <p class="maps-status">The list needs JavaScript. The raw index is at
+            <a href="https://dl.earthng.com/index.json">dl.earthng.com/index.json</a>.</p>
+        </noscript>
+      </div>
+    </section>
+
     <!-- ==================== UPDATES ==================== -->
     <section class="atmo-band" id="blog" aria-labelledby="blog-heading">
       <!-- PLACEHOLDER img/blog-bg.jpg: dev shot, low sun from the Hoverla summit. SHOTS.md, slot 14 -->
@@ -2052,6 +2193,7 @@
           <a href="#news">Features</a>
           <a href="#builderhub">Map Builder</a>
           <a href="#media">Media</a>
+          <a href="#maps">Maps</a>
           <a href="#blog">Updates</a>
           <a href="#support">Support</a>
         </div>
@@ -2234,6 +2376,86 @@
           btnMute.style.opacity = muted ? '1' : '0.75';
         });
       }
+    })();
+  </script>
+
+  <script>
+    // Maps ready to download: the countries of the server's index, each opening into its regions.
+    (function () {
+      const ROOT = 'https://dl.earthng.com/';
+      const list = document.getElementById('maps-list');
+      const status = document.getElementById('maps-status');
+      if (!list || !status || !window.fetch) return;
+
+      const size = (bytes) => bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / 1e6)) + ' MB';
+      const day = (stamp) => {
+        const date = new Date(stamp);
+        return isNaN(date) ? '' : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      };
+      const make = (tag, className, text) => {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      };
+
+      const regions = (country, holder) => {
+        holder.textContent = '';
+        holder.appendChild(make('span', 'maps-status', 'Loading…'));
+        fetch(ROOT + country.index).then((answer) => {
+          if (!answer.ok) throw new Error(answer.status);
+          return answer.json();
+        }).then((doc) => {
+          holder.textContent = '';
+          doc.sections.slice().sort((a, b) => a.title.localeCompare(b.title)).forEach((section) => {
+            const row = make('div', 'maps-section');
+            const link = make('a', '', section.title.replace(country.title + ': ', ''));
+            link.href = ROOT + section.key;
+            link.setAttribute('download', section.file);
+            row.appendChild(link);
+            row.appendChild(make('span', '', size(section.size)));
+            holder.appendChild(row);
+          });
+        }).catch(() => {
+          holder.textContent = '';
+          holder.appendChild(make('span', 'maps-status', 'The regions did not load. Close and open the country to try again.'));
+        });
+      };
+
+      fetch(ROOT + 'index.json').then((answer) => {
+        if (!answer.ok) throw new Error(answer.status);
+        return answer.json();
+      }).then((index) => {
+        const countries = (index.countries || []).slice().sort((a, b) => a.title.localeCompare(b.title));
+        if (!countries.length) {
+          status.textContent = 'No maps are published yet.';
+          return;
+        }
+        const total = countries.reduce((sum, country) => sum + country.size, 0);
+        status.textContent = countries.length + ' maps, ' + size(total) + ' in all. Updated ' + day(index.updated) + '.';
+        countries.forEach((country) => {
+          const box = make('details', 'maps-country');
+          const head = make('summary');
+          head.appendChild(make('span', 'maps-country-title', country.title));
+          head.appendChild(make('span', 'maps-country-meta',
+            (country.sections > 1 ? country.sections + ' regions · ' : '') + size(country.size)));
+          const holder = make('div', 'maps-sections');
+          box.appendChild(head);
+          box.appendChild(holder);
+          let loaded = false;
+          box.addEventListener('toggle', () => {
+            if (box.open && !loaded) {
+              loaded = true;
+              regions(country, holder);
+            } else if (!box.open && holder.querySelector('.maps-status')) {
+              loaded = false;
+            }
+          });
+          list.appendChild(box);
+        });
+      }).catch(() => {
+        status.textContent = 'The list of maps did not load. Reload the page to try again.';
+      });
     })();
   </script>
 </body>

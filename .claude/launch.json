@@ -12,6 +12,12 @@
       "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
       "runtimeArgs": ["-m", "http.server", "8766", "--bind", "127.0.0.1", "--directory", "C:\\js\\EarthNG\\out\\bridges"],
       "port": 8766
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": ["-m", "http.server", "8767", "--bind", "127.0.0.1", "--directory", "C:\\js\\EarthNG\\site"],
+      "port": 8767
     }
   ]
 }

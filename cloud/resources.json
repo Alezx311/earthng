@@ -6,6 +6,7 @@
       "location": "weur",
       "domain": "dl.earthng.com",
       "cache": true,
+      "cors": ["*"],
       "purpose": "packs cut by region, the index of what is published, the compiled community layers"
     }
   ],
