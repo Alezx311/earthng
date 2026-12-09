@@ -1,0 +1,575 @@
+"""The build server's queue: jobs are handed in from anywhere and done one at a time in the background.
+
+A job is a JSON file. Its folder is its state, and moving the file is the only way a state changes:
+
+    <queue>/pending/   waiting, taken in the order of their names (priority, then time added)
+    <queue>/running/   the one the worker has now
+    <queue>/done/      finished, with what came of it
+    <queue>/failed/    ended with an error (or was cancelled); `retry` puts it back
+    <queue>/logs/      <job>.log, everything the job printed
+    <queue>/worker.json  who works and on what, refreshed every half a minute
+
+Kinds of job:
+
+    pack PLACE      build the pack of a place and publish it (cloud_fleet.py does both); the place's
+                    options and revision come from cloud/packs.json when it is declared there
+    fleet           look at what is published and queue a pack job for all that is not current
+    update          take the deployed code, its Python packages and its native tools, then let the
+                    worker start again on the new code
+    command ARGS    any command line, run in the checkout
+
+On the server (a systemd service keeps `work` alive):
+
+    python earthng/cloud_queue.py work
+    python earthng/cloud_queue.py add pack monaco [--first] [--fresh] [--keep]
+    python earthng/cloud_queue.py add fleet [--only ID ...] [--force]
+    python earthng/cloud_queue.py add command -- python earthng/cloud_fleet.py plan
+    python earthng/cloud_queue.py status [--json]      log JOB [--lines N]
+    python earthng/cloud_queue.py cancel JOB           retry JOB | --failed
+    python earthng/cloud_queue.py pause | resume
+
+From a developer's computer the same words go to the server over SSH (the host and the folder are
+in ~/.earthng/vds.env: EARTHNG_VDS_QUEUE_SSH, EARTHNG_VDS_APP, EARTHNG_VDS_QUEUE):
+
+    python earthng/cloud_queue.py remote status
+    python earthng/cloud_queue.py remote add pack monaco
+    python earthng/cloud_queue.py deploy               push HEAD to the server and queue `update` first
+
+One job runs at a time: a country build takes the machine's memory. A job the worker died on goes
+back to pending when the worker starts again, three times at most. A JOB is named by its whole name
+or by any part that fits one job only (`monaco`).
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+STATES = ('pending', 'running', 'done', 'failed')
+KINDS = ('pack', 'fleet', 'update', 'command')
+NORMAL, FIRST = 5, 1
+ATTEMPTS = 3
+BEAT = 30
+VDS_ENV = Path.home() / '.earthng' / 'vds.env'
+# Below this much free disk a finished pack job also drops the elevation cache: neighbours share
+# its tiles, so it is kept while there is room.
+FREE_GB = float(os.environ.get('EARTHNG_QUEUE_FREE_GB', '60'))
+
+
+class JobError(Exception):
+    pass
+
+
+def home(path=None):
+    return Path(path or os.environ.get('EARTHNG_QUEUE') or ROOT / 'out' / 'queue')
+
+
+def stamp(seconds):
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def label(text):
+    return re.sub(r'[^a-z0-9]+', '-', str(text).lower()).strip('-')[:40] or 'job'
+
+
+class Queue:
+    def __init__(self, folder=None, clock=time.time):
+        self.folder = home(folder)
+        self.clock = clock
+        for state in STATES + ('logs',):
+            (self.folder / state).mkdir(parents=True, exist_ok=True)
+
+    # ---- reading
+    def jobs(self, state):
+        found = []
+        for path in sorted((self.folder / state).glob('*.json')):
+            try:
+                found.append(json.loads(path.read_text(encoding='utf-8')))
+            except (OSError, ValueError):
+                continue   # a file caught in the middle of a move
+        return found
+
+    def path(self, state, name):
+        return self.folder / state / f'{name}.json'
+
+    def log_path(self, name):
+        return self.folder / 'logs' / f'{name}.log'
+
+    def find(self, ident, states=STATES):
+        """(state, job) of the one job `ident` names: its whole name, or a part only it has."""
+        exact, partial = [], []
+        for state in states:
+            for job in self.jobs(state):
+                if job['name'] == ident:
+                    exact.append((state, job))
+                elif ident in job['name']:
+                    partial.append((state, job))
+        found = exact or partial
+        if not found:
+            raise JobError(f'no job named {ident!r}')
+        if len(found) > 1:
+            raise JobError(f'{ident!r} fits {len(found)} jobs: ' + ', '.join(j['name'] for _, j in found[:6]))
+        return found[0]
+
+    # ---- writing
+    def _write(self, state, job):
+        target = self.path(state, job['name'])
+        part = target.with_suffix('.part')
+        part.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding='utf-8')
+        part.replace(target)
+
+    def _move(self, job, source, target):
+        self._write(target, job)
+        self.path(source, job['name']).unlink(missing_ok=True)
+
+    def add(self, kind, first=False, **fields):
+        if kind not in KINDS:
+            raise JobError(f'unknown kind of job {kind!r}')
+        now = self.clock()
+        what = fields.get('place') or (fields.get('argv') or [''])[0] or ''
+        base = f'{FIRST if first else NORMAL}-{datetime.datetime.fromtimestamp(now, datetime.timezone.utc):%Y%m%dT%H%M%S}'
+        taken = {p.stem for state in STATES for p in (self.folder / state).glob(base + '-*.json')}
+        n = 0
+        while True:
+            name = f'{base}-{n:02d}-{kind}' + (f'-{label(Path(what).name if kind == "command" else what)}' if what else '')
+            if not any(t.startswith(f'{base}-{n:02d}-') for t in taken):
+                break
+            n += 1
+        job = dict(fields, name=name, kind=kind, added=stamp(now), attempts=0)
+        self._write('pending', job)
+        return job
+
+    def queued(self, kind, **same):
+        """A pending or running job of this kind with these fields, or None."""
+        for state in ('pending', 'running'):
+            for job in self.jobs(state):
+                if job['kind'] == kind and all(job.get(k) == v for k, v in same.items()):
+                    return job
+        return None
+
+    def take(self):
+        """The first pending job, now running. None when nothing waits."""
+        for job in self.jobs('pending'):
+            job.update(started=stamp(self.clock()), attempts=job.get('attempts', 0) + 1)
+            self._move(job, 'pending', 'running')
+            return job
+        return None
+
+    def finish(self, job, ok, **result):
+        job.update(result, ok=ok, finished=stamp(self.clock()))
+        self._move(job, 'running', 'done' if ok else 'failed')
+        return job
+
+    def recover(self):
+        """What a dead worker left in running: back to pending, or failed after ATTEMPTS tries or
+        when it was cancelled. Returns the names put back."""
+        back = []
+        for job in self.jobs('running'):
+            flag = self.folder / 'running' / f'{job["name"]}.cancel'
+            if flag.exists():
+                flag.unlink()
+                job.update(ok=False, error='cancelled', finished=stamp(self.clock()))
+                self._move(job, 'running', 'failed')
+            elif job.get('attempts', 0) >= ATTEMPTS:
+                job.update(ok=False, error=f'the worker died on it {ATTEMPTS} times', finished=stamp(self.clock()))
+                self._move(job, 'running', 'failed')
+            else:
+                self._move(job, 'running', 'pending')
+                back.append(job['name'])
+        return back
+
+    def cancel(self, ident):
+        """A pending job goes to failed as cancelled. A running one is flagged and its worker is
+        stopped; whoever starts the worker again (systemd) finds the flag."""
+        state, job = self.find(ident, ('pending', 'running'))
+        if state == 'pending':
+            job.update(ok=False, error='cancelled', finished=stamp(self.clock()))
+            self._move(job, 'pending', 'failed')
+            return job, False
+        (self.folder / 'running' / f'{job["name"]}.cancel').write_text('', encoding='utf-8')
+        return job, True
+
+    def retry(self, ident=None):
+        picked = self.jobs('failed') if ident is None else [self.find(ident, ('failed',))[1]]
+        for job in picked:
+            for key in ('ok', 'error', 'finished', 'started', 'result'):
+                job.pop(key, None)
+            job['attempts'] = 0
+            self._move(job, 'failed', 'pending')
+        return picked
+
+    # ---- the worker's sign of life
+    @property
+    def paused(self):
+        return (self.folder / 'paused').exists()
+
+    def pause(self, on=True):
+        flag = self.folder / 'paused'
+        if on:
+            flag.write_text(stamp(self.clock()), encoding='utf-8')
+        else:
+            flag.unlink(missing_ok=True)
+
+    def beat(self, job=None, since=None):
+        doc = {'pid': os.getpid(), 'host': socket.gethostname(), 'job': job and job['name'],
+               'since': since, 'beat': stamp(self.clock())}
+        part = self.folder / 'worker.part'
+        part.write_text(json.dumps(doc), encoding='utf-8')
+        part.replace(self.folder / 'worker.json')
+
+    def worker(self):
+        try:
+            return json.loads((self.folder / 'worker.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return None
+
+
+# ---- what a job does
+
+def fleet_item(place, options=None):
+    """The fleet's own entry of a place (its options and revision), or one made for a place the
+    fleet does not declare."""
+    import cloud_fleet
+    import places
+    fleet = cloud_fleet.load()
+    ident = places.slug(place)
+    for item in cloud_fleet.wanted(fleet):
+        if item['id'] == ident or item['place'] == place:
+            if options:
+                item = dict(item, options=options, recipe=dict(item['recipe'], options=options))
+            return item
+    options = dict(options or {})
+    return {'place': place, 'id': ident, 'options': options,
+            'recipe': {'revision': fleet['revision'], 'options': options}}
+
+
+def sources_of(root, ident):
+    """What a pack's build leaves on disk and nothing else needs once it is published."""
+    root = Path(root)
+    cut = root / 'data' / 'osm_tiles' / f'{ident}-user'
+    return [root / 'data' / 'pbf' / f'{ident}.osm.pbf', cut, cut.with_name(cut.name + '.recut'),
+            cut.with_name(cut.name + '.part'), root / 'out' / 'map-data' / ident,
+            *sorted((root / 'out' / 'country-setup').glob(f'earthng_{ident}.zip*')),
+            *sorted((root / 'out' / 'country-setup').glob(f'earthng_{ident}.work*')),
+            *sorted((root / 'out' / 'world').glob(f'index-{ident}-user*')),
+            *sorted((root / 'out' / 'world').glob(f'{ident}-user*'))]
+
+
+def free_gb(path):
+    return shutil.disk_usage(path).free / 2**30
+
+
+def cleanup(root, ident, emit=print, floor=None):
+    """Drop a published pack's sources; with little disk left, the shared elevation cache too."""
+    freed = []
+    for path in sources_of(root, ident):
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+            freed.append(path.name)
+        elif path.is_file():
+            path.unlink(missing_ok=True)
+            freed.append(path.name)
+    floor = FREE_GB if floor is None else floor
+    dem = Path(root) / 'out' / 'world' / 'cache'
+    if dem.is_dir() and free_gb(root) < floor:
+        emit(f'{free_gb(root):.0f} GB free, under {floor:.0f}: dropping the elevation cache')
+        shutil.rmtree(dem, ignore_errors=True)
+        freed.append('elevation cache')
+    emit(f'cleaned: {", ".join(freed) or "nothing"}; {free_gb(root):.0f} GB free')
+    return freed
+
+
+def do_pack(job, queue, emit):
+    import cloud
+    import cloud_fleet
+    item = fleet_item(job['place'], job.get('options'))
+    api = cloud.Api(cloud.credentials())
+    bucket = cloud.resources()['buckets'][0]['name']
+    row = dict(item, why=job.get('why') or 'queued')
+    result = cloud_fleet.run(api, bucket, [row], ROOT / 'out' / 'fleet', fresh=bool(job.get('fresh')), emit=emit)[0]
+    if not result.get('ok'):
+        log = ROOT / 'out' / 'fleet' / f'{item["id"]}.log'
+        if log.is_file():
+            emit('--- the end of the build log')
+            for line in log.read_text(encoding='utf-8', errors='replace').splitlines()[-40:]:
+                emit(line)
+        raise JobError(result.get('error') or 'the pack failed')
+    if not job.get('keep'):
+        cleanup(ROOT, item['id'], emit)
+    return {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
+
+
+def do_fleet(job, queue, emit):
+    import cloud
+    import cloud_fleet
+    api = cloud.Api(cloud.credentials())
+    bucket = cloud.resources()['buckets'][0]['name']
+    before = cloud.fetch(api, bucket, 'index.json')
+    rows = cloud_fleet.plan(cloud_fleet.load(), json.loads(before) if before else None)
+    added, waiting = [], []
+    for row in cloud_fleet.chosen(rows, job.get('only') or None, bool(job.get('force'))):
+        if queue.queued('pack', place=row['place']):
+            waiting.append(row['id'])
+            continue
+        queue.add('pack', place=row['place'], why=row['why'], fresh=bool(job.get('fresh')))
+        added.append(row['id'])
+        emit(f'queued {row["id"]}: {row["why"]}')
+    return {'queued': added, 'already': waiting}
+
+
+def do_update(job, queue, emit):
+    """The deployed branch, its packages and its native tools. The worker ends after it."""
+    ref = job.get('ref') or 'origin/deploy'
+    python = sys.executable
+    cargo = Path.home() / '.cargo' / 'bin' / 'cargo'
+    steps = [['git', 'fetch', '--prune', 'origin'], ['git', 'reset', '--hard', ref],
+             [python, '-m', 'pip', 'install', '-q', '--disable-pip-version-check', '-r', 'requirements-fast.txt']]
+    for step in steps:
+        run_logged(step, ROOT, emit)
+    if not job.get('no_native'):
+        run_logged([str(cargo) if cargo.is_file() else 'cargo', 'build', '--release', '--locked', '--workspace',
+                    '--exclude', 'app'], ROOT / 'rust', emit)
+    commit = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], cwd=str(ROOT), text=True).strip()
+    emit(f'now at {commit}')
+    return {'commit': commit, 'restart': True}
+
+
+def do_command(job, queue, emit):
+    run_logged(job['argv'], ROOT, emit)
+    return {}
+
+
+def run_logged(argv, cwd, emit):
+    emit('$ ' + ' '.join(shlex.quote(str(a)) for a in argv))
+    environ = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1', PYTHONUNBUFFERED='1')
+    try:
+        proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding='utf-8', errors='replace', env=environ)
+    except OSError as error:
+        raise JobError(f'{argv[0]}: {error}') from None
+    for line in proc.stdout:
+        emit(line.rstrip('\n'))
+    if proc.wait() != 0:
+        raise JobError(f'{argv[0]} ended with {proc.returncode}')
+
+
+DOERS = {'pack': do_pack, 'fleet': do_fleet, 'update': do_update, 'command': do_command}
+
+
+def run_job(job, queue, doers=DOERS):
+    """Do one taken job with its log open, and file the outcome. Returns the finished job."""
+    started = queue.clock()
+    with open(queue.log_path(job['name']), 'a', encoding='utf-8') as log:
+        def emit(line):
+            log.write(f'{stamp(queue.clock())[11:19]} {line}\n')
+            log.flush()
+        emit(f'=== {job["name"]}, attempt {job.get("attempts", 1)}')
+        try:
+            result = doers[job['kind']](job, queue, emit) or {}
+            emit(f'=== done in {round(queue.clock() - started)} s')
+            return queue.finish(job, True, result=result, seconds=round(queue.clock() - started))
+        except Exception as error:   # noqa: BLE001 - one job must not stop the queue
+            text = str(error) if isinstance(error, JobError) else f'{type(error).__name__}: {error}'
+            emit(f'=== FAILED: {text}')
+            return queue.finish(job, False, error=text, seconds=round(queue.clock() - started))
+
+
+def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print):
+    """Take jobs until there are none (`once`) or for ever. Ends after an `update` so that whoever
+    keeps the worker alive starts the new code."""
+    for name in queue.recover():
+        say(f'back in the queue after a stop: {name}')
+    current = {'job': None, 'since': None}
+    stop = threading.Event()
+
+    def pulse():
+        while not stop.wait(BEAT):
+            queue.beat(current['job'], current['since'])
+
+    threading.Thread(target=pulse, daemon=True).start()
+    try:
+        while True:
+            job = None if queue.paused else queue.take()
+            if job is None:
+                current.update(job=None, since=None)
+                queue.beat()
+                if once:
+                    return 0
+                sleep(idle)
+                continue
+            current.update(job=job, since=job['started'])
+            queue.beat(job, job['started'])
+            say(f'{job["started"]} start {job["name"]}')
+            done = run_job(job, queue, doers)
+            say(f'{done["finished"]} {"done" if done["ok"] else "FAILED"} {job["name"]} in {done["seconds"]} s'
+                + ('' if done['ok'] else f': {done["error"]}'))
+            if done['ok'] and (done.get('result') or {}).get('restart'):
+                return 0
+    finally:
+        stop.set()
+        queue.beat()
+
+
+# ---- what a person sees
+
+def status(queue, last=8):
+    worker = queue.worker()
+    age = None
+    if worker and worker.get('beat'):
+        beat = datetime.datetime.strptime(worker['beat'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc)
+        age = round(queue.clock() - beat.timestamp())
+    done, failed = queue.jobs('done'), queue.jobs('failed')
+    return {'worker': dict(worker or {}, alive=age is not None and age < 4 * BEAT, beat_age_s=age),
+            'paused': queue.paused, 'free_gb': round(free_gb(queue.folder)),
+            'running': queue.jobs('running'), 'pending': queue.jobs('pending'),
+            'done': len(done), 'failed': len(failed),
+            'last': sorted(done + failed, key=lambda j: j.get('finished', ''))[-last:]}
+
+
+def describe(doc):
+    worker = doc['worker']
+    lines = [f'worker: {"alive" if worker["alive"] else "NOT RUNNING"}'
+             + (f' on {worker.get("host")}, pid {worker.get("pid")}' if worker.get('pid') else '')
+             + (', PAUSED' if doc['paused'] else '') + f'; {doc["free_gb"]} GB free']
+    for job in doc['running']:
+        lines.append(f'running  {job["name"]}  since {job.get("started")}  attempt {job.get("attempts")}')
+    lines.append(f'pending: {len(doc["pending"])}   done: {doc["done"]}   failed: {doc["failed"]}')
+    for job in doc['pending'][:40]:
+        lines.append(f'  wait   {job["name"]}')
+    if len(doc['pending']) > 40:
+        lines.append(f'  ... and {len(doc["pending"]) - 40} more')
+    for job in doc['last']:
+        result = job.get('result') or {}
+        extra = f'{result["megabytes"]} MB sent' if 'megabytes' in result else (job.get('error') or '')
+        lines.append(f'  {"ok    " if job.get("ok") else "FAILED"} {job["name"]}  {job.get("seconds", "?")} s  {extra}')
+    return '\n'.join(lines)
+
+
+# ---- from a developer's computer
+
+def vds(path=None):
+    import cloud
+    path = Path(path or VDS_ENV)
+    found = cloud.parse_env(path.read_text(encoding='utf-8-sig')) if path.is_file() else {}
+    return {'ssh': os.environ.get('EARTHNG_VDS_QUEUE_SSH') or found.get('EARTHNG_VDS_QUEUE_SSH') or 'earthng-build',
+            'app': os.environ.get('EARTHNG_VDS_APP') or found.get('EARTHNG_VDS_APP') or '/srv/earthng/app',
+            'git': os.environ.get('EARTHNG_VDS_GIT') or found.get('EARTHNG_VDS_GIT') or '/srv/earthng/repo.git',
+            'queue': os.environ.get('EARTHNG_VDS_QUEUE') or found.get('EARTHNG_VDS_QUEUE') or '/srv/earthng/queue'}
+
+
+def remote_command(server, args):
+    line = (f'cd {shlex.quote(server["app"])} && EARTHNG_QUEUE={shlex.quote(server["queue"])} '
+            '.venv/bin/python earthng/cloud_queue.py ' + ' '.join(shlex.quote(a) for a in args))
+    return ['ssh', '-o', 'BatchMode=yes', server['ssh'], line]
+
+
+def deploy(server, run=subprocess.call):
+    """HEAD of this checkout becomes the server's `deploy` branch, and an update goes first in its queue."""
+    code = run(['git', 'push', '--force', f'{server["ssh"]}:{server["git"]}', 'HEAD:refs/heads/deploy'], cwd=str(ROOT))
+    if code != 0:
+        return code
+    return run(remote_command(server, ['add', 'update', '--first']))
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ['remote']:
+        return subprocess.call(remote_command(vds(), argv[1:]))
+    if argv[:1] == ['deploy']:
+        return deploy(vds())
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--queue', type=Path, help='the queue folder (default EARTHNG_QUEUE or out/queue)')
+    sub = parser.add_subparsers(dest='command', required=True)
+    worker = sub.add_parser('work')
+    worker.add_argument('--once', action='store_true', help='end when nothing waits')
+    add = sub.add_parser('add')
+    add.add_argument('kind', choices=KINDS)
+    add.add_argument('what', nargs='*', help='pack: places; command: the command line after --')
+    add.add_argument('--first', action='store_true', help='ahead of everything that waits')
+    add.add_argument('--fresh', action='store_true', help="pack, fleet: today's OpenStreetMap, not a cached cut")
+    add.add_argument('--keep', action='store_true', help='pack: leave its sources on disk')
+    add.add_argument('--force', action='store_true', help='fleet: current packs too')
+    add.add_argument('--only', nargs='*', help='fleet: these ids or places')
+    add.add_argument('--ref', help='update: another ref than origin/deploy')
+    add.add_argument('--no-native', action='store_true', help='update: do not build the native tools')
+    state = sub.add_parser('status')
+    state.add_argument('--json', action='store_true')
+    log = sub.add_parser('log')
+    log.add_argument('job')
+    log.add_argument('--lines', type=int, default=40)
+    sub.add_parser('cancel').add_argument('job')
+    again = sub.add_parser('retry')
+    again.add_argument('job', nargs='?')
+    again.add_argument('--failed', action='store_true', help='every failed job')
+    sub.add_parser('pause')
+    sub.add_parser('resume')
+    args = parser.parse_args(argv)
+    queue = Queue(args.queue)
+    try:
+        if args.command == 'work':
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+            return work(queue, args.once, say=lambda line: print(line, flush=True))
+        if args.command == 'add':
+            if args.kind == 'pack':
+                if not args.what:
+                    raise JobError('add pack needs a place')
+                for place in args.what:
+                    fleet_item(place)   # refuses a place that cannot name a pack
+                    job = queue.add('pack', args.first, place=place, fresh=args.fresh, keep=args.keep)
+                    print(job['name'])
+            elif args.kind == 'fleet':
+                print(queue.add('fleet', args.first, only=args.only, force=args.force, fresh=args.fresh)['name'])
+            elif args.kind == 'update':
+                print(queue.add('update', args.first, ref=args.ref, no_native=args.no_native)['name'])
+            else:
+                if not args.what:
+                    raise JobError('add command needs a command line after --')
+                print(queue.add('command', args.first, argv=args.what)['name'])
+        elif args.command == 'status':
+            doc = status(queue)
+            print(json.dumps(doc, ensure_ascii=False, indent=1) if args.json else describe(doc))
+        elif args.command == 'log':
+            _, job = queue.find(args.job)
+            path = queue.log_path(job['name'])
+            text = path.read_text(encoding='utf-8', errors='replace') if path.is_file() else ''
+            print('\n'.join(text.splitlines()[-args.lines:]))
+        elif args.command == 'cancel':
+            job, running = queue.cancel(args.job)
+            if running:
+                # the worker and the build under it: the service's whole process group
+                pid = (queue.worker() or {}).get('pid')
+                if pid and hasattr(os, 'killpg'):
+                    try:
+                        os.killpg(os.getpgid(pid), signal.SIGTERM)
+                    except (OSError, PermissionError) as error:
+                        print(f'flagged; stop the worker yourself ({error})', file=sys.stderr)
+            print(f'cancelled {job["name"]}' + (' (was running)' if running else ''))
+        elif args.command == 'retry':
+            if not args.job and not args.failed:
+                raise JobError('retry needs a job or --failed')
+            for job in queue.retry(args.job):
+                print(f'back in the queue: {job["name"]}')
+        elif args.command == 'pause':
+            queue.pause(True)
+            print('paused: the running job ends, the next one waits for `resume`')
+        elif args.command == 'resume':
+            queue.pause(False)
+            print('resumed')
+    except (JobError, ValueError, OSError) as error:
+        print(f'queue: {error}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

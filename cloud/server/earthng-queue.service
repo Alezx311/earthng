@@ -1,0 +1,19 @@
+# The worker of the build queue (earthng/cloud_queue.py). It ends after an `update` job and is
+# started again here on the new code; a job it died on goes back into the queue.
+[Unit]
+Description=EarthNG build queue
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=earthng
+WorkingDirectory=/srv/earthng/app
+Environment=EARTHNG_QUEUE=/srv/earthng/queue PYTHONUNBUFFERED=1 PYTHONUTF8=1 HOME=/home/earthng
+ExecStart=/srv/earthng/app/.venv/bin/python earthng/cloud_queue.py work
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

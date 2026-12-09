@@ -1,0 +1,217 @@
+"""The server's queue: the order jobs are taken in, what a failure and a dead worker leave behind."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import cloud_queue
+
+
+class Clock:
+    def __init__(self, now=1_800_000_000):
+        self.now = now
+
+    def __call__(self):
+        self.now += 1
+        return self.now
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.queue = cloud_queue.Queue(Path(self.temp.name) / 'queue', Clock())
+
+    def names(self, state):
+        return [job['name'] for job in self.queue.jobs(state)]
+
+
+class Order(Case):
+    def test_jobs_are_taken_in_the_order_added_and_a_first_one_goes_ahead(self):
+        self.queue.add('pack', place='monaco')
+        self.queue.add('pack', place='malta')
+        self.queue.add('update', first=True)
+        taken = [self.queue.take()['name'].split('-', 3)[3] for _ in range(3)]
+        self.assertEqual(taken, ['update', 'pack-monaco', 'pack-malta'])
+        self.assertIsNone(self.queue.take())
+
+    def test_two_jobs_added_in_one_second_get_two_names(self):
+        queue = cloud_queue.Queue(Path(self.temp.name) / 'same', lambda: 1_800_000_000)
+        names = {queue.add('pack', place='monaco')['name'], queue.add('pack', place='monaco')['name'],
+                 queue.add('fleet')['name']}
+        self.assertEqual(len(names), 3)
+        self.assertEqual(len(queue.jobs('pending')), 3)
+
+    def test_a_job_is_named_by_a_part_only_it_has(self):
+        self.queue.add('pack', place='us/new-york')
+        self.queue.add('pack', place='us/nevada')
+        self.assertEqual(self.queue.find('new-york')[1]['place'], 'us/new-york')
+        with self.assertRaises(cloud_queue.JobError):
+            self.queue.find('pack-us')
+        with self.assertRaises(cloud_queue.JobError):
+            self.queue.find('berlin')
+
+    def test_an_unknown_kind_is_refused(self):
+        with self.assertRaises(cloud_queue.JobError):
+            self.queue.add('dance')
+
+
+class Outcome(Case):
+    def work(self, doers):
+        return cloud_queue.work(self.queue, once=True, sleep=lambda _: None, doers=doers, say=lambda _: None)
+
+    def test_a_done_job_keeps_its_result_and_a_failed_one_its_error_and_the_queue_goes_on(self):
+        self.queue.add('pack', place='monaco')
+        self.queue.add('pack', place='malta')
+        self.queue.add('pack', place='andorra')
+
+        def pack(job, queue, emit):
+            emit(f'building {job["place"]}')
+            if job['place'] == 'malta':
+                raise cloud_queue.JobError('the build ended with 1')
+            return {'megabytes': 12.5}
+
+        self.work({'pack': pack})
+        done, failed = self.queue.jobs('done'), self.queue.jobs('failed')
+        self.assertEqual([j['place'] for j in done], ['monaco', 'andorra'])
+        self.assertEqual(done[0]['result'], {'megabytes': 12.5})
+        self.assertEqual([(j['place'], j['error'], j['ok']) for j in failed], [('malta', 'the build ended with 1', False)])
+        self.assertEqual(self.names('pending') + self.names('running'), [])
+        log = self.queue.log_path(failed[0]['name']).read_text(encoding='utf-8')
+        self.assertIn('building malta', log)
+        self.assertIn('FAILED: the build ended with 1', log)
+
+    def test_an_error_nobody_expected_is_a_failed_job_too(self):
+        self.queue.add('command', argv=['x'])
+
+        def command(job, queue, emit):
+            raise KeyError('place')
+
+        self.work({'command': command})
+        self.assertEqual(self.queue.jobs('failed')[0]['error'], "KeyError: 'place'")
+
+    def test_the_worker_ends_after_an_update_and_leaves_the_rest_waiting(self):
+        self.queue.add('update')
+        self.queue.add('pack', place='monaco')
+        ran = []
+        self.work({'update': lambda job, queue, emit: {'restart': True},
+                   'pack': lambda job, queue, emit: ran.append(job['place'])})
+        self.assertEqual(ran, [])
+        self.assertEqual(len(self.names('pending')), 1)
+
+    def test_retry_puts_a_failed_job_back_clean(self):
+        self.queue.add('pack', place='malta')
+
+        def fail(job, queue, emit):
+            raise cloud_queue.JobError('no')
+
+        self.work({'pack': fail})
+        back = self.queue.retry('malta')
+        self.assertEqual(len(back), 1)
+        job = self.queue.jobs('pending')[0]
+        self.assertNotIn('error', job)
+        self.assertEqual(job['attempts'], 0)
+
+    def test_a_paused_queue_takes_nothing(self):
+        self.queue.add('pack', place='monaco')
+        self.queue.pause()
+        self.work({'pack': lambda job, queue, emit: {}})
+        self.assertEqual(len(self.names('pending')), 1)
+        self.queue.pause(False)
+        self.work({'pack': lambda job, queue, emit: {}})
+        self.assertEqual(len(self.names('done')), 1)
+
+
+class DeadWorker(Case):
+    def test_a_job_left_running_goes_back_and_fails_after_three_tries(self):
+        self.queue.add('pack', place='germany')
+        for attempt in range(1, cloud_queue.ATTEMPTS + 1):
+            self.assertEqual(self.queue.take()['attempts'], attempt)   # and the worker dies here
+            back = self.queue.recover()
+            self.assertEqual(len(back), 1 if attempt < cloud_queue.ATTEMPTS else 0)
+        self.assertEqual(self.names('pending') + self.names('running'), [])
+        self.assertIn('died on it', self.queue.jobs('failed')[0]['error'])
+
+    def test_a_cancelled_running_job_does_not_come_back(self):
+        self.queue.add('pack', place='germany')
+        self.queue.take()
+        job, running = self.queue.cancel('germany')
+        self.assertTrue(running)
+        self.assertEqual(self.queue.recover(), [])
+        self.assertEqual(self.queue.jobs('failed')[0]['error'], 'cancelled')
+
+    def test_a_cancelled_pending_job_is_failed_at_once(self):
+        self.queue.add('pack', place='monaco')
+        job, running = self.queue.cancel('monaco')
+        self.assertFalse(running)
+        self.assertEqual(self.names('pending'), [])
+        self.assertEqual(self.queue.jobs('failed')[0]['error'], 'cancelled')
+
+
+class Fleet(Case):
+    def test_a_declared_place_brings_its_options_and_an_undeclared_one_the_fleet_revision(self):
+        import cloud_fleet
+        revision = cloud_fleet.load()['revision']
+        declared = cloud_queue.fleet_item('ukraine')
+        self.assertEqual(declared['id'], 'ukraine')
+        other = cloud_queue.fleet_item('antarctica')
+        self.assertEqual(other, {'place': 'antarctica', 'id': 'antarctica', 'options': {},
+                                 'recipe': {'revision': revision, 'options': {}}})
+
+    def test_cleanup_drops_the_sources_of_one_pack_and_leaves_its_neighbours(self):
+        root = Path(self.temp.name) / 'root'
+        for path in ('data/pbf/malta.osm.pbf', 'data/pbf/monaco.osm.pbf', 'data/osm_tiles/malta-user/index.json',
+                     'data/osm_tiles/monaco-user/index.json', 'out/map-data/malta/ab/index.json',
+                     'out/country-setup/earthng_malta.zip', 'out/country-setup/earthng_monaco.zip',
+                     'out/world/cache/dem/1.png'):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text('x', encoding='utf-8')
+        cloud_queue.cleanup(root, 'malta', emit=lambda _: None, floor=0)
+        left = sorted(p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file())
+        self.assertEqual(left, ['data/osm_tiles/monaco-user/index.json', 'data/pbf/monaco.osm.pbf',
+                                'out/country-setup/earthng_monaco.zip', 'out/world/cache/dem/1.png'])
+        cloud_queue.cleanup(root, 'monaco', emit=lambda _: None, floor=10**9)   # no disk left: the cache goes too
+        self.assertEqual([p for p in root.rglob('*') if p.is_file()], [])
+
+
+class Words(Case):
+    def test_status_says_who_works_what_waits_and_how_the_last_ones_ended(self):
+        self.queue.add('pack', place='monaco')
+        self.queue.add('pack', place='malta')
+        cloud_queue.run_job(self.queue.take(), self.queue, {'pack': lambda job, queue, emit: {'megabytes': 3.0}})
+        self.queue.beat()
+        doc = cloud_queue.status(self.queue)
+        self.assertTrue(doc['worker']['alive'])
+        self.assertEqual((len(doc['pending']), doc['done'], doc['failed']), (1, 1, 0))
+        text = cloud_queue.describe(doc)
+        self.assertIn('worker: alive', text)
+        self.assertIn('pack-malta', text)
+        self.assertIn('3.0 MB sent', text)
+        json.dumps(doc)
+
+    def test_a_worker_that_stopped_beating_is_not_running(self):
+        self.queue.beat()
+        self.queue.clock.now += 600
+        self.assertFalse(cloud_queue.status(self.queue)['worker']['alive'])
+        self.assertIn('NOT RUNNING', cloud_queue.describe(cloud_queue.status(self.queue)))
+
+    def test_the_remote_form_quotes_its_words_for_the_server_shell(self):
+        server = {'ssh': 'earthng-build', 'app': '/srv/earthng/app', 'git': '/srv/earthng/repo.git', 'queue': '/srv/earthng/queue'}
+        command = cloud_queue.remote_command(server, ['add', 'command', '--', 'echo', 'a b; rm'])
+        self.assertEqual(command[:4], ['ssh', '-o', 'BatchMode=yes', 'earthng-build'])
+        self.assertEqual(command[4], "cd /srv/earthng/app && EARTHNG_QUEUE=/srv/earthng/queue .venv/bin/python earthng/cloud_queue.py "
+                         "add command -- echo 'a b; rm'")
+
+    def test_deploy_pushes_head_then_queues_an_update_first(self):
+        server = {'ssh': 'earthng-build', 'app': '/srv/earthng/app', 'git': '/srv/earthng/repo.git', 'queue': '/srv/earthng/queue'}
+        calls = []
+        self.assertEqual(cloud_queue.deploy(server, run=lambda argv, **kw: calls.append(argv) or 0), 0)
+        self.assertEqual(calls[0], ['git', 'push', '--force', 'earthng-build:/srv/earthng/repo.git', 'HEAD:refs/heads/deploy'])
+        self.assertIn('add update --first', calls[1][-1])
+        calls.clear()
+        self.assertEqual(cloud_queue.deploy(server, run=lambda argv, **kw: calls.append(argv) or 7), 7)
+        self.assertEqual(len(calls), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
