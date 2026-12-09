@@ -70,6 +70,10 @@ function mockService(m) {
     case 'edit_layer_save': return answer({ path: `settings/earthng/edits/${m.name}.json`, edits: m.layer.edits.length });
     case 'edit_share': return answer({ path: `shared/earthng_edits_${m.name}.zip` });
     case 'import_osc': return answer({ edits: [], stats: { add: 0, tag: 0, hide: 0, skipped: 0 } });
+    case 'layer_catalog': return answer({ source: 'local', layers: [{ id: 'kyiv-yards', title: 'Kyiv yards', author: 'demo',
+      description: 'Courtyards of Obolon redrawn.', size: 18432, sha256: '0'.repeat(64), url: 'https://github.com/x', edits: 42,
+      area: [50.49, 30.48, 50.52, 30.52], state: 'missing' }] });
+    case 'layer_install': case 'layer_remove': return answer({ path: 'mods/earthng_edits_kyiv-yards.zip' });
     case 'features': {
       const [s, w, n, e] = m.box, cy = (s + n) / 2, cx = (w + e) / 2, d = (n - s) / 8;
       const ring = [[cy - d, cx - d], [cy - d, cx + d], [cy + d, cx + d], [cy + d, cx - d]];

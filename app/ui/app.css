@@ -144,6 +144,9 @@ details.more[open] > summary { color: var(--text); }
 
 /* edits on the 2D map (edit.js) */
 .ed-vertex { background: #fff; border: 2px solid var(--edit); border-radius: 50%; }
+#ed-catalog li { display: block; }
+#ed-catalog li p { margin: 4px 0; }
+#ed-catalog .actions { margin-top: 4px; }
 .ed-tags { width: 100%; font: 12px/1.4 Consolas, monospace; background: var(--surface); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px; padding: 6px; resize: vertical; }
 #ed-tools .chip.on { background: var(--accent); color: var(--accent-text); }

@@ -3250,6 +3250,20 @@ M.reloadEditorObjects = function()
   return #active.editorObjects, err
 end
 M.editorObjects = function() return active and active.editorObjects or {} end
+-- the object sets the style packs brought (editstore.loadStyles), for the editor's Draw panel
+M.packSets = function() return active and active.packSets or {} end
+-- BeamMP (docs/BEAMMP.md): whether this game is a BeamMP client. Only looked at, never relied on:
+-- every client builds the same world from the same mods and layers, nothing of EarthNG is synced.
+M.MP_EXTENSIONS = {'MPCoreNetwork', 'MPGameNetwork', 'MPVehicleGE'}
+function M.multiplayer()
+  local ext = rawget(_G, 'extensions')
+  for _, name in ipairs(M.MP_EXTENSIONS) do
+    if rawget(_G, name) ~= nil then return name end
+    local ok, loaded = pcall(function() return ext and ext.isExtensionLoaded and ext.isExtensionLoaded(name) end)
+    if ok and loaded then return name end
+  end
+  return nil
+end
 -- The player's edits (edits.lua, editstore.lua): read at the landing and again when the editor
 -- saves. active.edits is the prepared list and its grid; state.stream.editErrors the layers that
 -- could not be read (they change nothing).
@@ -3258,6 +3272,14 @@ function M.loadEdits()
   local r = active.region
   local layers, errors = editstore.load()
   active.edits = edits.prepare(layers, function(lat, lon) return editorPoint(r, lat, lon) end)
+  local mp = M.multiplayer()
+  if mp and not active.mpLogged and rawget(_G, 'log') then
+    active.mpLogged = true
+    local names = {}
+    for _, l in ipairs(layers or {}) do names[#names + 1] = tostring(l.name) end
+    log('I', 'e2r_mp', 'BeamMP (' .. mp .. '): edit layers ' .. table.concat(names, ', ')
+      .. '; every client needs the same ones (docs/BEAMMP.md)')
+  end
   -- the style packs (stylepack.lua): into this VM's houses.lua now, to the workers with each job
   local okH, houses = pcall(require, 'ge/extensions/e2r/houses')
   local okS, packs = pcall(editstore.loadStyles, okH and houses or nil)

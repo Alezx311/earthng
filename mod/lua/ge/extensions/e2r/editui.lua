@@ -375,7 +375,7 @@ function M.saveSet(name)
 end
 
 function M.sets()
-  if not S.sets then S.sets = store.listSets(native.active and native.active.packSets) end
+  if not S.sets then S.sets = store.listSets(native.packSets and native.packSets()) end
   return S.sets
 end
 

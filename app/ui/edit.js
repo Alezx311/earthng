@@ -376,6 +376,50 @@ async function importOsc(file) {
   }
 }
 
+// ---------------------------------------------------------------- the catalogue of shared layers
+async function loadCatalog() {
+  $('ed-catalog-note').textContent = t('ed.catalogLoading');
+  try {
+    const got = await call('layer_catalog', {});
+    $('ed-catalog-note').textContent = got.layers.length ? t(got.source === 'live' ? 'ed.catalogLive' : 'ed.catalogLocal')
+      : t('ed.catalogEmpty');
+    $('ed-catalog').replaceChildren(...got.layers.map(catalogRow));
+  } catch (err) {
+    $('ed-catalog-note').textContent = err.message;
+  }
+}
+
+function catalogRow(row) {
+  const li = el('li', {});
+  const head = el('div', { className: 'row between' });
+  head.append(el('strong', { textContent: row.title }), el('span', { className: 'small muted',
+    textContent: [row.author, row.edits ? t('ed.catalogEdits', row.edits) : '', `${(row.size / 1024).toFixed(0)} KB`].filter(Boolean).join(' · ') }));
+  li.append(head);
+  if (row.description) li.append(el('p', { className: 'small', textContent: row.description }));
+  const actions = el('div', { className: 'actions' });
+  const installed = row.state === 'installed';
+  const go = el('button', { textContent: t(installed ? 'ed.catalogRemove' : row.state === 'other' ? 'ed.catalogUpdate' : 'ed.catalogInstall') });
+  go.onclick = async () => {
+    go.disabled = true;
+    try {
+      await call(installed ? 'layer_remove' : 'layer_install', { ident: row.id });
+      $('ed-status').textContent = t(installed ? 'ed.catalogRemoved' : 'ed.catalogInstalled', row.title);
+      loadCatalog();
+    } catch (err) {
+      go.disabled = false;
+      alert(err.message);
+    }
+  };
+  actions.append(go);
+  if (row.area) {
+    const show = el('button', { className: 'link', textContent: t('ed.catalogShow') });
+    show.onclick = () => map.fitBounds([[row.area[0], row.area[1]], [row.area[2], row.area[3]]]);
+    actions.append(show);
+  }
+  li.append(actions);
+  return li;
+}
+
 // a job of ours ended (app.js passes the done event here first)
 function jobDone(message) {
   if (!ED.waiting || message.job !== ED.waiting) return false;
@@ -411,6 +455,7 @@ $('ed-pack').onchange = () => { ED.packChosen = true; };
 $('ed-osm').onclick = osmUpdate;
 $('ed-bake').onclick = bake;
 $('ed-osc').onclick = () => $('ed-osc-file').click();
+$('ed-catalog-box').addEventListener('toggle', e => { if (e.target.open) loadCatalog(); });
 $('ed-osc-file').onchange = e => { importOsc(e.target.files[0]); e.target.value = ''; };
 document.addEventListener('keydown', e => {
   if (state.mode !== 'edit' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;

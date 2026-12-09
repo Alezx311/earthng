@@ -191,7 +191,7 @@ def consume_update_error():
     return text or None
 
 
-NETWORK = {'geocode', 'app_update', 'features'}
+NETWORK = {'geocode', 'app_update', 'features', 'layer_catalog', 'layer_install'}
 
 
 class Service:
@@ -934,6 +934,36 @@ class Service:
         except OSError:
             pass
         return {'path': str(path)}
+
+    # ------------------------------------------------------------------ shared layers (layer_catalog.py)
+    def cmd_layer_catalog(self):
+        """The catalogue of shared layers (live from GitHub, else the copy carried), each with its
+        state in the game's mods folder."""
+        import layer_catalog
+        rows, where = layer_catalog.fetch_list()
+        self.layer_rows = {r['id']: r for r in rows}
+        return {'source': where, 'layers': [dict(r, state=layer_catalog.state(r, self.mods)) for r in rows]}
+
+    def layer_row(self, ident):
+        import layer_catalog
+        rows = getattr(self, 'layer_rows', None)
+        if rows is None:
+            rows = {r['id']: r for r in layer_catalog.load()}
+        row = rows.get(str(ident))
+        if not row:
+            raise ValueError(f'no layer {ident} in the catalogue')
+        return row
+
+    def cmd_layer_install(self, ident):
+        """Download a catalogue layer, check it, and install it as mods/earthng_edits_<id>.zip."""
+        import layer_catalog
+        row = self.layer_row(ident)
+        path = layer_catalog.install(row, self.root, self.mods)
+        return {'path': str(path), 'state': layer_catalog.state(row, self.mods)}
+
+    def cmd_layer_remove(self, ident):
+        import layer_catalog
+        return {'removed': layer_catalog.remove(self.layer_row(ident), self.mods)}
 
     def pack_path(self, pack):
         """An installed pack's zip by its file name (nothing outside the game's mods folder)."""

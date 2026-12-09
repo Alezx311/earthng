@@ -215,6 +215,9 @@ EarthNG.exe  (rust/crates/app)
 | `osm_update` | Завдання: зміни будинків OSM у квадраті від збірки пака (`osm_update.py`), записані шаром гри `osm-update` |
 | `bake_edits` | Завдання: шар гри запекти в zip встановленого пака (`pack_edits.bake`) |
 | `edit_share` | Шар як zip-мод у `<home>/shared`, тека відкривається |
+| `layer_catalog` | Каталог шарів спільноти (GitHub, без мережі — копія з цієї версії), у кожного рядка стан у `mods/`: `installed`, `other`, `missing` |
+| `layer_install` | Завантажити шар `ident` з каталогу, перевірити розмір, sha256 і вміст, покласти в `mods/earthng_edits_<id>.zip` |
+| `layer_remove` | Прибрати встановлений шар каталогу з `mods/` |
 
 ## Сторінка: один шлях від exe до гри
 

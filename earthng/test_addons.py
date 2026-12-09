@@ -34,12 +34,13 @@ class CatalogTests(unittest.TestCase):
 
     def test_the_runtime_carries_the_catalog(self):
         names = [p.relative_to(ROOT).as_posix() for p in (ROOT / 'earthng').glob('*.py')]
-        names += ['earthng/addons.json', 'earthng/fast_tree_materials.json', 'earthng/area_land.wkb.gz',
+        names += ['earthng/addons.json', 'earthng/layer_catalog.json', 'earthng/fast_tree_materials.json', 'earthng/area_land.wkb.gz',
                   'requirements-fast.txt', 'LICENSE', 'THIRD_PARTY_NOTICES.md']
         files = {name: (ROOT / name).read_bytes() for name in names}
         selected = prepare_release.builder_files(files, start=('app_service',))
         self.assertIn('earthng/addons.py', selected)
         self.assertIn('earthng/addons.json', selected)
+        self.assertIn('earthng/layer_catalog.json', selected, 'the shared layers when GitHub is not reached')
 
     def test_write_reads_the_packs_and_load_refuses_rows_it_cannot_trust(self):
         with tempfile.TemporaryDirectory() as tmp:
