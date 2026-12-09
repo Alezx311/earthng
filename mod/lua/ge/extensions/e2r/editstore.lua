@@ -100,6 +100,72 @@ end
 
 function M.path(layerName) return M.DIR .. (layerName or M.MINE) .. '.json' end
 
+-- Copies of a layer as it was: settings/earthng/edits-backup/<layer>-<n>.json, 1 the newest. A
+-- save takes a copy of the file it replaces at most every BACKUP_EVERY s (an editing session of an
+-- hour leaves the state of every ten minutes, not of every click); a restore takes one first, so
+-- it can be undone the same way. A copy is {layer, savedAt, doc}: the folder is outside M.DIR,
+-- the list of layers never sees it.
+M.BACKUP_DIR = 'settings/earthng/edits-backup/'
+M.BACKUPS = 5
+M.BACKUP_EVERY = 600
+local lastBackup = {}
+local function backupPath(layerName, n) return M.BACKUP_DIR .. layerName .. '-' .. n .. '.json' end
+function M.backup(layerName, force)
+  layerName = layerName or M.MINE
+  if not name(layerName) or not exists(M.path(layerName)) then return false end
+  local now = os.time()
+  if not force and lastBackup[layerName] and now - lastBackup[layerName] < M.BACKUP_EVERY then return false end
+  local ok, doc = pcall(jsonReadFile, M.path(layerName))
+  if not ok or type(doc) ~= 'table' then return false end
+  pcall(function() FS:directoryCreate(M.BACKUP_DIR, true) end)
+  for n = M.BACKUPS - 1, 1, -1 do
+    local from = backupPath(layerName, n)
+    if exists(from) then
+      local okR, copy = pcall(jsonReadFile, from)
+      if okR and type(copy) == 'table' then pcall(jsonWriteFile, backupPath(layerName, n + 1), copy, true, nil, true) end
+    end
+  end
+  local called, saved = pcall(jsonWriteFile, backupPath(layerName, 1), {layer = layerName, savedAt = now, doc = doc},
+    true, nil, true)
+  if not called or saved == false then return false end
+  lastBackup[layerName] = now
+  return true
+end
+
+-- the copies there are: {{n, savedAt, count}, ...}, the newest first
+function M.backups(layerName)
+  layerName = layerName or M.MINE
+  local out = {}
+  if not name(layerName) then return out end
+  for n = 1, M.BACKUPS do
+    local path = backupPath(layerName, n)
+    if exists(path) then
+      local ok, copy = pcall(jsonReadFile, path)
+      if ok and type(copy) == 'table' and type(copy.doc) == 'table' then
+        out[#out + 1] = {n = n, savedAt = copy.savedAt, count = #(copy.doc.edits or {})}
+      end
+    end
+  end
+  return out
+end
+
+-- put copy n back in the layer's place (the layer as it is now becomes copy 1 first)
+function M.restore(layerName, n)
+  layerName = layerName or M.MINE
+  if not name(layerName) then return nil, 'bad layer name' end
+  local path = backupPath(layerName, tonumber(n) or 0)
+  if not exists(path) then return nil, 'no such copy' end
+  local ok, copy = pcall(jsonReadFile, path)
+  if not ok or type(copy) ~= 'table' or type(copy.doc) ~= 'table' then return nil, 'cannot read ' .. path end
+  local valid, why = edits.validate(copy.doc)
+  if not valid then return nil, why end
+  M.backup(layerName, true)
+  pcall(function() FS:directoryCreate(M.DIR, true) end)
+  local called, saved = pcall(jsonWriteFile, M.path(layerName), copy.doc, true, nil, true)
+  if not called or saved == false then return nil, 'cannot write ' .. M.path(layerName) end
+  return #(copy.doc.edits or {})
+end
+
 -- The player's layer as it is on disk (an empty one when there is none yet).
 function M.read(layerName)
   local path = M.path(layerName)
@@ -129,6 +195,7 @@ function M.apply(changes, layerName)
   doc.schema, doc.layer = edits.SCHEMA, doc.layer or layerName or M.MINE
   local ok, why = edits.validate(doc)
   if not ok then return nil, why end
+  M.backup(layerName)
   pcall(function() FS:directoryCreate(M.DIR, true) end)
   local called, saved = pcall(jsonWriteFile, M.path(layerName), doc, true, nil, true)
   if not called or saved == false then return nil, 'cannot write ' .. M.path(layerName) end
@@ -198,7 +265,8 @@ function M.payload()
   local out = {}
   for i, layer in ipairs(M.list()) do
     out[i] = {name = layer.name, shared = layer.shared, off = layer.off, error = layer.error,
-      count = layer.doc and #(layer.doc.edits or {}) or 0, title = layer.doc and layer.doc.title or nil}
+      count = layer.doc and #(layer.doc.edits or {}) or 0, title = layer.doc and layer.doc.title or nil,
+      backups = not layer.shared and M.backups(layer.name) or nil}
   end
   return out
 end

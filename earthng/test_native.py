@@ -237,6 +237,14 @@ class NativeTests(unittest.TestCase):
         self.assertIn('3_3', keys)
         self.assertNotIn('0_0', keys)
 
+    def test_edit_keys_reach_horizon_and_vista_blocks_by_their_own_size(self):
+        lua, mod, cv = self.make(fixture())
+        boxes = cv([[1700, 1700, 1800, 1800]])
+        tiles = cv({'3_3': True, '0_0': True})
+        horizon = cv({'h1000:1_1': True, 'v500:3_3': True, 'v1000:5_5': True, 'h500:9_9': True})
+        keys = list(mod.editKeys(boxes, tiles, horizon, 500, 40).values())
+        self.assertEqual(keys, sorted(['3_3', 'h1000:1_1', 'v500:3_3']))
+
     def test_editor_objects_load_at_landing_in_active_region(self):
         lat, lon = geographic(1750, 1750)
         files = fixture()

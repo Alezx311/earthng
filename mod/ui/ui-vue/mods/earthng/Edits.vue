@@ -28,6 +28,11 @@
             <button v-if="!layer.shared" class="eng-btn" bng-nav-item
               @click="world('editsExport', layer.name, shareName(layer.name))">{{ T.share }}</button>
           </div>
+          <div v-if="list(layer.backups).length" class="eng-bar">
+            <span class="eng-info">{{ T.copies }}</span>
+            <button v-for="b in list(layer.backups)" :key="b.n" class="eng-btn" bng-nav-item
+              @click="world('editsRestore', layer.name, b.n)">{{ when(b.savedAt) }} · {{ b.count }}</button>
+          </div>
         </div>
         <div class="eng-info">{{ T.order }}</div>
         <div v-if="data.note" class="eng-info eng-mono">{{ data.note }}</div>
@@ -61,6 +66,7 @@ const T = computed(() => lang.value === "en"
       none: "No edits yet.", shared: "shared", own: "yours", edits: "edits", off: "off",
       turnOn: "Turn on", turnOff: "Turn off", up: "Earlier", down: "Later", share: "Share as a mod",
       order: "Layers apply top to bottom: a later layer wins.",
+      copies: "Put back a copy:",
     }
   : {
       title: "Правки", sub: "шари", empty: "Шари з’являться, щойно мод завантажиться.",
@@ -68,12 +74,20 @@ const T = computed(() => lang.value === "en"
       none: "Правок ще немає.", shared: "спільний", own: "ваш", edits: "правок", off: "вимкнено",
       turnOn: "Увімкнути", turnOff: "Вимкнути", up: "Раніше", down: "Пізніше", share: "Поділитися як мод",
       order: "Шари діють згори донизу: нижчий перемагає.",
+      copies: "Повернути копію:",
     })
 
 // the shared copy's name: the layer's own, 'mine' becomes 'mine-shared' (a name of letters,
 // digits, - and _ only: call.js sends nothing else)
 function shareName(name) {
   return name === "mine" ? "mine-shared" : name + "-shared"
+}
+
+// a copy's time (os.time() seconds) as the clock shows it
+function when(t) {
+  if (!t) return "?"
+  const d = new Date(t * 1000)
+  return d.toLocaleDateString() + " " + d.toLocaleTimeString().slice(0, 5)
 }
 
 function onEdits(payload) {

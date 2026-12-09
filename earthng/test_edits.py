@@ -638,9 +638,16 @@ class StoreTests(Base):
                   return out
                 end,
                 directoryCreate = function() return true end}
-          jsonReadFile = function(path) return disk[path] end
+          -- (a file read is a copy, as from a real disk: a change in memory is not on disk)
+          local function copy(v)
+            if type(v) ~= 'table' then return v end
+            local t = {}
+            for k, x in pairs(v) do t[k] = copy(x) end
+            return t
+          end
+          jsonReadFile = function(path) return copy(disk[path]) end
           jsonWriteFile = function(path, data, pretty, precision, atomic)
-            assert(atomic == true); writes = writes + 1; disk[path] = data; return true
+            assert(atomic == true); writes = writes + 1; disk[path] = copy(data); return true
           end
         ''')
         self.store = self.lua.eval("require('ge/extensions/e2r/editstore')")
@@ -658,6 +665,27 @@ class StoreTests(Base):
         self.assertIsNone(ok)
         self.assertTrue(err)
         self.assertEqual(self.lua.globals().writes, writes)
+
+    def test_a_save_keeps_a_copy_every_ten_minutes_and_a_copy_comes_back(self):
+        a = {'id': new_id(), 'op': 'hide', 'target': self.building_target()}
+        b = {'id': new_id(), 'op': 'hide', 'target': self.building_target()}
+        self.lua.execute('clock = 1000; os.time = function() return clock end')
+        self.store.apply(self.table({'put': [a]}))
+        self.assertEqual(len(self.store.backups()), 0, 'nothing to copy before the first save')
+        self.store.apply(self.table({'put': [b]}))
+        copies = self.store.backups()
+        self.assertEqual([(c.n, c.count) for c in copies.values()], [(1, 1)])
+        self.store.apply(self.table({'remove': [a['id']]}))
+        self.assertEqual(len(self.store.backups()), 1, 'a copy at most every BACKUP_EVERY s')
+        self.lua.execute('clock = clock + 601')
+        self.store.apply(self.table({'remove': [b['id']]}))
+        self.assertEqual([(c.n, c.count) for c in self.store.backups().values()], [(1, 1), (2, 1)])
+        self.assertEqual(self.store.restore('mine', 2), 1)
+        doc = self.lua.globals().disk['settings/earthng/edits/mine.json']
+        self.assertEqual(doc.edits[1].id, a['id'])
+        self.assertEqual(self.store.backups()[1].count, 0, 'the state before the restore is copy 1')
+        self.assertIsNone(self.store.restore('mine', 9)[0])
+        self.assertEqual(len(self.store.list()), 1, 'the copies are not layers')
 
     def test_layers_order_off_and_shared_ones_first(self):
         hide = {'id': new_id(), 'op': 'hide', 'target': self.building_target()}

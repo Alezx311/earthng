@@ -3294,19 +3294,30 @@ function M.reloadEdits()
     end
   end
   for id, was in pairs(sig) do if not now[id] then boxes[#boxes + 1] = was[2] end end
-  local size, keys, pad = active.region.data.tileSize, {}, edits.PAD
-  for k in pairs(active.tiles) do
-    local i, j = k:match('^(-?%d+)_(-?%d+)$')
-    i, j = tonumber(i), tonumber(j)
-    if i then
-      local x0, y0 = i * size, j * size
-      for _, b in ipairs(boxes) do
-        if b[1] - pad <= x0 + size and b[3] + pad >= x0 and b[2] - pad <= y0 + size and b[4] + pad >= y0 then
-          keys[#keys + 1] = k
-          break
-        end
+  return M.editKeys(boxes, active.tiles, active.horizon, active.region.data.tileSize, edits.PAD)
+end
+-- The keys of the tiles a box of an edit reaches: near and far tiles 'i_j' of tileSize, horizon
+-- and vista blocks '<h|v><size>:i_j' of their own size (they carry the stamps' ground too; until
+-- 9.12 only 'i_j' keys were built again and the horizon kept the ground of before).
+function M.editKeys(boxes, tiles, horizon, tileSize, pad)
+  local keys = {}
+  local function reach(k, x0, y0, size)
+    for _, b in ipairs(boxes) do
+      if b[1] - pad <= x0 + size and b[3] + pad >= x0 and b[2] - pad <= y0 + size and b[4] + pad >= y0 then
+        keys[#keys + 1] = k
+        return
       end
     end
+  end
+  for k in pairs(tiles or {}) do
+    local i, j = k:match('^(-?%d+)_(-?%d+)$')
+    i, j = tonumber(i), tonumber(j)
+    if i then reach(k, i * tileSize, j * tileSize, tileSize) end
+  end
+  for k in pairs(horizon or {}) do
+    local size, i, j = k:match('^[hv](%d+):(-?%d+)_(-?%d+)$')
+    size, i, j = tonumber(size), tonumber(i), tonumber(j)
+    if size then reach(k, i * size, j * size, size) end
   end
   table.sort(keys)
   return keys

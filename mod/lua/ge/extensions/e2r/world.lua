@@ -10133,8 +10133,33 @@ end
 function M.editsChanged()
   if not (NATIVE and native.reloadEdits) then return 0 end
   local keys = native.reloadEdits()
-  for _, k in ipairs(keys) do M.tileAgain(k) end
+  for _, k in ipairs(keys) do
+    if k:find(':', 1, true) then M.horizonAgain(k) else M.tileAgain(k) end
+  end
   return #keys
+end
+
+-- A horizon or vista block built again (its edits changed): the band in sight is buried as when
+-- the car leaves it (it stays until ground stands in its square) and native forgets the block, so
+-- the ring takes the new build in its turn.
+function M.horizonAgain(key)
+  if not NATIVE then return 0 end
+  local band = S.horizon and S.horizon[key]
+  if band then
+    local size = band.size or 1000
+    local cx, cy = band.x or 0, band.y or 0
+    LIMIT.bury(band.groupName or ('E2RH_' .. key:gsub('[^%w_]', '_')), cx - size / 2, cy - size / 2, size,
+      LIMIT.meshesOf(band, 'ground'))
+    band.dropped = true
+    S.horizon[key] = nil
+  end
+  local keep = {}
+  for _, job in ipairs(S.queue or {}) do
+    if job.key ~= key then keep[#keep + 1] = job end
+  end
+  S.queue = keep
+  native.unload(key, 'horizon')
+  return band and 1 or 0
 end
 
 -- --- the layers of edits on the pause menu (ui/ui-vue/mods/earthng/Edits.vue) -----------------------
@@ -10158,6 +10183,12 @@ function M.editsMove(layerName, delta)
   local ok, err = editstore.move(layerName, tonumber(delta) or 0)
   if ok then M.editsChanged() end
   M.editsList(err)
+end
+function M.editsRestore(layerName, n)
+  if not okStore then return end
+  local count, err = editstore.restore(layerName, n)
+  if count then M.editsChanged() end
+  M.editsList(count and ('restored: ' .. count) or err)
 end
 function M.editsExport(layerName, as)
   if not okStore then return end
