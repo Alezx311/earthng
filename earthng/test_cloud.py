@@ -95,8 +95,19 @@ class Plan(unittest.TestCase):
         self.assertEqual([r['ref'] for r in sent['rules']], ['by_hand', 'earthng_cache_dl_example_org'])
         self.assertNotIn('id', sent['rules'][0])
         self.assertEqual(sent['rules'][1]['expression'], '(http.host eq "dl.example.org")')
+        self.assertEqual(sent['rules'][1]['action_parameters'], {
+            'cache': True, 'edge_ttl': {'mode': 'respect_origin'}, 'browser_ttl': {'mode': 'respect_origin'}})
         have['rules'].append(sent['rules'][1])
         self.assertEqual(cloud.plan(wanted, have), [])
+        # a rule of ours written before the times were named is replaced, not doubled
+        have['rules'][1] = dict(sent['rules'][1], action_parameters={'cache': True})
+        steps = cloud.plan(wanted, have)
+        self.assertEqual([s['do'] for s in steps], ['cache'])
+        fake = Fake([{'success': True, 'result': {}}])
+        cloud.apply(cloud.Api(CREDS, fake), steps[0])
+        again = json.loads(fake.seen[0].data)['rules']
+        self.assertEqual([r['ref'] for r in again], ['by_hand', 'earthng_cache_dl_example_org'])
+        self.assertIn('browser_ttl', again[1]['action_parameters'])
 
     def test_a_bucket_pages_may_read_gets_its_policy_once(self):
         wanted = {'zone': 'example.org', 'buckets': [{'name': 'packs', 'cors': ['*']}]}

@@ -379,6 +379,17 @@ def cache_ref(domain):
     return 'earthng_cache_' + domain.replace('.', '_').replace('-', '_')
 
 
+def cache_rule(domain):
+    """Every file of the domain is kept at the edge and in a browser for as long as the file itself
+    says. Both are named: left out, the zone's own browser time (four hours) replaces any shorter
+    one, and a page would read an index that is hours old (seen 10.12)."""
+    return {'ref': cache_ref(domain), 'expression': f'(http.host eq "{domain}")',
+            'description': f'EarthNG: cache every download of {domain} for as long as the file says',
+            'action': 'set_cache_settings', 'enabled': True,
+            'action_parameters': {'cache': True, 'edge_ttl': {'mode': 'respect_origin'},
+                                  'browser_ttl': {'mode': 'respect_origin'}}}
+
+
 def plan(wanted, have):
     """The steps from what exists to what is declared, in the order to run them. Nothing here
     deletes: a resource that is no longer declared is left for a person to remove."""
@@ -392,8 +403,10 @@ def plan(wanted, have):
         domain = bucket.get('domain')
         if domain and domain not in have['domains'].get(name, {}):
             steps.append({'do': 'domain', 'bucket': name, 'domain': domain, 'zone': have['zone']})
-        if domain and bucket.get('cache') and cache_ref(domain) not in {r.get('ref') for r in have.get('rules', [])}:
-            steps.append({'do': 'cache', 'domain': domain, 'zone': have['zone'], 'rules': have.get('rules', [])})
+        if domain and bucket.get('cache'):
+            mine = next((r for r in have.get('rules', []) if r.get('ref') == cache_ref(domain)), None)
+            if not mine or mine.get('action_parameters') != cache_rule(domain)['action_parameters']:
+                steps.append({'do': 'cache', 'domain': domain, 'zone': have['zone'], 'rules': have.get('rules', [])})
         if bucket.get('cors') and (have.get('cors') or {}).get(name) != cors_rules(bucket['cors']):
             steps.append({'do': 'cors', 'bucket': name, 'rules': cors_rules(bucket['cors'])})
     for database in wanted.get('databases', []):
@@ -414,10 +427,8 @@ def apply(api, step):
     elif step['do'] == 'cache':
         # The phase holds one list of rules and a write replaces it whole: the rules already there
         # (ours for another domain, or one made by hand) go back in front of the new one.
-        kept = [{k: r[k] for k in RULE_KEYS if k in r} for r in step['rules']]
-        rule = {'ref': cache_ref(step['domain']), 'expression': f'(http.host eq "{step["domain"]}")',
-                'description': f'EarthNG: cache every download of {step["domain"]} for as long as the file says',
-                'action': 'set_cache_settings', 'action_parameters': {'cache': True}, 'enabled': True}
+        rule = cache_rule(step['domain'])
+        kept = [{k: r[k] for k in RULE_KEYS if k in r} for r in step['rules'] if r.get('ref') != rule['ref']]
         api.call('PUT', f'/zones/{step["zone"]}/rulesets/phases/{CACHE_PHASE}/entrypoint', {'rules': kept + [rule]})
     elif step['do'] == 'cors':
         api.call('PUT', f'/accounts/{{account}}/r2/buckets/{step["bucket"]}/cors', {'rules': step['rules']})
