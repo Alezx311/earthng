@@ -163,7 +163,8 @@ class Fleet(Case):
         for path in ('data/pbf/malta.osm.pbf', 'data/pbf/monaco.osm.pbf', 'data/osm_tiles/malta-user/index.json',
                      'data/osm_tiles/monaco-user/index.json', 'out/map-data/malta/ab/index.json',
                      'out/country-setup/earthng_malta.zip', 'out/country-setup/earthng_monaco.zip',
-                     'out/world/cache/dem/1.png'):
+                     'out/world/cache/dem/1.png', 'out/world/fast-index/fast-34-ab/region.json',
+                     'out/world/builds/malta-user.json'):
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text('x', encoding='utf-8')
         cloud_queue.cleanup(root, 'malta', emit=lambda _: None, floor=0)

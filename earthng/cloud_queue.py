@@ -12,7 +12,9 @@ A job is a JSON file. Its folder is its state, and moving the file is the only w
 Kinds of job:
 
     pack PLACE      build the pack of a place and publish it (cloud_fleet.py does both); the place's
-                    options and revision come from cloud/packs.json when it is declared there
+                    options and revision come from cloud/packs.json when it is declared there. With
+                    EARTHNG_QUEUE_CLEAN=1 (the server) its sources and the index cache are dropped
+                    once it is published
     fleet           look at what is published and queue a pack job for all that is not current
     update          take the deployed code, its Python packages and its native tools, then let the
                     worker start again on the new code
@@ -64,6 +66,9 @@ VDS_ENV = Path.home() / '.earthng' / 'vds.env'
 # Below this much free disk a finished pack job also drops the elevation cache: neighbours share
 # its tiles, so it is kept while there is room.
 FREE_GB = float(os.environ.get('EARTHNG_QUEUE_FREE_GB', '60'))
+# Only a machine that says so drops a pack's sources after publishing it: the build server does
+# (its service sets this), a developer's computer keeps its cuts and caches.
+CLEAN = os.environ.get('EARTHNG_QUEUE_CLEAN', '0').strip() in ('1', 'yes', 'on', 'true')
 
 
 class JobError(Exception):
@@ -260,9 +265,8 @@ def sources_of(root, ident):
     return [root / 'data' / 'pbf' / f'{ident}.osm.pbf', cut, cut.with_name(cut.name + '.recut'),
             cut.with_name(cut.name + '.part'), root / 'out' / 'map-data' / ident,
             *sorted((root / 'out' / 'country-setup').glob(f'earthng_{ident}.zip*')),
-            *sorted((root / 'out' / 'country-setup').glob(f'earthng_{ident}.work*')),
-            *sorted((root / 'out' / 'world').glob(f'index-{ident}-user*')),
-            *sorted((root / 'out' / 'world').glob(f'{ident}-user*'))]
+            # the region index and its record: one build at a time, so nothing else is in them
+            root / 'out' / 'world' / 'fast-index', root / 'out' / 'world' / 'builds']
 
 
 def free_gb(path):
@@ -304,7 +308,7 @@ def do_pack(job, queue, emit):
             for line in log.read_text(encoding='utf-8', errors='replace').splitlines()[-40:]:
                 emit(line)
         raise JobError(result.get('error') or 'the pack failed')
-    if not job.get('keep'):
+    if CLEAN and not job.get('keep'):
         cleanup(ROOT, item['id'], emit)
     return {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
 
