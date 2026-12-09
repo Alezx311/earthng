@@ -145,8 +145,12 @@ def road_feature(fid, data):
     width = float(data['width'])
     if not math.isfinite(width) or width <= 0:
         raise ValueError(f'road {fid}: invalid width')
+    tags = data['tags']
+    way = data.get('way')
+    if type(way) is int and way > 0:      # the OSM way (edits find a road by it; the record's layout stays)
+        tags = dict(tags, e2r_way=str(way))
     return {'id': str(fid), 'points': points, 'width': width,
-            'tags': data['tags'], 'nodes': [str(n) for n in data['nodes']]}
+            'tags': tags, 'nodes': [str(n) for n in data['nodes']]}
 
 
 class Despiked:

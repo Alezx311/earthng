@@ -132,7 +132,34 @@ end
 
 -- A zone over ring (frame points {x, y}): toGeo(x, y) -> lat, lon. preset: one of M.PRESETS, or
 -- {tags =, options =} of the player's own.
-function M.zoneEdit(ring, preset, toGeo, name, force)
+-- 'key=value' words (a space or a line between them; '*' any value, '!' none) as a where table
+function M.whereOf(text)
+  local out, n = {}, 0
+  for word in tostring(text or ''):gmatch('[^%s,;]+') do
+    local k, v = word:match('^([^=]+)=(.*)$')
+    if not k then k, v = word, '*' end
+    if v == '' then v = '!' end
+    out[k], n = v, n + 1
+  end
+  return n > 0 and out or nil
+end
+
+-- The rules for the whole map a preset's tags make (one per kind), with where; nil and why
+function M.ruleEdits(preset, where, force)
+  if not where then return nil, 'a rule needs a filter: which features it is for' end
+  local out = {}
+  for kind, t in pairs(preset.tags or {}) do
+    local e = {id = M.uuid(), op = 'rule', kind = kind, where = edits.copyTags(where), tags = edits.copyTags(t),
+      name = preset.name, force = force or nil}
+    local ok, why = edits.check.rule(e)
+    if not ok then return nil, why end
+    out[#out + 1] = e
+  end
+  if #out == 0 then return nil, 'this preset sets no tags' end
+  return out
+end
+
+function M.zoneEdit(ring, preset, toGeo, name, force, where)
   if #ring < 3 then return nil, 'a zone needs three points or more' end
   local area = {}
   for k, p in ipairs(ring) do
@@ -147,6 +174,7 @@ function M.zoneEdit(ring, preset, toGeo, name, force)
     for kind, t in pairs(preset.tags) do e.tags[kind] = edits.copyTags(t) end
   end
   if preset.options then e.options = edits.copyTags(preset.options) end
+  if where and e.tags then e.where = edits.copyTags(where) end
   return e
 end
 
@@ -267,6 +295,7 @@ function M.groundEdit(ring, spec, toGeo)
       e.dz = spec.dz or 1
     end
     if spec.roads == false then e.roads = false end
+    if spec.fine then e.fine = true end
   end
   local ok, why = edits.check.ground(e)
   if not ok then return nil, why end
@@ -430,6 +459,14 @@ M.DRAW = {
   {'track', 'Dirt track', 'roads', 'line', {highway = 'track', surface = 'dirt'}},
   {'tertiary', 'Local road', 'roads', 'line', {highway = 'tertiary'}},
   {'secondary', 'Main road', 'roads', 'line', {highway = 'secondary'}},
+  -- a new road as a bridge or a tunnel: the generator lifts the deck (e2r:z over the ground in
+  -- its middle, held to the grade of its ends) or sinks it under the ground
+  {'bridge', 'Bridge', 'roads', 'line', {highway = 'residential', bridge = 'yes', layer = '1', ['e2r:z'] = '6'}},
+  {'tunnel', 'Tunnel', 'roads', 'line', {highway = 'residential', tunnel = 'yes', layer = '-1'}},
+  -- water drawn as a line: a water area of its width along it (band, m)
+  {'river', 'River', 'areas', 'line', {natural = 'water', water = 'river'}, band = 24},
+  {'stream', 'Stream', 'areas', 'line', {natural = 'water', water = 'stream'}, band = 4},
+  {'canal', 'Canal', 'areas', 'line', {natural = 'water', water = 'canal'}, band = 12},
 }
 M.SNAP = {node = 8, tee = 6}
 -- the middle of a feature (where a Move takes it from)
@@ -468,8 +505,117 @@ end
 
 -- A new feature from what the Draw mode drew: d = an entry of M.DRAW, pts = {{x, y, z, node?,
 -- tee?}, ...} (a road's ends may carry a snap), extra = more tags (the panel's levels).
+-- The outline of a band `width` m wide along the points (frame metres): the left side forward, the
+-- right side back; the corners mitred, at most 2 x the half width out.
+function M.band(pts, width)
+  local n = #pts
+  if n < 2 then return nil end
+  local h = width / 2
+  local left, right = {}, {}
+  for k = 1, n do
+    local a, b = pts[math.max(1, k - 1)], pts[math.min(n, k + 1)]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local l = math.sqrt(dx * dx + dy * dy)
+    if l < 1e-6 then return nil end
+    local nx, ny = -dy / l, dx / l
+    -- a mitre: the offset grows as the turn sharpens (1 / cos of half the turn)
+    local scale = 1
+    if k > 1 and k < n then
+      local ax, ay = pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]
+      local la = math.sqrt(ax * ax + ay * ay)
+      if la > 1e-6 then
+        local c = (-ay / la) * nx + (ax / la) * ny
+        scale = c > .5 and 1 / c or 2
+      end
+    end
+    local p = pts[k]
+    left[k] = {p[1] + nx * h * scale, p[2] + ny * h * scale, p[3]}
+    right[n - k + 1] = {p[1] - nx * h * scale, p[2] - ny * h * scale, p[3]}
+  end
+  for _, q in ipairs(right) do left[#left + 1] = q end
+  return left
+end
+
+-- --- object sets (edits.checkSet) ----------------------------------------------------------------
+
+-- A set of the features drawn in this layer among hits (a hit: {kind, feature}): their edits'
+-- shapes in metres from their common middle. project(lat, lon) -> x, y. The set, how many were
+-- left out (not drawn by the player); nil and why when none is.
+function M.makeSet(doc, hits, name, project)
+  local items, skipped, sx, sy, n = {}, 0, 0, 0, 0
+  local seen = {}
+  for _, h in ipairs(hits or {}) do
+    local own = M.ownEdit(doc, h.feature)
+    if own and own.op == 'add' and not seen[own.id] then
+      seen[own.id] = true
+      local geo = own.ring or own.line or (own.pos and {own.pos})
+      local pts = {}
+      for k, q in ipairs(geo) do
+        local x, y = project(q[1], q[2])
+        pts[k] = {x, y}
+        sx, sy, n = sx + x, sy + y, n + 1
+      end
+      local tags = {}
+      for k, v in pairs(own.tags) do if k ~= 'e2r:edit' then tags[k] = v end end
+      items[#items + 1] = {kind = own.kind, tags = tags, fkind = own.fkind, pts = pts}
+    else
+      skipped = skipped + 1
+    end
+  end
+  if #items == 0 then return nil, 'select features you drew to keep them as a set' end
+  local cx, cy = sx / n, sy / n
+  for _, it in ipairs(items) do
+    for _, q in ipairs(it.pts) do
+      q[1] = math.floor((q[1] - cx) * 100 + .5) / 100
+      q[2] = math.floor((q[2] - cy) * 100 + .5) / 100
+    end
+  end
+  local set, why = edits.checkSet({name = name, items = items})
+  if not set then return nil, why end
+  return set, skipped
+end
+
+-- The set placed with its middle at x, y, turned yaw degrees anticlockwise: one add edit per item
+-- (fresh ids; a model's e2r:yaw turned along). The edits, or nil and why.
+function M.placeSet(set, x, y, yaw, toGeo)
+  local ok, why = edits.checkSet(set)
+  if not ok then return nil, why end
+  local a = math.rad(yaw or 0)
+  local c, s = math.cos(a), math.sin(a)
+  local out = {}
+  for _, it in ipairs(ok.items) do
+    local geo = {}
+    for k, q in ipairs(it.pts) do
+      local la, lo = toGeo(x + q[1] * c - q[2] * s, y + q[1] * s + q[2] * c)
+      if not la then return nil, 'a point is outside the map' end
+      geo[k] = {la, lo}
+    end
+    local tags = deepCopy(it.tags)
+    if yaw and yaw ~= 0 and tonumber(tags['e2r:yaw']) then
+      tags['e2r:yaw'] = tostring(math.floor(((tonumber(tags['e2r:yaw']) + yaw) % 360) * 10 + .5) / 10)
+    end
+    local e = {id = M.uuid(), op = 'add', kind = it.kind, tags = tags, fkind = it.fkind}
+    local geom = edits.GEOM_OF[it.kind]
+    if geom == 'pos' then e.pos = geo[1] else e[geom] = geo end
+    local fine, err = edits.check.add(e)
+    if not fine then return nil, err end
+    out[#out + 1] = e
+  end
+  return out
+end
+
 function M.addEdit(d, pts, toGeo, extra)
   local kind, geom = d[3], d[4]
+  if d.band then
+    local ring = M.band(pts, tonumber(extra and extra.band) or d.band)
+    if not ring then return nil, 'draw two points or more' end
+    pts, geom = ring, 'ring'
+    if extra then
+      local rest = {}
+      for k, v in pairs(extra) do if k ~= 'band' then rest[k] = v end end
+      extra = rest
+    end
+  end
   local tags = {}
   for k, v in pairs(d[5]) do tags[k] = v end
   for k, v in pairs(extra or {}) do if v ~= '' then tags[k] = v end end
@@ -582,6 +728,7 @@ end
 function M.describe(e)
   local what = e.target and (M.KIND_NAMES[e.target.kind] or e.target.kind) or (M.KIND_NAMES[e.kind] or e.kind or '')
   if e.op == 'hide' then return 'Hide ' .. what:lower() end
+  if e.op == 'node' then return 'Junction moved' end
   if e.op == 'tag' then
     local parts = {}
     for k, v in pairs(e.set or {}) do parts[#parts + 1] = k .. '=' .. v end
@@ -594,6 +741,7 @@ function M.describe(e)
   end
   if e.op == 'zone' and e.clear then return 'Cleared: ' .. table.concat(e.clear, ', ') end
   if e.op == 'zone' then return 'Zone: ' .. tostring(e.name or e.preset or '') end
+  if e.op == 'rule' then return 'Rule: ' .. tostring(e.name or e.kind) end
   if e.op == 'shape' then return what .. ': drawn again' end
   if e.op == 'add' then
     local label = M.KIND_NAMES[e.kind] or e.kind
@@ -736,6 +884,26 @@ function M.handleMoved(handles, k, x, y, z)
   local out = copyHandles(handles)
   out[k] = {x, y, z or handles[k][3]}
   return out
+end
+-- a road's end handle k dragged to (x, y): the junction there moves (a node edit; every road
+-- with that end follows), or nil and why. An edit of the same node is replaced (old).
+function M.nodeEdit(doc, f, handles, k, x, y, toGeo)
+  local n = f.nodes
+  if not (n and handles[k] and handles[k].fixed) then return nil, 'not a junction' end
+  local node = tostring(k == 1 and n[1] or n[#n])
+  local old
+  for _, e in ipairs(doc and doc.edits or {}) do
+    if e.op == 'node' and e.node == node then old = e end
+  end
+  local h = handles[k]
+  local alat, alon = toGeo(h[1], h[2])
+  if old then alat, alon = old.at[1], old.at[2] end
+  local tlat, tlon = toGeo(x, y)
+  if not (alat and tlat) then return nil, 'outside the map' end
+  local e = {id = old and old.id or M.uuid(), op = 'node', node = node, at = {alat, alon}, to = {tlat, tlon}}
+  local ok, why = edits.check.node(e)
+  if not ok then return nil, why end
+  return e, old
 end
 function M.handleAdded(handles, k, p)
   local out = copyHandles(handles)

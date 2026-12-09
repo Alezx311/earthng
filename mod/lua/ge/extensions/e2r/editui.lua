@@ -91,10 +91,19 @@ local UK = {
   ['Nothing of the map here.'] = 'Тут нічого з карти.', ['Here'] = 'Тут',
   ['Collect changes, build them together'] = 'Накопичувати зміни й застосувати разом',
   ['Build the changes now'] = 'Застосувати зміни зараз', ['Updating tiles: '] = 'Оновлюю тайли: ',
+  ['Only for (key=value, * any, empty none)'] = 'Лише для (ключ=значення, * будь-яке, порожньо — немає)',
+  ['For the whole map (a rule)'] = 'Для всієї карти (правило)',
   ['Save zone'] = 'Зберегти зону', ['Undo point'] = 'Прибрати точку', ['Clear'] = 'Очистити', ['Preset'] = 'Набір',
   ["Over the features' own tags"] = 'Поверх власних тегів об\'єктів', [' point(s)'] = ' точ.',
   ['Save ground'] = 'Зберегти землю', ['Do'] = 'Дія', ['Soft edge (m)'] = 'М\'який край (м)', ['By (m)'] = 'На (м)',
-  ['Roads follow the ground'] = 'Дороги йдуть за землею', ["Height (m, blank: the points' mean)"] = 'Висота (м, порожньо: середня точок)',
+  ['Set kept: %s (%d items)'] = 'Набір збережено: %s (%d об’єктів)', [', %d not drawn by you left out'] = ', %d не ваших пропущено',
+  ['Placed: %s'] = 'Поставлено: %s', ['Set name'] = 'Назва набору', ['Keep as a set'] = 'Зберегти як набір',
+  ['No object sets yet: select what you drew in Pick and keep it as a set.'] = 'Наборів ще немає: виділіть намальоване у «Вибрати» і збережіть як набір.',
+  ['Object set'] = 'Набір об’єктів', ['Turn, degrees'] = 'Поворот, градуси', ['Place it'] = 'Поставити',
+  ['Click where %s goes. Ctrl+wheel turns it.'] = 'Клацніть, де стоятиме %s. Ctrl+коліщатко повертає.', ['Done'] = 'Готово',
+  ['Roads follow the ground'] = 'Дороги йдуть за землею', ['Fine (a 6 m lattice)'] = 'Дрібно (ґратка 6 м)', ["Height (m, blank: the points' mean)"] = 'Висота (м, порожньо: середня точок)',
+  ['Width, m'] = 'Ширина, м', ['Depth by the bank, m'] = 'Глибина біля берега, м',
+  ['Water level over the sea, m (empty: from the ground)'] = 'Рівень води над морем, м (порожньо: за землею)',
   ['Save'] = 'Зберегти', ['Levels'] = 'Поверхи', ['Shape file'] = 'Файл моделі', ['Save shape'] = 'Зберегти форму',
   ['Cancel'] = 'Скасувати', ['Radius (m)'] = 'Радіус (м)', ['Softness'] = 'М\'якість', ['Strength'] = 'Сила',
   ['Selected: '] = 'Вибрано: ', ['Apply to all'] = 'Застосувати до всіх', ['Hide all'] = 'Сховати всі',
@@ -353,6 +362,32 @@ function M.duplicate()
   if put then commit('copy ' .. tool.KIND_NAMES[hit.kind]:lower(), put, nil); say(tool.describe(put)) end
 end
 
+-- --- object sets (edittool makeSet/placeSet, editstore listSets/saveSet) ------------------------
+
+function M.saveSet(name)
+  local doc = store.read()
+  local set, n = tool.makeSet(doc, S.selection and S.selection.hits or (chosen() and {chosen()}), name, project)
+  if not set then say(n); return end
+  local path, why = store.saveSet(set)
+  if not path then say(why); return end
+  S.sets = nil
+  say(string.format(L('Set kept: %s (%d items)'), set.name, #set.items) .. (n > 0 and string.format(L(', %d not drawn by you left out'), n) or ''))
+end
+
+function M.sets()
+  if not S.sets then S.sets = store.listSets(native.active and native.active.packSets) end
+  return S.sets
+end
+
+function M.placeSet(x, y)
+  local P = S.place
+  if not (P and P.set) then return end
+  local puts, why = tool.placeSet(P.set, x, y, P.yaw or 0, toGeo)
+  if not puts then say(why); return end
+  commitMany('place ' .. P.set.name, puts, {})
+  say(string.format(L('Placed: %s'), P.set.name))
+end
+
 -- --- the multi-selection ----------------------------------------------------------------------
 
 -- the features whose middle lies in the box (x0, y0)-(x1, y1), of the kind given or any
@@ -440,6 +475,16 @@ end
 function M.moveHandle(k, x, y, z)
   local hit = chosen()
   if not hit or not S.handles then return end
+  if hit.kind == 'roads' and S.handles[k] and S.handles[k].fixed then
+    -- a road's end: the junction moves, every road with that end follows
+    local doc, err = store.read()
+    if not doc then say(err); return end
+    local put, old = tool.nodeEdit(doc, hit.feature, S.handles, k, x, y, toGeo)
+    if not put then say(old); return end
+    commit('move junction', put, old)
+    say(tool.describe(put))
+    return
+  end
   local pts, why = tool.handleMoved(S.handles, k, x, y, z)
   if not pts then say(why); return end
   M.saveShape(hit, pts)
@@ -493,7 +538,7 @@ end
 function M.saveGround()
   local g = S.ground
   local spec = {mode = tool.GROUND_MODES[g.mode][1], level = g.level, dz = g.dz, falloff = g.falloff,
-    kind = g.kind, roads = g.roads}
+    kind = g.kind, roads = g.roads, fine = g.fine}
   local e, err = tool.groundEdit(S.ring, spec, toGeo)
   if not e then say(err); return end
   commit('ground', e, nil)
@@ -505,6 +550,11 @@ function M.saveDraw(pts)
   local d = tool.DRAW[S.draw.choice]
   local extra = d[3] == 'buildings' and S.draw.levels and {['building:levels'] = tostring(S.draw.levels)} or nil
   if d[1] == 'model' then extra = {['e2r:shape'] = S.draw.shape or ''} end
+  if d.band then
+    extra = {band = S.draw.band and tostring(S.draw.band) or nil,
+      ['e2r:depth'] = S.draw.depth and tostring(S.draw.depth) or nil,
+      ['e2r:level'] = S.draw.level and tostring(S.draw.level) or nil}
+  end
   local e, err = tool.addEdit(d, pts or S.ring, toGeo, extra)
   if not e then say(err); return end
   commit('new ' .. d[2]:lower(), e, nil)
@@ -562,11 +612,20 @@ end
 
 function M.saveZone(name)
   local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
-  local e, err = tool.zoneEdit(S.ring, preset, toGeo, name, S.force)
+  local e, err = tool.zoneEdit(S.ring, preset, toGeo, name, S.force, tool.whereOf(S.where))
   if not e then say(err); return end
   commit('zone', e, nil)
   S.ring = {}
   say(tool.describe(e))
+end
+
+-- the preset's tags for every feature of the whole map that the filter takes (edits.lua rule)
+function M.saveRule()
+  local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
+  local puts, err = tool.ruleEdits(preset, tool.whereOf(S.where), S.force)
+  if not puts then say(err); return end
+  commitMany('rule', puts, {})
+  say(tool.describe(puts[1]))
 end
 
 -- the ground under (x, y): a ray down onto what stands there, or nil
@@ -772,6 +831,27 @@ M.modes.draw = {
     drawRing(S.ring, {1, .85, .2, 1}, d[4] == 'ring' and #S.ring >= 3, 3)
   end,
 }
+-- an object set placed where the mouse clicks, turned S.place.yaw degrees (the wheel turns it)
+local function setGhost(x, y, z)
+  local P = S.place
+  local set = P and P.set
+  if not set then return end
+  local a = math.rad(P.yaw or 0)
+  local c, s = math.cos(a), math.sin(a)
+  for _, it in ipairs(set.items) do
+    local pts = {}
+    for k, q in ipairs(it.pts) do pts[k] = {x + q[1] * c - q[2] * s, y + q[1] * s + q[2] * c, z + .3} end
+    if #pts == 1 then drawCircle(pts[1][1], pts[1][2], pts[1][3], 1, {.6, 1, .5, .9})
+    else drawRing(pts, {.6, 1, .5, .9}, edits_ring(it.kind), 2) end
+  end
+end
+M.modes.set = {
+  click = function(x, y, z) M.placeSet(x, y) end,
+  draw = function()
+    local x, y, z = mousePoint()
+    if x then setGhost(x, y, z or 0) end
+  end,
+}
 M.modes.redraw = {
   click = M.modes.zone.click,
   draw = function()
@@ -907,6 +987,9 @@ local function update(dtReal)
   -- the wheel with Shift or Ctrl on the chosen road or building (the mouse over the world)
   if free and S.mode == 'pick' and (io.KeyShift or io.KeyCtrl) and io.MouseWheel and io.MouseWheel ~= 0 then
     M.wheel(io.MouseWheel, io.KeyShift, io.KeyCtrl)
+  end
+  if free and S.mode == 'set' and S.place and io.KeyCtrl and io.MouseWheel and io.MouseWheel ~= 0 then
+    S.place.yaw = ((S.place.yaw or 0) + (io.MouseWheel > 0 and 15 or -15)) % 360
   end
   -- right click on a handle: that point goes
   if free and S.mode == 'pick' and S.hoverHandle and im.IsMouseClicked(1) then M.removeHandle(S.hoverHandle) end
@@ -1121,6 +1204,11 @@ local function selectionPanel()
   if im.Button(L('Hide all')) then M.hideSelection() end
   im.SameLine()
   if im.Button(L('Clear selection')) then S.selection = nil end
+  -- the drawn ones among them kept as an object set, to place again (Draw: Sets)
+  local b = buffer('setname', S.setName or '', 80)
+  if im.InputText(L('Set name') .. '##setname', b, 80) then S.setName = ffi.string(b) end
+  im.SameLine()
+  if im.Button(L('Keep as a set')) and (S.setName or '') ~= '' then M.saveSet(S.setName) end
 end
 
 local function pointsBar(saveLabel, enough, save)
@@ -1145,7 +1233,11 @@ local function zonePanel()
   end
   S.forceBox = S.forceBox or im.BoolPtr(false)
   if im.Checkbox(L("Over the features' own tags") .. '##force', S.forceBox) then S.force = S.forceBox[0] end
+  -- only the features with these tags (building=* roof:shape= : the houses without a roof shape)
+  local b = buffer('zwhere', S.where or '', 256)
+  if im.InputText(L('Only for (key=value, * any, empty none)') .. '##zwhere', b, 256) then S.where = ffi.string(b) end
   pointsBar('Save zone', #S.ring >= 3, function() M.saveZone() end)
+  if (S.where or ''):match('%S') and im.Button(L('For the whole map (a rule)') .. '##zrule') then M.saveRule() end
 end
 
 -- a number field: value or nil (blank)
@@ -1183,6 +1275,9 @@ local function groundPanel()
     g.falloff = numberField(L('Soft edge (m)'), 'falloff', g.falloff) or g.falloff
     S.roadsBox = S.roadsBox or im.BoolPtr(true)
     if im.Checkbox(L('Roads follow the ground') .. '##groads', S.roadsBox) then g.roads = S.roadsBox[0] end
+    -- the tiles under it on a 6.25 m lattice (a ditch, a mound): more triangles there
+    S.fineBox = S.fineBox or im.BoolPtr(false)
+    if im.Checkbox(L('Fine (a 6 m lattice)') .. '##gfine', S.fineBox) then g.fine = S.fineBox[0] end
   end
   pointsBar('Save ground', #S.ring >= 3, function() M.saveGround() end)
   im.Separator()
@@ -1231,6 +1326,11 @@ local function drawPanel()
   if d[3] == 'buildings' then
     S.draw.levels = numberField(L('Levels'), 'dlevels', S.draw.levels)
   end
+  if d.band then
+    S.draw.band = numberField(L('Width, m') .. ' (' .. d.band .. ')', 'dband', S.draw.band)
+    S.draw.depth = numberField(L('Depth by the bank, m'), 'ddepth', S.draw.depth)
+    S.draw.level = numberField(L('Water level over the sea, m (empty: from the ground)'), 'dlevel', S.draw.level)
+  end
   if d[1] == 'model' then
     local b = buffer('dshape', S.draw.shape or '')
     if im.InputText(L('Shape file') .. '##dshape', b, 256) then S.draw.shape = ffi.string(b) end
@@ -1240,6 +1340,33 @@ local function drawPanel()
   if d[4] ~= 'pos' then
     pointsBar('Save', #S.ring >= (d[4] == 'ring' and 3 or 2), function() M.saveDraw() end)
   end
+  im.Separator()
+  -- object sets: what the player kept (Pick: select, Keep as a set) and the style packs bring
+  local sets = M.sets()
+  if #sets == 0 then
+    im.TextWrapped(L('No object sets yet: select what you drew in Pick and keep it as a set.'))
+    return
+  end
+  S.place = S.place or {n = 1, yaw = 0}
+  local cur = sets[S.place.n] or sets[1]
+  if im.BeginCombo(L('Object set') .. '##setpick', cur.set.name) then
+    for n, e in ipairs(sets) do
+      if im.Selectable1(e.set.name .. ' (' .. #e.set.items .. ')##set' .. n, n == S.place.n) then S.place.n = n end
+    end
+    im.EndCombo()
+  end
+  S.place.yaw = numberField(L('Turn, degrees'), 'setyaw', S.place.yaw) or 0
+  if im.Button(L('Place it') .. '##setgo') then
+    S.place.set = (sets[S.place.n] or sets[1]).set
+    S.mode = 'set'
+  end
+end
+
+local function setPanel()
+  local P = S.place
+  im.TextWrapped(string.format(L('Click where %s goes. Ctrl+wheel turns it.'), P and P.set and P.set.name or '?'))
+  S.place.yaw = numberField(L('Turn, degrees'), 'setyaw', S.place.yaw) or 0
+  if im.Button(L('Done') .. '##setdone') then S.mode = 'draw' end
 end
 
 local function redrawPanel()
@@ -1283,7 +1410,7 @@ local function paintPanel()
 end
 
 M.panels = {zone = zonePanel, ground = groundPanel, draw = drawPanel, redraw = redrawPanel, brush = brushPanel,
-  paint = paintPanel, grade = gradePanel, clear = clearPanel}
+  paint = paintPanel, grade = gradePanel, clear = clearPanel, set = setPanel}
 
 -- the window's body (the host opens and closes the window round it)
 function M.body(hint)

@@ -159,6 +159,35 @@ class RouterTests(unittest.TestCase):
         index = {str(n[0]): k for k, n in enumerate(whole['nodes'])}
         self.assertAlmostEqual(lua.eval('route.time'), dijkstra(whole, index['1000'], index['1035']), places=3)
 
+    def test_the_players_roads_join_cut_and_hide_the_graph(self):
+        # two streets 300 m apart, no link; the player draws a road from 1's end into the middle of
+        # 3-4 (a tee), and hides nothing yet
+        roads = [road(1, 1, 2, [(0, 0), (100, 0)]), road(2, 3, 4, [(200, 300), (400, 300)])]
+        lua = self.load(rf.encode(rf.graph(roads)))
+        lua.execute('''
+          spec = {roads = {{nodes = {'2', 'e:x:b'}, points = {{100, 0}, {300, 150}, {300, 300}},
+                            tags = {highway = 'residential', name = 'New'}}},
+                  tees = {{nodes = {'3', '4'}, at = {300, 300}, node = 'e:x:b'}}}
+          local base = graph.regions[1]
+          local overlay, hidden = routing.overlay(spec, {base})
+          g2 = routing.graph({base, overlay}, nil, hidden)
+          route = routing.route(g2, routing.nearest(g2, 0, 0), routing.nearest(g2, 400, 300), 'en')''')
+        route = lua.eval('route')
+        ids = [route.ids[k] for k in range(1, len(route.ids) + 1)]
+        self.assertEqual(ids, ['1', '2', 'e:x:b', '4'], 'a new node keeps its own name for the game')
+        self.assertAlmostEqual(route.length, 100 + math.hypot(200, 150) + 150 + 100, places=2)
+        self.assertEqual(lua.eval("routing.nameOf(g2.regions[2], 2)"), 'New', 'a new road keeps its name for the steps')
+        # the cut road is two halves now: 3 -> 4 still drives, through the new node
+        lua.execute("r34 = routing.route(g2, routing.nearest(g2, 200, 300), routing.nearest(g2, 400, 300), 'en')")
+        self.assertEqual([lua.eval('r34.ids')[k] for k in (1, 2, 3)], ['3', 'e:x:b', '4'])
+        # a hidden road: no way through
+        lua.execute('''
+          local base = graph.regions[1]
+          local overlay, hidden = routing.overlay({hidden = {{'1', '2'}}}, {base})
+          g3 = routing.graph({base}, nil, hidden)''')
+        self.assertEqual(lua.eval("string.format('%.0f', g3.id[routing.nearest(g3, 0, 0)])"), '3',
+                         'the hidden road has no way out any more: the nearest road is the other street')
+
     def test_unreachable_target_gives_no_route(self):
         roads = [road(1, 1, 2, [(0, 0), (100, 0)]), road(2, 3, 4, [(500, 0), (600, 0)])]
         lua = self.load(rf.encode(rf.graph(roads)))

@@ -123,13 +123,22 @@ local function startJob(fromX, fromY)
     local keys = {}
     for k, item in ipairs(list) do keys[k] = item.key end
     local key = table.concat(keys, ',')
+    -- the player's roads (edits) go into the graph too: a change of them is another graph
+    local spec = source.routingEdits and source.routingEdits()
+    if spec then key = key .. '|' .. spec.sig end
     if cache.key ~= key then
       cache.graph, cache.key = nil, nil
       local regions = {}
       for k, item in ipairs(list) do
         regions[k] = routing.decode(readFile(source, item.path, pause), item.toWorld, pause)
       end
-      cache.graph, cache.key = routing.graph(regions, pause), key
+      local hidden
+      if spec then
+        local overlay
+        overlay, hidden = routing.overlay(spec, regions)
+        if overlay.n > 0 then regions[#regions + 1] = overlay end
+      end
+      cache.graph, cache.key = routing.graph(regions, pause, hidden), key
     end
     local g = cache.graph
     local at = routing.nearest(g, fromX, fromY)

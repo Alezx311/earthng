@@ -545,6 +545,10 @@ class CountryTests(unittest.TestCase):
 
     def test_nonfinite_geometry_and_terrain_are_rejected(self):
         data = copy.deepcopy(ROAD)
+        self.assertNotIn('e2r_way', country.road_feature(1, data)['tags'])
+        data['way'] = 4401
+        self.assertEqual(country.road_feature(1, data)['tags']['e2r_way'], '4401', 'the OSM way, for edits')
+        self.assertNotIn('e2r_way', ROAD['tags'], 'the source row is not changed')
         data['prof'][1][0] = float('nan')
         with self.assertRaisesRegex(ValueError, 'non-finite'):
             country.road_feature(1, data)

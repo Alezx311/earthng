@@ -99,11 +99,146 @@ local function findId(r, id)
   end
 end
 
+-- --- the player's roads (edits.lua) -------------------------------------------------------------
+-- An overlay region from the player's edits: the new roads, the roads they cut in two (a tee) and
+-- the roads hidden. A new node gets a number over every OSM id (BASE + k, exact in a double) and
+-- keeps its own name in alias, so the route hands the game 'e2r_n<its name>' as world.lua names it.
+M.BASE = 2 ^ 51
+local function pairKey(a, b)
+  local x, y = string.format('%.0f', a), string.format('%.0f', b)
+  if x > y then x, y = y, x end
+  return x .. '_' .. y
+end
+M.pairKey = pairKey
+local function classOf(tags)
+  local h = tostring(tags and tags.highway or ''):gsub('_link$', '')
+  for k, c in ipairs(CLASSES) do if c == h then return k - 1 end end
+  return 6     -- residential
+end
+local function polyLength(pts)
+  local s = 0
+  for k = 2, #pts do s = s + sqrt((pts[k][1] - pts[k - 1][1]) ^ 2 + (pts[k][2] - pts[k - 1][2]) ^ 2) end
+  return s
+end
+
+-- spec: {roads = {{nodes = {a, b}, points = {{x, y}, ...}, tags}}, tees = {{nodes = {a, b}, at = {x, y},
+-- node = j}}, hidden = {{a, b}}} in the world's metres. regions: the decoded ones (an OSM node's
+-- place, a cut road's line). Returns the region and the set of hidden node pairs (pairKey).
+function M.overlay(spec, regions)
+  local hidden = {}
+  local ids, place, alias, count = {}, {}, {}, 0
+  local function idOf(name)
+    name = tostring(name)
+    if ids[name] then return ids[name] end
+    local n = name:match('^%d+$') and tonumber(name)
+    if not n or n >= M.BASE then
+      count = count + 1
+      n = M.BASE + count
+      alias[n] = name
+    end
+    ids[name] = n
+    return n
+  end
+  local function osmPlace(n)
+    for _, r in ipairs(regions) do
+      local k = findId(r, n)
+      if k then return {r.x[k], r.y[k]} end
+    end
+  end
+  local edges = {}
+  local function edge(a, b, pts, flags, speed, name)
+    local na, nb = idOf(a), idOf(b)
+    place[na] = place[na] or osmPlace(na) or {pts[1][1], pts[1][2]}
+    place[nb] = place[nb] or osmPlace(nb) or {pts[#pts][1], pts[#pts][2]}
+    local inner = {}
+    for k = 2, #pts - 1 do inner[#inner + 1] = {pts[k][1], pts[k][2]} end
+    edges[#edges + 1] = {a = na, b = nb, len = math.max(.1, polyLength(pts)), flags = flags, speed = speed,
+      name = name, inner = inner}
+  end
+  for _, h in ipairs(spec.hidden or {}) do
+    local a, b = tonumber(h[1]), tonumber(h[2])
+    if a and b then hidden[pairKey(a, b)] = true end
+  end
+  -- a tee: the road a-b gives way to a-j and j-b along its own line, cut at the point nearest j
+  for _, t in ipairs(spec.tees or {}) do
+    local A, B = tonumber(t.nodes[1]), tonumber(t.nodes[2])
+    local found
+    for _, r in ipairs(regions) do
+      local ka, kb = A and findId(r, A), B and findId(r, B)
+      if ka and kb then
+        for k = 0, r.e - 1 do
+          if (r.a[k] == ka and r.b[k] == kb) or (r.a[k] == kb and r.b[k] == ka) then
+            local back = r.a[k] == kb
+            local pts = {{r.x[ka], r.y[ka]}}
+            for _, p in ipairs(M.inner(r, k, back)) do pts[#pts + 1] = p end
+            pts[#pts + 1] = {r.x[kb], r.y[kb]}
+            found = {pts = pts, flags = r.flags[k], speed = r.speed[k], name = M.nameOf(r, k)}
+            break
+          end
+        end
+      end
+      if found then break end
+    end
+    if found and A and B then
+      hidden[pairKey(A, B)] = true
+      local pts, best, bk = found.pts, huge, 1
+      for k = 1, #pts - 1 do
+        local mx, my = (pts[k][1] + pts[k + 1][1]) / 2, (pts[k][2] + pts[k + 1][2]) / 2
+        local d = (mx - t.at[1]) ^ 2 + (my - t.at[2]) ^ 2
+        if d < best then best, bk = d, k end
+      end
+      local first, second = {}, {{t.at[1], t.at[2]}}
+      for k = 1, bk do first[#first + 1] = pts[k] end
+      first[#first + 1] = {t.at[1], t.at[2]}
+      for k = bk + 1, #pts do second[#second + 1] = pts[k] end
+      edge(t.nodes[1], t.node, first, found.flags, found.speed, found.name)
+      edge(t.node, t.nodes[2], second, found.flags, found.speed, found.name)
+    end
+  end
+  for _, road in ipairs(spec.roads or {}) do
+    local tags, pts = road.tags or {}, road.points
+    if pts and #pts >= 2 and road.nodes then
+      local flags = classOf(tags)
+      if tostring(tags.highway or ''):match('_link$') then flags = flags + LINK end
+      if tags.oneway == 'yes' or tags.oneway == '1' or tags.junction == 'roundabout' then flags = flags + ONEWAY end
+      local speed = math.min(255, math.max(0, math.floor(tonumber(tags.maxspeed) or 0)))
+      edge(road.nodes[1], road.nodes[2], pts, flags, speed, tags.name)
+    end
+  end
+  local order = {}
+  for _, n in pairs(ids) do if place[n] then order[#order + 1] = n end end
+  table.sort(order)
+  local r = {overlay = true, n = #order, e = 0, alias = alias, points = {}, text = {},
+    id = ffi.new('double[?]', #order), x = ffi.new('double[?]', #order), y = ffi.new('double[?]', #order)}
+  local index = {}
+  for k, n in ipairs(order) do
+    r.id[k - 1], r.x[k - 1], r.y[k - 1] = n, place[n][1], place[n][2]
+    index[n] = k - 1
+  end
+  local keep = {}
+  for _, e in ipairs(edges) do if index[e.a] and index[e.b] and e.a ~= e.b then keep[#keep + 1] = e end end
+  r.e = #keep
+  r.a, r.b = ffi.new('int32_t[?]', r.e), ffi.new('int32_t[?]', r.e)
+  r.len, r.flags, r.speed = ffi.new('float[?]', r.e), ffi.new('uint8_t[?]', r.e), ffi.new('uint8_t[?]', r.e)
+  for k, e in ipairs(keep) do
+    r.a[k - 1], r.b[k - 1], r.len[k - 1], r.flags[k - 1], r.speed[k - 1] = index[e.a], index[e.b], e.len, e.flags, e.speed
+    r.points[k - 1], r.text[k - 1] = e.inner, e.name
+  end
+  return r, hidden
+end
+
 -- Regions share the nodes on their borders (the same OSM id) and the edges that cross them
--- (stored in both): one node per id, one arc per (from, to, length).
-function M.graph(regions, pause)
+-- (stored in both): one node per id, one arc per (from, to, length). hidden: node pairs
+-- (pairKey) whose edges the player took away; an overlay region's own edges stay.
+function M.graph(regions, pause, hidden)
   pause = pause or noPause
-  local g = {regions = regions, n = 0}
+  local g = {regions = regions, n = 0, alias = {}}
+  for _, r in ipairs(regions) do
+    for id, name in pairs(r.alias or {}) do g.alias[id] = name end
+  end
+  local function gone(r, k)
+    return hidden and not r.overlay and hidden[pairKey(r.id[r.a[k]], r.id[r.b[k]])]
+  end
   local canon = {}
   for ri, r in ipairs(regions) do
     local map = ffi.new('int32_t[?]', r.n)
@@ -132,8 +267,10 @@ function M.graph(regions, pause)
   for ri, r in ipairs(regions) do
     local map = canon[ri]
     for k = 0, r.e - 1 do
-      degree[map[r.a[k]]] = degree[map[r.a[k]]] + 1
-      if bit.band(r.flags[k], ONEWAY) == 0 then degree[map[r.b[k]]] = degree[map[r.b[k]]] + 1 end
+      if not gone(r, k) then
+        degree[map[r.a[k]]] = degree[map[r.a[k]]] + 1
+        if bit.band(r.flags[k], ONEWAY) == 0 then degree[map[r.b[k]]] = degree[map[r.b[k]]] + 1 end
+      end
     end
   end
   local first = ffi.new('int32_t[?]', n + 1)
@@ -161,9 +298,11 @@ function M.graph(regions, pause)
   for ri, r in ipairs(regions) do
     local map = canon[ri]
     for k = 0, r.e - 1 do
-      local a, b = map[r.a[k]], map[r.b[k]]
-      add(a, b, ri, k, false, r)
-      if bit.band(r.flags[k], ONEWAY) == 0 then add(b, a, ri, k, true, r) end
+      if not gone(r, k) then
+        local a, b = map[r.a[k]], map[r.b[k]]
+        add(a, b, ri, k, false, r)
+        if bit.band(r.flags[k], ONEWAY) == 0 then add(b, a, ri, k, true, r) end
+      end
       if k % 512 == 0 then pause() end
     end
   end
@@ -280,6 +419,11 @@ local function text(r, k)
 end
 
 local function nameOf(r, k, lang)
+  if r.overlay then
+    local name = r.text[k]
+    if lang == 'en' and name then name = translit.latin(name) end
+    return name, nil
+  end
   local base = 4 * k
   local local_ = lang == 'uk' and r.names[base + 1] or lang == 'en' and r.names[base + 2] or 0
   local name = text(r, local_ > 0 and local_ or r.names[base])
@@ -290,6 +434,14 @@ end
 
 -- the inner points of an edge in the world, in the direction it is driven
 local function inner(r, k, back)
+  if r.overlay then
+    local out = {}
+    for i, p in ipairs(r.points[k] or {}) do out[i] = {p[1], p[2]} end
+    if back then
+      for i = 1, floor(#out / 2) do out[i], out[#out - i + 1] = out[#out - i + 1], out[i] end
+    end
+    return out
+  end
   local data, pos = r.data, r.geo[k]
   local function u()
     local value, mul = 0, 1
@@ -315,6 +467,11 @@ local function inner(r, k, back)
 end
 
 local function heading(ax, ay, bx, by) return atan2(by - ay, bx - ax) end
+M.inner, M.nameOf = inner, function(r, k) return (nameOf(r, k)) end
+local function idText(g, node)
+  local id = g.id[node]
+  return g.alias and g.alias[id] or string.format('%.0f', id)
+end
 
 -- {ids = {'<osm id>', ...}, at = {m along the route at each id}, points = {x1, y1, ...},
 -- length = m, time = s, steps = {...}}
@@ -340,7 +497,7 @@ function M.route(g, from, to, lang, pause, avoid)
     p[#p + 1], p[#p + 2] = x, y
   end
   local fromNode = from
-  out.ids[1] = string.format('%.0f', g.id[from])
+  out.ids[1] = idText(g, from)
   point(g.x[from], g.y[from])
   local lastHeading, lastName
   for i = #arcs, 1, -1 do
@@ -364,7 +521,7 @@ function M.route(g, from, to, lang, pause, avoid)
     for _, p in ipairs(bends) do point(p[1], p[2]) end
     point(g.x[toNode], g.y[toNode])
     out.length = out.length + g.len[q]
-    out.ids[#out.ids + 1] = string.format('%.0f', g.id[toNode])
+    out.ids[#out.ids + 1] = idText(g, toNode)
     out.at[#out.at + 1] = out.length
     local lastP = bends[#bends] or {fx, fy}
     lastHeading = heading(lastP[1], lastP[2], g.x[toNode], g.y[toNode])

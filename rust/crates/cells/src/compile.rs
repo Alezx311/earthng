@@ -176,7 +176,12 @@ pub fn road_feature(fid: i64, data: &Value) -> Result<Road> {
             _ => Err(anyhow!("a node id that is neither an integer nor text")),
         })
         .collect::<Result<_>>()?;
-    Ok(Road { id: fid.to_string(), width, tags: string_tags(data.get("tags"))?, nodes, points })
+    let mut tags = string_tags(data.get("tags"))?;
+    // the OSM way (edits find a road by it; the record's layout stays): build_country.road_feature
+    if let Some(way) = data.get("way").and_then(Value::as_i64).filter(|w| *w > 0) {
+        tags.push(("e2r_way".to_owned(), way.to_string()));
+    }
+    Ok(Road { id: fid.to_string(), width, tags, nodes, points })
 }
 
 fn polygons<S: Shape>(g: &S) -> Vec<geos::Part<'_>> {

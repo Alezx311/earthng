@@ -3263,7 +3263,20 @@ function M.loadEdits()
   local okS, packs = pcall(editstore.loadStyles, okH and houses or nil)
   if okS and packs then
     active.styles = packs.styles
+    active.packSets = packs.sets
     if packs.styles and okH then require('ge/extensions/e2r/stylepack').install(packs.styles, houses) end
+    -- their own textures: the materials the game has not got yet, through one small file
+    if packs.materials and type(loadJsonMaterialsFile) == 'function' and type(jsonWriteFile) == 'function' then
+      local fresh, n = {}, 0
+      for name, def in pairs(packs.materials) do
+        if not (scenetree and scenetree.findObject and scenetree.findObject(name)) then fresh[name] = def; n = n + 1 end
+      end
+      if n > 0 then
+        M.styleMatSeq = (M.styleMatSeq or 0) + 1
+        local tmp = string.format('e2r_world/style_materials_%d.json', M.styleMatSeq)
+        pcall(function() jsonWriteFile(tmp, fresh, false); loadJsonMaterialsFile('/' .. tmp) end)
+      end
+    end
     local okT, tool = pcall(require, 'ge/extensions/e2r/edittool')
     if okT and type(tool) == 'table' then tool.packPresets = packs.presets end
     for _, err in ipairs(packs.errors) do errors[#errors + 1] = err end
@@ -3416,6 +3429,27 @@ M.routing = function()
   if path and exists(path) then return path, active.region.country.id .. '/' .. tostring(d.id) end
 end
 M.readBytes = readBytes
+-- The player's roads for the routes (routing.overlay): new roads, the roads they cut (tees) and the
+-- roads hidden, in the driven region's frame, and a signature that changes with any of them.
+M.routingEdits = function()
+  local list = active and active.edits and active.edits.list
+  if not list or #list == 0 then return nil end
+  local spec, sigs = {roads = {}, tees = {}, hidden = {}}, {}
+  for _, e in ipairs(list) do
+    if e.add and e.add.kind == 'roads' and e.add.feature.points then
+      local f = e.add.feature
+      spec.roads[#spec.roads + 1] = {nodes = f.nodes, points = f.points, tags = f.tags}
+      for _, t in ipairs(e.tees or {}) do spec.tees[#spec.tees + 1] = t end
+      sigs[#sigs + 1] = e.sig
+    elseif e.op == 'hide' and e.kind == 'roads' and e.nodes then
+      spec.hidden[#spec.hidden + 1] = e.nodes
+      sigs[#sigs + 1] = e.sig
+    end
+  end
+  if #sigs == 0 then return nil end
+  spec.sig = edits.sig(sigs)
+  return spec
+end
 -- The routing graphs of the pack regions round a box (lat/lon), each with the move into the
 -- driven region's frame (nil for that region itself): the route goes as far as the land that
 -- foreignOf streams in.

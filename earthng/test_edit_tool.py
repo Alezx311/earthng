@@ -86,6 +86,59 @@ class ToolTests(Base):
         two = self.tool.handleRemoved(hs, 2, False)
         self.assertIsNone(self.tool.handleRemoved(two, 1, False)[0], 'a line keeps two points')
 
+    def test_a_road_end_dragged_moves_its_junction(self):
+        road = self.table({'id': '7', 'width': 6, 'tags': {}, 'nodes': ['1', '2'],
+                           'points': [[0, 0, 10], [50, 5, 10], [100, 0, 10]]})
+        hs = self.tool.handlesOf('roads', road)[0]
+        doc = self.table({'schema': 'earthng-edits-v1', 'edits': []})
+        put, old = self.tool.nodeEdit(doc, road, hs, 3, 100, 10, self.lua.globals().toGeo)
+        self.assertIsNone(old)
+        self.assertEqual((put.op, put.node), ('node', '2'))
+        doc.edits[1] = put
+        self.assertIsNotNone(self.edits.validate(doc)[0])
+        again, old = self.tool.nodeEdit(doc, road, hs, 3, 100, 20, self.lua.globals().toGeo)
+        self.assertEqual((again.id, old.id), (put.id, put.id), 'one edit per junction, from where it was')
+        self.assertEqual(list(again.at.values()), list(put.at.values()))
+        self.assertIsNone(self.tool.nodeEdit(doc, road, hs, 2, 0, 0, self.lua.globals().toGeo)[0], 'a middle point is not a junction')
+        self.assertIsNone(self.tool.nodeEdit(doc, road, hs, 3, 300, 0, self.lua.globals().toGeo)[0], 'at most 60 m')
+        self.assertEqual(self.tool.describe(put), 'Junction moved')
+
+    def test_drawn_features_kept_as_a_set_and_placed_again_turned(self):
+        g = self.lua.globals()
+        self.lua.execute('project = function(lat, lon) return (lon - 30) * 100000, (lat - 50) * 100000 end')
+        d = self.tool.DRAW
+        house = next(c for c in d.values() if c[3] == 'buildings')
+        a = self.tool.addEdit(house, self.table([[0, 0], [10, 0], [10, 10], [0, 10]]), g.toGeo)
+        doc = self.table({'schema': 'earthng-edits-v1', 'edits': [a]})
+        hits = [{'kind': 'buildings', 'feature': {'tags': {'e2r:edit': a.id}}}, {'kind': 'roads', 'feature': {'tags': {}}}]
+        set_, skipped = self.tool.makeSet(doc, self.table(hits), 'Hut', g.project)
+        self.assertEqual((set_.name, skipped), ('Hut', 1), 'what the pack drew is left out')
+        self.assertAlmostEqual(set_['items'][1].pts[1][1], -5, places=2, msg='metres from the middle')
+        self.assertIsNone(set_['items'][1].tags['e2r:edit'])
+        self.assertIsNotNone(self.edits.checkSet(set_))
+        puts = self.tool.placeSet(set_, 1000, 2000, 90, g.toGeo)
+        self.assertEqual(len(puts), 1)
+        e = puts[1]
+        self.assertNotEqual(e.id, a.id)
+        x, y = g.project(e.ring[1][1], e.ring[1][2])
+        self.assertAlmostEqual(x, 1005, places=1, msg='(-5, -5) turned 90 degrees')
+        self.assertAlmostEqual(y, 1995, places=1)
+        doc.edits[2] = e
+        self.assertIsNotNone(self.edits.validate(doc)[0])
+        far = self.table({'name': 'x', 'items': [{'kind': 'points', 'tags': {'a': 'b'}, 'pts': [[900, 0]]}]})
+        self.assertIsNone(self.edits.checkSet(far)[0], 'at most 500 m from the middle')
+        self.assertIsNone(self.tool.makeSet(self.table({'edits': []}), self.table(hits), 'x', g.project)[0])
+
+    def test_a_filter_typed_as_words_and_a_rule_from_a_preset(self):
+        w = self.tool.whereOf('building=* roof:shape= amenity=school')
+        self.assertEqual(dict(w), {'building': '*', 'roof:shape': '!', 'amenity': 'school'})
+        self.assertIsNone(self.tool.whereOf('  '))
+        preset = self.table({'name': 'Brick', 'tags': {'buildings': {'building:material': 'brick'}}})
+        puts = self.tool.ruleEdits(preset, w, True)
+        self.assertEqual((len(puts), puts[1].op, puts[1].kind, puts[1].force), (1, 'rule', 'buildings', True))
+        self.assertIsNone(self.tool.ruleEdits(preset, None)[0])
+        self.assertEqual(self.tool.describe(puts[1]), 'Rule: Brick')
+
     def test_handle_under_a_ray_and_a_new_point_on_an_edge(self):
         hs = self.tool.handlesOf('buildings', self.building())[0]
         cam = self.table([40, 40, 110])

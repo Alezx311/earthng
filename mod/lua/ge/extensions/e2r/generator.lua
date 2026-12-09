@@ -20518,6 +20518,11 @@ local function build(cells, i, j, options)
     local r = grid.rect
     -- (a grid an edit's height stamp sampled finer keeps the step of its source: edits.lua)
     if r and (grid.nx or 0) > 1 then gridStep = math.min(gridStep, grid.step or (r[3] - r[1]) / (grid.nx - 1)) end
+    -- a player's fine ground edit (edits.lua FINE_STEP): this tile's lattice at that step, its
+    -- edge held to the neighbours' coarser one (tune.seam), the roads' pull as it was
+    if grid.lattice and grid.lattice < tune.terrainStep - EPS and not options.terrainStep then
+      tune.fineLattice = math.min(tune.fineLattice or math.huge, grid.lattice)
+    end
   end
   if gridStep < tune.terrainStep - EPS then
     tune.terrainStep = gridStep
@@ -20536,6 +20541,9 @@ local function build(cells, i, j, options)
     -- tile's driveways at 12.5 m, 35 % at 25 m). A vista block keeps its own step.
     if not options.terrainStep and tune.terrainStep > tune.seatStep then tune.terrainStep = tune.seatStep end
   end
+  if tune.fineLattice and tune.fineLattice < tune.terrainStep - EPS then
+    tune.seam, tune.terrainStep = tune.terrainStep, tune.fineLattice
+  end
   for name, value in pairs(options.tune or NONE) do if name ~= 'seat' then tune[name] = value end end
   if tune.near == 0 then tune.near = nil end
   if not visualRoads or options.realStyle == false then tune.lanes = 0 end
@@ -20546,6 +20554,7 @@ local function build(cells, i, j, options)
     tune.zebraMouth, tune.zebraTop, tune.navLanes = 0, 0, 0
   end
   local lift, step = tune.roadLift, tune.terrainStep
+  options.usedStep = step     -- (the ground lattice this build took, for the benches and tests)
   -- Arcs for the plan corners, before the ground, the junction mouths, the strips or the navgraph
   -- read a point: all of them follow the same line. The source cells are cached across tiles, so
   -- the curved roads are copies in a list of this build's own. Near, far and horizon alike: they
@@ -20768,7 +20777,12 @@ local function build(cells, i, j, options)
     if area.kind == 'water' then
       local bounds = ringBounds(area.rings)
       local surface
-      if options.realStyle ~= false and (not distant or ROADS.waters.shore) and WATER.classOf(area, bounds) == 'lake' then
+      -- the player's level (e2r:level, metres above sea level as OSM ele): any water, river too
+      local own = tonumber((area.tags or NONE)['e2r:level'])
+      if own and own == own and math.abs(own) < 12000 and type(options.seaLevel) == 'number' then
+        surface = options.seaLevel + own + (ROADS.waters.shore and 0 or WATER.above)
+        ROADS.waters.levels[area] = surface
+      elseif options.realStyle ~= false and (not distant or ROADS.waters.shore) and WATER.classOf(area, bounds) == 'lake' then
         -- OSM ele is in metres above sea level; the pack's seaLevel is that
         -- datum in game coordinates. It remains identical when the country
         -- builder clips one lake into several independently loaded cells.
@@ -20792,9 +20806,15 @@ local function build(cells, i, j, options)
         end
         ROADS.waters.levels[area] = surface
       end
+      -- the player's depth (e2r:depth, m): how deep the bed is SHELF m from the bank (shore.lua depth)
+      local deep = tonumber((area.tags or NONE)['e2r:depth'])
+      local least = surface and ROADS.waters.shore and ROADS.waters.shore.pond(math.min(bounds[3] - bounds[1], bounds[4] - bounds[2])) or nil
+      if deep and deep == deep and deep > 0 and ROADS.waters.shore then
+        least = math.min(1, deep / ROADS.waters.shore.SHELF)
+      end
       ROADS.waters[#ROADS.waters + 1] = {rings = area.rings, bounds = bounds, surface = surface, tags = area.tags, area = area,
         -- (a pond's bed is steep enough for its middle to be water: shore.lua pond)
-        least = surface and ROADS.waters.shore and ROADS.waters.shore.pond(math.min(bounds[3] - bounds[1], bounds[4] - bounds[2])) or nil}
+        least = least}
     end
   end
   if ROADS.waters.shore then
@@ -20973,6 +20993,24 @@ local function build(cells, i, j, options)
     return demAt(x, y) ~= nil
   end
   local function heightAt(x, y)
+    -- a fine tile's edge: a point between two of the neighbours' lattice nodes lies on the line
+    -- between them, as the neighbour draws that edge (no crack along the seam)
+    if tune.seam then
+      local s = tune.seam
+      local onX = x <= rect[1] + 1e-6 or x >= rect[3] - 1e-6
+      local onY = y <= rect[2] + 1e-6 or y >= rect[4] - 1e-6
+      local c = onX and y or (onY and x)
+      if c then
+        local q = c / s
+        local f = floor(q + 1e-9)
+        if q - f > 1e-6 then
+          local a, b
+          if onX then a, b = heightAt(x, f * s), heightAt(x, (f + 1) * s)
+          else a, b = heightAt(f * s, y), heightAt((f + 1) * s, y) end
+          if a and b then return a + (b - a) * (q - f) end
+        end
+      end
+    end
     if #terrain == 0 then return ground(x, y) end
     if not demCovered(x, y) then return nil end
     return ground(x, y)
@@ -23834,18 +23872,44 @@ local function build(cells, i, j, options)
       local r = CANOPY.reach
       return (liftOf(x - r, y - r) + liftOf(x + r, y - r) + liftOf(x - r, y + r) + liftOf(x + r, y + r)) / 4
     end
+    -- the player's ground cover (edits.lua) shows on a draped horizon in its own kind's colour,
+    -- not in the aerial picture taken before it (and no canopy where it is not a wood)
+    local EDITED = farMap and {} or nil
+    if EDITED then
+      for _, area in ipairs(lists.areas) do
+        if area.tags and area.tags['e2r:edit'] and area.kind ~= 'clear' and area.rings then
+          EDITED[#EDITED + 1] = {area = area, box = ringBounds(area.rings)}
+        end
+      end
+      if #EDITED == 0 then EDITED = nil end
+    end
+    local function editedAt(x, y)
+      for _, e in ipairs(EDITED) do
+        local b = e.box
+        if x >= b[1] and x <= b[3] and y >= b[2] and y <= b[4] and inside(e.area.rings, x, y) then return e.area end
+      end
+    end
+    if lift and EDITED then
+      local mapLift = lift
+      lift = function(x, y)
+        local own = editedAt(x, y)
+        if own and own.kind ~= 'forest' then return 0 end
+        return mapLift(x, y)
+      end
+    end
     local function emitTri(a, b, c)
       if not a or not b or not c then return end
       if farRoads then farTris[#farTris + 1] = {a, b, c} end
       local cx, cy = (a[1]+b[1]+c[1])/3, (a[2]+b[2]+c[2])/3
       local R = farMap and farMap.at(cx, cy)
-      if R and drape then return scene.triangle(R.texKind, mapped(a, R), mapped(b, R), mapped(c, R), true) end
+      local own = EDITED and editedAt(cx, cy)
+      if R and drape and not own then return scene.triangle(R.texKind, mapped(a, R), mapped(b, R), mapped(c, R), true) end
       -- a far tile under a far map in real colour (far.lua, the pack's Sentinel-2 map) takes
       -- it whole, as the horizon does: one picture from the near sheets to the skyline
-      if R and R.real and options.realStyle ~= false then
+      if R and R.real and options.realStyle ~= false and not own then
         return scene.triangle(R.texKind, mapped(a, R), mapped(b, R), mapped(c, R), true)
       end
-      local kind = surfaceKind(cx, cy)
+      local kind = own and own.kind or surfaceKind(cx, cy)
       if kind == 'water' then
         if R then return scene.triangle(R.texKind, mapped(a, R), mapped(b, R), mapped(c, R), true) end
         kind = WATER.bed

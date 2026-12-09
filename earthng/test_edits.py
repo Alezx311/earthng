@@ -208,6 +208,62 @@ class ApplyTests(Base):
         self.assertEqual(stats.found, 2)
         self.assertEqual(len(stats.missed), 1)
 
+    def test_a_road_split_anew_is_found_by_its_osm_way(self):
+        def split():
+            cells = self.cells()
+            # the pack was built again and the way split at a new junction: other end nodes, the same way
+            for n in (1, 2):
+                road = cells[n].roads[1]
+                road.nodes = self.table(['31', '32'])
+                road.tags = self.table({'highway': 'residential', 'e2r_way': '4401'})
+            return cells
+        cells = split()
+        target = dict(self.road_target(a=(0, 30), b=(100, 30)), way='4401')   # ends 30 m off: no match by place
+        prepared = self.prepare(self.doc({'id': new_id(), 'op': 'tag', 'target': target, 'set': {'lanes': '3'}}))
+        out, stats = self.apply(prepared, cells)
+        self.assertEqual(out[1].roads[1].tags.lanes, '3')
+        self.assertEqual(out[2].roads[1].tags.lanes, '3', 'every copy')
+        self.assertEqual(stats.found, 1)
+        prepared = self.prepare(self.doc({'id': new_id(), 'op': 'tag', 'target': dict(target, way='9'), 'set': {'lanes': '3'}}))
+        self.assertEqual(self.apply(prepared, split())[1].found, 0, 'another way is not taken')
+        bad = self.doc({'id': new_id(), 'op': 'hide', 'target': dict(target, way='x1')})
+        self.assertIsNone(self.edits.validate(self.table(bad))[0])
+
+    def test_an_area_by_its_whole_osm_id_takes_every_part(self):
+        cells = self.cells()
+        part = {'id': '500:3', 'kind': 'meadow', 'tags': {'landuse': 'meadow'}, 'rings': [ring(0, 200, 200, 300)]}
+        cells[2].areas = self.table([part])
+        target = {'kind': 'areas', 'id': '500', 'at': list(geo(100, 200)), 'box': box(0, 100, 200, 300)}
+        out, stats = self.apply(self.prepare(self.doc({'id': new_id(), 'op': 'tag', 'target': target,
+                                                       'set': {'landuse': 'forest'}})), cells)
+        self.assertEqual((out[1].areas[1].kind, out[2].areas[1].kind), ('forest', 'forest'))
+        self.assertEqual(stats.found, 1)
+        drawn = {'id': new_id(), 'op': 'shape', 'target': target,
+                 'ring': [list(geo(0, 100)), list(geo(200, 100)), list(geo(200, 300)), list(geo(0, 300))]}
+        out, _ = self.apply(self.prepare(self.doc(drawn)), cells)
+        self.assertEqual(len(out[1].areas) + len(out[2].areas), 1, 'drawn anew: one outline, the other part goes')
+        tool = self.lua.eval("require('ge/extensions/e2r/edits')").targetOf
+        t = tool('areas', cells[2].areas[1], self.lua.eval('function(x, y) return y * 1e-5, x * 1e-5 end'))
+        self.assertEqual(t.id, '500', 'the tool targets the whole area')
+
+    def test_a_junction_moved_pulls_the_ends_of_its_roads(self):
+        cells = self.cells()
+        road = cells[1].roads[1]
+        road.points = self.table([[0, 0, 10], [10, 0, 10], [50, 0, 10], [100, 0, 10]])
+        cells[2].roads[1].points = road.points
+        cells[1].junctions = self.table([{'id': '-2:0', 'height': 10, 'rings': [ring(95, -5, 105, 5)]}])
+        e = {'id': new_id(), 'op': 'node', 'node': '2', 'at': list(geo(100, 0)), 'to': list(geo(100, 12))}
+        out, stats = self.apply(self.prepare(self.doc(e)), cells)
+        pts = self.plain(out[1].roads[1].points)
+        self.assertAlmostEqual(pts[3][1], 12, places=3, msg='the end goes where the junction went')
+        self.assertAlmostEqual(pts[2][1], 0, places=6, msg='50 m back: past the pull, it stays')
+        self.assertEqual(pts[0], [0, 0, 10], 'the other end stays')
+        self.assertAlmostEqual(self.plain(out[2].roads[1].points)[3][1], 12, places=3, msg='every copy')
+        self.assertAlmostEqual(self.plain(out[1].junctions[1].rings)[0][0][1], 7, places=3)
+        self.assertEqual(self.plain(cells[1].roads[1].points)[3], [100, 0, 10], 'the input cell is not changed')
+        far = dict(e, to=list(geo(100, 90)))
+        self.assertIsNone(self.edits.validate(self.table(self.doc(far)))[0], 'at most 60 m')
+
     def test_a_later_layer_wins(self):
         target = self.building_target()
         a = {'id': new_id(), 'op': 'tag', 'target': target, 'set': {'building:colour': 'red'}}
@@ -262,6 +318,27 @@ class ZoneTests(Base):
         self.assertEqual(opts.maxTrees, 0)
         self.assertIsNone(self.edits.zoneOptions(listed, 400, 400))
 
+    def test_a_zone_with_where_takes_only_the_features_it_names(self):
+        z = self.zone(tags={'buildings': {'roof:colour': 'red'}}, x1=300, y1=300)
+        z['where'] = {'building:levels': '!'}
+        out, _ = self.apply(self.prepare(self.doc(z)), self.cells())
+        self.assertIsNone(out[1].buildings[1].tags['roof:colour'], 'it has levels: not for it')
+        self.assertEqual(out[1].buildings[2].tags['roof:colour'], 'red')
+
+    def test_a_rule_tags_every_matching_feature_of_the_map_without_a_polygon(self):
+        rule = {'id': new_id(), 'op': 'rule', 'kind': 'buildings', 'where': {'building': '*', 'building:levels': '!'},
+                'tags': {'roof:shape': 'gabled'}, 'name': 'gabled houses'}
+        self.assertIsNotNone(self.edits.validate(self.table(self.doc(rule)))[0])
+        prepared = self.prepare(self.doc(rule))
+        far = self.edits.forRect(prepared, self.table([50000, 50000, 50500, 50500]))
+        self.assertEqual(len(far), 1, 'a rule reaches every tile')
+        out, _ = self.apply(prepared, self.cells())
+        self.assertEqual(out[1].buildings[2].tags['roof:shape'], 'gabled')
+        self.assertIsNone(out[1].buildings[1].tags['roof:shape'])
+        for bad in ({k: v for k, v in rule.items() if k != 'where'}, dict(rule, kind='clouds'), dict(rule, tags={}),
+                    dict(rule, area=[[0, 0], [0, 1], [1, 1]])):
+            self.assertIsNone(self.edits.validate(self.table(self.doc(bad)))[0], bad)
+
     def test_bad_zones_are_refused(self):
         good = self.zone(tags={'buildings': {'building:material': 'brick'}})
         self.assertIsNotNone(self.edits.validate(self.table(self.doc(good)))[0])
@@ -307,6 +384,14 @@ class GroundTests(Base):
         self.assertAlmostEqual(out[1].buildings[2].rings[1][1][3], 10, places=3, msg='a building outside stays')
         self.assertEqual(out[1].roads[1].points[1][3], 10, 'the road is beyond the falloff')
         self.assertEqual(stats.stamped, 1)
+
+    def test_a_fine_ground_edit_samples_its_cell_at_six_metres(self):
+        out, _ = self.apply(self.prepare(self.doc(self.ground('raise', dz=2, falloff=5, fine=True))), self.cells())
+        t = out[1].terrain
+        self.assertEqual(t.lattice, 6.25)
+        self.assertEqual(t.nx, 161, '1000 m at 6.25 m')
+        bad = self.ground('raise', dz=2, fine='yes')
+        self.assertIsNone(self.edits.validate(self.table(self.doc(bad)))[0])
 
     def test_clear_here_takes_out_trees_and_fences_and_leaves_an_area_for_the_scatter(self):
         def clear(*kinds, x0=0, y0=0, x1=300, y1=300):
@@ -601,6 +686,24 @@ class StyleTests(Base):
         # a later install replaces a pack's own; a style already installed does not block validation
         self.assertIsNotNone(self.pack.validate(self.doc(styles), self.houses, self.edits.ZONE_OPTIONS))
 
+    def test_a_pack_brings_its_own_wall_and_roof_textures(self):
+        self.assertEqual(self.pack.prefixOf('/settings/earthng/styles/My Town.json'), 'my_town')
+        defs = self.table({'e2rf_hw_my_town_logs': {'Stages': [{}]}, 'e2rf_roof_my_town_reed': {},
+                           'e2rf_hw_other_x': {}, 'asphalt': {}})
+        words, keep = self.pack.materialWords(defs, 'my_town')
+        self.assertTrue(words.walls.my_town_logs)
+        self.assertTrue(words.roofs.my_town_reed)
+        self.assertIsNone(keep.e2rf_hw_other_x, "another pack's name is left out")
+        self.assertIsNone(keep.asphalt, 'and a stock material is never redefined')
+        self.assertEqual(keep.e2rf_hw_my_town_logs.mapTo, 'e2rf_hw_my_town_logs')
+        styles = {'log_huts': {'walls': 'my_town_logs 1', 'roofs': 'my_town_reed 1'}}
+        doc = self.doc(styles); doc.materials = 'my_town.materials.json'
+        self.assertIsNone(self.pack.validate(doc, self.houses, self.edits.ZONE_OPTIONS)[0], 'unknown words alone')
+        got = self.pack.validate(doc, self.houses, self.edits.ZONE_OPTIONS, words)
+        self.assertEqual(got.styles.log_huts.walls, 'my_town_logs 1')
+        doc.materials = '../evil.json'
+        self.assertIsNone(self.pack.validate(doc, self.houses, self.edits.ZONE_OPTIONS, words)[0])
+
     def test_the_real_styles_are_their_own_vocabulary(self):
         houses = self.lua.eval("require('ge/extensions/e2r/houses')")
         styles = {}
@@ -661,6 +764,20 @@ class GeneratorTests(Base):
         self.assertEqual(gen.editStats.added, 1)
         self.assertEqual(gen.editStats.stamped, 1)
 
+    def test_the_generator_builds_a_fine_tile_and_holds_its_edge_to_the_neighbours(self):
+        gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
+        doc = self.doc(GroundTests.ground(self, 'raise', dz=3, falloff=10, x0=200, y0=200, x1=300, y1=300, fine=True))
+        listed = self.edits.forRect(self.prepare(doc), self.table([0, 0, 500, 500]))
+        opts = self.table({'tileSize': 500, 'maxTrees': 0, 'maxGrass': 0, 'propSpacing': 0})
+        opts.edits = listed
+        result = gen.build(self.cells(), 0, 0, opts)
+        self.assertIsNotNone(result[1])
+        self.assertEqual(gen.editStats.stamped, 1)
+        self.assertEqual(opts.usedStep, 6.25, 'the tile under a fine edit takes its lattice')
+        plain = self.table({'tileSize': 500, 'maxTrees': 0, 'maxGrass': 0, 'propSpacing': 0})
+        gen.build(self.cells(), 0, 0, plain)
+        self.assertEqual(plain.usedStep, 12.5, 'a tile without it the seated one')
+
     def test_the_generator_builds_new_roads_buildings_and_shapes(self):
         gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
         g = GeometryTests
@@ -680,6 +797,30 @@ class GeneratorTests(Base):
         self.assertEqual(gen.editStats.added, 2)
         self.assertEqual(gen.editStats.tees, 1)
         self.assertEqual(gen.editStats.shaped, 2)
+
+    def test_a_drawn_bridge_stands_its_deck_over_the_ground_and_a_river_is_water(self):
+        gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))
+        tool = self.lua.eval("require('ge/extensions/e2r/edittool')")
+        to_geo = self.lua.eval('function(x, y) return 50 + y * 1e-5, 30 + x * 1e-5 end')
+        pts = self.table([[300, 300, 10], [500, 300, 10]])
+        bridge = tool.addEdit(tool.draws('bridge'), pts, to_geo)
+        river = tool.addEdit(tool.draws('river'), self.table([[300, 350, 10], [400, 350, 10], [450, 420, 10]]), to_geo)
+        self.assertEqual(river.kind, 'areas')
+        self.assertEqual(len(river.ring), 6, 'a band: both sides of the three points')
+        out, stats = self.apply(self.prepare(self.doc(self.plain(bridge), self.plain(river))), self.cells(), rect=(0, 0, 1000, 1000))
+        extra = out[len(out)]
+        road = extra.roads[1]
+        gen.liftDecks(self.table([road]), self.lua.eval('function() end'), True)
+        zs = [p[2] for p in self.plain(road.points)]
+        self.assertAlmostEqual(zs[0], 10, places=3)
+        self.assertGreater(max(zs), 15, 'the middle stands about 6 m over the ground')
+        self.assertEqual(extra.areas[1].kind, 'water')
+        wet = self.plain(tool.addEdit(tool.draws('stream'), pts, to_geo, self.table({'band': '2', 'e2r:depth': '1.5'})))
+        self.assertNotIn('band', wet['tags'])
+        self.assertEqual(wet['tags']['e2r:depth'], '1.5')
+        self.assertAlmostEqual(abs(wet['ring'][0][0] - wet['ring'][-1][0]) * 1e5, 2, places=3, msg='2 m wide')
+        bad = dict(self.plain(river), id=new_id(), tags={'natural': 'water', 'e2r:level': 'high'})
+        self.assertIsNone(self.edits.validate(self.table(self.doc(bad)))[0])
 
     def test_the_generator_places_a_model_and_takes_a_pack_style(self):
         gen = self.lua.execute((E2R / 'generator.lua').read_text(encoding='utf8'))

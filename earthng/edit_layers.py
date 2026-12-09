@@ -119,8 +119,15 @@ def target_of(kind, f):
     t = {'kind': kind, 'at': list(f['at']), 'box': [min(lats), min(lons), max(lats), max(lons)]}
     if kind == 'roads' and f.get('nodes'):
         t['nodes'] = [str(f['nodes'][0]), str(f['nodes'][-1])]
-    elif len(str(f['id'])) <= 64:
-        t['id'] = str(f['id'])
+    else:
+        fid = str(f['id'])
+        if kind in ('areas', 'lines'):       # the whole OSM id: every part in every cell (edits.lua targetOf)
+            fid = re.sub(r':\d+$', '', fid)
+        if len(fid) <= 64:
+            t['id'] = fid
+    way = str((f.get('tags') or {}).get('e2r_way', '')) if kind == 'roads' else ''
+    if way.isdigit() and len(way) <= 20:
+        t['way'] = way
     if kind in ('roads', 'lines') and len(geo) >= 2:
         t['ends'] = [list(geo[0]), list(geo[-1])]
     return t

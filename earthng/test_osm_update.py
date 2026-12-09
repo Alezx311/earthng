@@ -59,10 +59,30 @@ class DiffTests(unittest.TestCase):
         self.assertEqual(add['tags'], {'building': 'house'})
         pack_edits.check({'schema': pack_edits.SCHEMA, 'edits': edits})
 
+    def test_roads_of_a_pack_with_their_osm_way_take_the_map_tags(self):
+        def road(nodes, way=None, **tags):
+            if way:
+                tags['e2r_way'] = way
+            return {'id': '1', 'nodes': nodes, 'tags': tags, 'geo': [[50, 30], [50.001, 30.001]], 'at': [50.0005, 30.0005]}
+        found = {'features': {'roads': [road([1, 2], '70', highway='residential', name='Стара'),
+                                        road([2, 3], '70', highway='residential', name='Стара'),
+                                        road([5, 6], '71', highway='service', surface='asphalt'),
+                                        road([7, 8], None, highway='primary')]}}
+        answer = {'elements': [{'type': 'way', 'id': 70, 'tags': {'highway': 'tertiary', 'name': 'Нова'}},
+                               {'type': 'way', 'id': 71, 'tags': {'highway': 'service', 'surface': 'asphalt'}}]}
+        stats = {}
+        edits = osm_update.road_diff(found, answer, stats)
+        self.assertEqual(stats, {'road_tag': 2, 'road_same': 1, 'roads_unknown': 1})
+        self.assertEqual(edits[0]['set'], {'highway': 'tertiary', 'name': 'Нова'})
+        self.assertEqual(edits[0]['target']['way'], '70')
+        self.assertEqual(edits[1]['target']['nodes'], ['2', '3'], 'each segment of the way')
+        pack_edits.check({'schema': pack_edits.SCHEMA, 'edits': edits})
+
     def test_the_query_asks_for_buildings_and_their_parts(self):
         q = osm_update.query(50.441, 30.52, 50.44, 30.51)
         self.assertIn('way["building"](50.440000,30.510000,50.441000,30.520000)', q)
         self.assertIn('building:part', q)
+        self.assertIn('way["highway"]', q)
 
 
 if __name__ == '__main__':

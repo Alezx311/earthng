@@ -22,7 +22,7 @@ from pathlib import Path
 
 SCHEMA = 'earthng-edits-v1'
 MAX = 20000
-OPS = {'tag', 'hide', 'zone', 'ground', 'shape', 'add'}
+OPS = {'tag', 'hide', 'zone', 'ground', 'shape', 'add', 'node', 'rule'}
 UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')
 ENTRY = 'earthng/edits/{name}/edits.json'

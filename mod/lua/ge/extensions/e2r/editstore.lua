@@ -278,6 +278,8 @@ M.STYLES = {'/earthng/styles/', 'settings/earthng/styles/'}
 function M.loadStyles(houses)
   local stylepack = require('ge/extensions/e2r/stylepack')
   local styles, presets, errors, n = {}, {}, {}, 0
+  local materials, m = {}, 0
+  local packSets = {}
   for _, dir in ipairs(M.STYLES) do
     local ok, files = pcall(function() return FS:findFiles(dir, '*.json', 0, false, false) end)
     local list = ok and files or {}
@@ -285,17 +287,68 @@ function M.loadStyles(houses)
     for _, path in ipairs(list) do
       local okR, doc = pcall(jsonReadFile, path)
       local got, why
-      if okR and type(doc) == 'table' then got, why = stylepack.validate(doc, houses, edits.ZONE_OPTIONS)
+      local own
+      if okR and type(doc) == 'table' and type(doc.materials) == 'string' and doc.materials:match('^[%w_%-%.]+%.json$') then
+        -- the pack's own textures: a materials file beside it (stylepack.materialWords)
+        local file = tostring(path):match('^(.*)/[^/]+$') .. '/' .. doc.materials
+        local okM, defs = pcall(jsonReadFile, file)
+        local words, keep = stylepack.materialWords(okM and defs, stylepack.prefixOf(path))
+        own = words
+        for name, def in pairs(keep) do materials[name] = def; m = m + 1 end
+        if not okM or type(defs) ~= 'table' then errors[#errors + 1] = tostring(file) .. ': cannot read' end
+      end
+      if okR and type(doc) == 'table' then got, why = stylepack.validate(doc, houses, edits.ZONE_OPTIONS, own)
       else why = 'cannot read' end
       if got then
         for name, def in pairs(got.styles) do styles[name] = def; n = n + 1 end
         for _, p in ipairs(got.presets) do presets[#presets + 1] = p end
+        -- a pack's object sets (edits.checkSet), each named '<title or file>: <set>'
+        for i, set in ipairs(type(doc.sets) == 'table' and doc.sets or {}) do
+          local okSet, whySet = edits.checkSet(set)
+          if okSet then packSets[#packSets + 1] = okSet
+          else errors[#errors + 1] = tostring(path) .. ': set ' .. i .. ': ' .. tostring(whySet) end
+        end
       else
         errors[#errors + 1] = tostring(path) .. ': ' .. tostring(why)
       end
     end
   end
-  return {styles = n > 0 and styles or nil, presets = presets, errors = errors}
+  return {styles = n > 0 and styles or nil, presets = presets, errors = errors, materials = m > 0 and materials or nil,
+    sets = packSets}
+end
+
+-- Object sets (edits.checkSet): the player's in settings/earthng/sets/<name>.json, a mod's in
+-- /earthng/sets/; and those of the style packs (loadStyles). {set, path, own} by name.
+M.SETS = {'/earthng/sets/', 'settings/earthng/sets/'}
+M.SETS_DIR = 'settings/earthng/sets/'
+function M.fileName(s)
+  local out = tostring(s or ''):lower():gsub('[^%w%-_]+', '_'):gsub('^_+', ''):sub(1, 60)
+  return out ~= '' and out or nil
+end
+function M.listSets(extra)
+  local out = {}
+  for _, dir in ipairs(M.SETS) do
+    local ok, files = pcall(function() return FS:findFiles(dir, '*.json', 0, false, false) end)
+    local list = ok and files or {}
+    table.sort(list)
+    for _, path in ipairs(list) do
+      local okR, doc = pcall(jsonReadFile, path)
+      local set = okR and edits.checkSet(doc)
+      if set then out[#out + 1] = {set = set, path = path, own = dir == M.SETS_DIR} end
+    end
+  end
+  for _, set in ipairs(extra or {}) do out[#out + 1] = {set = set} end
+  return out
+end
+function M.saveSet(set)
+  local ok, why = edits.checkSet(set)
+  if not ok then return nil, why end
+  local file = M.fileName(ok.name)
+  if not file then return nil, 'a set needs a name' end
+  local path = M.SETS_DIR .. file .. '.json'
+  local okW, saved = pcall(jsonWriteFile, path, ok, true, nil, true)
+  if not okW or saved == false then return nil, 'cannot write ' .. path end
+  return path
 end
 
 return M

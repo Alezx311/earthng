@@ -34,6 +34,9 @@ AGENT = 'EarthNG pack editor'
 LOOK = ('building', 'building:levels', 'building:min_level', 'height', 'min_height', 'roof:shape', 'roof:levels',
         'roof:height', 'roof:colour', 'roof:material', 'roof:direction', 'building:material', 'building:colour',
         'building:part', 'name', 'shop', 'amenity', 'addr:housenumber', 'addr:street')
+# a road's tags compared with the map's (a pack built with e2r_way finds its way)
+ROAD_LOOK = ('highway', 'name', 'ref', 'lanes', 'surface', 'smoothness', 'maxspeed', 'oneway', 'lit', 'width',
+             'bridge', 'tunnel', 'layer', 'junction', 'service', 'tracktype')
 MOVED = 1.0       # metres: an outline whose points moved by more is drawn again
 
 
@@ -42,7 +45,8 @@ def query(lat0, lon0, lat1, lon1):
     w, e = sorted((lon0, lon1))
     box = f'{s:.6f},{w:.6f},{n:.6f},{e:.6f}'
     return (f'[out:json][timeout:90];(way["building"]({box});relation["building"]["type"="multipolygon"]({box});'
-            f'way["building:part"]({box});relation["building:part"]["type"="multipolygon"]({box}););out tags geom;')
+            f'way["building:part"]({box});relation["building:part"]["type"="multipolygon"]({box});'
+            f'way["highway"]({box}););out tags geom;')
 
 
 def fetch(text, urls=OVERPASS, waits=(0, 5, 15)):
@@ -96,6 +100,51 @@ def moved(pack_xy, osm_xy):
     if not pack_xy or not osm_xy:
         return math.inf
     return max(far(pack_xy, osm_xy), far(osm_xy, pack_xy))
+
+
+def road_target(f):
+    """An edit's target for a pack road: its end nodes, its OSM way, its ends (edits.lua targetOf)."""
+    geo = f['geo']
+    lats = [p[0] for p in geo]
+    lons = [p[1] for p in geo]
+    t = {'kind': 'roads', 'nodes': [str(f['nodes'][0]), str(f['nodes'][-1])], 'at': f['at'],
+         'box': [min(lats), min(lons), max(lats), max(lons)], 'ends': [list(geo[0]), list(geo[-1])]}
+    if str((f.get('tags') or {}).get('e2r_way', '')).isdigit():
+        t['way'] = str(f['tags']['e2r_way'])
+    return t
+
+
+def road_diff(found, answer, stats):
+    """Tag edits for the pack's roads whose OSM way (e2r_way) has other tags on the map now. Roads of
+    a pack built before e2r_way are counted as roads_unknown. New and removed roads are not
+    handled here: a new road needs its junctions (Draw a road in the game)."""
+    ways = {}
+    for el in answer.get('elements', ()):
+        if el.get('type') == 'way' and 'highway' in (el.get('tags') or {}):
+            ways[str(el['id'])] = el['tags']
+    edits = []
+    for f in found['features'].get('roads', ()):
+        tags = f.get('tags') or {}
+        way = str(tags.get('e2r_way', ''))
+        if not way:
+            stats['roads_unknown'] = stats.get('roads_unknown', 0) + 1
+            continue
+        osm = ways.get(way)
+        if osm is None or not f.get('nodes'):
+            continue
+        put = {k: osm[k] for k in ROAD_LOOK if k in osm and tags.get(k) != osm[k]}
+        gone = sorted(k for k in ROAD_LOOK if k in tags and k not in osm and k != 'highway')
+        if put or gone:
+            e = {'id': new_id(), 'op': 'tag', 'target': road_target(f)}
+            if put:
+                e['set'] = put
+            if gone:
+                e['unset'] = gone
+            edits.append(e)
+            stats['road_tag'] = stats.get('road_tag', 0) + 1
+        else:
+            stats['road_same'] = stats.get('road_same', 0) + 1
+    return edits
 
 
 def look(tags):
@@ -166,10 +215,11 @@ def diff(found, answer, box):
 
 def update(pack, box, answer=None):
     """The layer (earthng-edits-v1) and its counts for the box [lat0, lon0, lat1, lon1]."""
-    found = pack_read.features_in(pack, *box, kinds=('buildings',))
+    found = pack_read.features_in(pack, *box, kinds=('buildings', 'roads'))
     if answer is None:
         answer = fetch(query(*box))
     edits, stats = diff(found, answer, box)
+    edits += road_diff(found, answer, stats)
     doc = {'schema': pack_edits.SCHEMA, 'title': f'OSM update {date.today().isoformat()}', 'edits': edits}
     pack_edits.check(doc)
     return doc, stats

@@ -10,6 +10,11 @@
 -- style of the same field names, so no material the game lacks is asked for); a pinned house
 -- (e2r:style) or a zone's houseStyle names it like a built-in one. Presets join the zone presets
 -- of the World Editor tool. The styles reach the tile workers as plain data (options.styles).
+--
+-- Own textures: "materials": "<file>.json" beside the pack names a materials file of the game's
+-- format. Its materials named e2rf_hw_<pack>_<name> (walls) and e2rf_roof_<pack>_<name> (roofs),
+-- <pack> the pack file's name, become the words <pack>_<name> of walls and roofs (a mesh's
+-- material is 'e2rf_' .. kind, the kind 'hw_' .. word); other names in the file are left out.
 local M = {}
 
 M.SCHEMA = 'earthng-styles-v1'
@@ -69,6 +74,35 @@ end
 local function styleName(s) return type(s) == 'string' and s:match('^[%a][%w_]*$') ~= nil and #s <= 40 end
 M.styleName = styleName
 
+-- A pack's own prefix from its file name: lower-case letters, digits and _
+function M.prefixOf(path)
+  local stem = tostring(path or ''):match('([^/\\]+)%.json$') or ''
+  stem = stem:lower():gsub('[^%w_]', '_')
+  return stem ~= '' and stem or nil
+end
+M.MAX_MATERIALS = 200
+-- The materials of a pack's file it may bring (defs: the file's table) and the words they give:
+-- {walls = {word = true}, roofs = {...}}, {name = def}
+function M.materialWords(defs, prefix)
+  local words, keep, n = {walls = {}, roofs = {}}, {}, 0
+  if type(defs) ~= 'table' or not prefix then return words, keep end
+  for name, def in pairs(defs) do
+    if type(name) == 'string' and type(def) == 'table' and n < M.MAX_MATERIALS then
+      local wall = name:match('^e2rf_hw_(' .. prefix .. '_[%w_]+)$')
+      local roof = name:match('^e2rf_roof_(' .. prefix .. '_[%w_]+)$')
+      if wall or roof then
+        n = n + 1
+        if wall then words.walls[wall] = true else words.roofs[roof] = true end
+        local copy = {}
+        for k, v in pairs(def) do copy[k] = v end
+        copy.name, copy.mapTo = name, name
+        keep[name] = copy
+      end
+    end
+  end
+  return words, keep
+end
+
 -- one style checked against the vocabulary: the style (a copy), or nil and why
 function M.checkStyle(def, voc)
   if type(def) ~= 'table' then return nil, 'not an object' end
@@ -120,9 +154,16 @@ end
 
 -- A document checked: {styles = {name = def}, presets = {...}} or nil and why. houses: houses.lua
 -- (its built-in names are taken; their words are the vocabulary).
-function M.validate(doc, houses, zoneOptions)
+function M.validate(doc, houses, zoneOptions, own)
   if type(doc) ~= 'table' or doc.schema ~= M.SCHEMA then return nil, 'not an ' .. M.SCHEMA .. ' document' end
+  if doc.materials ~= nil and not (type(doc.materials) == 'string' and doc.materials:match('^[%w_%-%.]+%.json$')) then
+    return nil, 'materials: a file name beside the pack (.json)'
+  end
   local voc = M.vocabulary(houses)
+  -- the pack's own materials (M.materialWords) are words of its walls and roofs too
+  for field, words in pairs(own or {}) do
+    if voc[field] then for w in pairs(words) do voc[field][w] = true end end
+  end
   local styles, n = {}, 0
   if doc.styles ~= nil and type(doc.styles) ~= 'table' then return nil, 'styles must be an object' end
   for name, def in pairs(doc.styles or {}) do

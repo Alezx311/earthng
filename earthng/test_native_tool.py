@@ -401,7 +401,7 @@ class NativeCellsTests(unittest.TestCase):
             road = {'xy': [[-1300, -200], [-400, 33.3], [-399.9, 33.3], [300, 700], [1300, 750]],
                     'prof': [[0, 233, 500, 733, 2100], [300.1, 301, 310, 305.5, 320]],
                     'width': 7, 'tags': {'highway': 'residential', 'name': 'Вулиця'},
-                    'nodes': [9007199254740993, 'f17']}
+                    'nodes': [9007199254740993, 'f17'], 'way': 4401}
             junction = Polygon([(-420, 20), (-380, 20), (-380, 50), (-420, 50)])
             for fid, kind, data, geometry in ((5, 'road', road, LineString(road['xy'])),
                                               (-14319656677, 'junction', {'h': 310.25}, junction)):
