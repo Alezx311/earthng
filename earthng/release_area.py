@@ -184,6 +184,9 @@ def main(argv=None):
         print(checkout(native=args.native))
         return 0
     manifest, paths = build(json.loads(args.marker.read_text(encoding='utf-8')))
+    saved = paths[0].parent.parent.parent / 'manifest.json'      # out/areas/<key>/manifest.json
+    saved.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(f'manifest: {saved}')
     if args.publish:
         import cloud
         publish(cloud.store(), cloud.resources()['buckets'][0]['name'], manifest, paths)
