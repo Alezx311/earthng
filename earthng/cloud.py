@@ -1,7 +1,7 @@
 """The Cloudflare side of EarthNG: the site, the downloads and the hub of edits.
 
 What exists there is written down in cloud/: resources.json names the buckets, their download
-domains and the databases, cloud/site and cloud/hub hold the wrangler projects. Nothing is made by
+domains and the databases, and cloud/hub holds the hub's Wrangler project. Nothing is made by
 hand in the dashboard: `ensure` creates what resources.json names and is missing, and running it
 again changes nothing.
 
@@ -26,7 +26,7 @@ python earthng/cloud.py check                     what this machine reaches the 
 python earthng/cloud.py status                    what is declared and what exists
 python earthng/cloud.py ensure [--dry]            create what is missing
 python earthng/cloud.py put FILE KEY [--cache immutable|index|SECONDS] [--bucket NAME]
-python earthng/cloud.py wrangler site deploy      wrangler in cloud/site with the token set
+python earthng/cloud.py wrangler hub d1 list      wrangler in cloud/hub with the token set
 """
 import argparse
 import datetime

@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import cloud_queue
@@ -242,6 +243,37 @@ class Words(Case):
         calls.clear()
         self.assertEqual(cloud_queue.deploy(server, run=lambda argv, **kw: calls.append(argv) or 7), 7)
         self.assertEqual(len(calls), 1)
+
+
+class WebRequests(Case):
+    def test_intake_preserves_submission_order_and_ignores_duplicates_and_invalid_extracts(self):
+        import queue_web_requests as web
+
+        def request(place, minute):
+            return json.dumps({'place': place, 'submitted': f'2026-12-10T00:{minute:02d}:00.000Z'}).encode()
+
+        catalog = [{'id': place, 'parent': 'europe', 'pbf': f'https://download.geofabrik.de/europe/{place}-latest.osm.pbf'}
+                   for place in ('andorra', 'switzerland', 'monaco', 'malta', 'liechtenstein', 'belarus')]
+        objects = {
+            'index.json': b'{"schema":"earthng-index-v1","countries":[{"id":"monaco"}]}',
+            web.PREFIX + 'andorra.json': request('andorra', 2),
+            web.PREFIX + 'switzerland.json': request('switzerland', 1),
+            web.PREFIX + 'monaco.json': request('monaco', 0),
+            web.PREFIX + 'malta.json': request('malta', 0),
+            web.PREFIX + 'liechtenstein.json': request('malta', 0),
+            web.PREFIX + 'belarus.json': request('belarus', 0),
+        }
+        self.queue.add('pack', place='malta')
+        with (patch.object(web.cloud, 'listing', return_value={key: len(data) for key, data in objects.items()
+                                                              if key.startswith(web.PREFIX)}),
+              patch.object(web.cloud, 'fetch', side_effect=lambda api, bucket, key: objects.get(key)),
+              patch.object(web.places, 'load_index', return_value=catalog)):
+            self.assertEqual(web.pull(self.queue, None, 'packs', Path('.'), lambda _: None), 2)
+            self.assertEqual(web.pull(self.queue, None, 'packs', Path('.'), lambda _: None), 0)
+            self.assertEqual([job['place'] for job in self.queue.jobs('pending')], ['malta', 'switzerland', 'andorra'])
+            self.queue.cancel('switzerland')
+            self.assertEqual(web.pull(self.queue, None, 'packs', Path('.'), lambda _: None), 0)
+        self.assertEqual(cloud_queue.public_status(self.queue, web_requests=True)['failed_requests'], ['switzerland'])
 
 
 if __name__ == '__main__':

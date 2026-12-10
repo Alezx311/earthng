@@ -153,6 +153,8 @@ class Queue:
         n = 0
         while True:
             name = f'{base}-{n:02d}-{kind}' + (f'-{label(Path(what).name if kind == "command" else what)}' if what else '')
+            if fields.get('web_request'):
+                name += '-web'
             if not any(t.startswith(f'{base}-{n:02d}-') for t in taken):
                 break
             n += 1
@@ -234,7 +236,7 @@ class Queue:
     def beat(self, job=None, since=None):
         doc = {'pid': os.getpid(), 'host': socket.gethostname(), 'job': job and job['name'],
                'since': since, 'beat': stamp(self.clock())}
-        part = self.folder / 'worker.part'
+        part = self.folder / f'worker-{threading.get_ident()}.part'
         part.write_text(json.dumps(doc), encoding='utf-8')
         part.replace(self.folder / 'worker.json')
 
@@ -305,6 +307,18 @@ def do_pack(job, queue, emit):
     item = fleet_item(job['place'], job.get('options'))
     api = cloud.store()
     bucket = cloud.resources()['buckets'][0]['name']
+    if job.get('web_request'):
+        import country_fetch
+        import places
+        import queue_web_requests
+        if item['id'] in queue_web_requests.published(api, bucket):
+            return {'id': item['id'], 'already_published': True}
+        place = places.by_id(places.load_index(ROOT, emit=emit)).get(job['place'])
+        if not queue_web_requests.allowed(place):
+            raise JobError('the requested extract is no longer available')
+        size = country_fetch.pbf_size(place)
+        if size is None or size > queue_web_requests.MAX_SOURCE_BYTES:
+            raise JobError('the source size is unavailable or exceeds the public build limit')
     row = dict(item, why=job.get('why') or 'queued')
     result = cloud_fleet.run(api, bucket, [row], ROOT / 'out' / 'fleet', fresh=bool(job.get('fresh')), emit=emit)[0]
     if not result.get('ok'):
@@ -394,29 +408,40 @@ def run_job(job, queue, doers=DOERS):
             return queue.finish(job, False, error=text, seconds=round(queue.clock() - started))
 
 
-def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, tell=None):
+def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, tell=None, intake=None):
     """Take jobs until there are none (`once`) or for ever. Ends after an `update` so that whoever
     keeps the worker alive starts the new code."""
     for name in queue.recover():
         say(f'back in the queue after a stop: {name}')
     tell = tell or (lambda: None)   # the public status, after every change of what runs
     quiet = False
+    next_intake = 0
     current = {'job': None, 'since': None}
     stop = threading.Event()
+    public_lock = threading.Lock()
+
+    def publish():
+        with public_lock:
+            tell()
 
     def pulse():
         while not stop.wait(BEAT):
             queue.beat(current['job'], current['since'])
+            publish()
 
     threading.Thread(target=pulse, daemon=True).start()
     try:
         while True:
+            if intake and time.monotonic() >= next_intake:
+                if intake():
+                    quiet = False
+                next_intake = time.monotonic() + 45
             job = None if queue.paused else queue.take()
             if job is None:
                 current.update(job=None, since=None)
                 queue.beat()
                 if not quiet:
-                    tell()
+                    publish()
                     quiet = True
                 if once:
                     return 0
@@ -425,7 +450,7 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
             quiet = False
             current.update(job=job, since=job['started'])
             queue.beat(job, job['started'])
-            tell()
+            publish()
             say(f'{job["started"]} start {job["name"]}')
             done = run_job(job, queue, doers)
             say(f'{done["finished"]} {"done" if done["ok"] else "FAILED"} {job["name"]} in {done["seconds"]} s'
@@ -485,16 +510,22 @@ def title_of(place):
     return places.readable(place, place)
 
 
-def public_status(queue, declared=None, hub=None, last=12):
+def public_status(queue, declared=None, hub=None, last=12, web_requests=False):
     """The queue as the site shows it: names and times of packs, never a path or an error text."""
     packs = lambda jobs: [job for job in jobs if job['kind'] == 'pack']
-    running = packs(queue.jobs('running'))
-    done = [job for job in packs(queue.jobs('done')) if job.get('ok')]
+    active = queue.jobs('running')
+    running = packs(active)
+    active_names = {job['name'] for job in active}
+    waiting = [job for job in packs(queue.jobs('pending')) if job['name'] not in active_names]
+    failed = packs(queue.jobs('failed'))
+    done = [job for job in packs(queue.jobs('done'))
+            if job.get('ok') and not (job.get('result') or {}).get('already_published')]
     doc = {'schema': STATUS_SCHEMA, 'updated': stamp(queue.clock()),
            'building': [{'place': job['place'], 'title': title_of(job['place']), 'since': job.get('started')}
                         for job in running],
-           'waiting': [{'place': job['place'], 'title': title_of(job['place'])} for job in packs(queue.jobs('pending'))],
-           'built': len(done), 'failed': len(packs(queue.jobs('failed'))),
+           'waiting': [{'place': job['place'], 'title': title_of(job['place'])} for job in waiting],
+           'built': len(done), 'failed': len(failed),
+           'paused': queue.paused, 'blocked': any(job['kind'] != 'pack' for job in active),
            'build_seconds': sum(int(job.get('seconds') or 0) for job in done),
            'recent': [{'place': job['place'], 'title': title_of(job['place']), 'finished': job.get('finished'),
                        'seconds': job.get('seconds'), 'megabytes': (job.get('result') or {}).get('megabytes')}
@@ -504,6 +535,10 @@ def public_status(queue, declared=None, hub=None, last=12):
         doc['planned'] = list(declared)
     if hub:
         doc['hub'] = hub
+    if web_requests:
+        import places
+        doc['web_requests'] = True
+        doc['failed_requests'] = [places.slug(job['place']) for job in failed if job.get('web_request')]
     return doc
 
 
@@ -521,7 +556,7 @@ def announce(queue, emit=print):
                 hub = {key: int(rows[0].get(key) or 0) for key in ('edits', 'authors', 'layers')} if rows else None
             except (cloud.CloudError, OSError, LookupError, ValueError) as error:
                 emit(f'status: the hub did not answer ({error})')
-        doc = public_status(queue, [item['id'] for item in cloud_fleet.wanted(cloud_fleet.load())], hub)
+        doc = public_status(queue, [item['id'] for item in cloud_fleet.wanted(cloud_fleet.load())], hub, web_requests=True)
         data = json.dumps(doc, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         cloud.put(api, wanted['buckets'][0]['name'], STATUS_KEY, data, 'index')
     except Exception as error:   # noqa: BLE001 - a sign for the site, not a part of the work
@@ -590,9 +625,11 @@ def main(argv=None):
     queue = Queue(args.queue)
     try:
         if args.command == 'work':
+            import queue_web_requests
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             say = lambda line: print(line, flush=True)
-            return work(queue, args.once, say=say, tell=(lambda: announce(queue, say)) if PUBLIC else None)
+            return work(queue, args.once, say=say, tell=(lambda: announce(queue, say)) if PUBLIC else None,
+                        intake=(lambda: queue_web_requests.intake(queue, ROOT, say)) if PUBLIC else None)
         if args.command == 'add':
             if args.kind == 'pack':
                 if not args.what:
