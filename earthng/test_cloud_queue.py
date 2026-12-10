@@ -113,6 +113,96 @@ class Outcome(Case):
         self.assertNotIn('error', job)
         self.assertEqual(job['attempts'], 0)
 
+    def test_a_failed_pack_goes_to_the_end_of_the_queue_with_its_retry_counted(self):
+        self.queue.add('pack', place='iceland', first=True)
+        self.queue.add('pack', place='malta')
+        self.queue.add('pack', place='andorra')
+        order, said = [], []
+
+        def pack(job, queue, emit):
+            order.append((job['place'], job.get('retries', 0)))
+            if job['place'] == 'iceland' and not job.get('retries'):
+                self.assertEqual([j['place'] for j in queue.jobs('pending')], ['malta', 'andorra'])
+                raise OSError('Connection reset by peer')
+            return {}
+
+        cloud_queue.work(self.queue, once=True, sleep=lambda _: None, doers={'pack': pack}, say=said.append)
+        self.assertEqual(order, [('iceland', 0), ('malta', 0), ('andorra', 0), ('iceland', 1)])
+        done = {job['place']: job for job in self.queue.jobs('done')}
+        self.assertEqual(sorted(done), ['andorra', 'iceland', 'malta'])
+        self.assertEqual(done['iceland']['retries'], 1)
+        self.assertEqual([f['error'] for f in done['iceland']['failures']], ['OSError: Connection reset by peer'])
+        self.assertEqual(self.names('failed'), [])
+        self.assertFalse((self.queue.folder / 'dropped.log').exists())
+        log = self.queue.log_path(done['iceland']['name']).read_text(encoding='utf-8')
+        self.assertIn('back at the end of the queue: retry 1 of 2', log)
+        self.assertIn(', retry 1 of 2', log)
+        self.assertTrue(any('retry 1 of 2 from the end of the queue' in line for line in said))
+
+    def test_a_pack_that_fails_after_two_retries_is_dropped_with_a_line_in_the_log(self):
+        self.queue.add('pack', place='iceland')
+        self.queue.add('pack', place='malta')
+        tries, said = [], []
+
+        def pack(job, queue, emit):
+            tries.append(job['place'])
+            if job['place'] == 'iceland':
+                raise cloud_queue.JobError(f'the download broke, try {len(tries)}')
+            return {}
+
+        cloud_queue.work(self.queue, once=True, sleep=lambda _: None, doers={'pack': pack}, say=said.append)
+        self.assertEqual(tries, ['iceland', 'malta', 'iceland', 'iceland'])
+        self.assertEqual(self.names('pending') + self.names('running'), [])
+        failed = self.queue.jobs('failed')
+        self.assertEqual([(j['place'], j['retries'], j['dropped'], len(j['failures'])) for j in failed], [('iceland', 2, True, 2)])
+        self.assertEqual(failed[0]['error'], 'the download broke, try 4')
+        lines = self.queue.dropped()
+        self.assertEqual(len(lines), 1)
+        self.assertIn('iceland', lines[0])
+        self.assertIn(failed[0]['name'], lines[0])
+        self.assertIn('failed 3 times, the last one: the download broke, try 4', lines[0])
+        self.assertIn('dropped from the queue: it failed 3 times', self.queue.log_path(failed[0]['name']).read_text(encoding='utf-8'))
+        self.assertTrue(any('DROPPED after 2 retries' in line for line in said))
+        self.assertIn('(dropped)', cloud_queue.describe(cloud_queue.status(self.queue)))
+
+    def test_a_refused_pack_and_a_job_of_another_kind_are_not_tried_again(self):
+        self.queue.add('pack', place='monaco')
+        self.queue.add('command', argv=['x'])
+        tries = []
+
+        def pack(job, queue, emit):
+            tries.append('pack')
+            raise cloud_queue.Refused('the requested extract is no longer available')
+
+        def command(job, queue, emit):
+            tries.append('command')
+            raise cloud_queue.JobError('x ended with 1')
+
+        self.work({'pack': pack, 'command': command})
+        self.assertEqual(tries, ['pack', 'command'])
+        self.assertEqual(len(self.names('failed')), 2)
+        self.assertFalse(any(job.get('dropped') for job in self.queue.jobs('failed')))
+        self.assertEqual(self.queue.dropped(), [])
+
+    def test_a_retry_by_hand_goes_to_the_end_with_its_counts_at_zero_or_ahead_of_all(self):
+        self.queue.add('pack', place='iceland')
+
+        def fail(job, queue, emit):
+            raise cloud_queue.JobError('no')
+
+        self.work({'pack': fail})
+        self.queue.add('pack', place='malta')
+        self.queue.add('pack', place='andorra')
+        self.queue.retry('iceland')
+        waiting = self.queue.jobs('pending')
+        self.assertEqual([j['place'] for j in waiting], ['malta', 'andorra', 'iceland'])
+        self.assertEqual({k: waiting[2].get(k) for k in ('retries', 'failures', 'dropped', 'error', 'attempts')},
+                         {'retries': None, 'failures': None, 'dropped': None, 'error': None, 'attempts': 0})
+        self.queue.cancel('iceland')
+        self.queue.retry('iceland', first=True)
+        self.assertEqual([j['place'] for j in self.queue.jobs('pending')], ['iceland', 'malta', 'andorra'])
+        self.assertEqual(self.queue.take()['place'], 'iceland')
+
     def test_a_paused_queue_takes_nothing(self):
         self.queue.add('pack', place='monaco')
         self.queue.pause()
@@ -205,8 +295,16 @@ class Words(Case):
         self.queue.take()
         doc = cloud_queue.public_status(self.queue, declared=['monaco', 'malta'], hub={'edits': 4, 'authors': 2, 'layers': 1})
         self.assertEqual([b['title'] for b in doc['building']], ['Isle of Man'])
-        self.assertEqual(doc['waiting'], [])
-        self.assertEqual((doc['built'], doc['failed'], doc['declared'], doc['planned']), (1, 1, 2, ['monaco', 'malta']))
+        # the pack that failed waits for its retry behind the rest; the site sees a waiting map
+        self.assertEqual(doc['waiting'], [{'place': 'us/new-york', 'title': 'New York'}])
+        self.assertEqual((doc['built'], doc['failed'], doc['declared'], doc['planned']), (1, 0, 2, ['monaco', 'malta']))
+        self.queue.finish(self.queue.jobs('running')[0], True, result={})
+        self.queue.take()   # the update
+        for _ in range(cloud_queue.RETRIES):
+            cloud_queue.run_job(self.queue.take(), self.queue, {'pack': fail})
+        later = cloud_queue.public_status(self.queue)
+        self.assertEqual((later['waiting'], later['failed']), ([], 1))
+        self.assertNotIn('secret', json.dumps(later))
         self.assertEqual(doc['recent'][0]['title'], 'Monaco')
         self.assertEqual(doc['recent'][0]['megabytes'], 3.0)
         self.assertEqual(doc['hub']['edits'], 4)

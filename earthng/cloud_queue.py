@@ -2,11 +2,14 @@
 
 A job is a JSON file. Its folder is its state, and moving the file is the only way a state changes:
 
-    <queue>/pending/   waiting, taken in the order of their names (priority, then time added)
+    <queue>/pending/   waiting, taken in the order of their names (priority, then time added);
+                       a pack that failed waits here again, behind everything that waited then
     <queue>/running/   the one the worker has now
     <queue>/done/      finished, with what came of it
-    <queue>/failed/    ended with an error (or was cancelled); `retry` puts it back
+    <queue>/failed/    out of the queue: dropped after its retries, failed, or cancelled; `retry`
+                       puts it back
     <queue>/logs/      <job>.log, everything the job printed
+    <queue>/dropped.log  one line for each pack the queue gave up on
     <queue>/worker.json  who works and on what, refreshed every half a minute
 
 With EARTHNG_QUEUE_STATUS=1 (the server) the worker also writes status.json into the download
@@ -31,8 +34,8 @@ On the server (a systemd service keeps `work` alive):
     python earthng/cloud_queue.py add fleet [--only ID ...] [--force]
     python earthng/cloud_queue.py add command -- python earthng/cloud_fleet.py plan
     python earthng/cloud_queue.py status [--json]      log JOB [--lines N]
-    python earthng/cloud_queue.py cancel JOB           retry JOB | --failed
-    python earthng/cloud_queue.py pause | resume
+    python earthng/cloud_queue.py cancel JOB           retry JOB | --failed [--first]
+    python earthng/cloud_queue.py pause | resume       dropped [--lines N]
 
 From a developer's computer the same words go to the server over SSH (the host and the folder are
 in ~/.earthng/vds.env: EARTHNG_VDS_QUEUE_SSH, EARTHNG_VDS_APP, EARTHNG_VDS_QUEUE):
@@ -42,8 +45,10 @@ in ~/.earthng/vds.env: EARTHNG_VDS_QUEUE_SSH, EARTHNG_VDS_APP, EARTHNG_VDS_QUEUE
     python earthng/cloud_queue.py deploy               push HEAD to the server and queue `update` first
 
 One job runs at a time: a country build takes the machine's memory. A job the worker died on goes
-back to pending when the worker starts again, three times at most. A JOB is named by its whole name
-or by any part that fits one job only (`monaco`).
+back to pending when the worker starts again, three times at most. A pack job that fails goes to
+the end of the queue with its count of retries; after RETRIES of them it is dropped: a line in
+dropped.log and in the worker's own output, and the job in failed/. A JOB is named by its whole
+name or by any part that fits one job only (`monaco`).
 """
 import argparse
 import datetime
@@ -65,6 +70,10 @@ STATES = ('pending', 'running', 'done', 'failed')
 KINDS = ('pack', 'fleet', 'update', 'command')
 NORMAL, FIRST = 5, 1
 ATTEMPTS = 3
+# A pack that failed is tried again this many times, each time from the end of the queue: most
+# failures are the network's (a download reset, a map service that did not answer) and pass.
+RETRIES = 2
+RETRIED = ('pack',)
 BEAT = 30
 VDS_ENV = Path.home() / '.earthng' / 'vds.env'
 # Below this much free disk a finished pack job also drops the elevation cache: neighbours share
@@ -79,6 +88,15 @@ PUBLIC = os.environ.get('EARTHNG_QUEUE_STATUS', '0').strip() in ('1', 'yes', 'on
 
 class JobError(Exception):
     pass
+
+
+class Refused(JobError):
+    """A job that another try would not help: it is never put back."""
+
+
+def order_of(job):
+    """What pending jobs are sorted by: the name, or the later place a failed job was given."""
+    return job.get('order') or job['name'], job['name']
 
 
 def home(path=None):
@@ -108,6 +126,8 @@ class Queue:
                 found.append(json.loads(path.read_text(encoding='utf-8')))
             except (OSError, ValueError):
                 continue   # a file caught in the middle of a move
+        if state == 'pending':
+            found.sort(key=order_of)
         return found
 
     def path(self, state, name):
@@ -183,6 +203,36 @@ class Queue:
         self._move(job, 'running', 'done' if ok else 'failed')
         return job
 
+    def _last(self, first=False):
+        """An order behind every job that waits now (or ahead of them all)."""
+        now = datetime.datetime.fromtimestamp(self.clock(), datetime.timezone.utc)
+        return f'{FIRST if first else NORMAL}-{now:%Y%m%dT%H%M%S}-again'
+
+    def again(self, job, error, seconds):
+        """A running job that failed: back to pending at the end of the queue, one more retry
+        counted and the failure kept. Returns what was written."""
+        kept = {key: value for key, value in job.items()
+                if key not in ('started', 'ok', 'error', 'finished', 'seconds', 'result')}
+        failure = {'at': stamp(self.clock()), 'error': error, 'seconds': seconds}
+        kept.update(retries=job.get('retries', 0) + 1, attempts=0, order=self._last(),
+                    failures=list(job.get('failures') or []) + [failure])
+        self._move(kept, 'running', 'pending')
+        return kept
+
+    def drop(self, job, error, seconds):
+        """A job that failed on its last retry: out of the queue, and a line in dropped.log."""
+        tries = job.get('retries', 0) + 1
+        done = self.finish(job, False, error=error, seconds=seconds, dropped=True)
+        line = (f'{done["finished"]}  {job.get("place") or job["kind"]}  {job["name"]}  '
+                f'failed {tries} times, the last one: {error}')
+        with open(self.folder / 'dropped.log', 'a', encoding='utf-8') as log:
+            log.write(line.replace('\n', ' ') + '\n')
+        return done
+
+    def dropped(self, lines=40):
+        path = self.folder / 'dropped.log'
+        return path.read_text(encoding='utf-8', errors='replace').splitlines()[-lines:] if path.is_file() else []
+
     def recover(self):
         """What a dead worker left in running: back to pending, or failed after ATTEMPTS tries or
         when it was cancelled. Returns the names put back."""
@@ -212,12 +262,13 @@ class Queue:
         (self.folder / 'running' / f'{job["name"]}.cancel').write_text('', encoding='utf-8')
         return job, True
 
-    def retry(self, ident=None):
+    def retry(self, ident=None, first=False):
+        """Failed jobs back in the queue with their counts at zero: at its end, or ahead of it."""
         picked = self.jobs('failed') if ident is None else [self.find(ident, ('failed',))[1]]
         for job in picked:
-            for key in ('ok', 'error', 'finished', 'started', 'result'):
+            for key in ('ok', 'error', 'finished', 'started', 'result', 'seconds', 'retries', 'failures', 'dropped'):
                 job.pop(key, None)
-            job['attempts'] = 0
+            job.update(attempts=0, order=self._last(first))
             self._move(job, 'failed', 'pending')
         return picked
 
@@ -315,10 +366,10 @@ def do_pack(job, queue, emit):
             return {'id': item['id'], 'already_published': True}
         place = places.by_id(places.load_index(ROOT, emit=emit)).get(job['place'])
         if not queue_web_requests.allowed(place):
-            raise JobError('the requested extract is no longer available')
+            raise Refused('the requested extract is no longer available')
         size = country_fetch.pbf_size(place)
         if size is None or size > queue_web_requests.MAX_SOURCE_BYTES:
-            raise JobError('the source size is unavailable or exceeds the public build limit')
+            raise Refused('the source size is unavailable or exceeds the public build limit')
     row = dict(item, why=job.get('why') or 'queued')
     result = cloud_fleet.run(api, bucket, [row], ROOT / 'out' / 'fleet', fresh=bool(job.get('fresh')), emit=emit)[0]
     if not result.get('ok'):
@@ -391,21 +442,33 @@ DOERS = {'pack': do_pack, 'fleet': do_fleet, 'update': do_update, 'command': do_
 
 
 def run_job(job, queue, doers=DOERS):
-    """Do one taken job with its log open, and file the outcome. Returns the finished job."""
+    """Do one taken job with its log open, and file the outcome: done, failed, or (a pack that
+    failed) back at the end of the queue until its retries are spent. Returns the job with `ok`,
+    `finished` and `seconds`; `again` is the number of the retry it now waits for."""
     started = queue.clock()
+    retries = job.get('retries', 0)
     with open(queue.log_path(job['name']), 'a', encoding='utf-8') as log:
         def emit(line):
             log.write(f'{stamp(queue.clock())[11:19]} {line}\n')
             log.flush()
-        emit(f'=== {job["name"]}, attempt {job.get("attempts", 1)}')
+        emit(f'=== {job["name"]}, attempt {job.get("attempts", 1)}' + (f', retry {retries} of {RETRIES}' if retries else ''))
         try:
             result = doers[job['kind']](job, queue, emit) or {}
             emit(f'=== done in {round(queue.clock() - started)} s')
             return queue.finish(job, True, result=result, seconds=round(queue.clock() - started))
         except Exception as error:   # noqa: BLE001 - one job must not stop the queue
             text = str(error) if isinstance(error, JobError) else f'{type(error).__name__}: {error}'
+            seconds = round(queue.clock() - started)
             emit(f'=== FAILED: {text}')
-            return queue.finish(job, False, error=text, seconds=round(queue.clock() - started))
+            if job['kind'] not in RETRIED or isinstance(error, Refused):
+                return queue.finish(job, False, error=text, seconds=seconds)
+            if retries < RETRIES:
+                kept = queue.again(job, text, seconds)
+                emit(f'=== back at the end of the queue: retry {kept["retries"]} of {RETRIES}')
+                return dict(kept, ok=False, error=text, seconds=seconds, finished=kept['failures'][-1]['at'],
+                            again=kept['retries'])
+            emit(f'=== dropped from the queue: it failed {retries + 1} times')
+            return queue.drop(job, text, seconds)
 
 
 def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, tell=None, intake=None):
@@ -454,7 +517,9 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
             say(f'{job["started"]} start {job["name"]}')
             done = run_job(job, queue, doers)
             say(f'{done["finished"]} {"done" if done["ok"] else "FAILED"} {job["name"]} in {done["seconds"]} s'
-                + ('' if done['ok'] else f': {done["error"]}'))
+                + ('' if done['ok'] else f': {done["error"]}')
+                + (f'; retry {done["again"]} of {RETRIES} from the end of the queue' if done.get('again') else '')
+                + (f'; DROPPED after {RETRIES} retries' if done.get('dropped') else ''))
             if done['ok'] and (done.get('result') or {}).get('restart'):
                 return 0
     finally:
@@ -484,16 +549,18 @@ def describe(doc):
              + (f' on {worker.get("host")}, pid {worker.get("pid")}' if worker.get('pid') else '')
              + (', PAUSED' if doc['paused'] else '') + f'; {doc["free_gb"]} GB free']
     for job in doc['running']:
-        lines.append(f'running  {job["name"]}  since {job.get("started")}  attempt {job.get("attempts")}')
+        lines.append(f'running  {job["name"]}  since {job.get("started")}  attempt {job.get("attempts")}'
+                     + (f'  retry {job["retries"]} of {RETRIES}' if job.get('retries') else ''))
     lines.append(f'pending: {len(doc["pending"])}   done: {doc["done"]}   failed: {doc["failed"]}')
     for job in doc['pending'][:40]:
-        lines.append(f'  wait   {job["name"]}')
+        lines.append(f'  wait   {job["name"]}' + (f'  retry {job["retries"]} of {RETRIES}' if job.get('retries') else ''))
     if len(doc['pending']) > 40:
         lines.append(f'  ... and {len(doc["pending"]) - 40} more')
     for job in doc['last']:
         result = job.get('result') or {}
         extra = f'{result["megabytes"]} MB sent' if 'megabytes' in result else (job.get('error') or '')
-        lines.append(f'  {"ok    " if job.get("ok") else "FAILED"} {job["name"]}  {job.get("seconds", "?")} s  {extra}')
+        lines.append(f'  {"ok    " if job.get("ok") else "FAILED"} {job["name"]}  {job.get("seconds", "?")} s  {extra}'
+                     + ('  (dropped)' if job.get('dropped') else ''))
     return '\n'.join(lines)
 
 
@@ -619,6 +686,8 @@ def main(argv=None):
     again = sub.add_parser('retry')
     again.add_argument('job', nargs='?')
     again.add_argument('--failed', action='store_true', help='every failed job')
+    again.add_argument('--first', action='store_true', help='ahead of everything that waits, not behind it')
+    sub.add_parser('dropped').add_argument('--lines', type=int, default=40)
     sub.add_parser('pause')
     sub.add_parser('resume')
     args = parser.parse_args(argv)
@@ -668,8 +737,10 @@ def main(argv=None):
         elif args.command == 'retry':
             if not args.job and not args.failed:
                 raise JobError('retry needs a job or --failed')
-            for job in queue.retry(args.job):
+            for job in queue.retry(args.job, args.first):
                 print(f'back in the queue: {job["name"]}')
+        elif args.command == 'dropped':
+            print('\n'.join(queue.dropped(args.lines)) or 'nothing was dropped')
         elif args.command == 'pause':
             queue.pause(True)
             print('paused: the running job ends, the next one waits for `resume`')
