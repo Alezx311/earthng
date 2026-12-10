@@ -14,6 +14,12 @@
       "port": 8766
     },
     {
+      "name": "admin",
+      "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": ["earthng\\admin.py", "serve", "--no-open"],
+      "port": 8797
+    },
+    {
       "name": "site",
       "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
       "runtimeArgs": ["-m", "http.server", "8767", "--bind", "127.0.0.1", "--directory", "C:\\js\\EarthNG\\site"],

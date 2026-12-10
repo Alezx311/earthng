@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EarthNG — адмінка</title>
+<style>
+:root {
+  --bg: #f4f4f2; --card: #ffffff; --ink: #0b0b0b; --ink2: #555; --ink3: #8a8a8a;
+  --line: #e7e7e7; --track: #ececec; --ring: rgba(11,11,11,0.10);
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --info: #8a8a8a;
+  --good-ink: #006c10; --bad-ink: #b42324; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111; --card: #191919; --ink: #f2f2f2; --ink2: #b4b4b4; --ink3: #7c7c7c;
+    --line: #303030; --track: #2a2a2a; --ring: rgba(255,255,255,0.10); --good-ink: #53c556; --bad-ink: #ff7b7b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line);
+  background: var(--card); position: sticky; top: 0; z-index: 2; }
+header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+header .when { color: var(--ink3); font-size: 13px; }
+header .grow { flex: 1; }
+button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 6px;
+  padding: 5px 12px; cursor: pointer; }
+button:hover { border-color: var(--ink3); }
+button[disabled] { opacity: .5; cursor: progress; }
+main { padding: 20px 24px 40px; max-width: 1500px; margin: 0 auto; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.tile, .card { background: var(--card); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px; }
+.tile .k { color: var(--ink2); font-size: 12.5px; }
+.tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; line-height: 1.2; }
+.tile .s { color: var(--ink2); font-size: 12.5px; }
+h2 { font-size: 15px; margin: 0 0 10px; font-weight: 650; display: flex; align-items: baseline; gap: 10px; }
+h2 .sub { color: var(--ink3); font-weight: 400; font-size: 12.5px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 14px; margin-top: 14px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 500; color: var(--ink3); font-size: 12px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+tr.group td { color: var(--ink2); font-weight: 600; font-size: 12.5px; padding-top: 14px; border-bottom: 1px solid var(--line); }
+.meter { width: 150px; height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+.meter > i { display: block; height: 100%; border-radius: 4px; }
+.num { white-space: nowrap; text-align: right; }
+.note { color: var(--ink2); font-size: 12.5px; }
+.hit { color: var(--ink3); font-size: 12px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; color: var(--ink); }
+.dot { width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; }
+.dot.warning { color: #0b0b0b; }
+.kind { font-size: 11px; color: var(--ink3); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.kind.wall { color: var(--ink); border-color: var(--ink3); }
+a { color: inherit; text-decoration-color: var(--ink3); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; }
+.kv .k { color: var(--ink2); }
+.kv .v { font-variant-numeric: tabular-nums; }
+pre { font: 12px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+  overflow: auto; max-height: 260px; margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; }
+.list { margin: 0; padding: 0; list-style: none; }
+.list li { padding: 3px 0; border-bottom: 1px dashed var(--line); display: flex; gap: 10px; justify-content: space-between; }
+.list li:last-child { border-bottom: 0; }
+.list .r { color: var(--ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.err { background: color-mix(in srgb, var(--critical) 12%, var(--card)); border: 1px solid var(--critical); border-radius: 8px;
+  padding: 8px 12px; margin-bottom: 10px; font-size: 13px; }
+.muted { color: var(--ink3); }
+.ok { color: var(--good-ink); } .bad { color: var(--bad-ink); }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+code { font-family: var(--mono); font-size: 12px; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+.hdr-note { color: var(--ink3); font-size: 12.5px; margin: -4px 0 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>EarthNG — адмінка</h1>
+  <span class="when" id="when">завантаження…</span>
+  <span class="grow"></span>
+  <label class="when"><input type="checkbox" id="auto" checked> оновлювати кожні 20 с</label>
+  <button id="refresh" title="Перечитати все зараз, не чекаючи кешу">Оновити все</button>
+</header>
+<main>
+  <div id="errors"></div>
+  <div class="tiles" id="tiles"></div>
+  <section class="card">
+    <h2>Ліміти <span class="sub">кожне число проти своєї стелі; «стіна» зупиняє роботу, «рахунок» лише коштує грошей</span></h2>
+    <table id="limits"></table>
+  </section>
+  <div class="grid">
+    <div class="stack">
+      <section class="card" id="server"></section>
+      <section class="card" id="queue"></section>
+    </div>
+    <div class="stack">
+      <section class="card" id="cloud"></section>
+      <section class="card" id="site"></section>
+      <section class="card" id="git"></section>
+    </div>
+  </div>
+</main>
+<script>
+'use strict';
+const LEVEL = {
+  good: ['✓', 'норма'], warning: ['!', 'увага'], serious: ['▲', 'близько'], critical: ['✕', 'у стелі'],
+  info: ['i', 'інфо'],
+};
+const KIND = { wall: 'стіна', bill: 'рахунок', info: 'інфо' };
+const GROUPS = { server: 'Сервер збірки (Contabo)', cloudflare: 'Cloudflare', site: 'Сайт', git: 'Git і GitHub' };
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v; else if (k === 'style') el.style.cssText = v; else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const fmt = (n, d = 0) => n === null || n === undefined ? '—'
+  : Number(n).toLocaleString('uk-UA', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+const gb = (b, d = 1) => b === null || b === undefined ? '—' : fmt(b / 1e9, d) + ' ГБ';
+const gib = (b, d = 1) => b === null || b === undefined ? '—' : fmt(b / 2 ** 30, d) + ' ГіБ';
+function dur(s) {
+  if (s === null || s === undefined) return '—';
+  s = Math.round(s);
+  if (s < 90) return s + ' с';
+  if (s < 5400) return Math.round(s / 60) + ' хв';
+  if (s < 172800) return (s / 3600).toFixed(1).replace('.', ',') + ' год';
+  return Math.round(s / 86400) + ' дн.';
+}
+const ago = (iso) => { if (!iso) return '—'; const s = (Date.now() - Date.parse(iso)) / 1000; return dur(s) + ' тому'; };
+const since = (iso) => iso ? dur((Date.now() - Date.parse(iso)) / 1000) : '—';
+function badge(level) {
+  if (!level) return h('span', { class: 'muted' }, 'немає числа');
+  const [icon, label] = LEVEL[level];
+  return h('span', { class: 'badge' }, h('span', { class: 'dot ' + level, style: `background:var(--${level})` }, icon), label);
+}
+function meter(pct, level) {
+  const w = Math.max(pct > 0 ? 2 : 0, Math.min(100, pct || 0));
+  return h('div', { class: 'meter', title: pct === null ? '' : pct + '%' },
+    h('i', { style: `width:${w}%;background:var(--${level || 'info'})` }));
+}
+function kv(pairs) {
+  return h('div', { class: 'kv' }, pairs.filter(Boolean).flatMap(([k, v]) => [h('span', { class: 'k' }, k), h('span', { class: 'v' }, v)]));
+}
+function tile(k, v, s, level) {
+  return h('div', { class: 'tile' }, h('div', { class: 'k' }, k),
+    h('div', { class: 'v' }, v), h('div', { class: 's' }, level ? badge(level) : null, level && s ? ' · ' : '', s || ''));
+}
+function link(url, text) {
+  return /^https?:/.test(url || '') ? h('a', { href: url, target: '_blank', rel: 'noreferrer' }, text) : h('span', { class: 'muted' }, url || '');
+}
+function fill(id, ...kids) { const el = document.getElementById(id); el.replaceChildren(...kids.flat().filter(Boolean)); }
+
+function renderLimits(rows) {
+  const table = h('tbody');
+  let group = null;
+  for (const r of rows) {
+    if (r.group !== group) {
+      group = r.group;
+      table.append(h('tr', { class: 'group' }, h('td', { colspan: 5 }, GROUPS[group] || group)));
+    }
+    const used = r.used === null ? '—' : fmt(r.used, r.used < 10 ? 2 : 1);
+    const capText = r.kind === 'info' && r.id === 'cdn.cache_file' ? fmt(r.cap * 1000) + ' МБ' : fmt(r.cap, 3) + ' ' + r.unit;
+    table.append(h('tr', {},
+      h('td', {}, h('div', {}, r.name, ' ', h('span', { class: 'kind ' + r.kind }, KIND[r.kind])),
+        h('div', { class: 'hit' }, 'Якщо дійти: ', r.hit, ' · ', link(r.source, 'джерело'))),
+      h('td', {}, badge(r.level), r.pct !== null && r.id !== 'token.days' && r.id !== 'server.oom' ? meter(r.pct, r.level) : null),
+      h('td', { class: 'num' }, used, h('span', { class: 'muted' }, ' / ' + (r.id === 'token.days' || r.id === 'server.oom' ? r.unit || '' : capText))),
+      h('td', { class: 'num' }, r.pct === null || r.id === 'token.days' || r.id === 'server.oom' ? '' : fmt(r.pct, 1) + '%'),
+      h('td', { class: 'note' }, r.note || '')));
+  }
+  fill('limits', h('thead', {}, h('tr', {}, h('th', {}, 'Що'), h('th', {}, 'Стан'), h('th', { class: 'num' }, 'Зараз / стеля'),
+    h('th', { class: 'num' }, 'Частка'), h('th', {}, 'Деталі'))), table);
+}
+
+function renderTiles(doc) {
+  const s = doc.sections, srv = s.server.data || {}, cl = s.cloud.data || {}, site = s.site.data || {};
+  const rows = doc.limits.rows, pace = doc.limits.pace || {};
+  const walls = rows.filter(r => r.kind === 'wall' && r.pct !== null && r.id !== 'token.days' && r.id !== 'server.oom')
+    .sort((a, b) => b.pct - a.pct);
+  const top = walls[0];
+  const q = srv.queue || {};
+  const running = (q.running || [])[0];
+  const mem = srv.mem || {};
+  const memNow = mem.MemTotal ? (mem.MemTotal - mem.MemAvailable) / mem.MemTotal * 100 : null;
+  const r2 = rows.find(r => r.id === 'r2.storage') || {};
+  const cost = Math.max(0, (r2.used || 0) - 10) * 0.015;
+  const tiles = [
+    top ? tile('Найближча стіна', fmt(top.pct, 0) + '%', top.name, top.level) : tile('Найближча стіна', '—', 'немає даних'),
+    tile('Сервер зараз', srv.cpu_busy === undefined ? '—' : fmt(srv.cpu_busy, 0) + '% CPU',
+      `RAM ${fmt(memNow, 0)}% · навантаження ${srv.load ? srv.load.map(x => fmt(x, 1)).join(' / ') : '—'}`),
+    tile('Черга', running ? running.name.replace(/^.*-pack-/, '') : (q.worker && q.worker.alive ? 'простоює' : 'працівник не живий'),
+      running ? `${since(running.started)} · чекають ${(q.pending || []).length} · ≈ ${dur(pace.eta_s)} до кінця` : `чекають ${(q.pending || []).length}`,
+      q.worker ? (q.worker.alive ? (q.paused ? 'warning' : 'good') : 'critical') : null),
+    tile('Сайт', site.home ? (site.home.status === 200 ? 'працює' : 'HTTP ' + (site.home.status || 'нема')) : '—',
+      site.index ? `${fmt(site.index.countries)} країн в index.json · status.json ${dur(site.status && site.status.age_s)} тому` : '',
+      site.home ? (site.home.status === 200 ? 'good' : 'critical') : null),
+    tile('R2 на місяць', '$' + cost.toFixed(2), `${gb(cl.storage_bytes)} у сховищах · операції в межах безкоштовних`),
+  ];
+  fill('tiles', tiles);
+}
+
+function renderServer(sec) {
+  const d = sec.data || {}, mem = d.mem || {}, svc = d.service || {}, psi = (d.mem_pressure || {}).some || {};
+  const nodes = [h('h2', {}, 'Сервер збірки', h('span', { class: 'sub' }, `${d.host || ''} · ${d.cpus || '?'} ядер · працює ${dur(d.uptime_s)}`))];
+  if (!sec.ok) nodes.push(h('div', { class: 'err' }, 'Сервер не відповів: ', sec.error));
+  if (d.mem) {
+    nodes.push(kv([
+      ['CPU', `${fmt(d.cpu_busy, 0)}% зайнято, навантаження ${d.load.map(x => fmt(x, 2)).join(' / ')}`],
+      ['RAM', `${gib(mem.MemTotal - mem.MemAvailable)} з ${gib(mem.MemTotal)} зайнято`],
+      ['Swap', `${gib(mem.SwapTotal - mem.SwapFree)} з ${gib(mem.SwapTotal, 0)}`],
+      ['Тиск пам’яті', `${fmt(psi.avg300, 2)}% часу за 5 хв чекали на пам’ять`],
+      ['Пік черги', `${gib(Number(svc.MemoryPeak))} з ${svc.ActiveEnterTimestamp || '?'}`],
+      ['Сервіс', h('span', { class: svc.ActiveState === 'active' ? 'ok' : 'bad' }, `${svc.ActiveState || '?'} (${svc.SubState || '?'}), перезапусків ${svc.NRestarts || 0}`)],
+      ['Диск', `${gib(d.disk.total - d.disk.free)} з ${gib(d.disk.total, 0)}; ${Object.entries(d.du || {}).map(([k, v]) => k + ' ' + gib(v)).join(', ')}`],
+      ['Мережа', d.net ? `віддано ${gb(d.net.tx, 0)}, прийнято ${gb(d.net.rx, 0)} від завантаження` : '—'],
+      ['OOM', h('span', { class: d.oom_kill ? 'bad' : 'ok' }, d.oom_kill ? `${d.oom_kill} вбивств` : 'жодного')],
+      ['Код', d.deployed ? h('span', {}, h('code', {}, d.deployed.sha.slice(0, 7)), ' ', d.deployed.subject) : '—'],
+    ]));
+    if ((d.top || []).length) {
+      nodes.push(h('div', { class: 'hdr-note', style: 'margin:12px 0 4px' }, 'Найбільші процеси за пам’яттю'),
+        h('ul', { class: 'list' }, d.top.map(p => h('li', {}, h('span', {}, p.name), h('span', { class: 'r' }, `${gib(p.rss)} · ${dur(p.seconds)}`)))));
+    }
+  }
+  fill('server', nodes);
+}
+
+function renderQueue(sec, pace) {
+  const d = sec.data || {}, q = d.queue;
+  const nodes = [h('h2', {}, 'Черга паків', q ? h('span', { class: 'sub' },
+    `готово ${q.done} · впало ${q.failed} · чекають ${(q.pending || []).length}${q.paused ? ' · ПАУЗА' : ''}`) : null)];
+  if (!q) { nodes.push(h('div', { class: 'muted' }, 'Немає даних черги')); return fill('queue', nodes); }
+  for (const job of q.running || []) {
+    nodes.push(h('div', {}, h('b', {}, job.name), h('span', { class: 'muted' }, ` · іде ${since(job.started)} · спроба ${job.attempts || 1}`)));
+    const log = (d.logs || {})[job.name];
+    if (log && log.length) nodes.push(h('pre', {}, log.join('\n')));
+  }
+  if (pace && pace.median_s) {
+    nodes.push(h('p', { class: 'note' }, `Медіана ${pace.sample} останніх: ${dur(pace.median_s)} і ${fmt(pace.median_mb)} МБ на пак. ` +
+      `Решта черги ≈ ${dur(pace.eta_s)} і ≈ ${fmt(pace.adds_gb)} ГБ у R2. Великі країни стоять у кінці, тож насправді довше.`));
+  }
+  nodes.push(h('div', { class: 'split' },
+    h('div', {}, h('div', { class: 'hdr-note' }, 'Далі'), h('ul', { class: 'list' },
+      (q.pending || []).slice(0, 12).map(j => h('li', {}, h('span', {}, j.name.replace(/^\d+-\d+T\d+-\d+-/, '')),
+        h('span', { class: 'r' }, j.retries ? `повтор ${j.retries}` : ''))),
+      (q.pending || []).length > 12 ? h('li', { class: 'muted' }, `і ще ${(q.pending || []).length - 12}`) : null)),
+    h('div', {}, h('div', { class: 'hdr-note' }, 'Останні'), h('ul', { class: 'list' },
+      (q.last || []).slice().reverse().map(j => h('li', {},
+        h('span', { class: j.ok ? '' : 'bad' }, (j.ok ? '' : '✕ ') + j.name.replace(/^\d+-\d+T\d+-\d+-/, '')),
+        h('span', { class: 'r' }, `${dur(j.seconds)}${j.result && j.result.megabytes ? ' · ' + fmt(j.result.megabytes) + ' МБ' : ''}`)))))));
+  fill('queue', nodes);
+}
+
+function renderCloud(sec) {
+  const d = sec.data || {};
+  const nodes = [h('h2', {}, 'Cloudflare', h('span', { class: 'sub' }, `зона Free · ${fmt(d.countries)} країн під packs/`))];
+  if (!sec.ok) nodes.push(h('div', { class: 'err' }, 'Cloudflare не відповів: ', sec.error));
+  for (const [k, v] of Object.entries(d.errors || {})) nodes.push(h('div', { class: 'err' }, k, ': ', v));
+  if (d.buckets) {
+    const ops = d.r2_ops || {}, w = d.workers || {}, d1 = d.d1 || {};
+    nodes.push(kv([
+      ...Object.entries(d.buckets).map(([name, b]) => [name, `${gb(b.bytes)} · ${fmt(b.objects)} об’єктів`]),
+      ['R2 за місяць', `клас A ${fmt(ops.a)} · клас B ${fmt(ops.b)} · безкоштовні ${fmt(ops.free)}`],
+      ['Worker сайту', `сьогодні ${fmt(w.today)} запитів, ${fmt(w.errors_today)} помилок · CPU p50 ${fmt(w.cpu_p50_ms, 1)} / p99 ${fmt(w.cpu_p99_ms, 1)} мс`],
+      ['D1 сьогодні', `прочитано ${fmt(d1.rows_read_today)} рядків, записано ${fmt(d1.rows_written_today)} · база ${fmt(d1.size_bytes / 1024)} КБ`],
+      ['Durable Objects', `сьогодні ${fmt(d.do_today)} запитів`],
+      ['Токен', d.token ? `${d.token.status}, діє до ${(d.token.expires_on || '—').slice(0, 10)}` : '—'],
+    ]));
+    if ((d.largest || []).length) {
+      nodes.push(h('div', { class: 'hdr-note', style: 'margin:12px 0 4px' }, `Найбільші файли · ${d.over_cache} понад 512 МБ (не кешуються на краю)`),
+        h('ul', { class: 'list' }, d.largest.map(o => h('li', {}, h('code', {}, o.key.replace(/\/[0-9a-f]{16}\//, '/…/')), h('span', { class: 'r' }, gb(o.bytes, 2))))));
+    }
+  }
+  fill('cloud', nodes);
+}
+
+function renderSite(sec) {
+  const d = sec.data || {};
+  const row = (name, p) => p ? [name, h('span', {}, h('span', { class: p.status === 200 ? 'ok' : 'bad' }, p.status || 'нема'),
+    ` · ${fmt(p.ms)} мс · кеш ${p.cache || '—'}`, p.error ? ' · ' + p.error : '')] : null;
+  const st = d.status || {};
+  const nodes = [h('h2', {}, 'Сайт і завантаження')];
+  if (!sec.ok) nodes.push(h('div', { class: 'err' }, sec.error));
+  nodes.push(kv([
+    row('earthng.com', d.home), row('index.json', d.index), row('status.json', d.status),
+    d.index ? ['Опубліковано', `${fmt(d.index.countries)} країн · цілими zip ${gb(d.index.bytes_whole, 0)}`] : null,
+    ['Стан для гравців', `оновлено ${dur(st.age_s)} тому · будується ${(st.building || []).join(', ') || 'нічого'} · чекають ${fmt(st.waiting)} · збудовано ${fmt(st.built)} з ${fmt(st.declared)}`],
+    d.assets ? ['Локальний dist', `${fmt(d.assets.files)} файлів, ${gb(d.assets.bytes, 2)} · зібрано ${ago(d.assets.built)}`] : ['Локальний dist', 'немає'],
+  ]));
+  fill('site', nodes);
+}
+
+function renderGit(sec) {
+  const d = sec.data || {};
+  const nodes = [h('h2', {}, 'Git')];
+  if (!sec.ok) nodes.push(h('div', { class: 'err' }, sec.error));
+  for (const [name, r] of Object.entries(d.repos || {})) {
+    if (!r) continue;
+    if (r.error) { nodes.push(h('div', { class: 'err' }, name, ': ', r.error)); continue; }
+    const up = r.upstream;
+    nodes.push(h('div', { style: 'margin-top:6px' }, h('b', {}, name), ' ', h('code', {}, r.branch), ' ', h('code', { class: 'muted' }, r.head),
+      h('span', { class: r.dirty ? 'bad' : 'muted' }, r.dirty ? ` · ${r.dirty} незакомічених` : ' · чисто'),
+      up ? h('span', { class: 'muted' }, ` · ${up.name}: +${up.ahead} / −${up.behind}`) : h('span', { class: 'muted' }, ' · без upstream'),
+      r.master_vs_head ? h('span', { class: 'muted' }, ` · проти master: +${r.master_vs_head.head_only} / −${r.master_vs_head.master_only}`) : null,
+      h('span', { class: 'muted' }, ` · fetch ${dur(r.fetched_age_s)} тому`)));
+    nodes.push(h('ul', { class: 'list' }, (r.commits || []).map(c => h('li', {}, h('span', {}, h('code', { class: 'muted' }, c.sha), ' ', c.subject),
+      h('span', { class: 'r' }, ago(c.date))))));
+  }
+  const dep = d.deploy || {};
+  nodes.push(h('div', { class: 'hdr-note', style: 'margin:12px 0 4px' }, 'Сервер збірки'));
+  nodes.push(dep.error ? h('div', { class: 'err' }, dep.error) : kv([
+    ['deploy', h('span', {}, h('code', {}, dep.sha || '—'), ' ', dep.subject || '')],
+    ['Не викладено', dep.unknown_here ? 'коміту немає в цьому checkout' :
+      `${fmt(dep.master_ahead)} комітів master, ${fmt(dep.head_ahead)} комітів поточної гілки`],
+  ]));
+  const gh = d.github || {};
+  nodes.push(h('div', { class: 'hdr-note', style: 'margin:12px 0 4px' }, 'GitHub ', gh.name || ''));
+  if (gh.error) nodes.push(h('div', { class: 'err' }, gh.error));
+  else if (gh.name) {
+    nodes.push(kv([['Відкриті issues і PR', fmt(gh.open_issues)], ['Останній пуш', ago(gh.pushed_at)]]));
+    nodes.push(h('ul', { class: 'list' }, (d.releases || []).map(r => h('li', {},
+      h('span', {}, h('code', {}, r.tag), r.prerelease ? ' (pre)' : '', ' ', r.name || ''),
+      h('span', { class: 'r' }, `${r.assets.length} файлів · ${gib(r.assets.reduce((a, x) => a + x.bytes, 0), 2)} · ${fmt(r.assets.reduce((a, x) => a + (x.downloads || 0), 0))} завантажень · ${ago(r.published)}`)))));
+  }
+  fill('git', nodes);
+}
+
+let busy = false;
+async function load(fresh) {
+  if (busy) return;
+  busy = true;
+  document.getElementById('refresh').disabled = true;
+  try {
+    const res = await fetch('/api/state' + (fresh ? '?fresh=all' : ''));
+    const doc = await res.json();
+    const s = doc.sections;
+    fill('errors', Object.entries(s).filter(([, v]) => !v.ok && !v.data).map(([k, v]) => h('div', { class: 'err' }, `${k}: ${v.error}`)));
+    renderTiles(doc);
+    renderLimits(doc.limits.rows);
+    renderServer(s.server);
+    renderQueue(s.server, doc.limits.pace);
+    renderCloud(s.cloud);
+    renderSite(s.site);
+    renderGit(s.git);
+    const ages = Object.entries(s).map(([k, v]) => `${k} ${dur(doc.at - v.at)}`).join(' · ');
+    document.getElementById('when').textContent = 'оновлено ' + new Date(doc.at * 1000).toLocaleTimeString('uk-UA') + ' · вік даних: ' + ages;
+  } catch (e) {
+    fill('errors', h('div', { class: 'err' }, 'Сторінка не дістала даних: ', String(e), '. Чи запущено python earthng/admin.py?'));
+  } finally {
+    busy = false;
+    document.getElementById('refresh').disabled = false;
+  }
+}
+document.getElementById('refresh').addEventListener('click', () => load(true));
+setInterval(() => { if (document.getElementById('auto').checked && !document.hidden) load(false); }, 20000);
+load(false);
+</script>
+</body>
+</html>
