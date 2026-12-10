@@ -455,6 +455,35 @@ def procedural(root):
     return out
 
 
+COMMISSION_SCHEMA = 'earthng-commission-v1'
+COMMISSION_MADE = {'own', 'fal', 'hand'}
+
+
+def commissioned(root):
+    """Assets made to order for a place (docs/COMMISSIONS.md). Each order that shipped has a record
+    earthng/commissions/<id>.json; only art whose rights passed to EarthNG may ship, and then in
+    every channel, so the result is everyone's who drives there."""
+    out = {}
+    for path in sorted((Path(root) / 'earthng/commissions').glob('c-*.json')):
+        rec = json.loads(path.read_text(encoding='utf8'))
+        if rec.get('schema') != COMMISSION_SCHEMA or rec.get('id') != path.stem:
+            raise ValueError(f'{path.name}: schema {COMMISSION_SCHEMA} and an id equal to the file name')
+        if rec.get('made') not in COMMISSION_MADE:
+            raise ValueError(f'{path.name}: made is one of {sorted(COMMISSION_MADE)}')
+        owned = rec.get('rights') == 'transferred'
+        outputs = list(rec.get('outputs') or [])
+        if any(not o.startswith(f"levels/e2r_world/art/commissions/{rec['id']}/") for o in outputs):
+            raise ValueError(f"{path.name}: outputs live under levels/e2r_world/art/commissions/{rec['id']}/")
+        out[f"commissioned/{rec['id']}"] = {
+            'family': 'commissioned', 'origin': 'fal' if rec['made'] == 'fal' else 'earthng',
+            'status': 'released' if owned else 'blocked', 'title': f"Made to order: {rec.get('place', rec['id'])}",
+            'channels': ALL if owned else [], 'provenance': 'complete' if owned else 'incomplete',
+            'source': {'record': f'earthng/commissions/{path.name}', 'made': rec['made'],
+                       **({'note': 'rights not transferred to EarthNG: may not ship'} if not owned else {})},
+            'outputs': outputs}
+    return out
+
+
 def stock_policy(root):
     policy = json.loads(json.dumps(POLICY))
     levels = set(BASE_LEVELS)
@@ -492,6 +521,7 @@ def scan(root=ROOT):
     assets['texture-library-unrecorded'] = unrecorded_textures(root, known)
     assets.update(folimesh(root))
     assets.update(procedural(root))
+    assets.update(commissioned(root))
     counts = Counter(a['origin'] for a in assets.values())
     return {'schema': SCHEMA,
             'generatedBy': 'python earthng/asset_registry.py scan',

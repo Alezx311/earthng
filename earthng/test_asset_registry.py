@@ -200,5 +200,34 @@ class Scan(unittest.TestCase):
             self.assertEqual(data['assets']['texture-library-unrecorded']['channels'], [])
 
 
+
+class Commissioned(unittest.TestCase):
+    def record(self, root, **fields):
+        rec = {'schema': ar.COMMISSION_SCHEMA, 'id': 'c-0123456789', 'place': 'Kyiv, Irpinska 64', 'made': 'own',
+               'rights': 'transferred', 'outputs': ['levels/e2r_world/art/commissions/c-0123456789/**'], **fields}
+        folder = Path(root) / 'earthng/commissions'
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{rec['id']}.json").write_text(json.dumps(rec), encoding='utf-8')
+
+    def test_owned_order_ships_everywhere(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.record(root)
+            entry = ar.commissioned(root)['commissioned/c-0123456789']
+            self.assertEqual(entry['channels'], ar.ALL)
+            self.assertEqual(entry['provenance'], 'complete')
+
+    def test_order_without_rights_is_blocked(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.record(root, rights='licensed')
+            entry = ar.commissioned(root)['commissioned/c-0123456789']
+            self.assertEqual(entry['channels'], [])
+            self.assertEqual(entry['status'], 'blocked')
+
+    def test_outputs_stay_in_the_order_folder(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.record(root, outputs=['levels/e2r_world/art/pins/**'])
+            with self.assertRaises(ValueError):
+                ar.commissioned(root)
+
 if __name__ == '__main__':
     unittest.main()
