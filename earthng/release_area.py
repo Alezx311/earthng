@@ -81,8 +81,8 @@ def run_driver(release, area, mods, emit=print):
     """Run the release builder on the area in its own process; returns the driver's result."""
     environ = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1', PYTHONUNBUFFERED='1')
     if not native_ready(release):
-        environ['EARTHNG_NATIVE'] = '0'     # the Python stages write the same bytes, only slower
-        emit('release builder: no native tools in the worktree, building in Python')
+        # the release export needs the native Map Builder (build_country._add_far refuses without it)
+        raise RuntimeError(f'{release} has no native Map Builder: run release_area.py prepare --native first')
     args = json.dumps({'release_root': str(release), 'bounds': area['bounds'], 'mods': str(mods)})
     proc = subprocess.Popen([sys.executable, str(DRIVER), args], cwd=str(release), stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', env=environ)
@@ -164,6 +164,9 @@ def main(argv=None):
     b.add_argument('marker', type=Path)
     b.add_argument('--publish', action='store_true')
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):     # builder lines carry km², a cp1251 console cannot print them
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(errors='replace')
     if args.command == 'prepare':
         print(checkout(native=args.native))
         return 0

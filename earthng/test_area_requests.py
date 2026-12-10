@@ -185,6 +185,10 @@ class ReleaseBuilder(unittest.TestCase):
                 (code / name).write_text(textwrap.dedent(text), encoding='utf-8')
             mods = release / 'user'
             lines = []
+            with self.assertRaisesRegex(RuntimeError, 'native Map Builder'):
+                release_area.run_driver(release, {'bounds': [30.36, 50.45, 30.38, 50.46]}, mods, lines.append)
+            (release / 'bin').mkdir()
+            (release / 'bin' / 'earthng-mapbuilder.exe').write_bytes(b'')
             result = release_area.run_driver(release, {'bounds': [30.36, 50.45, 30.38, 50.46]}, mods, lines.append)
             self.assertIn('built from the release stub', lines)
             self.assertEqual([Path(p).name for p in result['paths']], ['earthng_ukraine_area-1.zip'])
