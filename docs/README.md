@@ -22,5 +22,6 @@ Start with the [player README](../README.md). Repository instructions are in [AG
 | [STOCK_ART.md](STOCK_ART.md) | Where the generator relies on stock BeamNG art (generated report); asset registry and `check` for new outputs |
 | [ADAPTERS.md](ADAPTERS.md) | Game adapter contract, the portable semantic snapshot and the technical GLB adapter |
 | [EDITS_HUB.md](EDITS_HUB.md) | Sharing edit layers: hub API, revisions, moderation, install, the layer on the web 3D preview |
+| [AREA_PACKS.md](AREA_PACKS.md) | A pack of the exact area chosen on earthng.com: release pin, request, release builder, readiness manifest, the Kyiv reference |
 
 Internal design notes, experiments, historical reports and the generation gaps register are maintained in the EarthNG Obsidian vault. See [AGENTS.md](../AGENTS.md) for local paths and Graphify commands. The [pre-migration index](https://github.com/Alezx311/earthng/blob/d45f2d13264ef5460a0631abd125eff0ec8b986b/docs/README.md) links to the Git snapshots.
