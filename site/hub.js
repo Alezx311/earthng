@@ -27,6 +27,10 @@
     : Math.round(number).toLocaleString('en');
   const whole = (number) => Math.round(number).toLocaleString('en');
   const plural = (count, word) => count + ' ' + word + (count === 1 ? '' : 's');
+  const metres = (value) => whole(value) + ' m';
+  const km = (value) => (value < 100 ? (Math.round(value * 10) / 10).toLocaleString('en') : whole(value)) + ' km';
+  // the numbers a pack was counted with: 1 the first list, 2 adds the kinds of road and the records
+  const counts = (country, version) => !!country.stats && (country.stats.v || 1) >= (version || 1);
   // 95 s -> "1 min 35 s", 9000 s -> "2 h 30 min", 200000 s -> "2 days 8 h"
   const span = (seconds) => {
     seconds = Math.max(0, Math.round(seconds));
@@ -115,6 +119,23 @@
       said.push('the server has spent ' + span(server.build_seconds) + ' building ' + plural(server.built || 0, 'map'));
     }
     facts.textContent = said.length ? said.join(' · ') + '.' : '';
+    // the records: which map holds the most of something; its name brings the map to it
+    const records = document.getElementById('maps-records');
+    if (!records) return;
+    records.textContent = '';
+    [['Tallest building', 'tallest_m', metres], ['Highest ground', 'highest_m', metres],
+      ['Most road in tunnels', 'tunnel_km', km], ['Most road on bridges', 'bridge_km', km]].forEach(([label, key, say]) => {
+      const top = countries.filter((country) => counts(country, 2) && country.stats[key])
+        .sort((a, b) => b.stats[key] - a.stats[key])[0];
+      if (!top) return;
+      const item = make('span', 'maps-record', label + ': ' + say(top.stats[key]) + ', ');
+      const where = make('button', 'maps-link', top.title);
+      where.type = 'button';
+      where.title = 'Show ' + top.title + ' on the map';
+      where.addEventListener('click', () => show(top));
+      item.appendChild(where);
+      records.appendChild(item);
+    });
   };
 
   // ---- what the build server is doing
@@ -327,20 +348,30 @@
 
   // ---- the ranking: the published countries side by side, by one number at a time
   const MEASURES = [
-    { id: 'buildings', label: 'Buildings', of: (s) => s.buildings, say: (v) => whole(v) },
-    { id: 'roads', label: 'Roads', of: (s) => s.road_km, say: (v) => whole(v) + ' km' },
-    { id: 'ground', label: 'Mapped ground', of: (s) => s.area_km2, say: (v) => whole(v) + ' km²' },
-    { id: 'dense', label: 'Buildings per km²', of: (s) => s.area_km2 ? s.buildings / s.area_km2 : 0, say: (v) => whole(v) },
-    { id: 'objects', label: 'Street objects', of: (s) => s.points, say: (v) => whole(v) },
+    { label: 'Buildings', of: (s) => s.buildings, say: whole },
+    { label: 'Roads, km', of: (s) => s.road_km, say: km },
+    { label: 'Mapped ground, km²', of: (s) => s.area_km2, say: (v) => whole(v) + ' km²' },
+    { label: 'Buildings per km²', of: (s) => s.area_km2 ? s.buildings / s.area_km2 : 0, say: whole },
+    { label: 'Trees, signs and street objects', of: (s) => s.points, say: whole },
+    { label: 'Motorways and trunk roads, km', v: 2, of: (s) => s.highway_km, say: km },
+    { label: 'Roads in tunnels, km', v: 2, of: (s) => s.tunnel_km, say: km },
+    { label: 'Roads on bridges, km', v: 2, of: (s) => s.bridge_km, say: km },
+    { label: 'Tallest building, m', v: 2, of: (s) => s.tallest_m || 0, say: metres },
+    { label: 'Highest ground, m', v: 2, of: (s) => s.highest_m || 0, say: metres },
+    { label: 'Pedestrian crossings', v: 2, of: (s) => s.crossings, say: whole },
+    { label: 'Benches', v: 2, of: (s) => s.benches, say: whole },
   ];
   const ranking = (countries) => {
     const box = document.getElementById('maps-rank-box');
-    const tabs = document.getElementById('maps-rank-tabs');
+    const by = document.getElementById('maps-rank-by');
     const rows = document.getElementById('maps-rank');
-    const counted = countries.filter((country) => country.stats);
-    if (!box || !tabs || !rows || counted.length < 2) return;
+    const note = document.getElementById('maps-rank-note');
+    const pool = (measure) => countries.filter((country) => counts(country, measure.v));
+    const offered = MEASURES.filter((measure) => pool(measure).length >= 2);
+    if (!box || !by || !rows || !note || !offered.length) return;
     const draw = (measure) => {
-      const sorted = counted.map((country) => [country, measure.of(country.stats)]).sort((a, b) => b[1] - a[1]).slice(0, 10);
+      const counted = pool(measure);
+      const sorted = counted.map((country) => [country, measure.of(country.stats) || 0]).sort((a, b) => b[1] - a[1]).slice(0, 10);
       const top = sorted.length ? sorted[0][1] : 0;
       rows.textContent = '';
       sorted.forEach(([country, value]) => {
@@ -351,7 +382,7 @@
         row.appendChild(make('span', 'maps-rank-name', country.title));
         const track = make('span', 'maps-rank-track');
         const bar = make('span', 'maps-rank-bar');
-        bar.style.width = (top ? Math.max(0.5, 100 * value / top) : 0).toFixed(1) + '%';
+        bar.style.width = (top && value ? Math.max(0.5, 100 * value / top) : 0).toFixed(1) + '%';
         track.appendChild(bar);
         row.appendChild(track);
         row.appendChild(make('span', 'maps-rank-value', measure.say(value)));
@@ -359,23 +390,16 @@
         item.appendChild(row);
         rows.appendChild(item);
       });
-      const note = document.getElementById('maps-rank-note');
       const left = countries.length - counted.length;
       note.textContent = (counted.length > 10 ? 'The first 10 of ' + counted.length + '. ' : '')
-        + (left ? plural(left, 'map') + ' published before the count began ' + (left === 1 ? 'has' : 'have') + ' no numbers yet.' : '');
+        + (left ? plural(left, 'map') + (left === 1 ? ' is' : ' are') + ' still waiting for this number.' : '');
     };
-    tabs.textContent = '';
-    MEASURES.forEach((measure, n) => {
-      const tab = make('button', 'maps-tab', measure.label);
-      tab.type = 'button';
-      tab.setAttribute('aria-pressed', n === 0 ? 'true' : 'false');
-      tab.addEventListener('click', () => {
-        tabs.querySelectorAll('button').forEach((other) => other.setAttribute('aria-pressed', other === tab ? 'true' : 'false'));
-        draw(measure);
-      });
-      tabs.appendChild(tab);
-    });
-    draw(MEASURES[0]);
+    const chosen = by.value;
+    by.textContent = '';
+    offered.forEach((measure) => by.appendChild(make('option', '', measure.label)));
+    if (offered.some((measure) => measure.label === chosen)) by.value = chosen;
+    by.onchange = () => draw(offered.find((measure) => measure.label === by.value) || offered[0]);
+    by.onchange();
     box.hidden = false;
   };
 
@@ -398,6 +422,48 @@
       pick.appendChild(option);
     });
     pick.value = counted.some((country) => country.id === chosen) ? chosen : '';
+    // what the roads of the chosen maps are: one bar cut by the kind of way, widest roads first
+    const kinds = document.getElementById('maps-trip-kinds');
+    const sorts = (asked) => {
+      if (!kinds) return;
+      const split = asked.filter((country) => counts(country, 2));
+      kinds.hidden = !split.length;
+      kinds.textContent = '';
+      if (!split.length) return;
+      const sum = (key) => split.reduce((total, country) => total + (country.stats[key] || 0), 0);
+      const parts = [['Motorways and trunk roads', sum('highway_km'), '#ffe9a8'], ['Main roads', sum('main_km'), '#d9a520'],
+        ['Streets and smaller ways', sum('street_km') + sum('path_km'), '#8f661a']];
+      const all = parts.reduce((total, part) => total + part[1], 0);
+      if (!all) {
+        kinds.hidden = true;
+        return;
+      }
+      const share = (value) => (!value || value / all >= 0.1 ? Math.round(100 * value / all) : (100 * value / all).toFixed(1)) + '%';
+      kinds.appendChild(make('span', 'maps-kinds-title', 'What these roads are'
+        + (split.length < asked.length ? ' (in the ' + plural(split.length, 'map') + ' counted so far)' : '')));
+      const bar = make('div', 'maps-kinds-bar');
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', parts.map(([label, value]) => label + ' ' + share(value)).join(', '));
+      parts.forEach(([label, value, colour]) => {
+        if (!value) return;
+        const part = make('span');
+        part.style.flexGrow = value;
+        part.style.backgroundColor = colour;
+        part.title = label + ': ' + km(value) + ' (' + share(value) + ')';
+        bar.appendChild(part);
+      });
+      kinds.appendChild(bar);
+      parts.forEach(([label, value, colour]) => {
+        const row = make('div', 'maps-kinds-row');
+        const swatch = make('span', 'maps-kinds-swatch');
+        swatch.style.backgroundColor = colour;
+        row.appendChild(swatch);
+        row.appendChild(make('span', '', label));
+        row.appendChild(make('span', 'maps-kinds-value', km(value) + ' · ' + share(value)));
+        kinds.appendChild(row);
+      });
+      kinds.appendChild(make('span', 'maps-kinds-spans', km(sum('bridge_km')) + ' of it on bridges, ' + km(sum('tunnel_km')) + ' in tunnels.'));
+    };
     const built = {};
     ((server && server.recent) || []).forEach((job) => {
       const id = String(job.place || '').split('/').pop();
@@ -405,17 +471,18 @@
     });
     const tell = () => {
       const one = counted.find((country) => country.id === pick.value);
-      const km = one ? one.stats.road_km : counted.reduce((total, country) => total + country.stats.road_km, 0);
+      const length = one ? one.stats.road_km : counted.reduce((total, country) => total + country.stats.road_km, 0);
       const pace = Number(speed.value) || 90;
       document.getElementById('maps-trip-pace').textContent = pace + ' km/h';
-      const lines = [whole(km) + ' km of roads and paths in ' + (one ? one.title : plural(counted.length, 'map')) + '.',
-        'Driving each of them once at ' + pace + ' km/h, without a stop: ' + span(km / pace * 3600) + '.'];
-      const round = km / EARTH_KM;
+      const lines = [whole(length) + ' km of roads and paths in ' + (one ? one.title : plural(counted.length, 'map')) + '.',
+        'Driving each of them once at ' + pace + ' km/h, without a stop: ' + span(length / pace * 3600) + '.'];
+      const round = length / EARTH_KM;
       if (round >= 0.05) lines.push('That is ' + (round >= 1 ? round.toFixed(1) + ' times' : Math.round(round * 100) + '% of the way') + ' round the Earth.');
       const seconds = one ? built[one.id] : (server && server.build_seconds);
       if (seconds) lines.push('The server built ' + (one ? 'this map' : 'its maps') + ' in ' + span(seconds) + '.');
       out.textContent = '';
       lines.forEach((line, n) => out.appendChild(make(n === 1 ? 'strong' : 'span', '', line)));
+      sorts(one ? [one] : counted);
     };
     pick.onchange = tell;
     speed.oninput = tell;
@@ -431,7 +498,9 @@
       const head = make('summary');
       head.appendChild(make('span', 'maps-country-title', country.title));
       const meta = make('span', 'maps-country-meta');
-      meta.appendChild(make('span', '', country.sections > 1 ? plural(country.sections, 'region') : size(country.size)));
+      // with a one-file download the button carries the size: beside it, only how many regions there are
+      if (country.sections > 1) meta.appendChild(make('span', '', plural(country.sections, 'region')));
+      else if (!country.whole) meta.appendChild(make('span', '', size(country.size)));
       if (country.whole) {
         const get = download(country.whole, 'maps-country-get', 'Download · ' + size(country.whole.size));
         get.title = 'All of ' + country.title + ' in one file';

@@ -1139,6 +1139,113 @@
       color: var(--ink-blog-summary);
     }
 
+    .maps-records {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 20px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-records:empty {
+      display: none;
+    }
+
+    .maps-link {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--ink-primary);
+      font: inherit;
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      cursor: pointer;
+    }
+
+    .maps-link:hover {
+      color: var(--accent-patreon);
+    }
+
+    .maps-link:focus-visible {
+      outline: 2px solid var(--ink-primary);
+      outline-offset: 2px;
+    }
+
+    .maps-by {
+      margin-top: 10px;
+      display: grid;
+      gap: 6px;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-kinds {
+      display: grid;
+      gap: 6px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-faint);
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-blog-summary);
+    }
+
+    .maps-kinds[hidden] {
+      display: none;
+    }
+
+    .maps-kinds-title {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .maps-kinds-bar {
+      display: flex;
+      gap: 2px;
+      height: 12px;
+      margin: 2px 0;
+    }
+
+    .maps-kinds-bar span {
+      min-width: 3px;
+      flex-basis: 0;
+    }
+
+    .maps-kinds-bar span:first-child {
+      border-radius: 4px 0 0 4px;
+    }
+
+    .maps-kinds-bar span:last-child {
+      border-radius: 0 4px 4px 0;
+    }
+
+    .maps-kinds-bar span:hover {
+      filter: brightness(1.15);
+    }
+
+    .maps-kinds-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .maps-kinds-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .maps-kinds-value {
+      margin-left: auto;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
     .maps-feed {
       margin-top: 12px;
       padding-top: 10px;
@@ -1194,7 +1301,7 @@
     }
 
     .maps-find-box input,
-    .maps-trip select {
+    .maps-card select {
       flex: 0 1 320px;
       min-width: 0;
       padding: 9px 12px;
@@ -1207,9 +1314,8 @@
     }
 
     .maps-find-box input:focus-visible,
-    .maps-trip select:focus-visible,
+    .maps-card select:focus-visible,
     .maps-trip input:focus-visible,
-    .maps-tab:focus-visible,
     .maps-rank-row:focus-visible,
     .maps-where:focus-visible {
       outline: 2px solid var(--ink-primary);
@@ -1244,14 +1350,6 @@
       color: var(--ink-primary);
     }
 
-    .maps-tabs {
-      margin-top: 10px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .maps-tab,
     .maps-where {
       padding: 5px 10px;
       border: 1px solid var(--border-faint);
@@ -1264,16 +1362,9 @@
       cursor: pointer;
     }
 
-    .maps-tab:hover,
     .maps-where:hover {
       color: var(--ink-primary);
       background-color: var(--surface-blog-row-hover);
-    }
-
-    .maps-tab[aria-pressed="true"] {
-      border-color: #e4b639;
-      color: var(--ink-primary);
-      font-weight: 600;
     }
 
     .maps-rank {
@@ -1352,7 +1443,7 @@
       color: var(--ink-blog-summary);
     }
 
-    .maps-trip select {
+    .maps-card select {
       flex: none;
       width: 100%;
     }
@@ -2608,6 +2699,7 @@
         </p>
         <div class="maps-stats" id="maps-stats" aria-label="What the published maps hold"></div>
         <p class="maps-facts" id="maps-facts"></p>
+        <p class="maps-records" id="maps-records"></p>
         <div class="maps-build" id="maps-build" hidden>
           <div class="maps-build-top">
             <span class="maps-build-now" id="maps-build-now"></span>
@@ -2635,7 +2727,9 @@
         <div class="maps-two">
           <div class="maps-card" id="maps-rank-box" hidden>
             <h3>The maps side by side</h3>
-            <div class="maps-tabs" id="maps-rank-tabs" role="group" aria-label="What to compare the maps by"></div>
+            <label class="maps-by">Compare by
+              <select id="maps-rank-by"></select>
+            </label>
             <ol class="maps-rank" id="maps-rank"></ol>
             <p class="maps-card-note" id="maps-rank-note"></p>
           </div>
@@ -2649,6 +2743,7 @@
                 <input type="range" id="maps-trip-speed" min="20" max="300" step="10" value="90">
               </label>
               <div class="maps-trip-out" id="maps-trip-out" role="status"></div>
+              <div class="maps-kinds" id="maps-trip-kinds" hidden></div>
             </div>
           </div>
         </div>
