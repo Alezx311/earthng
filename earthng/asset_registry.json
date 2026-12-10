@@ -35,14 +35,15 @@
   }
  },
  "summary": {
-  "entries": 69,
+  "entries": 72,
   "byOrigin": {
+   "cc-by": 1,
    "cc-by-sa": 1,
    "cc0": 1,
    "earthng": 1,
    "fal": 51,
    "folimesh": 2,
-   "procedural": 10,
+   "procedural": 12,
    "public-domain": 1,
    "third-party-font": 1,
    "unknown": 1
@@ -777,6 +778,33 @@
    "filesDigest": "98c5550c5cd22a4f",
    "fileCount": 292,
    "outputs": []
+  },
+  "pack-far": {
+   "family": "pack-far",
+   "origin": "procedural",
+   "title": "The pack's far view: height and colour rasters of its region drawn from the DEM and land cover",
+   "channels": ["beamng-pack", "beamng-planet"],
+   "provenance": "complete",
+   "source": {"code": "earthng/build_country.py _add_far (native Map Builder)", "note": "DEM and ESA WorldCover; credited in CREDITS.txt"},
+   "outputs": ["earthng/countries/*/far/**", "earthng/countries/*/sections/*/far/**"]
+  },
+  "pack-map": {
+   "family": "pack-map",
+   "origin": "procedural",
+   "title": "The pack's own map: vector tiles and their raster fallbacks drawn from its OSM data",
+   "channels": ["beamng-pack", "beamng-planet"],
+   "provenance": "complete",
+   "source": {"code": "earthng/build_map.py", "note": "OpenStreetMap data, ODbL; credited in the pack CREDITS.txt"},
+   "outputs": ["earthng/countries/*/map/**", "earthng/countries/*/sections/*/map/**"]
+  },
+  "pack-photos": {
+   "family": "pack-photos",
+   "origin": "cc-by",
+   "title": "Ground-cover colour sheets of the pack area from ESA WorldCover 2021 / Copernicus Sentinel-2",
+   "channels": ["beamng-pack", "beamng-planet"],
+   "provenance": "complete",
+   "source": {"code": "earthng/build_area_photos.py, earthng/s2_colour.py", "note": "ESA WorldCover CC BY 4.0; each sheet carries its credit in photos/index.json"},
+   "outputs": ["earthng/countries/*/photos/**", "earthng/countries/*/sections/*/photos/**"]
   },
   "people-art": {
    "family": "people-art",

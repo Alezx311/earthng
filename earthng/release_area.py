@@ -102,6 +102,19 @@ def run_driver(release, area, mods, emit=print):
     return result
 
 
+def asset_policy(paths):
+    """What the provenance check says about each ZIP in the BeamNG pack channel (asset_registry.py).
+    A rejection is recorded, not hidden: the manifest says the pack is not clean."""
+    import asset_registry
+    results = []
+    for path in paths:
+        checked = asset_registry.check(str(path), 'beamng-pack')
+        results.append({'file': Path(path).name, 'rejected': len(checked.problems), 'warnings': len(checked.warnings),
+                        'kinds': sorted({p['kind'] for p in checked.problems})})
+    return {'registry': 'earthng-asset-registry-v1', 'channel': 'beamng-pack',
+            'clean': all(r['rejected'] == 0 for r in results), 'files': results}
+
+
 def build(marker, root=ROOT, emit=print, work=None):
     """Build and check the area of a request marker. Returns (manifest, zip paths)."""
     root = Path(root)
@@ -122,7 +135,7 @@ def build(marker, root=ROOT, emit=print, work=None):
     sources = [{'kind': 'osm', 'id': s['place'], 'extract': s.get('pbf'), 'date': s.get('date')} for s in result['sources']]
     sources.append({'kind': 'dem', 'id': 'terrarium', 'date': None})
     manifest = pack_manifest.make(paths, bounds=area['bounds'], pin=pin, builder=pin['builderCommit'],
-                                  sources=sources)
+                                  sources=sources, asset_policy=asset_policy(paths))
     manifest['request'] = {'id': area['id'], 'key': area['key'], 'submitted': area['submitted'],
                            'parts': len(result.get('parts', [])), 'build_s': round(time.monotonic() - started)}
     manifest['orchestration'] = git('rev-parse', '--short', 'HEAD', cwd=root)
