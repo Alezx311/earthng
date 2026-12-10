@@ -98,6 +98,48 @@ def publish(layer, slug, *, title, description='', licence='ODbL-1.0', nature='f
     return _call('POST', f'layers/{slug}/revisions', body, key=key or author_key(), hub=hub)
 
 
+def slug_for(name):
+    """A hub layer name from a game layer's name (the game allows capitals; the hub does not)."""
+    slug = re.sub(r'[^a-z0-9_-]+', '-', str(name).lower()).strip('-_')[:64].rstrip('-')
+    return slug if SLUG.match(slug) else 'my-edits'
+
+
+def current_revision(slug, hub=HUB):
+    """The layer's current revision on the hub, None when the name is free or its last revision was withdrawn."""
+    try:
+        return show(slug, hub=hub)['manifest']['revision']
+    except HubError as error:
+        if error.status in (404, 410):
+            return None
+        raise
+
+
+def share(layer, slug, *, title, hub=HUB, key=None, **options):
+    """One-step publish for the app and the site: on top of the layer's current revision, and once
+    more on top of a revision someone published in between. Returns the hub's answer with `link`."""
+    parent = current_revision(slug, hub)
+    try:
+        answer = publish(layer, slug, title=title, parent=parent, hub=hub, key=key, **options)
+    except HubError as error:
+        if error.status != 409 or 'current' not in error.body:
+            raise
+        answer = publish(layer, slug, title=title, parent=error.body['current'], hub=hub, key=key, **options)
+    site = hub.split('/api/')[0] if '/api/' in hub else hub.rstrip('/')
+    return dict(answer, link=site + answer['url'])
+
+
+def author(path=None):
+    """{alias} of the author kept on this PC, or None."""
+    path = Path(path or key_file())
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        return {'alias': data['alias']}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def show(slug, revision=None, hub=HUB):
     return _call('GET', f'layers/{slug}' + (f'/revisions/{revision}' if revision else ''), hub=hub)
 

@@ -155,3 +155,9 @@ details.more[open] > summary { color: var(--text); }
 #ed-list li span.link { cursor: pointer; text-decoration: underline; }
 #ed-clear label { display: flex; gap: 6px; align-items: center; }
 #ed-clear input { width: auto; }
+
+/* publish a layer on earthng.com */
+.more.publish label.check { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; text-align: left; }
+.more.publish label.check input { width: auto; flex: none; margin: 3px 0 0; }
+.more.publish summary { font-weight: 600; }
+#ed-pub-status a { word-break: break-all; }

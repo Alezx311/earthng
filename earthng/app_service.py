@@ -191,7 +191,7 @@ def consume_update_error():
     return text or None
 
 
-NETWORK = {'geocode', 'app_update', 'features', 'layer_catalog', 'layer_install'}
+NETWORK = {'geocode', 'app_update', 'features', 'layer_catalog', 'layer_install', 'hub_register', 'edit_publish'}
 
 
 class Service:
@@ -934,6 +934,38 @@ class Service:
         except OSError:
             pass
         return {'path': str(path)}
+
+    # ------------------------------------------------------------------ the hub (hub_client.py)
+    def cmd_hub_author(self):
+        """The author this PC publishes as ({alias} or None) and the name a layer would get on the hub."""
+        import hub_client
+        return {'author': hub_client.author(), 'site': hub_client.HUB.split('/api/')[0]}
+
+    def cmd_hub_register(self, alias):
+        import hub_client
+        return {'author': {'alias': hub_client.register(str(alias).strip())}}
+
+    def cmd_hub_key(self):
+        """The author key, for the site's share page (earthng.com/share): the same author from both."""
+        import hub_client
+        return {'key': hub_client.author_key()}
+
+    def cmd_edit_publish(self, name, title, description='', nature='fix', catalog=False, rights=False, pack=None, slug=None):
+        """A game layer published on earthng.com in one step: its link comes back and opens."""
+        import edit_layers
+        import hub_client
+        if not rights:
+            raise ValueError('Confirm that these are your edits and that you may share them.')
+        doc = edit_layers.load_layer(self.mods, name)
+        target = slug or hub_client.slug_for(name)
+        try:
+            answer = hub_client.share(doc, target, title=str(title).strip() or name, description=str(description or ''),
+                                      nature='variant' if nature == 'variant' else 'fix', catalog=bool(catalog),
+                                      base={'pack': Path(str(pack)).stem} if pack else None, rights_confirmed=True)
+        except hub_client.HubError as error:
+            raise ValueError(str(error).split(': ', 1)[-1]) from None
+        return {'slug': target, 'revision': answer['revision'], 'link': answer['link'], 'again': bool(answer.get('again')),
+                'status': answer.get('status')}
 
     # ------------------------------------------------------------------ shared layers (layer_catalog.py)
     def cmd_layer_catalog(self):

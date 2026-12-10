@@ -131,6 +131,18 @@
         <button id="ed-osm" data-i18n="ed.osm"></button></div>
       <div id="ed-inspector"></div>
       <p class="small muted" id="ed-status" aria-live="polite"></p>
+      <details class="more publish" id="ed-publish-box"><summary data-i18n="ed.publish"></summary>
+        <p class="small muted" data-i18n="ed.pubNote"></p>
+        <label class="field"><span data-i18n="ed.pubTitle"></span><input id="ed-pub-title" maxlength="120"></label>
+        <label class="field"><span data-i18n="ed.pubNature"></span><select id="ed-pub-nature">
+          <option value="fix" data-i18n="ed.pubFix"></option><option value="variant" data-i18n="ed.pubVariant"></option></select></label>
+        <label class="field" id="ed-pub-alias-row" hidden><span data-i18n="ed.pubAlias"></span><input id="ed-pub-alias" maxlength="40"></label>
+        <label class="check"><input type="checkbox" id="ed-pub-catalog"> <span data-i18n="ed.pubCatalog"></span></label>
+        <label class="check"><input type="checkbox" id="ed-pub-rights"> <span data-i18n="ed.pubRights"></span></label>
+        <div class="actions"><button id="ed-pub-go" class="primary" data-i18n="ed.pubGo"></button>
+          <button id="ed-pub-key" class="link" data-i18n="ed.pubKey"></button></div>
+        <p class="small" id="ed-pub-status" aria-live="polite"></p>
+      </details>
       <details class="more"><summary data-i18n="ed.list"></summary><ul class="list" id="ed-list"></ul></details>
       <details class="more"><summary data-i18n="ed.more"></summary>
         <div class="actions column"><button id="ed-osc" data-i18n="ed.osc"></button>

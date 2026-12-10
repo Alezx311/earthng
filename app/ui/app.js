@@ -40,6 +40,7 @@ function call(cmd, args = {}, to = 'service') {
 // Opened as a plain file (design work in a browser): a small fake service.
 const mockAddons = [{ id: 'polygon', size: 699962, state: 'missing', chosen: true },
   { id: 'flora', size: 273937290, state: 'missing', chosen: true }];
+let mockAuthor = null;
 function mockService(m) {
   const answer = extra => setTimeout(() => window.earthng.receive({ id: m.id, ok: true, ...extra }), 50);
   const slots = { asphalt: ['smooth', 'worn', 'fresh'], markings: ['white', 'yellow', 'none'], verge: ['grass', 'dirt'],
@@ -69,6 +70,10 @@ function mockService(m) {
     case 'edit_layer_load': return answer({ layer: { schema: 'earthng-edits-v1', title: m.name, edits: [] } });
     case 'edit_layer_save': return answer({ path: `settings/earthng/edits/${m.name}.json`, edits: m.layer.edits.length });
     case 'edit_share': return answer({ path: `shared/earthng_edits_${m.name}.zip` });
+    case 'hub_author': return answer({ author: mockAuthor, site: 'https://earthng.com' });
+    case 'hub_register': mockAuthor = { alias: m.alias }; return answer({ author: mockAuthor });
+    case 'hub_key': return answer({ key: 'k'.repeat(43) });
+    case 'edit_publish': return answer({ slug: m.name.toLowerCase(), revision: '1b65e18a05ff', link: `https://earthng.com/edits/${m.name.toLowerCase()}/1b65e18a05ff`, again: false, status: 'checked' });
     case 'import_osc': return answer({ edits: [], stats: { add: 0, tag: 0, hide: 0, skipped: 0 } });
     case 'layer_catalog': return answer({ source: 'local', layers: [{ id: 'kyiv-yards', title: 'Kyiv yards', author: 'demo',
       description: 'Courtyards of Obolon redrawn.', size: 18432, sha256: '0'.repeat(64), url: 'https://github.com/x', edits: 42,
