@@ -1,4 +1,5 @@
-// The hub of community edits. For now only its database: the API comes with the upload page.
+// The hub of community edits: this config holds its database and migrations. The API is the site
+// worker's /api/hub/v1 (EarthNG-site worker/hub.ts, binding HUB_DB); see docs/EDITS_HUB.md.
 // Schema: python earthng/cloud.py wrangler hub d1 migrations apply earthng-hub --remote
 {
   "name": "earthng-hub",

@@ -199,5 +199,43 @@ class ReleaseBuilder(unittest.TestCase):
                 release_area.run_driver(release, {'bounds': [30.36, 50.45, 30.38, 50.46]}, mods, lambda _: None)
 
 
+class EditLayers(unittest.TestCase):
+    REF = 'kyiv-yards@1d3efcf06dea:' + 'a' * 64
+
+    def test_edit_layers_wait_for_a_release_that_applies_them(self):
+        bounds = [30.36, 50.45, 30.38, 50.46]
+        key = area_requests.build_key(bounds, release=PIN['release'], profile=PIN['profile']['id'], edits=[self.REF])
+        doc = marker(bounds, key=key, id='area-' + key, edits=[self.REF])
+        self.assertNotEqual(key, marker(bounds)['key'], 'the layers are part of the build key')
+        if not PIN['minimum']['editsLayer']['planet']:
+            with self.assertRaisesRegex(ValueError, 'does not apply edit layers'):
+                area_requests.read_marker(doc)
+        allowed = json.loads(json.dumps(PIN))
+        allowed['minimum']['editsLayer']['planet'] = '1.3.0'
+        with patch.object(area_requests, 'pin', return_value=allowed):
+            self.assertEqual(area_requests.read_marker(doc)['edits'], [self.REF])
+            with self.assertRaisesRegex(ValueError, 'bad edits'):
+                area_requests.read_marker(dict(doc, edits=[self.REF, self.REF]))
+
+    def test_layers_are_baked_in_order_and_checked_against_the_request(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            pack = pack_zip(temp / 'earthng_ukraine_area-1.zip')
+            layer = {'schema': 'earthng-edits-v1', 'layer': 'kyiv-yards', 'edits': [
+                {'id': '00000000-0000-4000-8000-000000000001', 'op': 'hide',
+                 'target': {'kind': 'buildings', 'id': '8:0', 'at': [50.455, 30.37], 'box': [50.4549, 30.3699, 50.4551, 30.3701]}}]}
+            got = temp / 'earthng_edits_kyiv-yards.zip'
+            with zipfile.ZipFile(got, 'w') as z:
+                z.writestr('earthng/edits/kyiv-yards/edits.json', json.dumps(layer))
+            sha = pack_manifest.sha256(got)
+            with patch('hub_client.install', return_value=got):
+                baked = release_area.bake_edits([f'kyiv-yards@1d3efcf06dea:{sha}'], [pack], temp, lambda _: None)
+                self.assertEqual(baked[0]['edits'], 1)
+                import pack_edits
+                self.assertIn('kyiv-yards', pack_edits.baked(pack))
+                with self.assertRaises(release_area.AreaRefused):
+                    release_area.bake_edits([f'kyiv-yards@1d3efcf06dea:{"0" * 64}'], [pack], temp, lambda _: None)
+
+
 if __name__ == '__main__':
     unittest.main()

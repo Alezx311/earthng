@@ -102,6 +102,32 @@ def run_driver(release, area, mods, emit=print):
     return result
 
 
+def bake_edits(refs, paths, work, emit=print):
+    """Put each requested edit layer revision into every built ZIP (pack_edits.bake), in order.
+    Each layer comes from the hub and must be the revision and zip sha256 the request names."""
+    if not refs:
+        return []
+    import zipfile
+    import hub_client
+    import pack_edits
+    out = []
+    for ref in refs:
+        name, rest = ref.split('@')
+        revision, sha = rest.split(':')
+        got = hub_client.install(name, revision, Path(work) / 'layers')
+        if hub_client.layer_catalog.file_sha256(got) != sha:
+            raise AreaRefused(f'{name}@{revision} is not the layer the request named')
+        with zipfile.ZipFile(got) as archive:
+            doc = json.loads(archive.read(pack_edits.ENTRY.format(name=name)).decode('utf-8'))
+        for path in paths:
+            if name in pack_edits.baked(path):
+                raise AreaRefused(f'{path.name} already carries a layer named {name}')
+            pack_edits.bake(path, doc, name)
+        emit(f'baked {name}@{revision} ({len(doc["edits"])} edits)')
+        out.append({'layer': name, 'revision': revision, 'zipSha256': sha, 'edits': len(doc['edits'])})
+    return out
+
+
 def asset_policy(paths):
     """What the provenance check says about each ZIP in the BeamNG pack channel (asset_registry.py).
     A rejection is recorded, not hidden: the manifest says the pack is not clean."""
@@ -132,12 +158,15 @@ def build(marker, root=ROOT, emit=print, work=None):
     started = time.monotonic()
     result = run_driver(release, area, mods, emit)
     paths = [Path(p) for p in result['paths']]
+    baked = bake_edits(area.get('edits') or [], paths, work, emit)
     sources = [{'kind': 'osm', 'id': s['place'], 'extract': s.get('pbf'), 'date': s.get('date')} for s in result['sources']]
     sources.append({'kind': 'dem', 'id': 'terrarium', 'date': None})
     manifest = pack_manifest.make(paths, bounds=area['bounds'], pin=pin, builder=pin['builderCommit'],
                                   sources=sources, asset_policy=asset_policy(paths))
     manifest['request'] = {'id': area['id'], 'key': area['key'], 'submitted': area['submitted'],
                            'parts': len(result.get('parts', [])), 'build_s': round(time.monotonic() - started)}
+    if baked:
+        manifest['edits'] = baked
     manifest['orchestration'] = git('rev-parse', '--short', 'HEAD', cwd=root)
     if not manifest['profile']['complete']:
         raise RuntimeError('the built pack misses layers of the release profile or its Map detail')

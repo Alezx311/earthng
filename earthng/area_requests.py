@@ -24,6 +24,7 @@ MAX_LATITUDE = 84
 EARTH_RADIUS = 6_371_008.8
 INPUTS = 'geofabrik-daily'
 KEY = re.compile(r'^[0-9a-f]{24}$')
+EDIT_REF = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}@[0-9a-f]{12}:[0-9a-f]{64}$')   # <layer>@<revision>:<zip sha256>
 STAMP = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')
 
 
@@ -147,14 +148,20 @@ def read_marker(doc, root=ROOT):
     if not isinstance(doc.get('submitted'), str) or not STAMP.match(doc['submitted']):
         raise ValueError('bad submission time')
     checked = check_area(doc.get('bounds'))
-    key = build_key(checked['bounds'], release=doc['release'], profile=doc['profile'])
+    edits = doc.get('edits', [])
+    if not isinstance(edits, list) or len(edits) > 8 or not all(isinstance(e, str) and EDIT_REF.match(e) for e in edits) \
+            or len({e.split('@')[0] for e in edits}) != len(edits):
+        raise ValueError('bad edits')
+    if edits and not (release['minimum'].get('editsLayer') or {}).get('planet'):
+        raise ValueError(f"the pinned release {release['release']} does not apply edit layers")
+    key = build_key(checked['bounds'], release=doc['release'], profile=doc['profile'], edits=edits)
     if doc.get('key') != key or doc.get('id') != 'area-' + key:
         raise ValueError('the key does not match the area')
     sources = doc.get('sources')
     if not isinstance(sources, list) or not all(isinstance(s, str) and re.fullmatch(r'[a-z0-9-]{1,80}', s) for s in sources):
         raise ValueError('bad sources')
     return dict(checked, key=key, id=doc['id'], release=doc['release'], profile=doc['profile'],
-                submitted=doc['submitted'], sources=sources)
+                submitted=doc['submitted'], sources=sources, edits=edits)
 
 
 def covering_sources(area, boundaries, available):
