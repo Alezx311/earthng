@@ -8,6 +8,11 @@
       "cache": true,
       "cors": ["*"],
       "purpose": "packs cut by region, the index of what is published, the compiled community layers"
+    },
+    {
+      "name": "earthng-hub",
+      "location": "weur",
+      "purpose": "private: shared edit layers and players' screenshots, served only through earthng.com/api/hub/v1, which checks their status first; no domain, no CORS"
     }
   ],
   "databases": [
