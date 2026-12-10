@@ -1,0 +1,60 @@
+{
+  "schema": "earthng-release-pin-v1",
+  "checked": "2026-12-10",
+  "release": "v1.2.0",
+  "tagCommit": "8169d628a04d80364511a160541344c61022094f",
+  "builderRevision": "6f4b611",
+  "planet": {
+    "version": "1.2.0.1",
+    "file": "earthng_planet.zip",
+    "source": "6f4b611",
+    "size": 547638952,
+    "sha256Prefix": "7642bdb5",
+    "carrier": "EarthNG.exe and EarthNG-linux-x86_64.tar.gz of v1.2.0"
+  },
+  "app": {
+    "version": "1.2.0",
+    "manifest": "https://github.com/Alezx311/earthng/releases/download/v1.2.0/EarthNG.json",
+    "sha256": "2e8a02f21b9857e76dd58f33cb57e78b5c7b735fbc75171ddb00b11b2dcb29ec",
+    "size": 692038887
+  },
+  "addons": [
+    {
+      "id": "flora",
+      "file": "earthng_flora.zip",
+      "url": "https://github.com/Alezx311/earthng/releases/download/v1.2.0/earthng_flora.zip",
+      "size": 197836686,
+      "sha256": "2d1d016ae3d1e7db9a43ddbc0bc3f26e5ddd2dbaddbced6c1ddd93ee0bc9f98f",
+      "required": false,
+      "purpose": "Detailed trees and plants (FoliMesh). Without it the game keeps the planet's default vegetation."
+    }
+  ],
+  "profile": {
+    "id": "release-default-v1.2.0",
+    "required": [
+      "roads",
+      "heights"
+    ],
+    "layers": {
+      "buildings": true,
+      "water": true,
+      "cover": true,
+      "barriers": true,
+      "treeRows": true,
+      "stops": true
+    },
+    "mapDetail": "Runs whenever the build reads the original PBF (country_fetch.build_place at 6f4b611: 'Map detail' background job, build_map.py --pbf). An Overpass or vector-tile source skips it, so public area builds always read the PBF.",
+    "source": "earthng/looks.py LAYERS and country_fetch.py at 6f4b611"
+  },
+  "minimum": {
+    "fullPack": {
+      "planet": "1.2.0.1"
+    },
+    "editsLayer": {
+      "planet": null,
+      "schema": "earthng-edits-v1",
+      "note": "Not in v1.2.0: edits.lua, editstore.lua and pack_edits.py first appear on feature/pack-editing (040ba82). Layers need the next release's planet; until then they install but the game ignores them."
+    }
+  },
+  "builderCommit": "6f4b6111ebf6e6915581eee3d5bfc837e636282e"
+}

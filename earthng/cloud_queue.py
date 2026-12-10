@@ -67,13 +67,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATES = ('pending', 'running', 'done', 'failed')
-KINDS = ('pack', 'fleet', 'update', 'command')
+KINDS = ('pack', 'area', 'fleet', 'update', 'command')
 NORMAL, FIRST = 5, 1
 ATTEMPTS = 3
 # A pack that failed is tried again this many times, each time from the end of the queue: most
 # failures are the network's (a download reset, a map service that did not answer) and pass.
 RETRIES = 2
-RETRIED = ('pack',)
+RETRIED = ('pack', 'area')
+BUILDS = ('pack', 'area')
 BEAT = 30
 VDS_ENV = Path.home() / '.earthng' / 'vds.env'
 # Below this much free disk a finished pack job also drops the elevation cache: neighbours share
@@ -384,6 +385,30 @@ def do_pack(job, queue, emit):
     return {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
 
 
+def do_area(job, queue, emit):
+    """An area drawn on the site (queue_web_requests.py): built by the pinned release builder in its
+    own worktree (release_area.py), checked, published under areas/<key>/ with its readiness manifest."""
+    import cloud
+    import release_area
+    api = cloud.store()
+    bucket = cloud.resources()['buckets'][0]['name']
+    marker = job['area']
+    if release_area.published(api, bucket, marker['key']):
+        return {'id': job['place'], 'already_published': True}
+    try:
+        manifest, paths = release_area.build(marker, ROOT, emit=emit)
+    except release_area.AreaRefused as error:
+        raise Refused(str(error)) from None
+    started = time.monotonic()
+    key = release_area.publish(api, bucket, manifest, paths, emit=emit)
+    if CLEAN and not job.get('keep'):
+        import shutil
+        shutil.rmtree(ROOT / 'out' / 'areas' / marker['key'], ignore_errors=True)
+    return {'id': job['place'], 'manifest': key, 'files': len(paths), 'build_s': manifest['request']['build_s'],
+            'publish_s': round(time.monotonic() - started),
+            'megabytes': round(sum(f['size'] for f in manifest['files']) / 2**20, 1)}
+
+
 def do_fleet(job, queue, emit):
     import cloud
     import cloud_fleet
@@ -438,7 +463,7 @@ def run_logged(argv, cwd, emit):
         raise JobError(f'{argv[0]} ended with {proc.returncode}')
 
 
-DOERS = {'pack': do_pack, 'fleet': do_fleet, 'update': do_update, 'command': do_command}
+DOERS = {'pack': do_pack, 'area': do_area, 'fleet': do_fleet, 'update': do_update, 'command': do_command}
 
 
 def run_job(job, queue, doers=DOERS):
@@ -572,14 +597,16 @@ HUB_COUNTS = ('SELECT (SELECT count(*) FROM edits) AS edits, (SELECT count(*) FR
               '(SELECT count(*) FROM layers) AS layers')
 
 
-def title_of(place):
+def title_of(place, job=None):
+    if job is not None and job.get('kind') == 'area':
+        return job.get('title') or 'Selected area'
     import places
     return places.readable(place, place)
 
 
 def public_status(queue, declared=None, hub=None, last=12, web_requests=False):
     """The queue as the site shows it: names and times of packs, never a path or an error text."""
-    packs = lambda jobs: [job for job in jobs if job['kind'] == 'pack']
+    packs = lambda jobs: [job for job in jobs if job['kind'] in BUILDS]
     active = queue.jobs('running')
     running = packs(active)
     active_names = {job['name'] for job in active}
@@ -588,13 +615,13 @@ def public_status(queue, declared=None, hub=None, last=12, web_requests=False):
     done = [job for job in packs(queue.jobs('done'))
             if job.get('ok') and not (job.get('result') or {}).get('already_published')]
     doc = {'schema': STATUS_SCHEMA, 'updated': stamp(queue.clock()),
-           'building': [{'place': job['place'], 'title': title_of(job['place']), 'since': job.get('started')}
+           'building': [{'place': job['place'], 'title': title_of(job['place'], job), 'since': job.get('started')}
                         for job in running],
-           'waiting': [{'place': job['place'], 'title': title_of(job['place'])} for job in waiting],
+           'waiting': [{'place': job['place'], 'title': title_of(job['place'], job)} for job in waiting],
            'built': len(done), 'failed': len(failed),
-           'paused': queue.paused, 'blocked': any(job['kind'] != 'pack' for job in active),
+           'paused': queue.paused, 'blocked': any(job['kind'] not in BUILDS for job in active),
            'build_seconds': sum(int(job.get('seconds') or 0) for job in done),
-           'recent': [{'place': job['place'], 'title': title_of(job['place']), 'finished': job.get('finished'),
+           'recent': [{'place': job['place'], 'title': title_of(job['place'], job), 'finished': job.get('finished'),
                        'seconds': job.get('seconds'), 'megabytes': (job.get('result') or {}).get('megabytes')}
                       for job in sorted(done, key=lambda j: j.get('finished', ''))[-last:]][::-1]}
     if declared is not None:   # the ids of the fleet: the site counts which of them the index has
