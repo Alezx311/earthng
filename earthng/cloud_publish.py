@@ -106,16 +106,18 @@ def counted(result, work, emit=print, count=pack_stats.whole):
     return result
 
 
-def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=print, recipe=None, whole=True):
+def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=print, recipe=None, whole=True,
+            guide=None):
     """Cut `pack`, send what the bucket lacks, then the country's index, then index.json.
 
     Returns {'country', 'sent', 'kept', 'bytes', 'index', 'stale', 'changed', 'whole'}: `stale` are the
     keys of this country that the index no longer names, `changed` is False when the country was
     already published with exactly these sections (then no index is written), `whole` is the key of
-    the country in one file ('' when it is not published: `whole=False`, or only some regions)."""
+    the country in one file ('' when it is not published: `whole=False`, or only some regions).
+    `guide`: the players' field-guide articles to put in the sections (pack_sections.cut)."""
     published = published or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     work = Path(work)
-    result = counted(pack_sections.cut(pack, work, only, emit), work, emit)
+    result = counted(pack_sections.cut(pack, work, only, emit, guide=guide), work, emit)
     if result['left']:
         emit(f'{len(result["left"])} entries of the pack went into no section, first: {result["left"][0]}')
     entire = whole_entry(result['country'], pack) if whole and not only else None

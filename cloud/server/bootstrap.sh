@@ -52,7 +52,10 @@ ufw allow OpenSSH >/dev/null
 ufw --force enable >/dev/null
 
 install -m 644 "$HERE/earthng-queue.service" /etc/systemd/system/earthng-queue.service
+install -m 644 "$HERE/earthng-encyclopedia.service" /etc/systemd/system/earthng-encyclopedia.service
+install -m 644 "$HERE/earthng-encyclopedia.timer" /etc/systemd/system/earthng-encyclopedia.timer
 install -m 755 "$HERE/setup-app.sh" "$BASE/setup-app.sh"
 systemctl daemon-reload
 systemctl enable -q earthng-queue
+systemctl enable -q --now earthng-encyclopedia.timer
 echo "server ready: $(nproc) cores, $(free -g | awk '/^Mem:/ {print $2}') GB memory, $(df -BG --output=avail "$BASE" | tail -1 | tr -d ' ') free"

@@ -11,6 +11,7 @@ For each region of the pack this writes earthng_<country>_r-<region>.zip:
     sections/r-<region>/section.json, CREDITS.txt   the country's fields and this one region
     sections/r-<region>/map/                        the world map cut to the region (build_map.subset)
     sections/r-<region>/photos/                     the photo sheets that touch the region
+    sections/r-<region>/guide.json                  the field-guide articles inside the region, if any
     regions/r-<region>/                             manifest and blocks, the blocks byte for byte
     far/r-<region>.*, routing/r-<region>.bin        byte for byte
 
@@ -117,6 +118,14 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':'), sort_keys=True).encode('utf-8')
 
 
+def inside(point, coverage):
+    """Does the point ({'lat', 'lon'}) lie in one of the coverage boxes [west, south, east, north]?"""
+    lat, lon = point.get('lat'), point.get('lon')
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+        return False
+    return any(w <= lon <= e and s <= lat <= n for w, s, e, n in coverage)
+
+
 def bounds(coverage):
     return [min(b[0] for b in coverage), min(b[1] for b in coverage),
             max(b[2] for b in coverage), max(b[3] for b in coverage)]
@@ -175,7 +184,10 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def cut(pack, out, only=None, emit=print):
+COMMUNITY = re.compile(r'e-[0-9a-f]{10}\Z')   # the id of a players' article (earthng.com/encyclopedia/)
+
+
+def cut(pack, out, only=None, emit=print, guide=None):
     """Write a section zip for every region of the country pack `pack` into `out`.
 
     Returns {'country', 'title', 'version', 'sections': [...], 'left': [...]}: a section is its id,
@@ -217,6 +229,16 @@ def cut(pack, out, only=None, emit=print):
         if root + 'venues.json' in infos:
             venues = json.loads(archive.read(root + 'venues.json'))
             used.add(root + 'venues.json')
+        # the field guide (planetMap.lua reads guide.json in a section's root too): each article goes
+        # to the sections whose coverage holds it, so a new article changes only those sections
+        own = []
+        if root + 'guide.json' in infos:
+            own = json.loads(archive.read(root + 'guide.json'))
+            used.add(root + 'guide.json')
+        if guide is not None:
+            # players' articles of this week (encyclopedia_week.py) take the place of those the pack had
+            own = [a for a in own if not (isinstance(a, dict) and COMMUNITY.match(str(a.get('id', ''))))] + list(guide)
+        guide = own
 
         sections = []
         for n, region in enumerate(regions):
@@ -250,6 +272,9 @@ def cut(pack, out, only=None, emit=print):
                                                                 manifest.get('credits') or []))
                 if local:
                     writer.add(f'{folder}/venues.json', encode(local))
+                articles = [a for a in guide or [] if isinstance(a, dict) and inside(a, region['coverage'])]
+                if articles:
+                    writer.add(f'{folder}/guide.json', encode(articles))
                 if map_dir is not None:
                     selected = build_map.subset(map_dir, work / f'map-{n}', region['coverage'])
                     for path in sorted(selected.iterdir()):

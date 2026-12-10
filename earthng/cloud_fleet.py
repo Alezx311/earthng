@@ -35,6 +35,7 @@ from pathlib import Path
 
 import cloud
 import cloud_publish
+import encyclopedia_week
 import places
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -194,8 +195,12 @@ def run(api, bucket, rows, work, fresh=False, source=None, keep=False, emit=prin
             built = clock()
             recipe = dict(item['recipe'], built=_stamp(built)[:10], commit=commit(), osm=source_date(item['id']))
             recipe = {k: v for k, v in recipe.items() if v is not None}
+            # the players' field-guide articles of the last weekly update (encyclopedia_week.py)
+            guide = encyclopedia_week.cached_articles()
+            if made is not None and guide:
+                encyclopedia_week.attach(pack, guide)
             done = publisher(api, bucket, pack, work / 'cut' / item['id'], recipe=recipe,
-                             emit=lambda line: emit('  ' + line))
+                             emit=lambda line: emit('  ' + line), **({'guide': guide} if guide else {}))
             result.update(ok=True, build_s=round(built - started), publish_s=round(clock() - built),
                           sent=len(done['sent']), kept=len(done['kept']), megabytes=round(done['bytes'] / 1e6, 1),
                           stale=len(done['stale']), index=done['index'])

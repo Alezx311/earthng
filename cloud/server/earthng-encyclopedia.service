@@ -1,0 +1,15 @@
+# The weekly encyclopedia update (earthng/encyclopedia_week.py), handed to the build queue as a job:
+# the queue does one job at a time, so the update never publishes a country while a build does.
+[Unit]
+Description=Queue the weekly EarthNG encyclopedia update
+
+[Service]
+Type=oneshot
+User=earthng
+WorkingDirectory=/srv/earthng/app
+Environment=EARTHNG_QUEUE=/srv/earthng/queue PYTHONUTF8=1 HOME=/home/earthng
+ExecStart=/srv/earthng/app/.venv/bin/python earthng/cloud_queue.py add command -- /srv/earthng/app/.venv/bin/python earthng/encyclopedia_week.py run
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/earthng
+PrivateTmp=yes

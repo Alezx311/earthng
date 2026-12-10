@@ -151,6 +151,16 @@ pauses while it is open (a switch in the panel; a game the player paused stays p
   an entry, add a record to `guide.json` in the country or section pack root. Give it a unique stable
   `id`, coordinates, `minZoom`, Ukrainian and English `title`, `area` and `summary`,
   and a `source` name and `url`. The game reads the catalog while its regional pack is mounted.
+  Players can also write an article on [earthng.com/encyclopedia](https://earthng.com/encyclopedia/#article).
+  After a moderator approves it, the weekly update (`earthng/encyclopedia_week.py`, queued every
+  Sunday by `cloud/server/earthng-encyclopedia.timer`) adds it to `guide.json` in each pack section
+  that contains the place. Its id is `e-` followed by ten hex digits. A player writes in one language
+  (the site's); until a translation exists, both `uk` and `en` carry those words and `lang` names the language. The update publishes only the
+  changed sections again (`pack_sections.cut` `guide`). It keeps each country's recipe, so the fleet
+  still treats the pack as current. A whole-country zip receives the articles at its next fleet
+  build. Approved mark names and descriptions go to `encyclopedia/marks.json` in the download bucket
+  and to `data/encyclopedia/marks.json` for the next planet release. Tests are in
+  `earthng/test_encyclopedia_week.py`.
 - **Click.** It only picks: a point, or a plain spot on the map. The card in the panel offers
   "Navigate here" (driving, within the current pack), "Land here" (where a pack covers it),
   "Show" and "Clear". A stray click never moves the car. To land somewhere else while

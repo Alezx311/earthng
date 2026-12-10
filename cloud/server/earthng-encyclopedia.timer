@@ -1,0 +1,11 @@
+# Every Sunday at 03:00 (server time) the encyclopedia update joins the end of the build queue.
+[Unit]
+Description=Weekly EarthNG encyclopedia update
+
+[Timer]
+OnCalendar=Sun *-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
