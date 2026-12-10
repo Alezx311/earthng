@@ -83,6 +83,25 @@ class Measure(unittest.TestCase):
         self.assertEqual(rows['server.disk']['level'], 'good')
         self.assertEqual(rows['server.oom']['level'], 'good')
 
+    def test_the_biggest_measured_pack_wins_over_the_service_peak(self):
+        data = server_data()
+        data['queue']['last'][1]['memory'] = {'peak_gib': 31.0, 'total_gib': 47.0}
+        data['queue']['last'][1]['place'] = 'greece'
+        data['queue']['running'] = [{'name': 'r', 'place': 'portugal', 'memory': {'peak_gib': 22.0}}]
+        rows, _ = self.rows(server=data)
+        ram = rows['server.ram']
+        self.assertEqual(ram['used'], 31.0)
+        self.assertEqual(ram['level'], 'warning')
+        self.assertIn('greece', ram['note'])
+        self.assertIn('з кешем файлів 45.0', ram['note'])
+
+    def test_a_worker_death_counts_as_a_peak(self):
+        data = server_data()
+        data['queue']['pending'] = [{'name': 'p', 'place': 'spain', 'deaths': [{'peak_gib': 46.5}]}]
+        rows, _ = self.rows(server=data)
+        self.assertEqual(rows['server.ram']['used'], 46.5)
+        self.assertEqual(rows['server.ram']['level'], 'critical')
+
     def test_an_oom_kill_is_critical(self):
         data = server_data()
         data['oom_kill'] = 1

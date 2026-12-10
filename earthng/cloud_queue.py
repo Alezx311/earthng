@@ -137,6 +137,12 @@ class Queue:
     def log_path(self, name):
         return self.folder / 'logs' / f'{name}.log'
 
+    def memory_path(self, name):
+        """The peak so far of a running job (not .json: jobs() must not read it as a job)."""
+        return self.folder / 'running' / f'{name}.memory'
+
+    memory_reader = None   # tests put a fake here; None reads this machine
+
     def find(self, ident, states=STATES):
         """(state, job) of the one job `ident` names: its whole name, or a part only it has."""
         exact, partial = [], []
@@ -200,6 +206,8 @@ class Queue:
         return None
 
     def finish(self, job, ok, **result):
+        if result.get('memory', 0) is None:   # a machine without /proc/meminfo writes no memory
+            del result['memory']
         job.update(result, ok=ok, finished=stamp(self.clock()))
         self._move(job, 'running', 'done' if ok else 'failed')
         return job
@@ -209,21 +217,23 @@ class Queue:
         now = datetime.datetime.fromtimestamp(self.clock(), datetime.timezone.utc)
         return f'{FIRST if first else NORMAL}-{now:%Y%m%dT%H%M%S}-again'
 
-    def again(self, job, error, seconds):
+    def again(self, job, error, seconds, memory=None):
         """A running job that failed: back to pending at the end of the queue, one more retry
         counted and the failure kept. Returns what was written."""
         kept = {key: value for key, value in job.items()
-                if key not in ('started', 'ok', 'error', 'finished', 'seconds', 'result')}
+                if key not in ('started', 'ok', 'error', 'finished', 'seconds', 'result', 'memory')}
         failure = {'at': stamp(self.clock()), 'error': error, 'seconds': seconds}
+        if memory:
+            failure['memory'] = memory
         kept.update(retries=job.get('retries', 0) + 1, attempts=0, order=self._last(),
                     failures=list(job.get('failures') or []) + [failure])
         self._move(kept, 'running', 'pending')
         return kept
 
-    def drop(self, job, error, seconds):
+    def drop(self, job, error, seconds, memory=None):
         """A job that failed on its last retry: out of the queue, and a line in dropped.log."""
         tries = job.get('retries', 0) + 1
-        done = self.finish(job, False, error=error, seconds=seconds, dropped=True)
+        done = self.finish(job, False, error=error, seconds=seconds, dropped=True, memory=memory)
         line = (f'{done["finished"]}  {job.get("place") or job["kind"]}  {job["name"]}  '
                 f'failed {tries} times, the last one: {error}')
         with open(self.folder / 'dropped.log', 'a', encoding='utf-8') as log:
@@ -239,6 +249,14 @@ class Queue:
         when it was cancelled. Returns the names put back."""
         back = []
         for job in self.jobs('running'):
+            left = self.memory_path(job['name'])   # what the job reached before the worker died
+            if left.is_file():
+                try:
+                    reached = json.loads(left.read_text(encoding='utf-8'))
+                    job['deaths'] = list(job.get('deaths') or []) + [dict(reached, at=stamp(self.clock()))]
+                except (OSError, ValueError):
+                    pass
+                left.unlink(missing_ok=True)
             flag = self.folder / 'running' / f'{job["name"]}.cancel'
             if flag.exists():
                 flag.unlink()
@@ -466,6 +484,123 @@ def run_logged(argv, cwd, emit):
 DOERS = {'pack': do_pack, 'area': do_area, 'fleet': do_fleet, 'update': do_update, 'command': do_command}
 
 
+# ---- how much memory a job took: the build server has 47 GiB and the biggest countries come last
+
+GIB = 2 ** 30
+# How often the watch looks. A build's peak lasts minutes (a cut, an export), so 2 s catches it.
+MEMORY_EVERY = 2.0
+
+
+def cgroup_folder(read=None):
+    """This process's cgroup v2 folder (the service's, on the server), or None."""
+    try:
+        text = (read or (lambda p: Path(p).read_text(encoding='ascii')))('/proc/self/cgroup')
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.startswith('0::'):
+            folder = Path('/sys/fs/cgroup' + line[3:].strip())
+            return folder if (folder / 'memory.stat').is_file() else None
+    return None
+
+
+def read_memory(cgroup=None):
+    """{total, used, swap, anon} in bytes, or None where /proc/meminfo is not there. `used` is
+    what the machine cannot give back (MemTotal - MemAvailable), not counting the file cache;
+    `anon` is the service's own memory (cgroup v2), file cache left out too. systemd's MemoryPeak
+    counts the cache and never resets on this kernel, so it says less about a single pack."""
+    try:
+        info = {}
+        for line in Path('/proc/meminfo').read_text(encoding='ascii').splitlines():
+            key, _, rest = line.partition(':')
+            info[key] = int(rest.split()[0]) * 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    out = {'total': info.get('MemTotal', 0), 'used': info.get('MemTotal', 0) - info.get('MemAvailable', 0),
+           'swap': info.get('SwapTotal', 0) - info.get('SwapFree', 0), 'anon': None}
+    if cgroup is not None:
+        try:
+            for line in (cgroup / 'memory.stat').read_text(encoding='ascii').splitlines():
+                if line.startswith('anon '):
+                    out['anon'] = int(line.split()[1])
+                    break
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+class MemoryWatch:
+    """The peak of memory while one job runs, sampled on a thread. With `path` the peak so far is
+    also kept in a file beside the running job: if the job takes the worker down with it (the
+    kernel's OOM killer), recover() still finds what it reached."""
+
+    def __init__(self, path=None, every=None, read=None, clock=time.monotonic):
+        self.path, self.every, self.clock = path, every or MEMORY_EVERY, clock
+        self.read = read or (lambda cgroup=cgroup_folder(): read_memory(cgroup))
+        self.peak = None
+        self.stop = threading.Event()
+        self.thread = None
+        self.started = None
+
+    def sample(self):
+        found = self.read()
+        if not found:
+            return
+        at = round(self.clock() - self.started)
+        if self.peak is None:
+            self.peak = {'total': found['total'], 'used': 0, 'swap': 0, 'anon': None, 'at_s': at}
+        changed = False
+        for key in ('used', 'swap', 'anon'):
+            if found.get(key) is not None and found[key] > (self.peak[key] or 0):
+                self.peak[key] = found[key]
+                changed = True
+                if key == 'used':
+                    self.peak['at_s'] = at
+        if changed and self.path is not None:
+            try:
+                self.path.write_text(json.dumps(self.result()), encoding='utf-8')
+            except OSError:
+                pass
+
+    def _loop(self):
+        while True:
+            self.sample()
+            if self.stop.wait(self.every):
+                return
+
+    def __enter__(self):
+        self.started = self.clock()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        self.thread.join(timeout=10)
+        self.sample()
+        if self.path is not None:
+            self.path.unlink(missing_ok=True)
+        return False
+
+    def result(self):
+        """{peak_gib, swap_gib, anon_gib, total_gib, at_s} or None where memory cannot be read."""
+        if not self.peak:
+            return None
+        gib = lambda value: None if value is None else round(value / GIB, 1)
+        return {'peak_gib': gib(self.peak['used']), 'swap_gib': gib(self.peak['swap']), 'anon_gib': gib(self.peak['anon']),
+                'total_gib': gib(self.peak['total']), 'at_s': self.peak['at_s']}
+
+
+def memory_text(memory):
+    """'31.2 of 47.0 GiB at 412 s, swap 0.5' for a job's memory, or ''."""
+    if not memory:
+        return ''
+    text = f'memory {memory["peak_gib"]} of {memory["total_gib"]} GiB at {memory["at_s"]} s'
+    if memory.get('swap_gib'):
+        text += f', swap {memory["swap_gib"]}'
+    return text
+
+
 def run_job(job, queue, doers=DOERS):
     """Do one taken job with its log open, and file the outcome: done, failed, or (a pack that
     failed) back at the end of the queue until its retries are spent. Returns the job with `ok`,
@@ -477,23 +612,27 @@ def run_job(job, queue, doers=DOERS):
             log.write(f'{stamp(queue.clock())[11:19]} {line}\n')
             log.flush()
         emit(f'=== {job["name"]}, attempt {job.get("attempts", 1)}' + (f', retry {retries} of {RETRIES}' if retries else ''))
+        watch = MemoryWatch(queue.memory_path(job['name']), read=queue.memory_reader)
         try:
-            result = doers[job['kind']](job, queue, emit) or {}
-            emit(f'=== done in {round(queue.clock() - started)} s')
-            return queue.finish(job, True, result=result, seconds=round(queue.clock() - started))
+            with watch:
+                result = doers[job['kind']](job, queue, emit) or {}
+            memory = watch.result()
+            emit(f'=== done in {round(queue.clock() - started)} s' + (f'; {memory_text(memory)}' if memory else ''))
+            return queue.finish(job, True, result=result, seconds=round(queue.clock() - started), memory=memory)
         except Exception as error:   # noqa: BLE001 - one job must not stop the queue
             text = str(error) if isinstance(error, JobError) else f'{type(error).__name__}: {error}'
             seconds = round(queue.clock() - started)
-            emit(f'=== FAILED: {text}')
+            memory = watch.result()
+            emit(f'=== FAILED: {text}' + (f'; {memory_text(memory)}' if memory else ''))
             if job['kind'] not in RETRIED or isinstance(error, Refused):
-                return queue.finish(job, False, error=text, seconds=seconds)
+                return queue.finish(job, False, error=text, seconds=seconds, memory=memory)
             if retries < RETRIES:
-                kept = queue.again(job, text, seconds)
+                kept = queue.again(job, text, seconds, memory)
                 emit(f'=== back at the end of the queue: retry {kept["retries"]} of {RETRIES}')
                 return dict(kept, ok=False, error=text, seconds=seconds, finished=kept['failures'][-1]['at'],
-                            again=kept['retries'])
+                            again=kept['retries'], memory=memory)
             emit(f'=== dropped from the queue: it failed {retries + 1} times')
-            return queue.drop(job, text, seconds)
+            return queue.drop(job, text, seconds, memory)
 
 
 def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, tell=None, intake=None):
@@ -584,7 +723,9 @@ def describe(doc):
     for job in doc['last']:
         result = job.get('result') or {}
         extra = f'{result["megabytes"]} MB sent' if 'megabytes' in result else (job.get('error') or '')
+        memory = job.get('memory')
         lines.append(f'  {"ok    " if job.get("ok") else "FAILED"} {job["name"]}  {job.get("seconds", "?")} s  {extra}'
+                     + (f'  {memory["peak_gib"]} GiB' if memory else '')
                      + ('  (dropped)' if job.get('dropped') else ''))
     return '\n'.join(lines)
 

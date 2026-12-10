@@ -213,7 +213,7 @@ function renderServer(sec) {
       ['RAM', `${gib(mem.MemTotal - mem.MemAvailable)} з ${gib(mem.MemTotal)} зайнято`],
       ['Swap', `${gib(mem.SwapTotal - mem.SwapFree)} з ${gib(mem.SwapTotal, 0)}`],
       ['Тиск пам’яті', `${fmt(psi.avg300, 2)}% часу за 5 хв чекали на пам’ять`],
-      ['Пік черги', `${gib(Number(svc.MemoryPeak))} з ${svc.ActiveEnterTimestamp || '?'}`],
+      ['Пік служби', `${gib(Number(svc.MemoryPeak))} з кешем файлів, з ${svc.ActiveEnterTimestamp || '?'}`],
       ['Сервіс', h('span', { class: svc.ActiveState === 'active' ? 'ok' : 'bad' }, `${svc.ActiveState || '?'} (${svc.SubState || '?'}), перезапусків ${svc.NRestarts || 0}`)],
       ['Диск', `${gib(d.disk.total - d.disk.free)} з ${gib(d.disk.total, 0)}; ${Object.entries(d.du || {}).map(([k, v]) => k + ' ' + gib(v)).join(', ')}`],
       ['Мережа', d.net ? `віддано ${gb(d.net.tx, 0)}, прийнято ${gb(d.net.rx, 0)} від завантаження` : '—'],
@@ -234,7 +234,8 @@ function renderQueue(sec, pace) {
     `готово ${q.done} · впало ${q.failed} · чекають ${(q.pending || []).length}${q.paused ? ' · ПАУЗА' : ''}`) : null)];
   if (!q) { nodes.push(h('div', { class: 'muted' }, 'Немає даних черги')); return fill('queue', nodes); }
   for (const job of q.running || []) {
-    nodes.push(h('div', {}, h('b', {}, job.name), h('span', { class: 'muted' }, ` · іде ${since(job.started)} · спроба ${job.attempts || 1}`)));
+    nodes.push(h('div', {}, h('b', {}, job.name), h('span', { class: 'muted' }, ` · іде ${since(job.started)} · спроба ${job.attempts || 1}`),
+      job.memory ? h('span', { class: 'muted' }, ` · пам’ять до ${fmt(job.memory.peak_gib, 1)} з ${fmt(job.memory.total_gib, 0)} ГіБ`) : null));
     const log = (d.logs || {})[job.name];
     if (log && log.length) nodes.push(h('pre', {}, log.join('\n')));
   }
@@ -245,12 +246,14 @@ function renderQueue(sec, pace) {
   nodes.push(h('div', { class: 'split' },
     h('div', {}, h('div', { class: 'hdr-note' }, 'Далі'), h('ul', { class: 'list' },
       (q.pending || []).slice(0, 12).map(j => h('li', {}, h('span', {}, j.name.replace(/^\d+-\d+T\d+-\d+-/, '')),
-        h('span', { class: 'r' }, j.retries ? `повтор ${j.retries}` : ''))),
+        h('span', { class: 'r' }, [j.retries ? `повтор ${j.retries}` : '', ...(j.deaths || []).map(d => `помер на ${fmt(d.peak_gib, 1)} ГіБ`),
+          ...(j.failures || []).filter(f => f.memory).map(f => `впав на ${fmt(f.memory.peak_gib, 1)} ГіБ`)].filter(Boolean).join(' · ')))),
       (q.pending || []).length > 12 ? h('li', { class: 'muted' }, `і ще ${(q.pending || []).length - 12}`) : null)),
     h('div', {}, h('div', { class: 'hdr-note' }, 'Останні'), h('ul', { class: 'list' },
       (q.last || []).slice().reverse().map(j => h('li', {},
         h('span', { class: j.ok ? '' : 'bad' }, (j.ok ? '' : '✕ ') + j.name.replace(/^\d+-\d+T\d+-\d+-/, '')),
-        h('span', { class: 'r' }, `${dur(j.seconds)}${j.result && j.result.megabytes ? ' · ' + fmt(j.result.megabytes) + ' МБ' : ''}`)))))));
+        h('span', { class: 'r' }, `${dur(j.seconds)}${j.result && j.result.megabytes ? ' · ' + fmt(j.result.megabytes) + ' МБ' : ''}` +
+          (j.memory ? ` · ${fmt(j.memory.peak_gib, 1)} ГіБ` : ''))))))));
   fill('queue', nodes);
 }
 

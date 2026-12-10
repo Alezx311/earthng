@@ -149,6 +149,10 @@ except ValueError:
     out['queue'] = None
 logs = {}
 for job in (out['queue'] or {}).get('running') or []:
+    try:   # the queue's memory watch keeps the running job's peak so far beside it
+        job['memory'] = json.load(open(os.path.join(QUEUE, 'running', job['name'] + '.memory')))
+    except (OSError, ValueError):
+        pass
     lines = sh([py, 'earthng/cloud_queue.py', 'log', job['name'], '--lines', '6'], cwd=APP, env=env).splitlines()
     build = os.path.join(APP, 'out', 'fleet', '%%s.log' %% job.get('place', ''))
     if job.get('place') and os.path.isfile(build):   # the build itself says more than the queue's lines
@@ -480,6 +484,19 @@ def queue_pace(queue):
             'eta_s': seconds * len(waiting), 'adds_gb': megabytes * len(waiting) / 1000, 'sample': len(builds)}
 
 
+def job_peak(queue):
+    """The job with the most memory among the running one and those finished last:
+    {place, peak_gib, live}, or None before the queue measured any."""
+    found = []
+    for state, live in (('running', True), ('last', False), ('pending', False)):
+        for job in (queue or {}).get(state) or []:
+            marks = [job.get('memory')] + [f.get('memory') for f in job.get('failures') or []] + list(job.get('deaths') or [])
+            for mark in marks:
+                if mark and mark.get('peak_gib') is not None:
+                    found.append({'place': job.get('place') or job['name'], 'peak_gib': mark['peak_gib'], 'live': live})
+    return max(found, key=lambda item: item['peak_gib'], default=None)
+
+
 def measure(limits, state, clock=None):
     """Each cap with what is used now: {id, used, cap, pct, level, note}. A section that did not
     answer leaves its caps without a number, never with a guessed one."""
@@ -499,11 +516,19 @@ def measure(limits, state, clock=None):
 
     if mem.get('MemTotal'):
         cap['server.ram'] = round(mem['MemTotal'] / GIB, 1)
+        parts = [f'зараз зайнято {round((mem["MemTotal"] - mem["MemAvailable"]) / GIB, 1)} ГіБ',
+                 f'swap {round((mem["SwapTotal"] - mem["SwapFree"]) / GIB, 1)} з {round(mem["SwapTotal"] / GIB)} ГіБ']
+        top = job_peak(server.get('queue'))
         peak = num(svc.get('MemoryPeak'))
-        if peak:
+        if top:
+            used['server.ram'] = top['peak_gib']
+            parts.insert(0, f'найбільший: {top["place"]}{" (іде зараз)" if top["live"] else ""}')
+        elif peak:   # no pack measured yet: the service's own peak, file cache included
             used['server.ram'] = round(peak / GIB, 1)
-        note['server.ram'] = (f'зараз зайнято {round((mem["MemTotal"] - mem["MemAvailable"]) / GIB, 1)} ГіБ; '
-                              f'swap зайнято {round((mem["SwapTotal"] - mem["SwapFree"]) / GIB, 1)} з {round(mem["SwapTotal"] / GIB)} ГіБ')
+            parts.insert(0, 'пік служби з кешем файлів: паки ще не міряні')
+        if peak and top:
+            parts.append(f'пік служби з кешем файлів {round(peak / GIB, 1)} ГіБ')
+        note['server.ram'] = '; '.join(parts)
     if disk.get('total'):
         cap['server.disk'] = round(disk['total'] / GIB)
         used['server.disk'] = round((disk['total'] - disk['free']) / GIB, 1)

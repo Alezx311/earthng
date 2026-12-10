@@ -1,6 +1,7 @@
 """The server's queue: the order jobs are taken in, what a failure and a dead worker leave behind."""
 import json
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -372,6 +373,71 @@ class WebRequests(Case):
             self.queue.cancel('switzerland')
             self.assertEqual(web.pull(self.queue, None, 'packs', Path('.'), lambda _: None), 0)
         self.assertEqual(cloud_queue.public_status(self.queue, web_requests=True)['failed_requests'], ['switzerland'])
+
+
+class Memory(Case):
+    """The queue's memory watch: each job's peak, kept with the job; a dead worker's too."""
+
+    def fake(self, used):
+        samples = iter(used)
+        last = [0]
+
+        def read():
+            last[0] = next(samples, last[0])
+            return {'total': 47 * cloud_queue.GIB, 'used': last[0] * cloud_queue.GIB, 'swap': 0, 'anon': None}
+        return read
+
+    def test_a_finished_pack_keeps_its_memory_peak(self):
+        self.queue.memory_reader = self.fake([3, 30, 12])
+        self.queue.add('pack', place='monaco')
+
+        def pack(job, queue, emit):
+            watch_file = queue.memory_path(job['name'])
+            for _ in range(200):   # the watch's thread takes its samples meanwhile
+                if watch_file.is_file() and json.loads(watch_file.read_text())['peak_gib'] == 30:
+                    break
+                time.sleep(0.01)
+            return {'megabytes': 1}
+
+        with patch.object(cloud_queue, 'MEMORY_EVERY', 0.001):
+            cloud_queue.work(self.queue, once=True, sleep=lambda _: None, doers={'pack': pack}, say=lambda _: None)
+        done = self.queue.jobs('done')[0]
+        self.assertEqual((done['memory']['peak_gib'], done['memory']['total_gib']), (30.0, 47.0))
+        self.assertFalse(self.queue.memory_path(done['name']).exists(), 'the running peak file goes with the job')
+        self.assertIn('30.0 GiB', cloud_queue.describe(cloud_queue.status(self.queue)))
+        self.assertIn('memory 30.0 of 47.0 GiB', self.queue.log_path(done['name']).read_text(encoding='utf-8'))
+
+    def test_a_failure_that_comes_back_keeps_the_memory_it_failed_at(self):
+        self.queue.memory_reader = self.fake([41])
+        self.queue.add('pack', place='italy')
+
+        def pack(job, queue, emit):
+            raise cloud_queue.JobError('killed')
+
+        cloud_queue.run_job(self.queue.take(), self.queue, {'pack': pack})
+        again = self.queue.jobs('pending')[0]
+        self.assertEqual(again['failures'][0]['memory']['peak_gib'], 41.0)
+        self.assertNotIn('memory', again)
+
+    def test_a_worker_killed_by_its_job_leaves_the_peak_for_recover(self):
+        self.queue.add('pack', place='spain')
+        job = self.queue.take()
+        self.queue.memory_path(job['name']).write_text(json.dumps({'peak_gib': 46.5, 'total_gib': 47.0}))
+        self.assertEqual(self.queue.recover(), [job['name']])
+        back = self.queue.jobs('pending')[0]
+        self.assertEqual(back['deaths'][0]['peak_gib'], 46.5)
+        self.assertFalse(self.queue.memory_path(job['name']).exists())
+
+    def test_a_machine_without_proc_meminfo_writes_no_memory(self):
+        self.queue.memory_reader = lambda: None
+        self.queue.add('pack', place='monaco')
+        cloud_queue.run_job(self.queue.take(), self.queue, {'pack': lambda job, queue, emit: {}})
+        self.assertNotIn('memory', self.queue.jobs('done')[0])
+
+    def test_the_cgroup_line_points_at_the_service_folder(self):
+        read = lambda path: '0::/system.slice/earthng-queue.service\n'
+        with patch.object(Path, 'is_file', return_value=True):
+            self.assertEqual(cloud_queue.cgroup_folder(read).as_posix(), '/sys/fs/cgroup/system.slice/earthng-queue.service')
 
 
 if __name__ == '__main__':

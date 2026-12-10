@@ -3,7 +3,7 @@
   "checked": "2026-12-10",
   "note": "Caps of the services EarthNG runs on. earthng/admin.py measures each one against its cap. kind: wall = the work stops when it is reached, bill = it goes on and costs money, info = a number to watch. Cloudflare plan caps are those of the Free plans (the zone is Free Website; the token cannot read billing, so Workers Paid is not confirmed).",
   "limits": [
-    {"id": "server.ram", "group": "server", "name": "RAM сервера (пік черги з її старту)", "cap": 47, "unit": "GiB", "kind": "wall",
+    {"id": "server.ram", "group": "server", "name": "RAM сервера: найбільший пік пака (без кешу файлів)", "cap": 47, "unit": "GiB", "kind": "wall",
      "hit": "збірка падає з OOM, працівник повертає пак у чергу (до 3 разів); swap 16 ГБ лише сповільнює",
      "source": "Contabo Cloud VPS 12"},
     {"id": "server.disk", "group": "server", "name": "Диск сервера", "cap": 387, "unit": "GiB", "kind": "wall",
