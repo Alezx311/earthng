@@ -4,6 +4,40 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.2.5, release v1.2.5 (2026-12-11): editing the world, ready maps from earthng.com
+
+A release of its own, `v1.2.5` (latest, tag on fa93590, the merge of PR #53). Everything on
+`feature/street-view-packs` went to `master`: 70 commits since v1.2.0, among them the in-game
+edits (Alt+E, the World Editor window, layers) and EarthNG.exe's ready-map downloads (09e08f6).
+Two fixes came on the way: `test_cloud.Declared` now expects the hub's bucket without a domain
+(f71b10e), and the queue writes the running job's memory peak file whole (520e81c; the job, or
+`recover()` after a crash, could read it half written, which failed `test_cloud_queue.Memory` on
+the Linux CI). Assets: `EarthNG.exe`, `EarthNG.json`, `EarthNG-linux-x86_64.tar.gz`,
+`earthng_planet.zip` and, unchanged, `earthng_flora.zip` and `earthng_polygon.zip`.
+`addons.json` stays on the v1.2.0 flora and v1.1.9 proving ground assets.
+
+- Python on 3b31cf3: 2287 tests, one timing failure (`test_knock.test_step_time_48_flying`,
+  0.517 s for 0.5, OK when run alone) and the `test_cloud` one above; `test_published` (17)
+  and `test_cloud` (21) OK after the fixes, `test_cloud_queue.Memory` OK 30 times in a row.
+  Rust `cargo test --release` OK. CI on 520e81c: `Tests` (push and PR) and `Linux package`
+  (build, 2287 Python tests OK with 7 skipped, and the smoke) green.
+- Planet 1.2.5 built with `build_mod.build(…, 'en')` from a clean LF `git archive 3b31cf3 mod`
+  (`mod/` is the same at 520e81c): 547 723 591 bytes, sha256 7415caff…, 22 025 entries, CRC
+  check clean, no Lua file with CRLF.
+- EarthNG.exe 1.2.5 from `prepare_release.py --ref 520e81c`: 692 253 666 bytes, sha256
+  b4c05df2…; the runtime trailer's digest holds, BUILD_INFO 1.2.5 / planet 1.2.5 / source
+  520e81c, the bundled planet equals the built one byte for byte. Its service, started from the
+  unpacked runtime, answers `status`, lists 78 countries under `published` and Andorra's regions
+  under `published_regions`.
+- Linux: the CI artifact of 520e81c (run 48801040900) repacked with the same planet:
+  756 404 452 bytes, sha256 797a4c07…, BUILD_INFO 1.2.5 / planet 1.2.5, Python 3.13.18.
+- Published as a draft first; each asset's GitHub digest and size compared with the local file
+  before the release was made public and latest.
+- Not checked: the exe was not run in a real window, no ready map was downloaded through its UI,
+  the edits were not driven in the game for this build, and the in-app update from 1.2.0 was
+  not walked through. `cloud/release-pin.json` (the build server's pin) stays at v1.2.0: moving
+  it needs the reference rerun in `docs/AREA_PACKS.md`.
+
 ## 1.2.0 updated (2026-12-07): planet 1.2.0.1 with the current wall of supporters in v1.2.0
 
 The same release, `v1.2.0`, with EarthNG.exe, `EarthNG.json` and the Linux package rebuilt. What
