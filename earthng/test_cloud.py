@@ -353,7 +353,12 @@ class Declared(unittest.TestCase):
     def test_the_repository_declares_a_download_bucket_and_the_hub(self):
         wanted = cloud.resources()
         self.assertEqual(wanted['zone'], 'earthng.com')
-        self.assertTrue(all(b['domain'].endswith('.' + wanted['zone']) for b in wanted['buckets']))
+        public = [b for b in wanted['buckets'] if 'domain' in b]
+        self.assertTrue(public)
+        self.assertTrue(all(b['domain'].endswith('.' + wanted['zone']) for b in public))
+        # the hub's bucket is private: served only through the site's API, with no domain of its own
+        hub = next(b for b in wanted['buckets'] if b['name'] == 'earthng-hub')
+        self.assertNotIn('domain', hub)
         self.assertIn('earthng-hub', [d['name'] for d in wanted['databases']])
 
 
