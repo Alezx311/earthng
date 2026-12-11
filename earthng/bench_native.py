@@ -54,7 +54,9 @@ def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False, ga
     g.clock = time.perf_counter
     g.py_json = lambda p: convert(json.loads(archive.read(p[1:]))) if p in names else None
     g.py_bytes = read_bytes
-    g.py_manifests = lambda: convert(sorted(n for n in names if n.count('/') == 4 and n.endswith('/manifest.json')))
+    # a country's manifest, or the sections that make a country when the pack is a section
+    g.py_manifests = lambda: convert(sorted(n for n in names if n.count('/') == 4 and n.endswith('/manifest.json')
+                                            or n.count('/') == 6 and n.endswith('/section.json')))
     lua.execute('''
       FS={fileExists=function(_,p) return py_exists(p) end, findFiles=function() return py_manifests() end}
       jsonReadFile=function(p) return py_json(p) end

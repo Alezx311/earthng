@@ -78,6 +78,11 @@
       <div id="area-notes"></div>
       <button id="edit-route" class="link" data-i18n="route.change" hidden></button>
       <button class="primary big" id="build" data-i18n="area.build"></button>
+      <div id="ready-offer" hidden>
+        <p class="note info" id="ready-offer-text"></p>
+        <button class="big" id="ready-download"></button>
+        <button class="link" id="ready-whole" hidden></button>
+      </div>
 
       <details class="more" id="more-look">
         <summary data-i18n="look.title"></summary>
@@ -131,6 +136,18 @@
         <button id="ed-osm" data-i18n="ed.osm"></button></div>
       <div id="ed-inspector"></div>
       <p class="small muted" id="ed-status" aria-live="polite"></p>
+      <details class="more publish" id="ed-publish-box"><summary data-i18n="ed.publish"></summary>
+        <p class="small muted" data-i18n="ed.pubNote"></p>
+        <label class="field"><span data-i18n="ed.pubTitle"></span><input id="ed-pub-title" maxlength="120"></label>
+        <label class="field"><span data-i18n="ed.pubNature"></span><select id="ed-pub-nature">
+          <option value="fix" data-i18n="ed.pubFix"></option><option value="variant" data-i18n="ed.pubVariant"></option></select></label>
+        <label class="field" id="ed-pub-alias-row" hidden><span data-i18n="ed.pubAlias"></span><input id="ed-pub-alias" maxlength="40"></label>
+        <label class="check"><input type="checkbox" id="ed-pub-catalog"> <span data-i18n="ed.pubCatalog"></span></label>
+        <label class="check"><input type="checkbox" id="ed-pub-rights"> <span data-i18n="ed.pubRights"></span></label>
+        <div class="actions"><button id="ed-pub-go" class="primary" data-i18n="ed.pubGo"></button>
+          <button id="ed-pub-key" class="link" data-i18n="ed.pubKey"></button></div>
+        <p class="small" id="ed-pub-status" aria-live="polite"></p>
+      </details>
       <details class="more"><summary data-i18n="ed.list"></summary><ul class="list" id="ed-list"></ul></details>
       <details class="more"><summary data-i18n="ed.more"></summary>
         <div class="actions column"><button id="ed-osc" data-i18n="ed.osc"></button>
@@ -206,6 +223,10 @@
     <div class="card">
       <h2 data-i18n="ready.title"></h2>
       <p class="muted" data-i18n="ready.body"></p>
+      <h3 data-i18n="ready.published"></h3>
+      <p class="small muted" id="published-note"></p>
+      <ul id="published-packs" class="list"></ul>
+      <h3 data-i18n="ready.local"></h3>
       <ul id="ready-packs" class="list"></ul>
     </div>
   </section>

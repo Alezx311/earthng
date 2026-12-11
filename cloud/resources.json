@@ -1,0 +1,25 @@
+{
+  "zone": "earthng.com",
+  "buckets": [
+    {
+      "name": "earthng-packs",
+      "location": "weur",
+      "domain": "dl.earthng.com",
+      "cache": true,
+      "cors": ["*"],
+      "purpose": "packs cut by region, the index of what is published, the compiled community layers"
+    },
+    {
+      "name": "earthng-hub",
+      "location": "weur",
+      "purpose": "private: shared edit layers and players' screenshots, served only through earthng.com/api/hub/v1, which checks their status first; no domain, no CORS"
+    }
+  ],
+  "databases": [
+    {
+      "name": "earthng-hub",
+      "location": "weur",
+      "purpose": "community edits: authors, layers, revisions, every edit and its review"
+    }
+  ]
+}

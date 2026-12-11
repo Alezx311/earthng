@@ -345,6 +345,57 @@ async function shareLayer() {
   }
 }
 
+// ---------------------------------------------------------------- publish on earthng.com (hub_client.py)
+async function publishBox() {
+  try {
+    const got = await call('hub_author');
+    ED.author = got.author;
+  } catch (err) { ED.author = null; }
+  $('ed-pub-alias-row').hidden = Boolean(ED.author);
+  $('ed-pub-key').hidden = !ED.author;
+  if (!$('ed-pub-title').value) $('ed-pub-title').value = ED.layerName;
+  $('ed-pub-status').textContent = ED.author ? t('ed.pubAs', ED.author.alias) : '';
+}
+
+async function publishLayer() {
+  const status = $('ed-pub-status');
+  if (!state.edits.length) return alert(t('ed.pubEmpty'));
+  if (!$('ed-pub-rights').checked) return alert(t('ed.pubNeedRights'));
+  const go = $('ed-pub-go');
+  go.disabled = true;
+  try {
+    await saveLayer();
+    if (!ED.author) {
+      const alias = $('ed-pub-alias').value.trim();
+      if (alias.length < 2) throw new Error(t('ed.pubNeedAlias'));
+      status.textContent = t('ed.pubRegistering');
+      ED.author = (await call('hub_register', { alias })).author;
+      $('ed-pub-alias-row').hidden = true;
+      $('ed-pub-key').hidden = false;
+    }
+    status.textContent = t('ed.pubSending');
+    const got = await call('edit_publish', {
+      name: ED.layerName, title: $('ed-pub-title').value, nature: $('ed-pub-nature').value,
+      catalog: $('ed-pub-catalog').checked, rights: true, pack: $('ed-pack').value || null,
+    });
+    status.replaceChildren(document.createTextNode(t(got.again ? 'ed.pubAgain' : 'ed.pubDone') + ' '),
+      el('a', { href: '#', textContent: got.link, onclick: e => { e.preventDefault(); call('open_url', { url: got.link }, 'app').catch(() => {}); } }));
+    navigator.clipboard?.writeText(got.link).catch(() => {});
+  } catch (err) {
+    status.textContent = err.message;
+  } finally {
+    go.disabled = false;
+  }
+}
+
+async function copyAuthorKey() {
+  try {
+    const { key } = await call('hub_key');
+    await navigator.clipboard.writeText(key);
+    $('ed-pub-status').textContent = t('ed.pubKeyCopied');
+  } catch (err) { alert(err.message); }
+}
+
 async function osmUpdate() {
   const pack = $('ed-pack').value;
   if (!pack) return alert(t('ed.noPack'));
@@ -456,6 +507,9 @@ $('ed-osm').onclick = osmUpdate;
 $('ed-bake').onclick = bake;
 $('ed-osc').onclick = () => $('ed-osc-file').click();
 $('ed-catalog-box').addEventListener('toggle', e => { if (e.target.open) loadCatalog(); });
+$('ed-publish-box').addEventListener('toggle', e => { if (e.target.open) publishBox(); });
+$('ed-pub-go').onclick = publishLayer;
+$('ed-pub-key').onclick = copyAuthorKey;
 $('ed-osc-file').onchange = e => { importOsc(e.target.files[0]); e.target.value = ''; };
 document.addEventListener('keydown', e => {
   if (state.mode !== 'edit' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;

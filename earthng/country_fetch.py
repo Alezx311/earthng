@@ -163,8 +163,9 @@ def unchanged_since(url, dest, timeout=60):
         return False
 
 
-def download(url, dest, emit=print, cancel=None):
-    """Resume only a validated version of a file; publish complete transfers atomically."""
+def download(url, dest, emit=print, cancel=None, progress=None):
+    """Resume only a validated version of a file; publish complete transfers atomically.
+    progress(bytes): how much of the file is on disk, a few times a second while it comes."""
     def check_cancel():
         if cancel is not None and cancel.is_set():
             raise InterruptedError('download stopped')
@@ -180,16 +181,20 @@ def download(url, dest, emit=print, cancel=None):
     check_cancel()
     if dest.exists() and total and dest.stat().st_size == total:
         emit(f'already have {dest.name} ({total} bytes)')
+        if progress:
+            progress(total)
         return dest
     if dest.exists() and not total and unchanged_since(url, dest):
         # HEAD failed (Geofabrik let it time out on 2026-10-26): the complete copy we have is
         # still the server's, so it is not fetched again
         emit(f'already have {dest.name} (unchanged on the server)')
+        if progress:
+            progress(dest.stat().st_size)
         return dest
     for attempt in range(DOWNLOAD_RESUMES + 1):
         check_cancel()
         try:
-            return _transfer(url, dest, total, emit, check_cancel)
+            return _transfer(url, dest, total, emit, check_cancel, progress)
         except (InterruptedError, TransferError):   # Stop (an OSError too); a server answering wrong
             raise
         except urllib.error.HTTPError as exc:
@@ -221,7 +226,7 @@ class TransferError(OSError):
     """The server answered a resumed download wrongly: asking again in this build will not help."""
 
 
-def _transfer(url, dest, total, emit, check_cancel):
+def _transfer(url, dest, total, emit, check_cancel, progress=None):
     """One request: from the validated part file on, or from the start."""
     part = dest.with_suffix(dest.suffix + '.part')
     metadata = part.with_suffix(part.suffix + '.json')
@@ -276,7 +281,7 @@ def _transfer(url, dest, total, emit, check_cancel):
             raise TransferError('source changed during resumed download; retry the download')
         mode = 'ab' if status == 206 and have else 'wb'
         chunk = 1024 * 256
-        last = time.monotonic()
+        last = shown = time.monotonic()
         received = 0
         with open(part, mode) as handle:
             metadata.write_text(json.dumps({'url': url, 'validator': current_validator or
@@ -290,6 +295,9 @@ def _transfer(url, dest, total, emit, check_cancel):
                 have += len(data)
                 received += len(data)
                 now = time.monotonic()
+                if progress and now - shown > 0.25:
+                    progress(have)
+                    shown = now
                 if now - last > 1.5:
                     if total:
                         emit(f'{dest.name}: {have / 2**20:.0f} / {total / 2**20:.0f} MB')
@@ -303,6 +311,8 @@ def _transfer(url, dest, total, emit, check_cancel):
         raise OSError(f'incomplete download: expected {total} bytes, got {part.stat().st_size}')
     os.replace(part, dest)
     metadata.unlink(missing_ok=True)
+    if progress:
+        progress(have)
     emit(f'downloaded {dest.name}')
     return dest
 

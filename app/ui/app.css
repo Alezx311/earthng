@@ -100,6 +100,11 @@ p { margin: 6px 0; }
 
 .list { list-style: none; padding: 0; margin: 8px 0; }
 .list li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.list li.published { flex-direction: column; }
+.list li.published .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.list.sub { margin: 4px 0 0 12px; }
+.list.sub li { font-size: 12.5px; }
+#ready-offer button.big { margin-top: 4px; }
 
 .status { grid-area: status; display: flex; gap: 18px; align-items: center; padding: 0 12px; font-size: 12px;
   background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); white-space: nowrap; overflow: hidden; }
@@ -155,3 +160,9 @@ details.more[open] > summary { color: var(--text); }
 #ed-list li span.link { cursor: pointer; text-decoration: underline; }
 #ed-clear label { display: flex; gap: 6px; align-items: center; }
 #ed-clear input { width: auto; }
+
+/* publish a layer on earthng.com */
+.more.publish label.check { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; text-align: left; }
+.more.publish label.check input { width: auto; flex: none; margin: 3px 0 0; }
+.more.publish summary { font-weight: 600; }
+#ed-pub-status a { word-break: break-all; }

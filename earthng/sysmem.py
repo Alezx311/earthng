@@ -22,6 +22,14 @@ def free_memory_gb():
         status = Status(length=ctypes.sizeof(Status))
         if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             return status.available / 2**30
+    # Linux: MemAvailable counts the file cache the kernel gives back on demand; SC_AVPHYS_PAGES is
+    # only the pages nobody uses, a fraction of it once a build has read its sources.
+    try:
+        for line in Path('/proc/meminfo').read_text(encoding='ascii', errors='replace').splitlines():
+            if line.startswith('MemAvailable:'):
+                return int(line.split()[1]) / 2**20
+    except (OSError, ValueError, IndexError):
+        pass
     try:
         return os.sysconf('SC_AVPHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 2**30
     except (AttributeError, ValueError, OSError):

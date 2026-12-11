@@ -38,6 +38,7 @@ import selection_build  # noqa: E402
 import country_fetch  # noqa: E402
 import looks  # noqa: E402
 import places  # noqa: E402
+import published  # noqa: E402
 
 RELEASES = 'https://github.com/Alezx311/earthng/releases'
 # The rolling release of 0.9.x. Only the planet comes from it, for a build that carries none (a release
@@ -54,6 +55,7 @@ APP_MAX_BYTES = 4_000_000_000   # a sanity bound only: 1.1 is 647 MB (the old 50
 PLANET_STAGE = 'Planet'         # first build stage when the planet is missing or older than the packs
 PLANET_SECONDS = 90             # ~270 MB from GitHub (97 s on 8.11)
 ADDONS_STAGE = 'Add-ons'        # the proving ground and flora packs the player chose (addons.py), after the planet
+DOWNLOAD_STAGE = 'Download'     # a pack published on earthng.com (published.py), then 'Install'
 PLANET = 'earthng_planet.zip'
 PROJECT_SCHEMA = 'earthng-project-v1'
 
@@ -191,7 +193,8 @@ def consume_update_error():
     return text or None
 
 
-NETWORK = {'geocode', 'app_update', 'features', 'layer_catalog', 'layer_install'}
+NETWORK = {'geocode', 'app_update', 'features', 'layer_catalog', 'layer_install', 'hub_register', 'edit_publish',
+           'published', 'published_regions', 'published_offer'}
 
 
 class Service:
@@ -209,6 +212,8 @@ class Service:
         self.settings_path = self.root / 'app_settings.json'
         self.settings = self.load_settings()
         self.addons_path = addons.CATALOG
+        self.catalog = published.Catalog(self.root)
+        self.plan_lock = threading.RLock()
 
     # ------------------------------------------------------------------ plumbing
     def send(self, message):
@@ -595,6 +600,101 @@ class Service:
             return with_warnings(target_path, warnings)
         return self.start_job('install_ready_pack', target)
 
+    # ------------------------------------------------------------------ packs published on earthng.com (published.py)
+    def cmd_published(self, refresh=False):
+        """Every country published on earthng.com, with the state of its whole pack in mods."""
+        mods = self.mods
+        out = []
+        for country in self.catalog.countries(bool(refresh)).values():
+            whole = country['whole']
+            out.append({'id': country['id'], 'title': country['title'], 'size': whole['size'] if whole else country['size'],
+                        'sections': country['sections'], 'bounds': country['bounds'], 'published': country['published'],
+                        'whole': {'size': whole['size'], 'state': published.state(whole, mods)} if whole else None})
+        return {'source': published.DOWNLOADS, 'countries': out}
+
+    def cmd_published_regions(self, country):
+        """The published regions of one country, each with its state in mods."""
+        mods = self.mods
+        return {'country': country, 'regions': [{'id': r['id'], 'title': r['title'], 'size': r['size'], 'bounds': r['bounds'],
+                                                 'state': published.state(r, mods)} for r in self.catalog.regions(str(country))]}
+
+    def cmd_published_offer(self, selection=None, place=None):
+        """Whether packs published on earthng.com already cover a selection (or a whole place): the
+        regions it meets, or the place's whole pack, with sizes and states. {'available': False,
+        'reason': 'offline'} when the catalogue is not reachable: the page then offers Build alone."""
+        try:
+            countries = self.catalog.countries()
+        except published.Unavailable as exc:
+            return {'available': False, 'reason': 'offline', 'detail': str(exc)}
+        with self.plan_lock:
+            self.ensure_places()
+            if selection is not None:
+                parts = [(part['place'], part['section']['box']) for part in self.selection_plan(selection)['parts']]
+            elif place in self.by_id:
+                parts = [(place, None)]
+            else:
+                raise ValueError(f'unknown place: {place}')
+            by_id = self.by_id
+        mods = self.mods
+        try:
+            found = published.cover(parts, by_id, countries, self.catalog.regions)
+            items = [dict(item, state=published.state(self.catalog.entry(item['country'], item['region']), mods))
+                     for item in found['items']]
+        except published.Unavailable as exc:
+            return {'available': False, 'reason': 'offline', 'detail': str(exc)}
+        pending = [item for item in items if item['state'] != 'installed']
+        size = sum(item['size'] for item in pending)
+        lead, lead_seconds, planet, addons_pending = self.lead_stages()
+        wholes = [{'country': c, 'title': countries[c]['title'], 'size': countries[c]['whole']['size'],
+                   'state': published.state(countries[c]['whole'], mods)}
+                  for c in found['countries'] if countries[c]['whole']]
+        return {'available': bool(items), 'covered': found['covered'],
+                'missing': [by_id[p]['name'] if p in by_id else p for p in found['missing']],
+                'items': items, 'size': size, 'installed': bool(items) and not pending, 'whole': wholes,
+                'stages': lead + [DOWNLOAD_STAGE], 'seconds': lead_seconds + [sum(published.seconds(size))],
+                'planet': planet, 'addons': addons_pending}
+
+    def cmd_install_published(self, items):
+        """Job: download published packs (items: [{'country', 'region' or None for the whole pack}]),
+        check them against the catalogue and install them, with the planet and the chosen add-ons
+        first when they are missing. The page names the packs; sizes, hashes and URLs are re-read
+        from the catalogue."""
+        if not isinstance(items, list) or not items or len(items) > published.MAX_FILES:
+            raise ValueError(f'items is a list of 1 to {published.MAX_FILES} published packs')
+        wanted = []
+        for item in items:
+            country = item.get('country') if isinstance(item, dict) else None
+            region = item.get('region') if isinstance(item, dict) else None
+            if not isinstance(country, str) or not published.COUNTRY.fullmatch(country) or \
+                    (region is not None and (not isinstance(region, str) or not published.REGION.fullmatch(region))):
+                raise ValueError('a published pack is {"country": id, "region": id or null}')
+            wanted.append((country, region))
+        wanted = list(dict.fromkeys(wanted))
+        mods = self.mods
+
+        def target(cancel):
+            if not game_folder_ok(mods):
+                raise ValueError(f'{mods} is not a BeamNG user folder (it has no mods folder or settings)')
+            entries = [self.catalog.entry(country, region) for country, region in wanted]
+            if self.planet_needed():        # a pack is read through earthng_planet.zip
+                self.send({'event': 'stage', 'name': PLANET_STAGE, 'seconds': None})
+                start = time.monotonic()
+                self.fetch_planet(mods, cancel)
+                self.send({'event': 'stage', 'name': PLANET_STAGE, 'seconds': time.monotonic() - start})
+            warnings = self.install_addons(mods, cancel)
+            self.send({'event': 'stage', 'name': DOWNLOAD_STAGE, 'seconds': None})
+            start = time.monotonic()
+            total, done, paths = sum(e['size'] for e in entries), 0, []
+            for entry in entries:
+                def progress(have, base=done, size=entry['size']):
+                    self.send({'event': 'bytes', 'done': base + min(have, size), 'total': total})
+                path, _ = published.fetch(entry, self.root, mods, self.log, cancel, progress)
+                paths.append(path)
+                done += entry['size']
+            self.send({'event': 'stage', 'name': DOWNLOAD_STAGE, 'seconds': time.monotonic() - start})
+            return with_warnings(paths[0] if len(paths) == 1 else mods / 'mods', warnings)
+        return self.start_job('install_published', target)
+
     # ------------------------------------------------------------------ places and options
     def ensure_places(self, refresh=False):
         if self.places is None or refresh:
@@ -664,15 +764,16 @@ class Service:
         if not isinstance(selection, dict):
             raise ValueError('Select a rectangle or a route.')
         key = json.dumps(selection, sort_keys=True)
-        if self.last_selection and self.last_selection[0] == key:
-            return self.last_selection[1]
-        self.ensure_places()
-        plan = area_plan.plan(self.ensure_boundaries(), self.by_id, box=selection.get('box'),
-                              route=selection.get('route'), width_km=selection.get('width_km', 10))
-        if not plan['parts']:
-            raise ValueError('No regional source covers this selection.')
-        self.last_selection = (key, plan)
-        return plan
+        with self.plan_lock:          # published_offer asks for the same plan from its own thread
+            if self.last_selection and self.last_selection[0] == key:
+                return self.last_selection[1]
+            self.ensure_places()
+            plan = area_plan.plan(self.ensure_boundaries(), self.by_id, box=selection.get('box'),
+                                  route=selection.get('route'), width_km=selection.get('width_km', 10))
+            if not plan['parts']:
+                raise ValueError('No regional source covers this selection.')
+            self.last_selection = (key, plan)
+            return plan
 
     def cmd_plan_area(self, selection):
         plan = self.selection_plan(selection)
@@ -934,6 +1035,38 @@ class Service:
         except OSError:
             pass
         return {'path': str(path)}
+
+    # ------------------------------------------------------------------ the hub (hub_client.py)
+    def cmd_hub_author(self):
+        """The author this PC publishes as ({alias} or None) and the name a layer would get on the hub."""
+        import hub_client
+        return {'author': hub_client.author(), 'site': hub_client.HUB.split('/api/')[0]}
+
+    def cmd_hub_register(self, alias):
+        import hub_client
+        return {'author': {'alias': hub_client.register(str(alias).strip())}}
+
+    def cmd_hub_key(self):
+        """The author key, for the site's share page (earthng.com/share): the same author from both."""
+        import hub_client
+        return {'key': hub_client.author_key()}
+
+    def cmd_edit_publish(self, name, title, description='', nature='fix', catalog=False, rights=False, pack=None, slug=None):
+        """A game layer published on earthng.com in one step: its link comes back and opens."""
+        import edit_layers
+        import hub_client
+        if not rights:
+            raise ValueError('Confirm that these are your edits and that you may share them.')
+        doc = edit_layers.load_layer(self.mods, name)
+        target = slug or hub_client.slug_for(name)
+        try:
+            answer = hub_client.share(doc, target, title=str(title).strip() or name, description=str(description or ''),
+                                      nature='variant' if nature == 'variant' else 'fix', catalog=bool(catalog),
+                                      base={'pack': Path(str(pack)).stem} if pack else None, rights_confirmed=True)
+        except hub_client.HubError as error:
+            raise ValueError(str(error).split(': ', 1)[-1]) from None
+        return {'slug': target, 'revision': answer['revision'], 'link': answer['link'], 'again': bool(answer.get('again')),
+                'status': answer.get('status')}
 
     # ------------------------------------------------------------------ shared layers (layer_catalog.py)
     def cmd_layer_catalog(self):

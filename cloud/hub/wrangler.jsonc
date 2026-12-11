@@ -1,0 +1,15 @@
+// The hub of community edits: this config holds its database and migrations. The API is the site
+// worker's /api/hub/v1 (EarthNG-site worker/hub.ts, binding HUB_DB); see docs/EDITS_HUB.md.
+// Schema: python earthng/cloud.py wrangler hub d1 migrations apply earthng-hub --remote
+{
+  "name": "earthng-hub",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "earthng-hub",
+      "database_id": "1b37a994-8d1f-487e-97f1-199ae169185f",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

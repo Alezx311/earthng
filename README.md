@@ -103,11 +103,17 @@ Windows 10 and 11 already have.
    region, or draw a rectangle. For a road trip, mark the waypoints in order or
    import a GPX track or GeoJSON LineString. Choose **1, 10 or 100 km on each side**.
    Follow the bends of your intended drive when placing waypoints.
-3. Press **Create the map**. If `earthng_planet.zip` is missing or older than the
+3. If the server has already built that place, **Download ready map** appears under
+   the button with its size: it downloads only the published regions your selection
+   needs (or the whole map), checks each file's size and SHA-256 and installs it with
+   the planet, so nothing is built on your PC. **Ready maps** lists every map on
+   earthng.com, whole or by region. Offline, or for a place not built yet, use
+   **Create the map**.
+4. Press **Create the map**. If `earthng_planet.zip` is missing or older than the
    packs need, it is installed from the bundled planet first, then the ticked add-ons
    are downloaded. A failed add-on does not stop the map: the last card says which one
    to retry. Look, layers and project options are folded under the button.
-4. Watch the stages. When it says **The map is installed**, start BeamNG.drive and
+5. Watch the stages. When it says **The map is installed**, start BeamNG.drive and
    open **Freeroam → EarthNG - Planet**.
 
 The builder can fetch small selections from Overpass and uses regional Geofabrik
