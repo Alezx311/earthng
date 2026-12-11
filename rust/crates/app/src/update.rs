@@ -9,9 +9,9 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -23,6 +23,10 @@ static STAGED: AtomicBool = AtomicBool::new(false);
 // Both the WebView callback and the detached updater run on the Windows main thread.
 // Its entire stack is 1 MiB in the release exe. Keep transfer buffers on the heap.
 const BUFFER_BYTES: usize = 1 << 20;
+// A new build that dies as it starts (a missing DLL, a crash before the window) must not leave
+// the player without a program: the previous exe is kept until the new one has run this long,
+// and put back if the new one exits with an error before that.
+const START_GRACE: Duration = Duration::from_secs(15);
 
 pub fn stage() -> Result<()> {
     if STAGED.swap(true, Ordering::SeqCst) {
@@ -112,10 +116,18 @@ pub fn apply(pid: u32, sha: &str, dest: &Path) -> Result<()> {
             return Err(err);
         }
     };
-    if let Err(err) = spawn_detached(&dest) {
+    let mut child = match spawn_detached(&dest) {
+        Ok(child) => child,
+        Err(err) => {
+            rollback(&dest, &backup);
+            note_and_reopen(&dest, "start-failed");
+            return Err(err);
+        }
+    };
+    if !survived_start(&mut child, START_GRACE) {
         rollback(&dest, &backup);
         note_and_reopen(&dest, "start-failed");
-        return Err(err);
+        bail!("the new EarthNG exited as it started");
     }
     let _ = std::fs::remove_file(&backup);
     let _ = std::fs::remove_file(&source);
@@ -245,7 +257,21 @@ fn io_retry(what: &str, mut op: impl FnMut() -> std::io::Result<()>) -> Result<(
     Err(anyhow::Error::from(last.unwrap())).context(what.to_string())
 }
 
-fn spawn_detached(dest: &Path) -> Result<()> {
+/// False only when the process is seen to exit with an error within `grace`. A clean exit (the
+/// player closed the window) and a process still running both count as started.
+fn survived_start(child: &mut Child, grace: Duration) -> bool {
+    let until = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() >= until => return true,
+            Ok(None) => std::thread::sleep(Duration::from_millis(200)),
+            Err(_) => return true,
+        }
+    }
+}
+
+fn spawn_detached(dest: &Path) -> Result<Child> {
     let mut cmd = Command::new(dest);
     if let Some(dir) = dest.parent() {
         cmd.current_dir(dir);
@@ -256,8 +282,7 @@ fn spawn_detached(dest: &Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0000_0008 | 0x0800_0000); // DETACHED_PROCESS | CREATE_NO_WINDOW
     }
-    cmd.spawn().context("start EarthNG")?;
-    Ok(())
+    cmd.spawn().context("start EarthNG")
 }
 
 fn write_helper(exe: &Path, dest: &Path) -> Result<()> {
@@ -400,6 +425,20 @@ mod tests {
             .join()
             .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_build_that_exits_with_an_error_at_start_is_rolled_back() {
+        let shell = |code: &str| Command::new("cmd").args(["/C", &format!("exit {code}")]).spawn().unwrap();
+        assert!(!survived_start(&mut shell("3"), Duration::from_secs(5)), "an error exit is a failed start");
+        assert!(!survived_start(&mut shell("-1073741571"), Duration::from_secs(5)), "0xC00000FD is a failed start");
+        assert!(survived_start(&mut shell("0"), Duration::from_secs(5)), "the player closed the window");
+        let mut slow = Command::new("cmd").args(["/C", "ping -n 4 127.0.0.1 >NUL"]).spawn().unwrap();
+        let begun = Instant::now();
+        assert!(survived_start(&mut slow, Duration::from_millis(300)), "still running when the grace ends");
+        assert!(begun.elapsed() < Duration::from_secs(2), "the wait ends with the grace, not with the program");
+        let _ = slow.kill();
     }
 
     #[test]
