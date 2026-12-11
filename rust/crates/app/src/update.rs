@@ -116,18 +116,9 @@ pub fn apply(pid: u32, sha: &str, dest: &Path) -> Result<()> {
             return Err(err);
         }
     };
-    let mut child = match spawn_detached(&dest) {
-        Ok(child) => child,
-        Err(err) => {
-            rollback(&dest, &backup);
-            note_and_reopen(&dest, "start-failed");
-            return Err(err);
-        }
-    };
-    if !survived_start(&mut child, START_GRACE) {
-        rollback(&dest, &backup);
+    if let Err(err) = start_or_roll_back(&dest, &backup, START_GRACE) {
         note_and_reopen(&dest, "start-failed");
-        bail!("the new EarthNG exited as it started");
+        return Err(err);
     }
     let _ = std::fs::remove_file(&backup);
     let _ = std::fs::remove_file(&source);
@@ -255,6 +246,23 @@ fn io_retry(what: &str, mut op: impl FnMut() -> std::io::Result<()>) -> Result<(
         }
     }
     Err(anyhow::Error::from(last.unwrap())).context(what.to_string())
+}
+
+/// Start the new build. If it does not start, or exits with an error within `grace`, the previous
+/// build is put back in its place; the caller reopens it.
+fn start_or_roll_back(dest: &Path, backup: &Path, grace: Duration) -> Result<()> {
+    let mut child = match spawn_detached(dest) {
+        Ok(child) => child,
+        Err(err) => {
+            rollback(dest, backup);
+            return Err(err);
+        }
+    };
+    if !survived_start(&mut child, grace) {
+        rollback(dest, backup);
+        bail!("the new EarthNG exited as it started");
+    }
+    Ok(())
 }
 
 /// False only when the process is seen to exit with an error within `grace`. A clean exit (the
@@ -439,6 +447,35 @@ mod tests {
         assert!(survived_start(&mut slow, Duration::from_millis(300)), "still running when the grace ends");
         assert!(begun.elapsed() < Duration::from_secs(2), "the wait ends with the grace, not with the program");
         let _ = slow.kill();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_previous_build_comes_back_when_the_new_one_fails_to_start() {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let fails = std::fs::read(system.join("where.exe")).unwrap(); // no arguments: exit code 2
+        let works = std::fs::read(system.join("hostname.exe")).unwrap(); // exit code 0
+        let dir = std::env::temp_dir().join(format!("earthng-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("EarthNG.exe");
+        let backup = backup_path(&dest);
+
+        std::fs::write(&dest, &fails).unwrap();
+        std::fs::write(&backup, &works).unwrap();
+        assert!(start_or_roll_back(&dest, &backup, Duration::from_secs(10)).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), works, "the previous build is back");
+        assert!(!backup.exists());
+
+        std::fs::write(&backup, &fails).unwrap();
+        assert!(start_or_roll_back(&dest, &backup, Duration::from_secs(10)).is_ok());
+        assert_eq!(std::fs::read(&dest).unwrap(), works, "a build that starts stays");
+        assert!(backup.exists(), "the caller removes the previous build");
+
+        std::fs::remove_file(&dest).unwrap();
+        assert!(start_or_roll_back(&dest, &backup, Duration::from_secs(10)).is_err(), "nothing to start");
+        assert_eq!(std::fs::read(&dest).unwrap(), fails, "the previous build is back even then");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
