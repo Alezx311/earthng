@@ -557,8 +557,11 @@ class MemoryWatch:
                 if key == 'used':
                     self.peak['at_s'] = at
         if changed and self.path is not None:
+            # whole or not at all: the job, or recover() after the worker died mid-write, may read it any moment
+            part = self.path.with_name(self.path.name + '.part')
             try:
-                self.path.write_text(json.dumps(self.result()), encoding='utf-8')
+                part.write_text(json.dumps(self.result()), encoding='utf-8')
+                part.replace(self.path)
             except OSError:
                 pass
 
@@ -580,6 +583,7 @@ class MemoryWatch:
         self.sample()
         if self.path is not None:
             self.path.unlink(missing_ok=True)
+            self.path.with_name(self.path.name + '.part').unlink(missing_ok=True)
         return False
 
     def result(self):
