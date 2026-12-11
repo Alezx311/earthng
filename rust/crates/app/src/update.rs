@@ -20,6 +20,9 @@ use sha2::{Digest, Sha256};
 use crate::runtime;
 
 static STAGED: AtomicBool = AtomicBool::new(false);
+// Both the WebView callback and the detached updater run on the Windows main thread.
+// Its entire stack is 1 MiB in the release exe. Keep transfer buffers on the heap.
+const BUFFER_BYTES: usize = 1 << 20;
 
 pub fn stage() -> Result<()> {
     if STAGED.swap(true, Ordering::SeqCst) {
@@ -40,6 +43,11 @@ fn stage_inner() -> Result<()> {
         bail!("updates apply to the installed EarthNG.exe");
     }
     let updates = crate::local().join("updates");
+    // A browser may have saved another copy as "EarthNG (1).exe". Never close the
+    // window for a target the helper would refuse to replace.
+    if !install_target_ok(&exe.canonicalize()?, &updates.canonicalize()?) {
+        bail!("Save the program as EarthNG.exe outside the updates folder and open it again");
+    }
     let (sha, size) = read_sidecar(&updates.join("EarthNG.json"))?;
     verify_release(&updates.join("EarthNG.exe"), &sha, size)?;
     cleanup();
@@ -180,7 +188,7 @@ fn verify_release(path: &Path, sha: &str, size: u64) -> Result<()> {
 fn sha256_file(path: &Path) -> Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 1 << 20];
+    let mut buf = vec![0u8; BUFFER_BYTES];
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {
@@ -263,7 +271,7 @@ fn write_helper(exe: &Path, dest: &Path) -> Result<()> {
     let mut input = File::open(exe)?;
     let mut output = File::create(dest)?;
     let mut left = len;
-    let mut buf = [0u8; 1 << 20];
+    let mut buf = vec![0u8; BUFFER_BYTES];
     while left > 0 {
         let want = (buf.len() as u64).min(left) as usize;
         let n = input.read(&mut buf[..want])?;
@@ -362,6 +370,35 @@ mod tests {
         let sha = sha256_file(&path).unwrap();
         verify_release(&path, &sha, bytes.len() as u64).unwrap();
         assert!(verify_release(&path, &"ab".repeat(32), bytes.len() as u64).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn verification_and_helper_copy_fit_a_windows_main_thread_stack() {
+        // A default Rust test thread has more stack than the shipping Windows program.
+        let dir = scratch("stack");
+        let exe = dir.join("EarthNG.exe");
+        let helper = dir.join("apply.exe");
+        let mut bytes = vec![42; BUFFER_BYTES + 123];
+        bytes[..2].copy_from_slice(b"MZ");
+        let code_len = bytes.len();
+        bytes.extend(b"payload");
+        bytes.extend([0; 32]);
+        bytes.extend(7u64.to_le_bytes());
+        bytes.extend(runtime::MAGIC);
+        let size = bytes.len() as u64;
+        let sha: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        std::fs::write(&exe, &bytes).unwrap();
+        std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                verify_release(&exe, &sha, size).unwrap();
+                write_helper(&exe, &helper).unwrap();
+                assert_eq!(std::fs::read(helper).unwrap(), &bytes[..code_len]);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

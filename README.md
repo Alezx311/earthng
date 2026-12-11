@@ -126,14 +126,16 @@ Save a frequently driven area as a project. When a major release adds map data,
 reopen the project and build it again. To extend your coverage, build an adjacent
 area or another route. EarthNG loads the installed sections together.
 
-**Updating.** When EarthNG.exe opens, it asks the newest release whether a newer build is
-published; if one is, choose **Update** in the window. That replaces `EarthNG.exe` and opens
-the window again. Maps you already built, downloaded country files and the mods in BeamNG
-stay where they are: this is not a clean reinstall, and you do not remove the old program
-first. The game mod updates with the next map (or **Update the planet** in Settings) when
-the installed planet is older than the one the new program expects. Builds older than
-26 November 2026 (1.0.0 and the 1.1.0 builds of 25 November) ask a release that gets no more
-updates: download the new **EarthNG.exe** from the release by hand once.
+**If the updater closes and never reopens.** Windows builds through 1.2.5 can fail during
+restart. Close EarthNG and [download the latest EarthNG.exe](https://github.com/Alezx311/earthng/releases/latest/download/EarthNG.exe)
+manually. Replace the old program with the new file, keep the name `EarthNG.exe` and open it.
+Keep your maps, downloads and BeamNG user folder. Older builds that never offer updates
+also need a manual download.
+
+**Check both versions in Settings.** **Program** shows the version you opened. **Planet**
+shows the mod installed in BeamNG.drive. Choose **Update the planet** to update the mod
+now, or let EarthNG update it the next time you create or download a map.
+On builds with the restart fix, **Update** replaces the program and opens it again.
 
 Console equivalent (also useful for Linux/macOS with a local Python environment):
 
