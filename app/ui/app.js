@@ -92,6 +92,25 @@ function mockService(m) {
       return undefined;
     }
     case 'ready_packs': return answer({ packs: [] });
+    case 'published': return answer({ source: 'https://dl.earthng.com/', countries: [
+      { id: 'albania', title: 'Albania', size: 303637425, sections: 11, whole: { size: 303637425, state: 'missing' } },
+      { id: 'ontario', title: 'Ontario', size: 1_200_000_000, sections: 40, whole: null }] });
+    case 'published_regions': return answer({ country: m.country, regions: [
+      { id: 'r-e0195-n410', title: 'Albania: Tirana', size: 103440414, state: 'missing' },
+      { id: 'r-e0180-n390', title: 'Albania (39.794, 19.199)', size: 478049, state: 'installed' }] });
+    case 'published_offer': return answer({ available: true, covered: true, missing: [], installed: false, size: 103440414,
+      items: [{ country: 'albania', region: 'r-e0195-n410', title: 'Albania: Tirana', size: 103440414, state: 'missing' }],
+      whole: [{ country: 'albania', title: 'Albania', size: 303637425, state: 'missing' }],
+      stages: ['Planet', 'Add-ons', 'Download'], seconds: [90, 91, 35] });
+    case 'install_published': {
+      answer({ job: m.cmd });
+      const send = (msg, ms) => setTimeout(() => window.earthng.receive(msg), ms);
+      send({ event: 'stage', name: 'Download', seconds: null }, 200);
+      [1, 2, 3, 4].forEach(i => send({ event: 'bytes', done: i * 25_000_000, total: 100_000_000 }, 200 + i * 300));
+      send({ event: 'stage', name: 'Download', seconds: 1.4 }, 1600);
+      send({ event: 'done', job: m.cmd, result: 'complete', path: 'mods\\earthng_albania_r-e0195-n410.zip' }, 1700);
+      return undefined;
+    }
     case 'install_ready_pack': {
       answer({ job: m.cmd });
       setTimeout(() => window.earthng.receive({ event: 'done', job: m.cmd, result: 'complete', path: `earthng_${m.pack}.zip` }), 800);
@@ -235,6 +254,7 @@ async function selectArea(selection, name) {
   $('area-source').textContent = '…';
   $('area-time').textContent = '…';
   state.place = null; state.estimate = null; state.km2 = null;
+  hideOffer();
   renderNotes();
   updateBuildButton();
   try {
@@ -287,6 +307,7 @@ async function choosePlace(place, fit) {
       }
     }).catch(() => {});
   }
+  refreshOffer();
   await loadOptions(place.id, version);
   if (version !== selectionVersion) return;
   await refreshEstimate();
@@ -383,6 +404,7 @@ function clearArea() {
   state.selection = null; state.plan = null; state.place = null; state.areaName = null; state.estimate = null; state.km2 = null;
   state.projectId = null;
   state.edits = []; drawEdits();
+  hideOffer();
   paintRoute(null);
   $('edit-route').hidden = true;
   $('project-title').value = '';
@@ -428,6 +450,7 @@ function renderOptions() {
 function updateBuildButton() {
   const s = state.status;
   $('build').disabled = state.building || !state.place || !(s && s.game_folder_ok);
+  if (state.offer) renderOffer();
 }
 
 let buildStarted = 0;
@@ -439,8 +462,9 @@ function startProgress(kind, stages, weights) {
   job = { kind, name: state.areaName || (state.selection ? areaName() : state.place && state.place.name), stages, weights: weights || stages.map(() => 1), done: new Set(), active: null,
     addons: stages.includes('Add-ons') ? pendingAddons().map(a => a.id) : [] };
   showCard('build');
-  $('build-title').textContent = t({ build: 'build.title', install_ready_pack: 'ready.installing', install_addons: 'build.addonsTitle' }[kind] || 'build.planetTitle')
-    + (kind === 'build' && job.name ? ` — ${job.name}` : '');
+  $('build-title').textContent = t({ build: 'build.title', install_ready_pack: 'ready.installing', install_published: 'ready.installing',
+    install_addons: 'build.addonsTitle' }[kind] || 'build.planetTitle')
+    + ((kind === 'build' || kind === 'install_published') && job.name ? ` — ${job.name}` : '');
   $('stages').replaceChildren(...stages.map(name => el('li', { dataset: { stage: name } },
     el('span', { className: 'dot' }), el('span', { textContent: t(`stage.${name}`) }), el('span', { className: 't' }))));
   $('build-part').hidden = true;
@@ -459,7 +483,7 @@ function drawProgress() {
   let done = 0;
   job.stages.forEach((name, i) => {
     if (job.done.has(name)) done += job.weights[i];
-    else if (job.active === name) done += job.weights[i] / 3;
+    else if (job.active === name) done += job.weights[i] * (job.fraction != null ? job.fraction : 1 / 3);
   });
   $('progress-bar').style.width = `${Math.min(100, 100 * ((job.part || 1) - 1 + done / total) / (job.totalParts || 1)).toFixed(1)}%`;
 }
@@ -515,7 +539,7 @@ function onStage(name, seconds) {
   if (!row) return;            // a background stage the list does not show (Map detail)
   if (seconds == null) {
     row.classList.add('active');
-    if (job) job.active = name;
+    if (job) { job.active = name; job.fraction = null; }
   } else {
     row.classList.remove('active');
     row.classList.add('done');
@@ -535,6 +559,7 @@ function finishBuild(result, error, path, warnings) {
     if (job) { job.stages.forEach(n => job.done.add(n)); drawProgress(); }
     showDone(kind, path, warnings);
     refreshStatus().catch(() => {});
+    if (state.place) refreshOffer();
     return;
   }
   $('stop').hidden = true;
@@ -575,7 +600,7 @@ function showDone(kind, path, warnings) {
   $('done-body').textContent = planet ? t('done.planetBody') : addons ? t('done.addonsBody') : t('done.body', job && job.name);
   $('done-path').textContent = path || '';
   $('launch-game').hidden = planet;
-  $('done-another').textContent = t(planet || addons ? 'build.back' : kind === 'install_ready_pack' ? 'ready.again' : 'done.another');
+  $('done-another').textContent = t(planet || addons ? 'build.back' : kind === 'install_ready_pack' || (job && job.fromReady) ? 'ready.again' : 'done.another');
   const failed = warnings || [];
   const notes = failed.map(text => ['warn', t('done.addonsFailed', text)]);
   if (job && job.addons.includes('polygon') && !failed.some(text => text.startsWith('earthng_polygon')))
@@ -584,6 +609,7 @@ function showDone(kind, path, warnings) {
 }
 
 async function listReadyPacks() {
+  listPublished();
   try {
     const { packs } = await call('ready_packs');
     $('ready-packs').replaceChildren(...(packs.length ? packs.map(pack => {
@@ -605,6 +631,129 @@ async function installReadyPack(pack) {
   try {
     await call('install_ready_pack', { pack: pack.id });
   } catch (err) { finishBuild('failed', err.message); }
+}
+
+// ------------------------------------------------------------------ maps published on earthng.com (earthng/published.py)
+// A selection that packs on the server already cover gets "Download ready map" beside Build: the
+// regions it meets, or the place's whole pack. No catalogue (offline): Build alone.
+let offerVersion = 0;
+
+function hideOffer() {
+  ++offerVersion;
+  state.offer = null;
+  $('ready-offer').hidden = true;
+}
+
+async function refreshOffer() {
+  const version = selectionVersion, request = ++offerVersion;
+  if (!state.place) { hideOffer(); return; }
+  try {
+    const offer = await call('published_offer', state.selection ? { selection: state.selection } : { place: state.place.id });
+    if (version !== selectionVersion || request !== offerVersion) return;
+    state.offer = offer;
+  } catch (err) {
+    if (version !== selectionVersion || request !== offerVersion) return;
+    state.offer = null;
+  }
+  renderOffer();
+}
+
+function renderOffer() {
+  const offer = state.offer, box = $('ready-offer');
+  box.hidden = !(offer && offer.available);
+  if (box.hidden) return;
+  const regions = offer.items.filter(item => item.region).length;
+  const wholes = offer.items.filter(item => !item.region).map(item => item.title);
+  const what = regions ? t('offer.regions', offer.items.length) : t('offer.whole', wholes.join(', '));
+  const text = $('ready-offer-text');
+  text.textContent = offer.installed ? t('offer.installed')
+    : t('offer.lead', what, addonSize(offer.size)) + (offer.covered ? '' : ` ${t('offer.partial', offer.missing.join(', '))}`);
+  text.className = `note ${offer.covered || offer.installed ? 'info' : 'warn'}`;
+  const s = state.status;
+  $('ready-download').textContent = t(offer.installed ? 'offer.done' : 'offer.download');
+  $('ready-download').disabled = offer.installed || state.building || !(s && s.game_folder_ok);
+  const whole = regions && offer.whole.length === 1 && offer.whole[0].state !== 'installed' ? offer.whole[0] : null;
+  $('ready-whole').hidden = !whole;
+  $('ready-whole').disabled = state.building;
+  if (whole) $('ready-whole').textContent = t('offer.wholeAlt', whole.title, addonSize(whole.size));
+}
+
+function downloadOffer() {
+  const offer = state.offer;
+  if (!offer || !offer.available) return;
+  const items = offer.items.filter(item => item.state !== 'installed').map(({ country, region }) => ({ country, region }));
+  if (items.length) installPublished(items, areaName(), { stages: offer.stages, seconds: offer.seconds });
+}
+
+function downloadOfferWhole() {
+  const whole = state.offer && state.offer.whole[0];
+  if (whole) installPublished([{ country: whole.country, region: null }], whole.title);
+}
+
+// items: [{country, region or null}]; how: {stages, seconds} from an offer, {fromReady} from the list.
+async function installPublished(items, name, how = {}) {
+  if (state.building) return;
+  showSection('map');
+  const stages = how.stages || [...(planetNeeded() ? ['Planet'] : []), ...addonStage(), 'Download'];
+  startProgress('install_published', stages, how.seconds ? how.seconds.map(v => Math.max(1, v)) : null);
+  Object.assign(job, { items, name, stages, seconds: how.seconds, fromReady: !!how.fromReady,
+    back: state.place ? 'area' : 'empty' });
+  $('build-title').textContent = `${t('ready.installing')} — ${name}`;
+  jobStarted();
+  try {
+    await call('install_published', { items });
+  } catch (err) { finishBuild('failed', err.message); }
+}
+
+function onBytes(done, total) {
+  if (!job || !total) return;
+  job.fraction = Math.min(1, done / total);
+  const row = document.querySelector('#stages li[data-stage="Download"]');
+  if (row) row.querySelector('.t').textContent = `${addonSize(done)} / ${addonSize(total)}`;
+  drawProgress();
+}
+
+function publishedLabel(st) {
+  return t(st === 'installed' ? 'ready.installed' : st === 'other' ? 'ready.replace' : 'ready.download');
+}
+
+async function listPublished() {
+  const list = $('published-packs');
+  list.replaceChildren(el('li', { className: 'muted', textContent: t('search.looking') }));
+  try {
+    const { countries } = await call('published');
+    $('published-note').textContent = t('ready.publishedNote', countries.length);
+    list.replaceChildren(...countries.map(publishedRow));
+  } catch (err) {
+    $('published-note').textContent = t('ready.offline');
+    list.replaceChildren(el('li', { className: 'muted small', textContent: err.message }));
+  }
+}
+
+function publishedRow(country) {
+  const regions = el('ul', { className: 'list sub', hidden: true });
+  const more = el('button', { className: 'link', textContent: t('ready.regions', country.sections) });
+  more.onclick = async () => {
+    regions.hidden = !regions.hidden;
+    if (regions.hidden) return;
+    regions.replaceChildren(el('li', { className: 'muted', textContent: t('search.looking') }));
+    try {
+      const answer = await call('published_regions', { country: country.id });
+      regions.replaceChildren(...answer.regions.map(region => {
+        const button = el('button', { textContent: publishedLabel(region.state), disabled: region.state === 'installed' || state.building });
+        button.onclick = () => installPublished([{ country: country.id, region: region.id }], region.title, { fromReady: true });
+        return el('li', {}, el('span', { textContent: `${region.title} · ${addonSize(region.size)}` }), button);
+      }));
+    } catch (err) { regions.replaceChildren(el('li', { className: 'muted small', textContent: err.message })); }
+  };
+  const buttons = el('span', {}, more);
+  if (country.whole) {
+    const whole = el('button', { textContent: publishedLabel(country.whole.state), disabled: country.whole.state === 'installed' || state.building });
+    whole.onclick = () => installPublished([{ country: country.id, region: null }], country.title, { fromReady: true });
+    buttons.append(' ', whole);
+  }
+  return el('li', { className: 'published' },
+    el('div', { className: 'row' }, el('span', { textContent: `${country.title} · ${addonSize(country.size || 0)}` }), buttons), regions);
 }
 
 // ------------------------------------------------------------------ projects
@@ -1008,6 +1157,7 @@ listeners.push(message => {
     drawProgress();
   }
   else if (message.event === 'stage') onStage(message.name, message.seconds);
+  else if (message.event === 'bytes') onBytes(message.done, message.total);
   else if (message.event === 'done' && window.EarthEdit && window.EarthEdit.jobDone(message)) return;
   else if (message.event === 'done' && message.result === 'needs_pbf') needsPbf(message);
   else if (message.event === 'done') finishBuild(message.result, message.error, message.path, message.warnings);
@@ -1040,10 +1190,14 @@ $('save-project').onclick = () => saveProject(false);
 $('stop').onclick = () => call('stop').catch(() => {});
 $('build-back').onclick = backFromJob;
 $('build-retry').onclick = () => (job && job.kind === 'install_planet' ? installPlanet() : job && job.kind === 'install_addons' ? installAddons()
-  : job && job.kind === 'install_ready_pack' ? installReadyPack(job.pack) : build(!!(job && job.allowPbf)));
+  : job && job.kind === 'install_ready_pack' ? installReadyPack(job.pack)
+  : job && job.kind === 'install_published' ? installPublished(job.items, job.name, job)
+  : build(!!(job && job.allowPbf)));
 $('open-mods').onclick = () => call('open_folder', { which: 'mods' }).catch(() => {});
 $('launch-game').onclick = () => call('open_url', { url: 'steam://rungameid/284160' }, 'app').catch(() => {});
-$('done-another').onclick = () => { if (job && job.kind === 'install_ready_pack') showSection('ready'); else if (job && (job.kind === 'install_planet' || job.kind === 'install_addons')) backFromJob(); else clearArea(); };
+$('ready-download').onclick = downloadOffer;
+$('ready-whole').onclick = downloadOfferWhole;
+$('done-another').onclick = () => { if (job && (job.kind === 'install_ready_pack' || job.fromReady)) showSection('ready'); else if (job && (job.kind === 'install_planet' || job.kind === 'install_addons')) backFromJob(); else clearArea(); };
 $('open-home').onclick = () => call('open_folder', { which: 'home' }).catch(() => {});
 $('planet-install').onclick = installPlanet;
 $('check-update').onclick = () => checkAppUpdate(true);
@@ -1063,6 +1217,7 @@ $('lang').onclick = () => {
   refreshStatus().catch(() => {}); renderRecent(); renderUpdate();
   if (!document.querySelector('[data-panel="ready"]').hidden) listReadyPacks();
   if (state.selection || state.place) $('area-title').textContent = areaName();
+  if (state.offer) renderOffer();
 };
 $('lang').textContent = LANG === 'uk' ? 'УК' : 'EN';
 applyI18n();

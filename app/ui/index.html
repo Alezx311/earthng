@@ -78,6 +78,11 @@
       <div id="area-notes"></div>
       <button id="edit-route" class="link" data-i18n="route.change" hidden></button>
       <button class="primary big" id="build" data-i18n="area.build"></button>
+      <div id="ready-offer" hidden>
+        <p class="note info" id="ready-offer-text"></p>
+        <button class="big" id="ready-download"></button>
+        <button class="link" id="ready-whole" hidden></button>
+      </div>
 
       <details class="more" id="more-look">
         <summary data-i18n="look.title"></summary>
@@ -218,6 +223,10 @@
     <div class="card">
       <h2 data-i18n="ready.title"></h2>
       <p class="muted" data-i18n="ready.body"></p>
+      <h3 data-i18n="ready.published"></h3>
+      <p class="small muted" id="published-note"></p>
+      <ul id="published-packs" class="list"></ul>
+      <h3 data-i18n="ready.local"></h3>
       <ul id="ready-packs" class="list"></ul>
     </div>
   </section>
