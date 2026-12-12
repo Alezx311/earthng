@@ -73,6 +73,36 @@ def pull(queue, builds, emit=print):
     return added, cancelled
 
 
+def intake(queue, emit=print, every=300, clock=None, fetch=None):
+    """For the worker loop (cloud_queue.py work): every `every` seconds, the hub's pending builds
+    into the queue. Without the fleet key (hub_client.fleet_key) the machine is not a build server
+    for shared edits and this does nothing. Returns a callable that gives the number added."""
+    import time
+    import hub_client
+    clock = clock or time.monotonic
+    state = {'next': 0.0, 'warned': False}
+
+    def run():
+        if clock() < state['next']:
+            return 0
+        state['next'] = clock() + every
+        try:
+            key = hub_client.fleet_key()
+        except ValueError:
+            return 0
+        try:
+            rows = (fetch or (lambda k: hub_client.builds(k)))(key)
+            added, cancelled = pull(queue, rows, emit)
+            state['warned'] = False
+            return len(added)
+        except (OSError, ValueError, hub_client.HubError) as error:
+            if not state['warned']:
+                emit(f'hub builds: {type(error).__name__}: {error}')
+                state['warned'] = True
+            return 0
+    return run
+
+
 def main(argv=None):
     """python earthng/review_builds.py pull: the hub's pending builds into this machine's queue."""
     import argparse

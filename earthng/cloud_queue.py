@@ -891,8 +891,10 @@ def main(argv=None):
             import queue_web_requests
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             say = lambda line: print(line, flush=True)
+            import review_builds
+            hub = review_builds.intake(queue, say)
             return work(queue, args.once, say=say, tell=(lambda: announce(queue, say)) if PUBLIC else None,
-                        intake=(lambda: queue_web_requests.intake(queue, ROOT, say)) if PUBLIC else None)
+                        intake=(lambda: queue_web_requests.intake(queue, ROOT, say) + hub()) if PUBLIC else None)
         if args.command == 'add':
             if args.kind == 'pack':
                 if not args.what:

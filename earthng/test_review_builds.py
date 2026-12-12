@@ -130,3 +130,50 @@ class Wired(unittest.TestCase):
             with self.assertRaisesRegex(cloud_queue.JobError, 'holds 2 files'):
                 cloud_queue.do_pack(job, queue, lambda line: None)
 
+
+class Intake(unittest.TestCase):
+    """The worker asks the hub for builds every few minutes, only with the fleet key."""
+
+    def setUp(self):
+        from unittest import mock
+        import hub_client
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.queue = cloud_queue.Queue(Path(temp.name) / 'queue', Clock())
+        self.hub_client, self.mock = hub_client, mock
+        self.now = [0.0]
+        self.calls = []
+
+    def run_intake(self, key='k', rows=None, error=None):
+        def fetch(key):
+            self.calls.append(key)
+            if error:
+                raise error
+            return rows or []
+        keyed = self.mock.patch.object(self.hub_client, 'fleet_key', return_value=key) if key else \
+            self.mock.patch.object(self.hub_client, 'fleet_key', side_effect=ValueError('no fleet key'))
+        lines = []
+        with keyed:
+            run = review_builds.intake(self.queue, lines.append, every=300, clock=lambda: self.now[0], fetch=fetch)
+            first = run()
+            self.now[0] += 10
+            second = run()
+            self.now[0] += 300
+            third = run()
+        return first, second, third, lines
+
+    def test_without_the_key_nothing_is_asked(self):
+        self.assertEqual(self.run_intake(key=None)[:3], (0, 0, 0))
+        self.assertEqual(self.calls, [])
+
+    def test_builds_come_in_once_every_five_minutes_and_only_once(self):
+        first, second, third, _ = self.run_intake(rows=[build('ukraine', 1, 'a')])
+        self.assertEqual((first, second, third), (1, 0, 0))
+        self.assertEqual(len(self.calls), 2, 'asked at 0 s and 310 s, not at 10 s')
+        self.assertEqual(len(self.queue.jobs('pending')), 1)
+
+    def test_an_unreachable_hub_is_said_once_and_the_queue_goes_on(self):
+        first, second, third, lines = self.run_intake(error=self.hub_client.HubError(502, 'Bad gateway'))
+        self.assertEqual((first, second, third), (0, 0, 0))
+        self.assertEqual(len(lines), 1)
+
