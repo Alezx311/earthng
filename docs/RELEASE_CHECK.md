@@ -4,6 +4,40 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.2.7, release v1.2.7 (2026-12-12): far buildings and trees no longer stay beside the real ones
+
+A hotfix release of its own, `v1.2.7` (latest, tag on f5fb5ab, the merge of PR #59 from
+`hotfix/1.2.7`, which was cut from `master` e030a4c). A player on 1.2.0.1 reported that after some
+minutes of driving many houses and trees had a coarse copy standing off its place, houses over the
+road, and that reloading tiles did not help. 313cffb (3.12, already in 1.2.0.1) had fixed only the
+reload of a near tile. Three more paths left a far tile's buildings (`E2RB_`), tree cards (`E2RC_`)
+or crowns (`farItems`) with no owner: the reload's `dropFar`, `applyTune`'s rebuild of the far
+ring, and `retireForest` of a near tile whose scene had planted nothing yet (ac9bd4f). A registry
+and `LIMIT.sweepDeco` bury any such group no tile names, every 5 s and at once on a reload. The
+planet and the app are 1.2.7 (603b8bb). Assets: `EarthNG.exe`, `EarthNG.json`,
+`EarthNG-linux-x86_64.tar.gz`, `earthng_planet.zip` and, unchanged, `earthng_flora.zip` and
+`earthng_polygon.zip`. `addons.json` stays on the v1.2.0 flora and v1.1.9 proving ground assets.
+
+- Python on 603b8bb: 2322 tests OK (24 skipped), among them the new `test_far_leftovers` (4 of
+  its 5 tests fail on the old `world.lua`). CI on 603b8bb: `Tests` (push and PR) and `Linux
+  package` (run 48989174746, started by hand on the branch: build, tests and the smoke) green.
+- Planet 1.2.7 built with the release tree's `build_mod.build(…, 'en')` from a clean LF
+  `git archive 603b8bb mod`: 547 724 430 bytes, sha256 bd539073…, 22 025 entries, CRC check
+  clean, no Lua file with CRLF. Against planet 1.2.5 only `world.lua` and the manifest differ.
+- EarthNG.exe 1.2.7 from `prepare_release.py --ref 603b8bb`: 692 271 096 bytes, sha256
+  1df95a0e…; the runtime trailer's digest holds, BUILD_INFO 1.2.7 / planet 1.2.7 / source
+  603b8bb, the bundled planet equals the built one byte for byte. Its service, started from the
+  unpacked runtime, answers `status`, lists 122 countries under `published` and Andorra's
+  regions under `published_regions`.
+- Linux: the CI artifact of 603b8bb repacked with the same planet: 756 409 153 bytes, sha256
+  76a7ca91…, BUILD_INFO 1.2.7 / planet 1.2.7.
+- Published as a draft first; each asset's GitHub digest and size compared with the local file
+  before the release was made public and latest.
+- Not checked: the fix was not driven in the game (the 5-minute trigger the player met was not
+  reproduced; the sweep logs `buried N far building/card groups no tile held` and counts
+  `result.decoOrphans` when it finds any), the exe was not run in a real window, and the in-app
+  update from 1.2.6 was not walked through.
+
 ## 1.2.5, release v1.2.5 (2026-12-11): editing the world, ready maps from earthng.com
 
 A release of its own, `v1.2.5` (latest, tag on fa93590, the merge of PR #53). Everything on
