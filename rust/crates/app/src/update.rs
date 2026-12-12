@@ -9,9 +9,9 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -20,6 +20,13 @@ use sha2::{Digest, Sha256};
 use crate::runtime;
 
 static STAGED: AtomicBool = AtomicBool::new(false);
+// Both the WebView callback and the detached updater run on the Windows main thread.
+// Its entire stack is 1 MiB in the release exe. Keep transfer buffers on the heap.
+const BUFFER_BYTES: usize = 1 << 20;
+// A new build that dies as it starts (a missing DLL, a crash before the window) must not leave
+// the player without a program: the previous exe is kept until the new one has run this long,
+// and put back if the new one exits with an error before that.
+const START_GRACE: Duration = Duration::from_secs(15);
 
 pub fn stage() -> Result<()> {
     if STAGED.swap(true, Ordering::SeqCst) {
@@ -40,6 +47,11 @@ fn stage_inner() -> Result<()> {
         bail!("updates apply to the installed EarthNG.exe");
     }
     let updates = crate::local().join("updates");
+    // A browser may have saved another copy as "EarthNG (1).exe". Never close the
+    // window for a target the helper would refuse to replace.
+    if !install_target_ok(&exe.canonicalize()?, &updates.canonicalize()?) {
+        bail!("Save the program as EarthNG.exe outside the updates folder and open it again");
+    }
     let (sha, size) = read_sidecar(&updates.join("EarthNG.json"))?;
     verify_release(&updates.join("EarthNG.exe"), &sha, size)?;
     cleanup();
@@ -104,8 +116,7 @@ pub fn apply(pid: u32, sha: &str, dest: &Path) -> Result<()> {
             return Err(err);
         }
     };
-    if let Err(err) = spawn_detached(&dest) {
-        rollback(&dest, &backup);
+    if let Err(err) = start_or_roll_back(&dest, &backup, START_GRACE) {
         note_and_reopen(&dest, "start-failed");
         return Err(err);
     }
@@ -180,7 +191,7 @@ fn verify_release(path: &Path, sha: &str, size: u64) -> Result<()> {
 fn sha256_file(path: &Path) -> Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 1 << 20];
+    let mut buf = vec![0u8; BUFFER_BYTES];
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {
@@ -237,7 +248,38 @@ fn io_retry(what: &str, mut op: impl FnMut() -> std::io::Result<()>) -> Result<(
     Err(anyhow::Error::from(last.unwrap())).context(what.to_string())
 }
 
-fn spawn_detached(dest: &Path) -> Result<()> {
+/// Start the new build. If it does not start, or exits with an error within `grace`, the previous
+/// build is put back in its place; the caller reopens it.
+fn start_or_roll_back(dest: &Path, backup: &Path, grace: Duration) -> Result<()> {
+    let mut child = match spawn_detached(dest) {
+        Ok(child) => child,
+        Err(err) => {
+            rollback(dest, backup);
+            return Err(err);
+        }
+    };
+    if !survived_start(&mut child, grace) {
+        rollback(dest, backup);
+        bail!("the new EarthNG exited as it started");
+    }
+    Ok(())
+}
+
+/// False only when the process is seen to exit with an error within `grace`. A clean exit (the
+/// player closed the window) and a process still running both count as started.
+fn survived_start(child: &mut Child, grace: Duration) -> bool {
+    let until = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() >= until => return true,
+            Ok(None) => std::thread::sleep(Duration::from_millis(200)),
+            Err(_) => return true,
+        }
+    }
+}
+
+fn spawn_detached(dest: &Path) -> Result<Child> {
     let mut cmd = Command::new(dest);
     if let Some(dir) = dest.parent() {
         cmd.current_dir(dir);
@@ -248,8 +290,7 @@ fn spawn_detached(dest: &Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0000_0008 | 0x0800_0000); // DETACHED_PROCESS | CREATE_NO_WINDOW
     }
-    cmd.spawn().context("start EarthNG")?;
-    Ok(())
+    cmd.spawn().context("start EarthNG")
 }
 
 fn write_helper(exe: &Path, dest: &Path) -> Result<()> {
@@ -263,7 +304,7 @@ fn write_helper(exe: &Path, dest: &Path) -> Result<()> {
     let mut input = File::open(exe)?;
     let mut output = File::create(dest)?;
     let mut left = len;
-    let mut buf = [0u8; 1 << 20];
+    let mut buf = vec![0u8; BUFFER_BYTES];
     while left > 0 {
         let want = (buf.len() as u64).min(left) as usize;
         let n = input.read(&mut buf[..want])?;
@@ -362,6 +403,78 @@ mod tests {
         let sha = sha256_file(&path).unwrap();
         verify_release(&path, &sha, bytes.len() as u64).unwrap();
         assert!(verify_release(&path, &"ab".repeat(32), bytes.len() as u64).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn verification_and_helper_copy_fit_a_windows_main_thread_stack() {
+        // A default Rust test thread has more stack than the shipping Windows program.
+        let dir = scratch("stack");
+        let exe = dir.join("EarthNG.exe");
+        let helper = dir.join("apply.exe");
+        let mut bytes = vec![42; BUFFER_BYTES + 123];
+        bytes[..2].copy_from_slice(b"MZ");
+        let code_len = bytes.len();
+        bytes.extend(b"payload");
+        bytes.extend([0; 32]);
+        bytes.extend(7u64.to_le_bytes());
+        bytes.extend(runtime::MAGIC);
+        let size = bytes.len() as u64;
+        let sha: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        std::fs::write(&exe, &bytes).unwrap();
+        std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                verify_release(&exe, &sha, size).unwrap();
+                write_helper(&exe, &helper).unwrap();
+                assert_eq!(std::fs::read(helper).unwrap(), &bytes[..code_len]);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_build_that_exits_with_an_error_at_start_is_rolled_back() {
+        let shell = |code: &str| Command::new("cmd").args(["/C", &format!("exit {code}")]).spawn().unwrap();
+        assert!(!survived_start(&mut shell("3"), Duration::from_secs(5)), "an error exit is a failed start");
+        assert!(!survived_start(&mut shell("-1073741571"), Duration::from_secs(5)), "0xC00000FD is a failed start");
+        assert!(survived_start(&mut shell("0"), Duration::from_secs(5)), "the player closed the window");
+        let mut slow = Command::new("cmd").args(["/C", "ping -n 4 127.0.0.1 >NUL"]).spawn().unwrap();
+        let begun = Instant::now();
+        assert!(survived_start(&mut slow, Duration::from_millis(300)), "still running when the grace ends");
+        assert!(begun.elapsed() < Duration::from_secs(2), "the wait ends with the grace, not with the program");
+        let _ = slow.kill();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_previous_build_comes_back_when_the_new_one_fails_to_start() {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let fails = std::fs::read(system.join("where.exe")).unwrap(); // no arguments: exit code 2
+        let works = std::fs::read(system.join("hostname.exe")).unwrap(); // exit code 0
+        let dir = std::env::temp_dir().join(format!("earthng-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("EarthNG.exe");
+        let backup = backup_path(&dest);
+
+        std::fs::write(&dest, &fails).unwrap();
+        std::fs::write(&backup, &works).unwrap();
+        assert!(start_or_roll_back(&dest, &backup, Duration::from_secs(10)).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), works, "the previous build is back");
+        assert!(!backup.exists());
+
+        std::fs::write(&backup, &fails).unwrap();
+        assert!(start_or_roll_back(&dest, &backup, Duration::from_secs(10)).is_ok());
+        assert_eq!(std::fs::read(&dest).unwrap(), works, "a build that starts stays");
+        assert!(backup.exists(), "the caller removes the previous build");
+
+        std::fs::remove_file(&dest).unwrap();
+        assert!(start_or_roll_back(&dest, &backup, Duration::from_secs(10)).is_err(), "nothing to start");
+        assert_eq!(std::fs::read(&dest).unwrap(), fails, "the previous build is back even then");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

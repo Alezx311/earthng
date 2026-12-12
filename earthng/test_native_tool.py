@@ -723,6 +723,38 @@ class NativeIndexTests(unittest.TestCase):
             want = {'nan': 'NaN', 'inf': 'Infinity', '-inf': '-Infinity'}.get(repr(x), repr(x))
             self.assertEqual(native.float_repr(x), want)
 
+    def test_a_window_with_roads_and_no_junction_is_written(self):
+        # us-michigan, 12.12: a window held a road and no node joining two of them, and the empty
+        # mouth arrays came out as float64, which reduceat refused; both writers must give the road
+        import copy
+        import sqlite3
+        import numpy as np
+        import fast_sources
+        segments = [{'way': 7, 'tags': {'highway': 'footway'}, 'width': 2.0, 'xy': [[5., 5.], [9., 9.]],
+                     'nodes': ['f1', 'f2'], 'prof': [[0., 5.66], [101., 101.2]], 'id': 1}]
+        arcs = [(np.array([[5., 5.], [9., 9.]]), np.array([0., 5.656854249492381]))]
+        native = native_tool.kernels()
+        rows = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, on in (('native', True), ('python', False)):
+                if native is None and on:
+                    continue
+                if native is not None:
+                    native.has_index = on
+                try:
+                    path = Path(tmp) / f'{name}.sqlite'
+                    fast_sources.write_index(copy.deepcopy(segments), arcs, {}, {}, path, emit=lambda s: None)
+                finally:
+                    if native is not None:
+                        native.has_index = True
+                db = sqlite3.connect(path)
+                rows[name] = {t: db.execute(f'SELECT * FROM {t} ORDER BY rowid').fetchall() for t in ('features', 'nodes', 'links', 'bounds')}
+                db.close()
+        self.assertEqual(len(rows['python']['features']), 1)
+        self.assertEqual(rows['python']['nodes'], [])
+        if 'native' in rows:
+            self.assertEqual(rows['native'], rows['python'])
+
     @unittest.skipUnless(native_tool.kernels(), 'native kernels not built (cargo build --release in rust/)')
     def test_native_write_index_is_python_rows(self):
         import copy

@@ -763,13 +763,19 @@ def write_index(segments, arcs, mouths, node_h, path, emit=print):
     try:
         # every mouth, node by node in mouths order
         nids = list(mouths)
-        counts = np.array([len(mouths[n]) for n in nids])
+        # integer arrays even when empty: a window with roads and no node to join them (us-michigan,
+        # 12.12) gave float64 indexes, and reduceat refused them
+        counts = np.array([len(mouths[n]) for n in nids], dtype=np.int64)
         flat = [e for n in nids for e in mouths[n]]
-        sid = np.array([e[0] for e in flat]); end = np.array([e[1] for e in flat])
+        sid = np.array([e[0] for e in flat], dtype=np.int64); end = np.array([e[1] for e in flat], dtype=np.int64)
         width = np.array([e[4] for e in flat], dtype=float); length = np.array([e[5] for e in flat], dtype=float)
         del flat
-        first = np.concatenate([[0], np.cumsum(counts)[:-1]])
-        radius = np.where(counts > 1, np.maximum.reduceat(width, first) * .8, 0.)
+        first = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
+
+        def per_node(values):
+            # the largest value of each node's mouths; reduceat needs at least one node
+            return np.maximum.reduceat(values, first) if len(counts) else np.zeros(0)
+        radius = np.where(counts > 1, per_node(width) * .8, 0.)
         cut = np.minimum(np.repeat(radius, counts), length * .25)
         s = np.where(end == 0, cut, length - cut)
         k = sid - 1
@@ -796,7 +802,7 @@ def write_index(segments, arcs, mouths, node_h, path, emit=print):
         cz = prof.value(s, prof.locate(s, k), ph) + ROAD_LIFT
         bridge = np.array([max(1, number(seg['tags'].get('layer'), 1)) * 6.5
                            if seg['tags'].get('bridge') not in (None, 'no') else 0. for seg in segments])
-        level = np.maximum(np.maximum.reduceat(bridge[k], first), 0.)
+        level = np.maximum(per_node(bridge[k]), 0.)
         cuts = np.zeros((len(segments) + 1, 2)); cuts[sid, end] = cut
         emit(f'mouths: {time.perf_counter()-started:.1f}s')
         native = native_tool.kernels()

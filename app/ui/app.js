@@ -824,7 +824,8 @@ async function refreshStatus() {
   const need = planetNeeded();
   $('st-game').innerHTML = '';
   $('st-game').append(el('span', { className: s.game_folder_ok ? 'ok' : 'bad', textContent: s.game_folder_ok ? `● ${t('game.ok')}` : `● ${t('game.missing')}` }));
-  $('st-planet').textContent = need === 'old' ? t('setup.planetOld', planet.version) : need ? t('setup.planetMissing') : t('planet.ok', planet.version || '?');
+  const oldPlanet = need === 'old' ? t('setup.planetOld', planet.version, planet.expected) : null;
+  $('st-planet').textContent = oldPlanet || (need ? t('setup.planetMissing') : t('planet.ok', planet.version || '?'));
   $('st-planet').className = need ? 'pending' : 'ok';
   $('st-disk').textContent = s.free_gb != null ? t('disk.free', s.free_gb) : '';
 
@@ -832,7 +833,7 @@ async function refreshStatus() {
     t(s.game_folder_ok ? 'setup.change' : 'setup.gameFix'), () => showSection('settings')));
   $('setup-game').title = s.mods;
   $('setup-planet').replaceChildren(...setupRow(need ? null : true,
-    need === 'old' ? t('setup.planetOld', planet.version) : need ? t('setup.planetMissing') : t('setup.planetOk', planet.version || '?'),
+    oldPlanet || (need ? t('setup.planetMissing') : t('setup.planetOk', planet.version || '?')),
     need && s.game_folder_ok && !state.building ? t('setup.planetNow') : null, installPlanet));
   renderAddons();
   $('setup').classList.toggle('attention', !s.game_folder_ok);

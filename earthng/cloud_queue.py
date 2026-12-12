@@ -116,6 +116,7 @@ class Queue:
     def __init__(self, folder=None, clock=time.time):
         self.folder = home(folder)
         self.clock = clock
+        self._taking = threading.Lock()   # the worker and its lane for shared edits take from one queue
         for state in STATES + ('logs',):
             (self.folder / state).mkdir(parents=True, exist_ok=True)
 
@@ -197,13 +198,16 @@ class Queue:
                     return job
         return None
 
-    def take(self):
-        """The first pending job, now running. None when nothing waits."""
-        for job in self.jobs('pending'):
-            job.update(started=stamp(self.clock()), attempts=job.get('attempts', 0) + 1)
-            self._move(job, 'pending', 'running')
-            return job
-        return None
+    def take(self, accept=None):
+        """The first pending job (that `accept` takes, if given), now running. None when nothing waits."""
+        with self._taking:
+            for job in self.jobs('pending'):
+                if accept and not accept(job):
+                    continue
+                job.update(started=stamp(self.clock()), attempts=job.get('attempts', 0) + 1)
+                self._move(job, 'pending', 'running')
+                return job
+            return None
 
     def finish(self, job, ok, **result):
         if result.get('memory', 0) is None:   # a machine without /proc/meminfo writes no memory
@@ -371,12 +375,19 @@ def cleanup(root, ident, emit=print, floor=None):
     return freed
 
 
+def is_review(job):
+    """A rebuild for shared edits: light (a few sections repacked), so it has a lane of its own."""
+    return job.get('kind') == 'pack' and isinstance(job.get('review_build'), dict)
+
+
 def do_pack(job, queue, emit):
     import cloud
     import cloud_fleet
-    item = fleet_item(job['place'], job.get('options'))
     api = cloud.store()
     bucket = cloud.resources()['buckets'][0]['name']
+    if job.get('review_build'):
+        return do_review(job, api, bucket, emit)
+    item = fleet_item(job['place'], job.get('options'))
     if job.get('web_request'):
         import country_fetch
         import places
@@ -400,7 +411,46 @@ def do_pack(job, queue, emit):
         raise JobError(result.get('error') or 'the pack failed')
     if CLEAN and not job.get('keep'):
         cleanup(ROOT, item['id'], emit)
+    edits_back(queue, item['id'], emit)
     return {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
+
+
+def edits_back(queue, pack, emit):
+    """A full build publishes sections without shared edits: queue the job that bakes them back
+    (review_builds.reapply). Only on a build server for shared edits (the fleet key); a hub that
+    cannot be reached is said and does not fail the build that is already published."""
+    import hub_client
+    import review_builds
+    try:
+        key = hub_client.fleet_key()
+    except ValueError:
+        return None
+    try:
+        return review_builds.reapply(queue, pack, hub_client.builds(key), emit)
+    except (OSError, ValueError, hub_client.HubError) as error:
+        emit(f'shared edits of {pack} not queued again: {type(error).__name__}: {error}')
+        return None
+
+
+def do_review(job, api, bucket, emit):
+    """A rebuild for shared edits (review_publish.py): the reached sections of the published pack
+    get the admitted layers; nothing is built from OpenStreetMap again."""
+    import hub_client
+    import review_publish
+    build = job['review_build']
+    key = hub_client.fleet_key()
+    work = ROOT / 'out' / 'review' / job['name']
+    try:
+        tell = (lambda status, **extra: None) if build.get('reapply') else \
+            (lambda status, **extra: hub_client.report_build(build, status, key, **extra))
+        result = review_publish.publish(review_publish.Store(api, bucket), build, work, hub_client.layer_zip,
+                                        report=tell, emit=emit)
+    except review_publish.BuildError as error:
+        raise JobError(str(error)) from None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return {'id': build['pack'], 'generation': build.get('generation'), 'sent': len(result['sent']),
+            'kept': len(result['kept']), 'index': result['index']}
 
 
 def do_area(job, queue, emit):
@@ -639,9 +689,13 @@ def run_job(job, queue, doers=DOERS):
             return queue.drop(job, text, seconds, memory)
 
 
-def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, tell=None, intake=None):
+LANE = 60   # seconds between two looks of the lane for shared edits
+
+
+def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, tell=None, intake=None, lane=None):
     """Take jobs until there are none (`once`) or for ever. Ends after an `update` so that whoever
-    keeps the worker alive starts the new code."""
+    keeps the worker alive starts the new code. `lane` (a callable, review_lane) runs beside it every
+    LANE seconds: rebuilds for shared edits do not wait for a country build to end."""
     for name in queue.recover():
         say(f'back in the queue after a stop: {name}')
     tell = tell or (lambda: None)   # the public status, after every change of what runs
@@ -661,13 +715,21 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
             publish()
 
     threading.Thread(target=pulse, daemon=True).start()
+    if lane:
+        def side():
+            while not stop.wait(LANE):
+                try:
+                    lane(lambda: (current['job'] or {}).get('place'))
+                except Exception as error:   # noqa: BLE001 - the lane must not stop the worker
+                    say(f'lane for shared edits: {type(error).__name__}: {error}')
+        threading.Thread(target=side, daemon=True).start()
     try:
         while True:
             if intake and time.monotonic() >= next_intake:
                 if intake():
                     quiet = False
                 next_intake = time.monotonic() + 45
-            job = None if queue.paused else queue.take()
+            job = None if queue.paused else queue.take((lambda j: not is_review(j)) if lane else None)
             if job is None:
                 current.update(job=None, since=None)
                 queue.beat()
@@ -693,6 +755,27 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
     finally:
         stop.set()
         queue.beat()
+
+
+def review_lane(queue, doers=None, say=print, intake=None):
+    """One look of the lane: the hub's new builds into the queue, then every waiting rebuild for
+    shared edits, except one for the pack the worker builds right now (that build publishes the
+    pack, and edits_back queues the edits again after it)."""
+    def one(busy):
+        if intake:
+            intake()
+        tried = set()   # a job that failed waits for the next look, so a hub that is down costs one try
+        while not queue.paused:
+            place = busy()
+            job = queue.take(lambda j: is_review(j) and j.get('place') != place and j['name'] not in tried)
+            if job is None:
+                return
+            tried.add(job['name'])
+            say(f'{job["started"]} start {job["name"]} (lane)')
+            done = run_job(job, queue, doers or DOERS)
+            say(f'{done["finished"]} {"done" if done["ok"] else "FAILED"} {job["name"]} in {done["seconds"]} s (lane)'
+                + ('' if done['ok'] else f': {done["error"]}'))
+    return one
 
 
 # ---- what a person sees
@@ -869,8 +952,10 @@ def main(argv=None):
             import queue_web_requests
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             say = lambda line: print(line, flush=True)
+            import review_builds
+            lane = review_lane(queue, say=say, intake=review_builds.intake(queue, say, every=120)) if PUBLIC else None
             return work(queue, args.once, say=say, tell=(lambda: announce(queue, say)) if PUBLIC else None,
-                        intake=(lambda: queue_web_requests.intake(queue, ROOT, say)) if PUBLIC else None)
+                        intake=(lambda: queue_web_requests.intake(queue, ROOT, say)) if PUBLIC else None, lane=lane)
         if args.command == 'add':
             if args.kind == 'pack':
                 if not args.what:
