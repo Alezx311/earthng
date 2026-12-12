@@ -377,6 +377,8 @@ def do_pack(job, queue, emit):
     item = fleet_item(job['place'], job.get('options'))
     api = cloud.store()
     bucket = cloud.resources()['buckets'][0]['name']
+    if job.get('review_build'):
+        return do_review(job, api, bucket, emit)
     if job.get('web_request'):
         import country_fetch
         import places
@@ -401,6 +403,26 @@ def do_pack(job, queue, emit):
     if CLEAN and not job.get('keep'):
         cleanup(ROOT, item['id'], emit)
     return {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
+
+
+def do_review(job, api, bucket, emit):
+    """A rebuild for shared edits (review_publish.py): the reached sections of the published pack
+    get the admitted layers; nothing is built from OpenStreetMap again."""
+    import hub_client
+    import review_publish
+    build = job['review_build']
+    key = hub_client.fleet_key()
+    work = ROOT / 'out' / 'review' / job['name']
+    try:
+        result = review_publish.publish(review_publish.Store(api, bucket), build, work, hub_client.layer_zip,
+                                        report=lambda status, **extra: hub_client.report_build(build, status, key, **extra),
+                                        emit=emit)
+    except review_publish.BuildError as error:
+        raise JobError(str(error)) from None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return {'id': build['pack'], 'generation': build.get('generation'), 'sent': len(result['sent']),
+            'kept': len(result['kept']), 'index': result['index']}
 
 
 def do_area(job, queue, emit):
@@ -869,8 +891,10 @@ def main(argv=None):
             import queue_web_requests
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             say = lambda line: print(line, flush=True)
+            import review_builds
+            hub = review_builds.intake(queue, say)
             return work(queue, args.once, say=say, tell=(lambda: announce(queue, say)) if PUBLIC else None,
-                        intake=(lambda: queue_web_requests.intake(queue, ROOT, say)) if PUBLIC else None)
+                        intake=(lambda: queue_web_requests.intake(queue, ROOT, say) + hub()) if PUBLIC else None)
         if args.command == 'add':
             if args.kind == 'pack':
                 if not args.what:
