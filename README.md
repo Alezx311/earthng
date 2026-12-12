@@ -17,7 +17,7 @@ route you to a marker.
 
 ## Install and play
 
-1. Download and open **EarthNG.exe** from the [player release](https://github.com/Alezx311/earthng/releases/tag/v1.2.0).
+1. Download and open **EarthNG.exe** from the [player release](https://github.com/Alezx311/earthng/releases/tag/v1.2.5).
 2. Search for a city such as Miami and press Enter, draw a rectangle, or choose a route.
    Press **Create the map**. The builder installs the planet, then the proving ground and
    the flora pack (both ticked under the mod's row; untick what you don't want), then the
@@ -29,7 +29,7 @@ EarthNG 1.2 includes the planet inside **EarthNG.exe**. Try generating a map of 
 place on Earth: your hometown, a favourite road, or somewhere you have always wanted
 to drive. Existing country packs can also be used alongside the installed planet.
 
-**Proving ground.** [Release v1.2.0](https://github.com/Alezx311/earthng/releases/tag/v1.2.0)
+**Proving ground.** [Release v1.2.5](https://github.com/Alezx311/earthng/releases/tag/v1.2.5)
 has **earthng_polygon.zip**: a made-up island at Point Nemo where every 500 m tile shows one
 theme (road classes, ground covers, buildings, relief), ringed by mountains, desert, snow, mud and jungle, a block of
 bridges and tunnels, and Supporters' Alley. North of it a world tour passes a different city
@@ -40,7 +40,7 @@ a planet you already have; or copy it into your `mods` folder next to the planet
 yourself. Restart the game and land on the island (48.89° S, 123.36° W). The pause
 menu's EarthNG tab has a generator lab for the whole world or a single tile.
 
-**Flora pack.** **earthng_flora.zip** in [release v1.2.0](https://github.com/Alezx311/earthng/releases/tag/v1.2.0)
+**Flora pack.** **earthng_flora.zip** in [release v1.2.5](https://github.com/Alezx311/earthng/releases/tag/v1.2.5)
 puts real species in place of the stock trees: 106 models made with
 [FoliMesh](https://folimesh.com), by natural zone, each species in its own leaf colour.
 EarthNG.exe installs it with the planet while **Flora** is ticked (about 200 MB) and replaces
@@ -81,14 +81,14 @@ terrain detail and performance vary between places.
 
 The mod runs in BeamNG.drive's native Linux client and in the Windows build under Steam
 Proton. The map builder for Linux is
-**[EarthNG-linux-x86_64.tar.gz](https://github.com/Alezx311/earthng/releases/download/v1.2.0/EarthNG-linux-x86_64.tar.gz)**:
+**[EarthNG-linux-x86_64.tar.gz](https://github.com/Alezx311/earthng/releases/download/v1.2.5/EarthNG-linux-x86_64.tar.gz)**:
 unpack it and run `./EarthNG`. It opens the same Map Builder in your browser, finds the game's
 user folder (`~/.local/share/BeamNG/BeamNG.drive/current` or the Proton prefix) and needs nothing
 installed: Python, the build tools and the planet are inside. See [EarthNG on Linux](docs/LINUX.md).
 
 ## Build your own map (Windows)
 
-Download **[EarthNG.exe](https://github.com/Alezx311/earthng/releases/download/v1.2.0/EarthNG.exe)**
+Download **[EarthNG.exe](https://github.com/Alezx311/earthng/releases/download/v1.2.5/EarthNG.exe)**
 and run it. It needs nothing else: Python and the build tools are inside, unpacked
 once to `%LOCALAPPDATA%\EarthNG\runtime`. Downloaded data and built packs live in
 `%LOCALAPPDATA%\EarthNG\data`. The window uses Microsoft Edge WebView2, which
@@ -126,14 +126,16 @@ Save a frequently driven area as a project. When a major release adds map data,
 reopen the project and build it again. To extend your coverage, build an adjacent
 area or another route. EarthNG loads the installed sections together.
 
-**Updating.** When EarthNG.exe opens, it asks the newest release whether a newer build is
-published; if one is, choose **Update** in the window. That replaces `EarthNG.exe` and opens
-the window again. Maps you already built, downloaded country files and the mods in BeamNG
-stay where they are: this is not a clean reinstall, and you do not remove the old program
-first. The game mod updates with the next map (or **Update the planet** in Settings) when
-the installed planet is older than the one the new program expects. Builds older than
-26 November 2026 (1.0.0 and the 1.1.0 builds of 25 November) ask a release that gets no more
-updates: download the new **EarthNG.exe** from the release by hand once.
+**If the updater closes and never reopens.** Windows builds through 1.2.5 can fail during
+restart. Close EarthNG and [download the latest EarthNG.exe](https://github.com/Alezx311/earthng/releases/latest/download/EarthNG.exe)
+manually. Replace the old program with the new file, keep the name `EarthNG.exe` and open it.
+Keep your maps, downloads and BeamNG user folder. Older builds that never offer updates
+also need a manual download.
+
+**Check both versions in Settings.** **Program** shows the version you opened. **Planet**
+shows the mod installed in BeamNG.drive. Choose **Update the planet** to update the mod
+now, or let EarthNG update it the next time you create or download a map.
+On builds with the restart fix, **Update** replaces the program and opens it again.
 
 Console equivalent (also useful for Linux/macOS with a local Python environment):
 
