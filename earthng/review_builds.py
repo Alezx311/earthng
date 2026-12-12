@@ -17,12 +17,18 @@ PACK = re.compile(r'[a-z0-9][a-z0-9_-]{0,63}')
 
 def _review(job):
     review = job.get('review_build')
-    return review if isinstance(review, dict) else None
+    return review if isinstance(review, dict) and not review.get('reapply') else None
 
 
-def checked(build):
-    """The fields a queue job may carry, or None for a row that is not a pending rebuild."""
-    if not isinstance(build, dict) or build.get('status') != 'pending':
+def _reapply(job):
+    review = job.get('review_build')
+    return review if isinstance(review, dict) and review.get('reapply') else None
+
+
+def checked(build, statuses=('pending',)):
+    """The fields a queue job may carry, or None for a row that is not a pending rebuild (or not in
+    one of `statuses`)."""
+    if not isinstance(build, dict) or build.get('status') not in statuses:
         return None
     pack, fingerprint, generation = build.get('pack'), build.get('fingerprint'), build.get('generation')
     if not (isinstance(pack, str) and PACK.fullmatch(pack) and isinstance(fingerprint, str) and FINGERPRINT.fullmatch(fingerprint)
@@ -73,6 +79,27 @@ def pull(queue, builds, emit=print):
         added.append(job['name'])
         emit(f"queued {job['name']} for {len(build['layers'])} layers in {', '.join(build['sections']) or 'the pack'}")
     return added, cancelled
+
+
+LIVE = ('pending', 'running', 'published', 'failed')
+
+
+def reapply(queue, pack, builds, emit=print):
+    """After a full build of `pack` its sections carry no shared edits: a job that bakes the newest
+    full set of layers the hub has for the pack into every section of it. Reports nothing to the
+    hub (the build it takes its layers from has its own job). None when the pack has no shared
+    edits or such a job already waits."""
+    rows = [checked(b, LIVE) for b in builds if isinstance(b, dict) and b.get('pack') == pack]
+    rows = [r for r in rows if r]
+    if not rows:
+        return None
+    if any(_reapply(job) and job.get('place') == pack for job in queue.jobs('pending')):
+        emit(f'shared edits of {pack}: a job to bake them in already waits')
+        return None
+    newest = max(rows, key=lambda r: r['generation'])
+    job = queue.add('pack', first=True, place=pack, why='edits', review_build=dict(newest, sections=[], reapply=True))
+    emit(f"queued {job['name']}: {len(newest['layers'])} shared layers back into every section of {pack}")
+    return job
 
 
 def intake(queue, emit=print, every=300, clock=None, fetch=None):

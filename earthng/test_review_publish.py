@@ -162,6 +162,15 @@ class ReviewPublishTest(unittest.TestCase):
         self.assertEqual(w.section_files('r-kyiv')[0]['edits'], ['everywhere', 'kyiv-heights'])
         self.assertEqual(w.section_files('r-lviv')[0]['edits'], ['everywhere'])
 
+    def test_after_a_full_build_the_layers_go_back_into_every_section_they_reach(self):
+        w = self.world
+        build = w.build([w.layer('everywhere', 'g1', None, True), w.layer('kyiv-heights', 'r1', KYIV_LAYER)], sections=())
+        build['reapply'] = True
+        result = w.run(build)
+        self.assertEqual(len(result['sent']), 2)
+        self.assertEqual(w.section_files('r-kyiv')[0]['edits'], ['everywhere', 'kyiv-heights'])
+        self.assertEqual(w.section_files('r-lviv')[0]['edits'], ['everywhere'])
+
     def test_the_margin_reaches_a_section_59_m_away_but_not_61(self):
         w = self.world
         metres = lambda m: m / (111_320 * __import__('math').cos(__import__('math').radians(51.0)))
