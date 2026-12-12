@@ -188,7 +188,8 @@ def _publish(store, build, work, layer_zip, emit, published):
     for item in build.get('layers') or []:
         layers.append(dict(item, entry=layer_entry(layer_zip(item['slug'], item['revision']), item.get('zipSha256'))))
     work.mkdir(parents=True, exist_ok=True)
-    reached = set(build.get('sections') or [])
+    # a rebuild after a full build of the pack (review_builds.reapply) goes over every section
+    reached = {s['id'] for s in own['sections']} if build.get('reapply') else set(build.get('sections') or [])
     unknown = reached - {s['id'] for s in own['sections']}
     if unknown:
         emit(f'not in the published {country}, skipped: {", ".join(sorted(unknown))}')

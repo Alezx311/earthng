@@ -191,3 +191,93 @@ class Intake(unittest.TestCase):
         self.assertEqual((first, second, third), (0, 0, 0))
         self.assertEqual(len(lines), 1)
 
+
+class Lane(unittest.TestCase):
+    """Rebuilds for shared edits run beside a country build, never for the pack being built."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.queue = cloud_queue.Queue(Path(temp.name) / 'queue', Clock())
+        self.ran = []
+
+    def doers(self, fail=()):
+        def pack(job, queue, emit):
+            self.ran.append(job['place'])
+            if job['place'] in fail:
+                raise cloud_queue.JobError('hub down')
+            return {}
+        return {'pack': pack}
+
+    def test_the_lane_runs_edits_beside_a_build_but_not_for_the_pack_being_built(self):
+        self.queue.add('pack', place='us-texas')
+        review_builds.pull(self.queue, [build('ukraine', 1, 'a'), build('monaco', 1, 'b')], lambda line: None)
+        cloud_queue.review_lane(self.queue, self.doers(), say=lambda line: None)(lambda: 'ukraine')
+        self.assertEqual(self.ran, ['monaco'])
+        waiting = sorted(j['place'] for j in self.queue.jobs('pending'))
+        self.assertEqual(waiting, ['ukraine', 'us-texas'], 'the country build and the busy pack wait')
+        cloud_queue.review_lane(self.queue, self.doers(), say=lambda line: None)(lambda: None)
+        self.assertEqual(self.ran, ['monaco', 'ukraine'])
+
+    def test_a_failed_rebuild_is_tried_once_per_look(self):
+        review_builds.pull(self.queue, [build('monaco', 1, 'c')], lambda line: None)
+        lane = cloud_queue.review_lane(self.queue, self.doers(fail=('monaco',)), say=lambda line: None)
+        lane(lambda: None)
+        self.assertEqual(self.ran, ['monaco'])
+        lane(lambda: None)
+        self.assertEqual(self.ran, ['monaco', 'monaco'])
+
+    def test_the_worker_leaves_rebuilds_to_the_lane(self):
+        review_builds.pull(self.queue, [build('monaco', 1, 'd')], lambda line: None)
+        self.queue.add('pack', place='us-texas')
+        cloud_queue.work(self.queue, once=True, doers=self.doers(), say=lambda line: None, lane=lambda busy: None)
+        self.assertEqual(self.ran, ['us-texas'])
+        self.assertEqual([j['place'] for j in self.queue.jobs('pending')], ['monaco'])
+
+
+class Reapply(unittest.TestCase):
+    """After a full build, the shared layers go back into every section of the pack."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.queue = cloud_queue.Queue(Path(temp.name) / 'queue', Clock())
+
+    def rows(self):
+        old = dict(build('ukraine', 1, 'a', status='published', layers=1))
+        new = dict(build('ukraine', 2, 'b', status='published', layers=2))
+        gone = dict(build('ukraine', 3, 'c', status='superseded', layers=5))
+        other = dict(build('monaco', 1, 'd', status='published'))
+        return [old, new, gone, other]
+
+    def test_the_newest_live_set_of_layers_goes_into_every_section(self):
+        job = review_builds.reapply(self.queue, 'ukraine', self.rows(), lambda line: None)
+        review = job['review_build']
+        self.assertEqual((review['generation'], len(review['layers']), review['sections'], review['reapply']), (2, 2, [], True))
+        self.assertEqual(self.queue.take()['name'], job['name'], 'ahead of what waits')
+
+    def test_once_per_pack_and_nothing_without_shared_edits(self):
+        self.assertIsNotNone(review_builds.reapply(self.queue, 'ukraine', self.rows(), lambda line: None))
+        self.assertIsNone(review_builds.reapply(self.queue, 'ukraine', self.rows(), lambda line: None))
+        self.assertIsNone(review_builds.reapply(self.queue, 'poland', self.rows(), lambda line: None))
+
+    def test_a_reapply_job_hides_no_build_of_the_hub_and_is_never_cancelled(self):
+        review_builds.reapply(self.queue, 'ukraine', [build('ukraine', 1, 'e', status='pending')], lambda line: None)
+        added, cancelled = review_builds.pull(self.queue, [build('ukraine', 1, 'e'), build('ukraine', 2, 'f')], lambda line: None)
+        self.assertEqual((len(added), cancelled[:0]), (2, []), 'the hub\'s own build still gets its job')
+        self.assertTrue(any(j['review_build'].get('reapply') for j in self.queue.jobs('pending')))
+
+    def test_a_full_build_queues_the_edits_back_only_on_a_build_server(self):
+        from unittest import mock
+        import hub_client
+        with mock.patch.object(hub_client, 'fleet_key', side_effect=ValueError('none')):
+            self.assertIsNone(cloud_queue.edits_back(self.queue, 'ukraine', lambda line: None))
+        with mock.patch.object(hub_client, 'fleet_key', return_value='k'), \
+                mock.patch.object(hub_client, 'builds', return_value=self.rows()):
+            self.assertIsNotNone(cloud_queue.edits_back(self.queue, 'ukraine', lambda line: None))
+        lines = []
+        with mock.patch.object(hub_client, 'fleet_key', return_value='k'), \
+                mock.patch.object(hub_client, 'builds', side_effect=hub_client.HubError(502, 'down')):
+            self.assertIsNone(cloud_queue.edits_back(self.queue, 'poland', lines.append))
+        self.assertEqual(len(lines), 1)
+
