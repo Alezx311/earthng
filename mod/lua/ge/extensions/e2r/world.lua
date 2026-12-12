@@ -786,7 +786,11 @@ local function retireForest(tile, heir)
     tile.grassEarlyOwner, tile.grassEarlyVersion = nil, nil
   end
   tile.forestGen = (tile.forestGen or 0) + 1
-  -- (the far crowns it held are in its rectangle: they go with its own)
+  -- The far crowns it held go now. They lie in its rectangle and went with its own crowns, but a
+  -- near tile that leaves before its scene planted any (no forestId: at speed, or a reload) went
+  -- out below with the list dropped, and the far crowns stood on in the Forest with no owner: a
+  -- second, coarse tree beside each real one once the street was built again (1.2.0.1 report).
+  if tile.farItems then M.farSwap(tile) end
   tile.farItems = nil
   M.fillDrop(tile)
   -- its knockable props leave knock.lua's hash, its debris the scene (they stand again when it is rebuilt)
@@ -4030,6 +4034,8 @@ local function updateTiles()
       tile.cardsName, tile.cardsDue = nil, nil
     end
   end
+  -- far buildings and tree cards no tile holds any more go (LIMIT.sweepDeco)
+  LIMIT.sweepDeco()
   LIMIT.lap('unload')
   -- start the nearest ready tile in range (one per call keeps the material loads apart);
   -- the look-ahead point counts the speed, so the tile ahead comes before the one behind.
@@ -4207,6 +4213,7 @@ local function updateTiles()
               S.cardSeq = (S.cardSeq or 0) + 1
               far.cardsName = 'E2RC_' .. key .. '_' .. S.cardSeq
               far.cards = tileGroup(far.cardsName, true)
+              LIMIT.noteDeco(far.cardsName)
               break
             end
           end
@@ -4221,6 +4228,7 @@ local function updateTiles()
                 S.cardSeq = (S.cardSeq or 0) + 1
                 far.skinName = 'E2RB_' .. key .. '_' .. S.cardSeq
                 far.skin = tileGroup(far.skinName, true)
+                LIMIT.noteDeco(far.skinName)
                 break
               end
             end
@@ -4698,6 +4706,48 @@ local COLLISION_R = 450
 function LIMIT.skinGroup(job)
   local tile, it = job.tile, job.item
   return tile and tile.skin and it.kind == 'shape' and not it.solid and not it.cards and tile.skin or nil
+end
+-- A far tile's buildings (E2RB_) and tree cards (E2RC_) are groups of their own that pass to the
+-- near tile and outlive the far one (LIMIT.skin, LIMIT.cardsKeep). A path that dropped a tile and
+-- forgot them left them standing for the session: coarse copies of the houses and trees beside
+-- the near tile's own, off their places and over the road, which no reload took away (1.2.0.1
+-- report, after ~5 minutes of driving). Every such group is noted when made; LIMIT.sweepDeco
+-- buries the noted ones that no near or far tile names any more.
+function LIMIT.noteDeco(name)
+  S.decoNames = S.decoNames or {}
+  S.decoNames[name] = true
+end
+function LIMIT.buryDeco(tile)
+  if not tile then return end
+  if tile.cardsName then buryGroup(tile.cardsName); tile.cardsName, tile.cardsDue = nil, nil end
+  if tile.skinName then buryGroup(tile.skinName); tile.skinName = nil end
+end
+-- force: now (a reload); otherwise once every LIMIT.decoSweepS s
+LIMIT.decoSweepS = 5
+function LIMIT.sweepDeco(force)
+  local names = S.decoNames
+  if not names or next(names) == nil then return 0 end
+  if not force and S.now - (S.decoSweepAt or -1e9) < LIMIT.decoSweepS then return 0 end
+  S.decoSweepAt = S.now
+  local held = {}
+  for _, set in ipairs({S.tiles or {}, S.far or {}}) do
+    for _, tile in pairs(set) do
+      if tile.cardsName then held[tile.cardsName] = true end
+      if tile.skinName then held[tile.skinName] = true end
+    end
+  end
+  local n = 0
+  for name in pairs(names) do
+    if not held[name] then
+      names[name] = nil
+      if scenetree.findObject(name) then buryGroup(name); n = n + 1 end
+    end
+  end
+  if n > 0 then
+    result.decoOrphans = (result.decoOrphans or 0) + n
+    if log then log('W', logTag, string.format('buried %d far building/card groups no tile held', n)) end
+  end
+  return n
 end
 function LIMIT.hideFarGround(far)
   if not far then return end
@@ -7045,6 +7095,8 @@ applyTune = function(force)
     end
     for key, far in pairs(S.far) do
       retireForest(far); buryGroup('E2RF_' .. key)
+      -- (its buildings and tree cards are groups of their own: left here, nothing owned them)
+      LIMIT.buryDeco(far)
       far.dropped = true; native.unload(key, 'far')
     end
     S.far = {}
@@ -10270,6 +10322,8 @@ function M.tileAgain(key)
   local function dropFar(k, far)
     retireForest(far)
     buryGroup('E2RF_' .. k)
+    -- (its buildings and tree cards: left here, they stood over the rebuilt tile for the session)
+    LIMIT.buryDeco(far)
     far.dropped = true
     S.far[k] = nil
     removed = true
@@ -10292,6 +10346,8 @@ function M.tileAgain(key)
     for k in pairs(S.far or {}) do keys[#keys + 1] = k end
     for _, k in ipairs(keys) do dropFar(k, S.far[k]) end
   end
+  -- (and whatever far buildings and cards an earlier path left behind)
+  LIMIT.sweepDeco(true)
   native.rebuild(key)
   -- (what went keeps its collision until a rebuild: the tiles built again may differ; a tile
   -- that stands on asks for none)
