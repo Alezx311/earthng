@@ -32,8 +32,14 @@ def checked(build):
     sections = build.get('sections') if isinstance(build.get('sections'), list) else []
     return {'id': build.get('id'), 'pack': pack, 'fingerprint': fingerprint, 'generation': generation,
             'window': build.get('window_id'), 'sections': [s for s in sections if isinstance(s, str)],
-            'layers': [{'slug': l.get('slug'), 'revision': l.get('revision'), 'zipSha256': l.get('zipSha256')}
+            'layers': [{'slug': l.get('slug'), 'revision': l.get('revision'), 'zipSha256': l.get('zipSha256'),
+                        'bounds': l.get('bounds') if _box(l.get('bounds')) else None, 'global': l.get('global') is True}
                        for l in layers if isinstance(l, dict)]}
+
+
+def _box(value):
+    return (isinstance(value, list) and len(value) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)
+            and -180 <= value[0] <= 180 and -180 <= value[2] <= 180 and -90 <= value[1] <= value[3] <= 90)
 
 
 def pull(queue, builds, emit=print):
@@ -65,3 +71,21 @@ def pull(queue, builds, emit=print):
         added.append(job['name'])
         emit(f"queued {job['name']} for {len(build['layers'])} layers in {', '.join(build['sections']) or 'the pack'}")
     return added, cancelled
+
+
+def main(argv=None):
+    """python earthng/review_builds.py pull: the hub's pending builds into this machine's queue."""
+    import argparse
+    import cloud_queue
+    import hub_client
+    parser = argparse.ArgumentParser(description='Pack rebuilds for shared edits into the queue.')
+    parser.add_argument('command', choices=['pull'])
+    parser.add_argument('--hub', default=hub_client.HUB)
+    args = parser.parse_args(argv)
+    added, cancelled = pull(cloud_queue.Queue(), hub_client.builds(hub_client.fleet_key(), args.hub))
+    print(f'{len(added)} added, {len(cancelled)} cancelled')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

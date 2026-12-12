@@ -73,3 +73,60 @@ class Pull(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+    def test_a_job_keeps_each_layers_bounds_and_drops_bad_ones(self):
+        row = build('ukraine', 1, 'c', layers=3)
+        row['layers'][0].update(bounds=[30.3, 50.4, 30.4, 50.5])
+        row['layers'][1].update(bounds=[30.3, 95, 30.4, 96], **{'global': 'yes'})
+        row['layers'][2].update(bounds=None, **{'global': True})
+        review_builds.pull(self.queue, [row], self.quiet)
+        layers = self.queue.jobs('pending')[0]['review_build']['layers']
+        self.assertEqual([(l['bounds'], l['global']) for l in layers],
+                         [([30.3, 50.4, 30.4, 50.5], False), (None, False), (None, True)])
+
+
+class Wired(unittest.TestCase):
+    """cloud_queue sends a review job to review_publish with the hub's fleet key, never to a build."""
+
+    def test_a_review_job_reports_to_the_hub_and_builds_nothing(self):
+        from unittest import mock
+        import hub_client
+        import review_publish
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        queue = cloud_queue.Queue(Path(temp.name) / 'queue', Clock())
+        review_builds.pull(queue, [build('ukraine', 1, 'd')], lambda line: None)
+        job = queue.take()
+        reports = []
+        def publish(store, row, work, layer_zip, report, emit):
+            report('running')
+            report('published', index='packs/ukraine/index.0123456789abcdef.json')
+            return {'index': 'packs/ukraine/index.0123456789abcdef.json', 'sent': ['a'], 'kept': [], 'changed': True}
+        with mock.patch.object(cloud_queue, 'ROOT', Path(temp.name)), \
+                mock.patch('cloud.store', return_value=object()), \
+                mock.patch('cloud.resources', return_value={'buckets': [{'name': 'earthng-packs'}]}), \
+                mock.patch.object(hub_client, 'fleet_key', return_value='k'), \
+                mock.patch.object(hub_client, 'report_build', side_effect=lambda b, status, key, **extra: reports.append((status, key, extra))), \
+                mock.patch.object(review_publish, 'publish', side_effect=publish), \
+                mock.patch('cloud_fleet.run', side_effect=AssertionError('a review job must not build')):
+            result = cloud_queue.do_pack(job, queue, lambda line: None)
+        self.assertEqual(result, {'id': 'ukraine', 'generation': 1, 'sent': 1, 'kept': 0, 'index': 'packs/ukraine/index.0123456789abcdef.json'})
+        self.assertEqual([r[:2] for r in reports], [('running', 'k'), ('published', 'k')])
+
+    def test_a_refused_layer_fails_the_job_with_the_reason(self):
+        from unittest import mock
+        import hub_client
+        import review_publish
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        queue = cloud_queue.Queue(Path(temp.name) / 'queue', Clock())
+        review_builds.pull(queue, [build('ukraine', 1, 'e')], lambda line: None)
+        job = queue.take()
+        with mock.patch.object(cloud_queue, 'ROOT', Path(temp.name)), \
+                mock.patch('cloud.store', return_value=object()), \
+                mock.patch('cloud.resources', return_value={'buckets': [{'name': 'earthng-packs'}]}), \
+                mock.patch.object(hub_client, 'fleet_key', return_value='k'), \
+                mock.patch.object(review_publish, 'publish', side_effect=review_publish.BuildError('a layer zip holds 2 files')):
+            with self.assertRaisesRegex(cloud_queue.JobError, 'holds 2 files'):
+                cloud_queue.do_pack(job, queue, lambda line: None)
+

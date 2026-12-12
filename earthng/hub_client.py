@@ -165,6 +165,35 @@ def install(slug, revision, mods, hub=HUB):
     return final
 
 
+def fleet_key(path=None):
+    """The build server's moderator key: EARTHNG_HUB_FLEET_KEY names the file (default
+    ~/.earthng/hub-fleet.json, written like hub-author.json). It never goes into a pack or a log."""
+    path = Path(path or os.environ.get('EARTHNG_HUB_FLEET_KEY') or Path.home() / '.earthng' / 'hub-fleet.json')
+    if not path.is_file():
+        raise ValueError(f'no fleet key at {path}')
+    return json.loads(path.read_text(encoding='utf-8'))['key']
+
+
+def builds(key, hub=HUB):
+    """The hub's closed periods and their pack builds (moderators only; 1.3, HUB_WINDOWS)."""
+    return _call('GET', 'builds', key=key, hub=hub)['builds']
+
+
+def report_build(build, status, key, hub=HUB, **extra):
+    """Tell the hub a build is running, published (index=<country index key>) or failed (error=...)."""
+    body = dict({'status': status, 'fingerprint': build['fingerprint']}, **extra)
+    return _call('POST', f'builds/{int(build["id"])}/status', body, key=key, hub=hub)
+
+
+def layer_zip(slug, revision, hub=HUB):
+    """A revision's layer zip, as bytes (the caller checks its sha256)."""
+    if not SLUG.match(slug) or not REVISION.match(revision):
+        raise ValueError('bad layer or revision')
+    z = show(slug, revision, hub)['manifest']['zip']
+    data, _ = _call('GET', f'layers/{slug}/revisions/{revision}/{z["file"]}', hub=hub, raw=True)
+    return data
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--hub', default=HUB)
