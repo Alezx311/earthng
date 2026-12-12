@@ -60,9 +60,11 @@ class Pull(unittest.TestCase):
         added, cancelled = review_builds.pull(self.queue, [build('liechtenstein', 1, 'e'), build('switzerland', 1, 'f')], self.quiet)
         self.assertEqual((len(added), cancelled), (2, []))
         names = [j['name'] for j in self.queue.jobs('pending')]
-        self.assertEqual(names[0], mine['name'], 'a player\'s request keeps its place')
         self.assertEqual(len(names), 3)
-        self.assertEqual(self.queue.take()['name'], mine['name'])
+        self.assertIn(mine['name'], names, 'a player\'s request stays in the queue, untouched')
+        taken = [self.queue.take()['place'] for _ in range(3)]
+        self.assertEqual(taken, ['liechtenstein', 'switzerland', 'ukraine'],
+                         'the rebuilds take minutes and go first; the request follows them')
 
     def test_rows_that_are_not_pending_rebuilds_are_ignored(self):
         rows = [build('ukraine', 1, 'a', status='superseded'), build('ukraine', 2, 'b', status='running'),
