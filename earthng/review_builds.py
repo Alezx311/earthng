@@ -65,7 +65,9 @@ def pull(queue, builds, emit=print):
                 queue.cancel(job['name'])
                 cancelled.append(job['name'])
                 emit(f"cancel {job['name']}: generation {build['generation']} replaces it")
-        job = queue.add('pack', place=build['pack'], why='edits', review_build=build)
+        # ahead of the country builds that wait: it repacks a few sections and builds nothing from
+        # OpenStreetMap, so a shared edit does not wait days behind the fleet
+        job = queue.add('pack', first=True, place=build['pack'], why='edits', review_build=build)
         seen.add(build['fingerprint'])
         newest[build['pack']] = build['generation']
         added.append(job['name'])

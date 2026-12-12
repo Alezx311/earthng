@@ -85,6 +85,18 @@ if __name__ == '__main__':
                          [([30.3, 50.4, 30.4, 50.5], False), (None, False), (None, True)])
 
 
+class Order(unittest.TestCase):
+    def test_a_review_job_goes_ahead_of_the_country_builds_that_wait(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        queue = cloud_queue.Queue(Path(temp.name) / 'queue', Clock())
+        queue.add('pack', place='us-texas')
+        queue.add('pack', place='norway')
+        review_builds.pull(queue, [build('ukraine', 1, 'f')], lambda line: None)
+        taken = queue.take()
+        self.assertEqual((taken['place'], taken.get('why')), ('ukraine', 'edits'))
+
+
 class Wired(unittest.TestCase):
     """cloud_queue sends a review job to review_publish with the hub's fleet key, never to a build."""
 
