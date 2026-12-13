@@ -109,6 +109,36 @@ class ManualTests(unittest.TestCase):
         self.assertAlmostEqual(east[0].pos[3], 20 + .04 + .5)
         self.assertEqual(east[0].name, again[0].name)
 
+    def test_a_model_of_the_players_edit_brings_its_materials_and_stands_in_the_way(self):
+        """edits.lua models (a point with e2r:shape): the tile names the material file that lies
+        beside the model in its mod, and the model collides. Without them it stood orange with the
+        engine's "NO" on it and a car drove through (in game, 13.12)."""
+        generator = self.lua.execute(GENERATOR.read_text(encoding='utf8'))
+        shape = '/art/shapes/earthng_example/kiosk/kiosk.dae'
+        self.lua.globals().shape = shape
+        self.lua.execute('''
+          plan=function(rect)
+            return {{id='edit_e_1', shape=shape, x=250, y=250, height=0, yaw=0, scale=1, radius=2}}
+          end
+        ''')
+        cell = self.table([{'terrain': {'rect': [0, 0, 500, 500], 'nx': 2, 'ny': 2, 'heights': [20] * 4}}])
+        opts = self.table({'tileSize': 500, 'terrainStep': 100, 'maxTrees': 0, 'maxGrass': 0,
+                           'propSpacing': 0, 'relief': False})
+        opts.manualPlan = self.lua.globals().plan
+        scene = generator.build(cell, 0, 0, opts)[1]
+        models = [i for i in scene['items'].values() if i.kind == 'static' and i.shape == shape]
+        self.assertEqual(len(models), 1)
+        self.assertEqual(models[0].collision, 'Collision Mesh')
+        self.assertFalse(models[0].decor)
+        self.assertIn('/art/shapes/earthng_example/kiosk/main.materials.json',
+                      list(scene['stockMaterials'].values()))
+        # the World Editor's own records keep their look: decor with no collision
+        self.lua.execute("plan2=function() return {{id='bench-1', shape=shape, x=250, y=250, height=0, yaw=0, scale=1, radius=2}} end")
+        opts.manualPlan = self.lua.globals().plan2
+        scene = generator.build(cell, 0, 0, opts)[1]
+        models = [i for i in scene['items'].values() if i.kind == 'static' and i.shape == shape]
+        self.assertEqual(models[0].collision, 'None')
+
     def test_accepted_bench_reserves_space_against_vegetation(self):
         generator = self.lua.execute(GENERATOR.read_text(encoding='utf8'))
         cell = self.table([{

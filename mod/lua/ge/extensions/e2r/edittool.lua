@@ -275,6 +275,7 @@ function M.osmUrl(lat, lon, zoom)
   return string.format('https://www.openstreetmap.org/edit?editor=id#map=%d/%.6f/%.6f', zoom or 19, lat, lon)
 end
 
+M.GROUND_FINE = 40
 function M.groundEdit(ring, spec, toGeo)
   local area, err = ringToGeo(ring, toGeo)
   if not area then return nil, err end
@@ -295,7 +296,18 @@ function M.groundEdit(ring, spec, toGeo)
       e.dz = spec.dz or 1
     end
     if spec.roads == false then e.roads = false end
-    if spec.fine then e.fine = true end
+    -- A patch narrower than GROUND_FINE m is smaller than the cells of the open land's 25 m lattice:
+    -- levelled to 27.2 m, a 30 m yard stood at 26.7 m in its middle (in game, 13.12). Unless the
+    -- player chose (spec.fine true or false), such a patch takes the fine lattice by itself.
+    local fine = spec.fine
+    if fine == nil then
+      local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+      for _, q in ipairs(ring) do
+        x0, y0, x1, y1 = math.min(x0, q[1]), math.min(y0, q[2]), math.max(x1, q[1]), math.max(y1, q[2])
+      end
+      fine = math.min(x1 - x0, y1 - y0) < M.GROUND_FINE
+    end
+    if fine then e.fine = true end
   end
   local ok, why = edits.check.ground(e)
   if not ok then return nil, why end
@@ -345,7 +357,13 @@ local function sameTarget(a, b)
   if a.nodes and b.nodes then
     return (a.nodes[1] == b.nodes[1] and a.nodes[2] == b.nodes[2]) or (a.nodes[1] == b.nodes[2] and a.nodes[2] == b.nodes[1])
   end
-  return a.id ~= nil and a.id == b.id
+  if a.id == nil or a.id ~= b.id then return false end
+  -- a part of an area or a line ('700:0'): each cell numbers its own, so the same number a cell
+  -- away is another part; its place tells them apart (edits.lua byId)
+  if (a.kind == 'areas' or a.kind == 'lines') and a.id:find(':', 1, true) and a.at and b.at then
+    return edits.metres2(a.at, b.at) <= edits.MATCH.near ^ 2
+  end
+  return true
 end
 M.sameTarget = sameTarget
 
@@ -456,7 +474,9 @@ M.DRAW = {
   {'model', 'Own model', 'points', 'pos', {}},
   {'residential', 'Street', 'roads', 'line', {highway = 'residential'}},
   {'service', 'Driveway', 'roads', 'line', {highway = 'service'}},
-  {'track', 'Dirt track', 'roads', 'line', {highway = 'track', surface = 'dirt'}},
+  -- (a track is a line, as the pack keeps them: the generator draws highway=track as a ribbon to
+  -- drive. Until 13.12 this entry wrote a road, which edits.check.add refused: "not saved".)
+  {'track', 'Dirt track', 'lines', 'line', {highway = 'track', surface = 'dirt'}},
   {'tertiary', 'Local road', 'roads', 'line', {highway = 'tertiary'}},
   {'secondary', 'Main road', 'roads', 'line', {highway = 'secondary'}},
   -- a new road as a bridge or a tunnel: the generator lifts the deck (e2r:z over the ground in
@@ -495,7 +515,11 @@ function M.snapRoad(hits, x, y)
       if not best then
         local k, p, d = edits.nearestOn(pts, x, y)
         if k and d <= M.SNAP.tee and d < bd then
-          best, bd = {p[1], p[2], p[3], tee = {tostring(f.nodes[1]), tostring(f.nodes[#f.nodes])}}, d
+          -- (a piece another tee cut answers to the nodes of the road it was cut from: a tee names
+          -- that road, its place the piece. Until 13.12 it named the piece's own nodes, which no
+          -- road has when the tiles are built: the second driveway off one street never joined.)
+          local n = f.e2rWas or f.nodes
+          best, bd = {p[1], p[2], p[3], tee = {tostring(n[1]), tostring(n[#n])}}, d
         end
       end
     end
@@ -652,6 +676,20 @@ end
 -- Returns the edit to put and the one it replaces.
 function M.shapeEdit(doc, kind, feature, pts, toGeo)
   local geom = edits.GEOM_OF[kind]
+  if type(pts) ~= 'table' or #pts == 0 then
+    return nil, nil, geom == 'pos' and 'click where it stands' or 'draw its new shape first'
+  end
+  -- a piece a tee cut off a road: the edit is of the whole road, the piece's new points in their
+  -- place along it. (Until 13.12 the piece's points became the whole road: the rest of it went.)
+  local root = kind == 'roads' and feature.e2rRoot
+  local snaps = {pts[1], pts[#pts]}
+  if root and root.points and feature.points then
+    -- (the piece's end is the road's end only where the piece begins or ends the road)
+    local fp, rp = feature.points, root.points
+    if (fp[1][1] - rp[1][1]) ^ 2 + (fp[1][2] - rp[1][2]) ^ 2 > 1e-6 then snaps[1] = nil end
+    if (fp[#fp][1] - rp[#rp][1]) ^ 2 + (fp[#fp][2] - rp[#rp][2]) ^ 2 > 1e-6 then snaps[2] = nil end
+    pts = M.spliced(rp, fp, pts)
+  end
   local function geo()
     if geom == 'pos' then
       local la, lo = toGeo(pts[1][1], pts[1][2])
@@ -667,13 +705,36 @@ function M.shapeEdit(doc, kind, feature, pts, toGeo)
     if own.op ~= 'add' then return nil, nil, 'redraw a ground patch by drawing it again' end
     local e = deepCopy(own)
     e.ring, e.line, e.pos = nil, nil, nil
-    e[geom] = g
-    if kind == 'roads' then e.ends, e.tees = nil, nil end
+    -- (a road the player drew as a track or made a footway is a line of points too)
+    e[edits.GEOM_OF[own.kind] or geom] = g
+    if own.kind == 'roads' and own.line then
+      -- An end that stays where it was keeps what it joins (a junction, a tee into a road); an end
+      -- drawn elsewhere joins what is there (the snap its point carries: M.snapRoad) or nothing.
+      -- (Until 13.12 any new shape, a point moved in the middle too, cut the road off both.)
+      local keptEnds, keptTees = {}, {}
+      for n, which in ipairs({'a', 'b'}) do
+        local was = n == 1 and own.line[1] or own.line[#own.line]
+        local now = n == 1 and g[1] or g[#g]
+        local q = snaps[n]
+        if q and (q.node or q.tee) then
+          if q.node then keptEnds[which] = q.node
+          else keptTees[#keptTees + 1] = {nodes = {q.tee[1], q.tee[2]}, at = {toGeo(q[1], q[2])}, ['end'] = which} end
+        elseif edits.metres2(was, now) <= M.END_SAME ^ 2 then
+          keptEnds[which] = own.ends and own.ends[which] or nil
+          for _, t in ipairs(own.tees or {}) do
+            if t['end'] == which then keptTees[#keptTees + 1] = deepCopy(t) end
+          end
+        end
+      end
+      e.ends = next(keptEnds) and keptEnds or nil
+      e.tees = #keptTees > 0 and keptTees or nil
+    end
     local ok, why = edits.check.add(e)
     if not ok then return nil, nil, why end
     return e, own
   end
-  local target = edits.targetOf(kind, feature, toGeo)
+  -- (an area or a line: the part that was clicked, with its number: edits.lua prepTarget)
+  local target = edits.targetOf(kind, feature, toGeo, true)
   if not target then return nil, nil, 'this feature cannot be edited' end
   local old
   for _, e in ipairs(M.editsOf(doc, target)) do if e.op == 'shape' then old = e end end
@@ -682,6 +743,25 @@ function M.shapeEdit(doc, kind, feature, pts, toGeo)
   local ok, why = edits.check.shape(e)
   if not ok then return nil, nil, why end
   return e, old
+end
+
+M.END_SAME = .5   -- metres: an end of a drawn road no further than this from where it was has not moved
+-- The points of a road with those of one piece of it (old) replaced by now: root, old and now are
+-- frame points; old lies along root (a piece a tee cut: edits.lua cutTees).
+function M.spliced(root, old, now)
+  local n = #root
+  local ka = edits.nearestOn(root, old[1][1], old[1][2]) or 1
+  local kb = edits.nearestOn(root, old[#old][1], old[#old][2]) or (n - 1)
+  local function same(p, q) return (p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 < 1e-6 end
+  local out = {}
+  for k = 1, math.min(ka, n) do
+    if not same(root[k], old[1]) then out[#out + 1] = {root[k][1], root[k][2], root[k][3]} end
+  end
+  for _, p in ipairs(now) do out[#out + 1] = {p[1], p[2], p[3]} end
+  for k = math.max(kb + 1, 1), n do
+    if not same(root[k], old[#old]) then out[#out + 1] = {root[k][1], root[k][2], root[k][3]} end
+  end
+  return out
 end
 
 -- The geometry of a feature moved by (dx, dy): frame points for shapeEdit. A road cannot move
@@ -706,6 +786,8 @@ end
 
 -- The edits of the document whose target or place lies within r metres of (x, y), for the
 -- window's "Edits here" list: project(lat, lon) -> x, y.
+-- A brush's strokes by the box of their grid, and a rule (it has no place: it is for the whole
+-- map) always: until 13.12 neither was in the list, so neither could be taken away in the tool.
 function M.near(doc, x, y, r, project)
   local out = {}
   for _, e in ipairs(doc and doc.edits or {}) do
@@ -716,7 +798,17 @@ function M.near(doc, x, y, r, project)
       for _, q in ipairs(pts) do sl, so = sl + q[1], so + q[2] end
       at = {sl / #pts, so / #pts}
     end
-    if at then
+    if e.op == 'rule' then
+      out[#out + 1] = e
+    elseif e.op == 'ground' and e.mode == 'raster' and type(e.origin) == 'table' then
+      local ok, x0, y0 = pcall(project, e.origin[1], e.origin[2])
+      if ok and x0 then
+        local x1, y1 = x0 + ((e.nx or 1) - 1) * (e.step or 0), y0 + ((e.ny or 1) - 1) * (e.step or 0)
+        local dx = math.max(x0 - x, 0, x - x1)
+        local dy = math.max(y0 - y, 0, y - y1)
+        if dx * dx + dy * dy <= r * r then out[#out + 1] = e end
+      end
+    elseif at then
       local ok, ex, ey = pcall(project, at[1], at[2])
       if ok and ex and (ex - x) ^ 2 + (ey - y) ^ 2 <= r * r then out[#out + 1] = e end
     end
@@ -725,6 +817,8 @@ function M.near(doc, x, y, r, project)
 end
 
 -- A short line naming an edit, for the lists.
+-- (tags of a Draw entry that the panel or the player changes: they do not tell the entries apart)
+local DESCRIBE_SKIP = {['building:levels'] = true, ['roof:shape'] = true, surface = true, ['e2r:z'] = true, layer = true}
 function M.describe(e)
   local what = e.target and (M.KIND_NAMES[e.target.kind] or e.target.kind) or (M.KIND_NAMES[e.kind] or e.kind or '')
   if e.op == 'hide' then return 'Hide ' .. what:lower() end
@@ -744,11 +838,21 @@ function M.describe(e)
   if e.op == 'rule' then return 'Rule: ' .. tostring(e.name or e.kind) end
   if e.op == 'shape' then return what .. ': drawn again' end
   if e.op == 'add' then
-    local label = M.KIND_NAMES[e.kind] or e.kind
+    -- the Draw panel's entry it was drawn as: of those whose tags it has, the one with the most
+    -- (a river is natural=water and water=river: until 13.12 the first match named it, so a river
+    -- was "New pond" and a bridge "New street")
+    local label, most = M.KIND_NAMES[e.kind] or e.kind, 0
     for _, d in ipairs(M.DRAW) do
-      local same = d[3] == e.kind
-      for k, v in pairs(d[5]) do if k ~= 'building:levels' and k ~= 'roof:shape' and k ~= 'surface' and e.tags[k] ~= v then same = false end end
-      if same then label = d[2]; break end
+      -- (a track drawn before 13.12 is a road in its edit)
+      local same = d[3] == e.kind or (e.kind == 'roads' and d[3] == 'lines' and d[5].highway ~= nil)
+      local n = 0
+      for k, v in pairs(d[5]) do
+        if not DESCRIBE_SKIP[k] then
+          if e.tags[k] ~= v then same = false end
+          n = n + 1
+        end
+      end
+      if same and n > most then label, most = d[2], n end
     end
     return 'New ' .. label:lower()
   end
@@ -904,6 +1008,37 @@ function M.nodeEdit(doc, f, handles, k, x, y, toGeo)
   local ok, why = edits.check.node(e)
   if not ok then return nil, why end
   return e, old
+end
+-- A road's end handle k dragged to (x, y, z): what that moves.
+--   a junction of the map (the end of a road of the pack, of a drawn road that joins one): the
+--     junction, by a node edit; every road with that end follows
+--   the end of a road the player drew that is free or tees into a road: that road's own edit with
+--     its end there. snap: what M.snapRoad found at the new place (of the other roads): the end
+--     joins it
+--   the joint another drawn road's tee made on this road: nothing (nil and why): that road's own
+--     end is what moves
+-- Returns the edit to put, the one it replaces, why not, and the change's name for the history.
+-- (Until 13.12 the end of a drawn road could not be moved at all: its node 'e:<id>:a' is no
+-- junction of the map and the node edit was refused as "bad node".)
+function M.endEdit(doc, f, handles, k, x, y, z, toGeo, snap)
+  if not (handles[k] and handles[k].fixed) then return nil, nil, 'not the end of a road' end
+  local n = f.nodes
+  local node = n and n[1] and tostring(k == 1 and n[1] or n[#n]) or nil
+  if node and node:sub(1, 2) ~= 'e:' then
+    local put, old = M.nodeEdit(doc, f, handles, k, x, y, toGeo)
+    if not put then return nil, nil, old end
+    return put, old, nil, 'move junction'
+  end
+  local own = M.ownEdit(doc, f)
+  if own and own.op == 'add' and (node == nil or node == 'e:' .. own.id .. ':a' or node == 'e:' .. own.id .. ':b') then
+    local pts = copyHandles(handles)
+    if snap then pts[k] = {snap[1], snap[2], snap[3] or z or handles[k][3], node = snap.node, tee = snap.tee}
+    else pts[k] = {x, y, z or handles[k][3]} end
+    local put, old, why = M.shapeEdit(doc, 'roads', f, pts, toGeo)
+    if not put then return nil, nil, why end
+    return put, old, nil, 'move road end'
+  end
+  return nil, nil, 'a road you drew joins here: move the end of that road'
 end
 function M.handleAdded(handles, k, p)
   local out = copyHandles(handles)

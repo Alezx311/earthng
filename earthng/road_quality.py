@@ -125,6 +125,14 @@ for _, item in ipairs(scene.items) do
   end
 end
 result.props = table.concat(props, '\\n')
+-- every scene item as 'kind x y name' a line (tune.all): what the 3D viewer and source_probe count
+if all then
+  local list = {}
+  for _, item in ipairs(scene.items) do
+    if item.pos then list[#list + 1] = fmt('%s %.1f %.1f %s', tostring(item.kind), item.pos[1], item.pos[2], tostring(item.name or item.shape or '')) end
+  end
+  result.scene = table.concat(list, '\\n')
+end
 return result
 '''
 

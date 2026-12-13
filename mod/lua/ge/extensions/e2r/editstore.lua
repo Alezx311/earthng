@@ -24,15 +24,34 @@ local function exists(path)
   return ok and yes
 end
 
-local function readDoc(path)
+-- A layer's document. Strict (what the store saves into, restores, shares): any bad edit refuses
+-- the document. lenient (what the game loads: a shared layer, a pack's, the player's own made by an
+-- older or a newer version): the valid edits are kept and the others left out, so one edit this
+-- version cannot read does not cost the player the whole layer. Returns the document (with the kept
+-- edits only), nil, and {n, why} when edits were left out: how many and why the first one.
+local function readDoc(path, lenient)
   if not exists(path) then return nil, nil end
   local ok, doc = pcall(jsonReadFile, path)
   if not ok or type(doc) ~= 'table' then return nil, 'cannot read ' .. path end
+  if lenient then
+    local kept, skipped, first = edits.sift(doc)
+    if not kept then return nil, path .. ': ' .. tostring(skipped) end
+    if skipped == 0 then return doc end
+    local out = {}
+    for k, v in pairs(doc) do out[k] = v end
+    out.edits = kept
+    return out, nil, {n = skipped, why = first}
+  end
   local list, err = edits.validate(doc)
   if not list then return nil, path .. ': ' .. err end
   return doc
 end
 M.readDoc = readDoc
+-- the line that tells of the edits a layer's file holds and the game left out
+function M.skippedText(path, skipped)
+  return string.format('%s: %d edit%s left out (the first: %s)', tostring(path), skipped.n, skipped.n == 1 and '' or 's',
+    tostring(skipped.why))
+end
 
 function M.settings()
   if not exists(M.SETTINGS) then return {schema = M.SETTINGS_SCHEMA, order = {}, off = {}} end
@@ -51,13 +70,14 @@ function M.saveSettings(doc)
   return ok and saved ~= false
 end
 
--- every layer there is: {name, path, shared, doc, error}, in the order they apply
+-- every layer there is: {name, path, shared, doc, error, skipped}, in the order they apply. doc
+-- holds the edits that are valid; skipped = {n, why} when the file holds others too.
 function M.list()
   local found, out = {}, {}
   local function add(layerName, path, shared)
     if not name(layerName) or found[layerName] then return end
-    local doc, err = readDoc(path)
-    found[layerName] = {name = layerName, path = path, shared = shared, doc = doc, error = err}
+    local doc, err, skipped = readDoc(path, true)
+    found[layerName] = {name = layerName, path = path, shared = shared, doc = doc, error = err, skipped = skipped}
   end
   local ok, files = pcall(function() return FS:findFiles(M.DIR, '*.json', 0, false, false) end)
   for _, path in ipairs(ok and files or {}) do
@@ -86,13 +106,15 @@ function M.list()
   return out
 end
 
--- the layers that apply: {{name, edits}, ...}, and the errors of those that cannot be read
+-- the layers that apply: {{name, edits}, ...}, and what went wrong: the layers that cannot be read
+-- and, for a layer read in part, how many of its edits were left out and why the first
 function M.load()
   local layers, errors = {}, {}
   for _, layer in ipairs(M.list()) do
     if layer.error then errors[#errors + 1] = layer.error
     elseif layer.doc and not layer.off then
       layers[#layers + 1] = {name = layer.name, edits = layer.doc.edits or {}, title = layer.doc.title}
+      if layer.skipped then errors[#errors + 1] = M.skippedText(layer.path, layer.skipped) end
     end
   end
   return layers, errors
@@ -177,7 +199,7 @@ end
 -- changes = {put = {edit...}, remove = {id...}}: an edit with an id already there replaces it (in
 -- its place), a new one goes last. The whole new document is validated before the engine writes it
 -- (a temporary file, then a rename): on any error the file stays as it was.
-function M.apply(changes, layerName)
+local function merged(changes, layerName)
   if type(changes) ~= 'table' then return nil, 'nothing to save' end
   local doc, err = M.read(layerName)
   if not doc then return nil, err end
@@ -195,11 +217,23 @@ function M.apply(changes, layerName)
   doc.schema, doc.layer = edits.SCHEMA, doc.layer or layerName or M.MINE
   local ok, why = edits.validate(doc)
   if not ok then return nil, why end
+  return doc
+end
+-- would M.apply take these changes: true, or nil and why. Writes nothing (the edit tool asks before
+-- it puts a change into its history).
+function M.check(changes, layerName)
+  local doc, why = merged(changes, layerName)
+  if not doc then return nil, why end
+  return true
+end
+function M.apply(changes, layerName)
+  local doc, why = merged(changes, layerName)
+  if not doc then return nil, why end
   M.backup(layerName)
   pcall(function() FS:directoryCreate(M.DIR, true) end)
   local called, saved = pcall(jsonWriteFile, M.path(layerName), doc, true, nil, true)
   if not called or saved == false then return nil, 'cannot write ' .. M.path(layerName) end
-  return #kept
+  return #doc.edits
 end
 
 -- --- the layers tab (pause menu) -------------------------------------------------------------------
@@ -244,12 +278,24 @@ M.EXPORT = 'mods/unpacked/'
 function M.export(layerName, as)
   layerName = layerName or M.MINE
   as = as or layerName
-  if not name(layerName) or not name(as) then return nil, 'bad layer name' end
+  if not name(layerName) then return nil, 'bad layer name' end
+  local title
+  if not name(as) then
+    -- a name in the player's own letters ("Мій двір"): the folder takes its Latin form
+    -- (M.fileName), the layer keeps the name as its title. Nothing that could be a path.
+    if type(as) ~= 'string' or #as > 120 or as:find('[/\\:%*%?"<>|%c]') or as:find('..', 1, true) then
+      return nil, 'bad layer name'
+    end
+    title = as
+    as = M.fileName(as)
+    if not name(as) then return nil, 'bad layer name' end
+  end
   local doc, err = readDoc(M.path(layerName))
   if not doc then return nil, err or ('no layer ' .. layerName) end
   local out = {}
   for k, v in pairs(doc) do out[k] = v end
   out.layer = as
+  out.title = out.title or title
   local folder = M.EXPORT .. 'earthng_edits_' .. as .. '/earthng/edits/' .. as .. '/'
   pcall(function() FS:directoryCreate(folder, true) end)
   local called, saved = pcall(jsonWriteFile, folder .. 'edits.json', out, true, nil, true)
@@ -266,6 +312,8 @@ function M.payload()
   for i, layer in ipairs(M.list()) do
     out[i] = {name = layer.name, shared = layer.shared, off = layer.off, error = layer.error,
       count = layer.doc and #(layer.doc.edits or {}) or 0, title = layer.doc and layer.doc.title or nil,
+      -- the edits of its file this version cannot read (left out; the others apply)
+      skipped = layer.skipped and layer.skipped.n or nil, skippedWhy = layer.skipped and layer.skipped.why or nil,
       backups = not layer.shared and M.backups(layer.name) or nil}
   end
   return out
@@ -280,12 +328,27 @@ function M.loadStyles(houses)
   local styles, presets, errors, n = {}, {}, {}, 0
   local materials, m = {}, 0
   local packSets = {}
+  local function baseOf(path) return (tostring(path):match('([^/\\]+)$') or tostring(path)):lower() end
   for _, dir in ipairs(M.STYLES) do
     local ok, files = pcall(function() return FS:findFiles(dir, '*.json', 0, false, false) end)
     local list = ok and files or {}
     table.sort(list)
+    -- A pack's materials file lies beside it and is a .json too: it is not a pack. (Until 13.12 the
+    -- scan read it as one and every landing logged "example.materials.json: not an
+    -- earthng-styles-v1 document".) Left out: the files a pack here names in "materials", and any
+    -- *.materials.json.
+    local docs, theirs = {}, {}
     for _, path in ipairs(list) do
       local okR, doc = pcall(jsonReadFile, path)
+      docs[path] = {okR, doc}
+      if okR and type(doc) == 'table' and doc.schema == stylepack.SCHEMA and type(doc.materials) == 'string' then
+        theirs[doc.materials:lower()] = true
+      end
+    end
+    for _, path in ipairs(list) do
+     local base = baseOf(path)
+     if not (theirs[base] or base:match('%.materials%.json$')) then
+      local okR, doc = docs[path][1], docs[path][2]
       local got, why
       local own
       if okR and type(doc) == 'table' and type(doc.materials) == 'string' and doc.materials:match('^[%w_%-%.]+%.json$') then
@@ -311,6 +374,7 @@ function M.loadStyles(houses)
       else
         errors[#errors + 1] = tostring(path) .. ': ' .. tostring(why)
       end
+     end
     end
   end
   return {styles = n > 0 and styles or nil, presets = presets, errors = errors, materials = m > 0 and materials or nil,
@@ -321,8 +385,28 @@ end
 -- /earthng/sets/; and those of the style packs (loadStyles). {set, path, own} by name.
 M.SETS = {'/earthng/sets/', 'settings/earthng/sets/'}
 M.SETS_DIR = 'settings/earthng/sets/'
+-- The file name of a set or a shared layer named s: Latin letters, digits, - and _. Cyrillic by its
+-- Latin form (translit.lua: "Двір на Прилужній" -> dvir_na_pryluzhnii). A name with letters that
+-- have no Latin form here (or none at all) takes six hex digits of the name's own hash as well, so
+-- two such names are two files. (Until 13.12 every letter outside ASCII became '_': "Двір" had no
+-- file name at all, "Двір 1" and "Сад 1" were both 1.json.)
 function M.fileName(s)
-  local out = tostring(s or ''):lower():gsub('[^%w%-_]+', '_'):gsub('^_+', ''):sub(1, 60)
+  s = tostring(s or '')
+  local okT, translit = pcall(require, 'ge/extensions/e2r/translit')
+  local latin = s
+  if okT and type(translit) == 'table' and translit.latin then
+    local okL, text = pcall(translit.latin, s)
+    if okL and type(text) == 'string' then latin = text end
+  end
+  local out = latin:lower():gsub('[^%w%-_]+', '_')
+  out = out:gsub('^[_%-]+', '')
+  out = out:gsub('_+$', '')
+  out = out:sub(1, 52)
+  if latin:find('[\128-\255]') then
+    local h = 5381
+    for k = 1, #s do h = (h * 33 + s:byte(k)) % 16777216 end
+    out = (out ~= '' and out .. '_' or 'n_') .. string.format('%06x', h)
+  end
   return out ~= '' and out or nil
 end
 function M.listSets(extra)

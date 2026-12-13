@@ -43,7 +43,8 @@ def section_zip(path, sid, cells=b'cells of ' * 50):
 
 def layer_zip(name, edits=1, extra=None, path=None):
     doc = {'schema': 'earthng-edits-v1', 'layer': name, 'edits': [
-        {'id': f'00000000-0000-4000-8000-{n:012d}', 'op': 'tag', 'target': {'kind': 'buildings', 'id': f'{n}:0'},
+        {'id': f'00000000-0000-4000-8000-{n:012d}', 'op': 'tag',
+         'target': {'kind': 'buildings', 'id': f'{n}:0', 'at': [50.0, 30.0], 'box': [50.0, 30.0, 50.001, 30.001]},
          'set': {'building:levels': '9'}} for n in range(1, edits + 1)]}
     out = io.BytesIO()
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_STORED) as archive:

@@ -70,7 +70,7 @@ local function target(t)
   if t.way ~= nil and not (type(t.way) == 'string' and t.way:match('^%d+$') and #t.way <= 20) then return false end
   if not M.KINDS[t.kind] or not point(t.at) or not box(t.box) then return false end
   if t.id ~= nil and not short(t.id, 64) then return false end
-  if t.nodes ~= nil and not (type(t.nodes) == 'table' and count(t.nodes) == 2 and short(t.nodes[1], 32) and short(t.nodes[2], 32)) then
+  if t.nodes ~= nil and not (type(t.nodes) == 'table' and count(t.nodes) == 2 and short(t.nodes[1], 64) and short(t.nodes[2], 64)) then
     return false
   end
   if t.ends ~= nil and not (type(t.ends) == 'table' and count(t.ends) == 2 and point(t.ends[1]) and point(t.ends[2])) then
@@ -93,16 +93,30 @@ M.shapePath = shapePath
 -- (e2r:z: a bridge's deck, metres over the ground the pack has under it: ROADS.liftDecks)
 local SHAPE_NUMBERS = {['e2r:yaw'] = {-360, 360}, ['e2r:scale'] = {.05, 50}, ['e2r:height'] = {-50, 500},
   ['e2r:z'] = {-30, 80}, ['e2r:level'] = {-500, 9000}, ['e2r:depth'] = {.1, 30}}
+-- Every place tags come from goes through this (a tag edit's set, a new feature's tags, a rule's
+-- and a zone's tags, a style pack's presets): the generator reads these numbers as they are, and
+-- 'nan' is a number to tonumber (a rule's e2r:z = 'nan' on a bridge threw 'table index is NaN'
+-- out of the build of every tile, 13.12).
 local function shapeTags(t)
   if not t then return true end
   if t['e2r:shape'] ~= nil and not shapePath(t['e2r:shape']) then return false end
   for k, r in pairs(SHAPE_NUMBERS) do
     local v = t[k]
-    if v ~= nil and not (tonumber(v) and tonumber(v) >= r[1] and tonumber(v) <= r[2]) then return false end
+    if v ~= nil then
+      local n = tonumber(v)
+      if not (finite(n) and n >= r[1] and n <= r[2]) then return false end
+    end
   end
   return true
 end
 M.shapeTags = shapeTags
+M.BAD_MODEL = 'bad model or number (e2r:shape, e2r:yaw, e2r:scale, e2r:height, e2r:z, e2r:level, e2r:depth)'
+-- one of those numbers as the generator may take it: default when it is no finite number, held to its range
+function M.shapeNumber(t, key, default)
+  local n, r = tonumber(t and t[key]), SHAPE_NUMBERS[key]
+  if not finite(n) then return default end
+  return math.max(r[1], math.min(r[2], n))
+end
 M.check.tag = function(e)
   if not keys(e, {id = true, op = true, target = true, set = true, unset = true, kind = true, note = true}) then
     return nil, 'unknown field'
@@ -111,7 +125,7 @@ M.check.tag = function(e)
   if e.set ~= nil and not tagTable(e.set) then return nil, 'bad set' end
   if e.unset ~= nil and not keyList(e.unset) then return nil, 'bad unset' end
   if e.set == nil and e.unset == nil and e.kind == nil then return nil, 'nothing to change' end
-  if not shapeTags(e.set) then return nil, 'bad model (e2r:shape, e2r:yaw, e2r:scale, e2r:height)' end
+  if not shapeTags(e.set) then return nil, M.BAD_MODEL end
   if e.kind ~= nil and not short(e.kind, 40) then return nil, 'bad kind' end
   return true
 end
@@ -178,7 +192,10 @@ M.check.zone = function(e)
   if e.force ~= nil and type(e.force) ~= 'boolean' then return nil, 'bad force' end
   if e.tags ~= nil then
     if not keys(e.tags, M.KINDS) then return nil, 'bad tags' end
-    for _, t in pairs(e.tags) do if not tagTable(t) then return nil, 'bad tags' end end
+    for _, t in pairs(e.tags) do
+      if not tagTable(t) then return nil, 'bad tags' end
+      if not shapeTags(t) then return nil, M.BAD_MODEL end
+    end
   end
   if e.options ~= nil then
     if type(e.options) ~= 'table' then return nil, 'bad options' end
@@ -207,6 +224,7 @@ M.check.rule = function(e)
   if not M.KINDS[e.kind] then return nil, 'bad kind' end
   if e.where == nil or not whereOk(e.where) then return nil, 'a rule needs where' end
   if not tagTable(e.tags) or next(e.tags) == nil then return nil, 'a rule needs tags' end
+  if not shapeTags(e.tags) then return nil, M.BAD_MODEL end
   if e.force ~= nil and type(e.force) ~= 'boolean' then return nil, 'bad force' end
   if e.name ~= nil and not short(e.name, 120) then return nil, 'bad name' end
   return true
@@ -299,12 +317,32 @@ M.check.shape = function(e)
   end
   if not target(e.target) then return nil, 'bad target' end
   if not geometryFits(e, e.target.kind) then return nil, 'bad geometry for a ' .. tostring(e.target.kind) end
+  -- the new shape lies where the feature does: a shape a country away made one box of both places,
+  -- and M.prepare filled two million squares of its grid for it (2 s and 290 MB, 13.12)
+  local b, r = e.target.box, M.SHAPE_REACH
+  local dlat = r / 111320
+  local dlon = r / (111320 * math.max(.05, math.cos(math.rad(e.target.at[1]))))
+  for _, p in ipairs(e.ring or e.line or {e.pos}) do
+    if p[1] < b[1] - dlat or p[1] > b[3] + dlat or p[2] < b[2] - dlon or p[2] > b[4] + dlon then
+      return nil, 'the new shape lies further than ' .. r / 1000 .. ' km from the feature'
+    end
+  end
   return true
 end
 M.OPS.shape = true
+M.SHAPE_REACH = 5000   -- metres past its own box a feature may be drawn again or moved
+M.TEE_REACH = 25       -- metres from a tee's place to the road it cuts (the road may have been drawn again)
+M.TEE_END = 30         -- metres from a tee's place to the end of the new road that joins there
+-- metres between two lat/lon points, squared (flat: for distances of metres to kilometres)
+local function metres2(a, b)
+  local dy = (a[1] - b[1]) * 111320
+  local dx = (a[2] - b[2]) * 111320 * math.cos(math.rad(a[1]))
+  return dx * dx + dy * dy
+end
+M.metres2 = metres2
 local function tee(t)
   return keys(t, {nodes = true, at = true, ['end'] = true}) and type(t.nodes) == 'table' and count(t.nodes) == 2
-    and short(t.nodes[1], 32) and short(t.nodes[2], 32) and point(t.at) and (t['end'] == 'a' or t['end'] == 'b')
+    and short(t.nodes[1], 64) and short(t.nodes[2], 64) and point(t.at) and (t['end'] == 'a' or t['end'] == 'b')
 end
 M.check.add = function(e)
   if not keys(e, {id = true, op = true, kind = true, fkind = true, tags = true, ring = true, line = true, pos = true,
@@ -313,10 +351,14 @@ M.check.add = function(e)
   end
   if not M.KINDS[e.kind] then return nil, 'bad kind' end
   if not tagTable(e.tags) or next(e.tags) == nil then return nil, 'a new feature needs tags' end
-  if not shapeTags(e.tags) then return nil, 'bad model (e2r:shape, e2r:yaw, e2r:scale, e2r:height)' end
+  if not shapeTags(e.tags) then return nil, M.BAD_MODEL end
   if e.fkind ~= nil and not short(e.fkind, 40) then return nil, 'bad fkind' end
   if not geometryFits(e, e.kind) then return nil, 'bad geometry for a ' .. e.kind end
-  if e.kind == 'roads' and not rules.drivable(e.tags) then return nil, 'a road needs a drivable highway tag' end
+  -- a road of a path class (a track, a footway) is a line, as the pack keeps them: M.prep.add
+  -- stores it so (a "Dirt track" drawn before 13.12, a drawn street the player made a footway)
+  if e.kind == 'roads' and not rules.drivable(e.tags) and rules.lineKind(e.tags) ~= 'path' then
+    return nil, 'a road needs a drivable highway tag'
+  end
   if e.ends ~= nil then
     if e.kind ~= 'roads' or not keys(e.ends, {a = true, b = true}) then return nil, 'bad ends' end
     if (e.ends.a ~= nil and not short(e.ends.a, 64)) or (e.ends.b ~= nil and not short(e.ends.b, 64)) then
@@ -326,7 +368,13 @@ M.check.add = function(e)
   if e.tees ~= nil then
     local n = type(e.tees) == 'table' and count(e.tees)
     if e.kind ~= 'roads' or not n or n > 2 then return nil, 'bad tees' end
-    for i = 1, n do if not tee(e.tees[i]) then return nil, 'bad tee' end end
+    for i = 1, n do
+      local t = e.tees[i]
+      if not tee(t) then return nil, 'bad tee' end
+      -- a tee is where that end of the new road lies
+      local last = t['end'] == 'a' and e.line[1] or e.line[#e.line]
+      if metres2(t.at, last) > M.TEE_END ^ 2 then return nil, 'a tee lies at the end of the road it joins' end
+    end
   end
   return true
 end
@@ -376,6 +424,11 @@ M.PULL = 30
 M.NODE_REACH = 60
 M.check.node = function(e)
   if not keys(e, {id = true, op = true, node = true, at = true, to = true, note = true}) then return nil, 'unknown field' end
+  if type(e.node) == 'string' and e.node:sub(1, 2) == 'e:' then
+    -- (the end of a road the player drew, or the joint its tee made: its place is in that road's own
+    -- add edit, so the tool moves the road's end there: edittool.endEdit)
+    return nil, 'a road you drew ends here: this is not a junction of the map, move the end of that road'
+  end
   if not (type(e.node) == 'string' and e.node:match('^%-?[%w_]+$') and #e.node <= 32) then return nil, 'bad node' end
   if not point(e.at) or not point(e.to) then return nil, 'a node edit needs at and to' end
   local dy = (e.to[1] - e.at[1]) * 111320
@@ -390,9 +443,8 @@ local function uuid(s)
 end
 M.uuid = uuid
 
--- All or nothing: a malformed layer changes nothing in the world. Returns the edits in order, or
--- nil and the reason (with the index of the first bad edit).
-function M.validate(doc)
+-- the document round its edits: the list of edits and how many, or nil and why
+local function checkDoc(doc)
   if type(doc) ~= 'table' or doc.schema ~= M.SCHEMA then return nil, 'not an ' .. M.SCHEMA .. ' document' end
   if not keys(doc, {schema = true, layer = true, title = true, author = true, license = true, note = true,
       edits = true, assets = true, styles = true}) then
@@ -403,17 +455,56 @@ function M.validate(doc)
   local n = type(edits) == 'table' and count(edits)
   if not n then return nil, 'edits must be a list' end
   if n > M.MAX then return nil, 'too many edits' end
+  return edits, n
+end
+-- one edit of a document: true, or nil and why (seen: the ids of the edits before it)
+local function checkEdit(e, seen)
+  if type(e) ~= 'table' or not uuid(e.id) or seen[e.id] then return nil, 'bad or repeated id' end
+  local check = M.OPS[e.op] and M.check[e.op]
+  if not check then return nil, 'unknown op' end
+  -- (a check is written for the fields it names; a field of a kind it does not expect, a number
+  -- where a list goes, must refuse the edit and not throw out of the whole load)
+  local called, ok, why = pcall(check, e)
+  if not called then return nil, 'malformed' end
+  if not ok then return nil, why or 'invalid' end
+  return true
+end
+
+-- All or nothing: what the store writes (editstore.apply, restore). A malformed document is not
+-- saved. Returns the edits in order, or nil and the reason (with the index of the first bad edit).
+function M.validate(doc)
+  local edits, n = checkDoc(doc)
+  if not edits then return nil, n end
   local seen = {}
   for i = 1, n do
     local e = edits[i]
-    if type(e) ~= 'table' or not uuid(e.id) or seen[e.id] then return nil, 'bad or repeated id at edit ' .. i end
-    local check = M.OPS[e.op] and M.check[e.op]
-    if not check then return nil, 'unknown op at edit ' .. i end
-    local ok, why = check(e)
-    if not ok then return nil, (why or 'invalid') .. ' at edit ' .. i end
+    local ok, why = checkEdit(e, seen)
+    if not ok then return nil, why .. ' at edit ' .. i end
     seen[e.id] = true
   end
   return edits, nil
+end
+
+-- A layer as it is LOADED (a shared layer, a pack's, the player's own of another version): the
+-- valid edits in order, how many were left out and the first reason. One bad edit does not cost
+-- the player the rest of the layer (until 13.12 it did: the layer changed nothing and the Layers
+-- tab showed one line of error). nil and why only when the document itself is not a layer.
+function M.sift(doc)
+  local edits, n = checkDoc(doc)
+  if not edits then return nil, n end
+  local kept, seen, skipped, first = {}, {}, 0, nil
+  for i = 1, n do
+    local e = edits[i]
+    local ok, why = checkEdit(e, seen)
+    if ok then
+      seen[e.id] = true
+      kept[#kept + 1] = e
+    else
+      skipped = skipped + 1
+      first = first or (why .. ' at edit ' .. i)
+    end
+  end
+  return kept, skipped, first
 end
 
 local function copyTags(t)
@@ -425,10 +516,19 @@ M.copyTags = copyTags
 
 -- The prepare step of each op: function(edit, out, project) fills out (plain data in the frame).
 M.prep = {}
-local function prepTarget(t, out, project)
+local function prepTarget(t, out, project, op)
   out.kind, out.tid, out.way = t.kind, t.id, t.way
-  -- an area or line by its whole OSM id (no :n): every part of it, in every cell
-  out.whole = t.id ~= nil and (t.kind == 'areas' or t.kind == 'lines') and not t.id:find(':', 1, true) or nil
+  local split = t.id ~= nil and (t.kind == 'areas' or t.kind == 'lines')
+  if split and op == 'shape' then
+    -- An area or a line is cut at the cells' edges and each cell numbers its own parts, so the same
+    -- '700:0' is another outline in the next cell. A new shape is for the one part that lies at the
+    -- target's place (byId); the other parts stay as they are. (Until 13.12 it went to "the first
+    -- part found" and the others were taken away: which part that was differed by tile.)
+    out.part = true
+  elseif split and not t.id:find(':', 1, true) then
+    -- its tags and hiding by the whole OSM id (no :n): every part of it, in every cell
+    out.whole = true
+  end
   if t.nodes then out.nodes = {t.nodes[1], t.nodes[2]} end
   local x, y = project(t.at[1], t.at[2])
   out.at = {x, y}
@@ -443,14 +543,14 @@ local function prepTarget(t, out, project)
 end
 M.prepTarget = prepTarget
 M.prep.tag = function(e, out, project)
-  prepTarget(e.target, out, project)
+  prepTarget(e.target, out, project, 'tag')
   out.set, out.fkind = e.set and copyTags(e.set) or nil, e.kind
   if e.unset then
     out.unset = {}
     for i, k in ipairs(e.unset) do out.unset[i] = k end
   end
 end
-M.prep.hide = function(e, out, project) prepTarget(e.target, out, project) end
+M.prep.hide = function(e, out, project) prepTarget(e.target, out, project, 'hide') end
 -- a lat/lon ring in the frame, and its box
 local function prepRing(r, project)
   local out, x0, y0, x1, y1 = {}, math.huge, math.huge, -math.huge, -math.huge
@@ -508,9 +608,12 @@ local function prepGeometry(e, out, project)
   end
 end
 M.prep.shape = function(e, out, project)
-  prepTarget(e.target, out, project)
+  prepTarget(e.target, out, project, 'shape')
   prepGeometry(e, out, project)
+  -- (home: where the pack has the feature. What is drawn again carries it, so the next edit of it
+  -- is of the same target and keeps the same box: edits.targetOf)
   local a, b = out.box, out.gbox
+  out.home = {at = out.at, box = a, ends = out.ends}
   out.box = {math.min(a[1], b[1]), math.min(a[2], b[2]), math.max(a[3], b[3]), math.max(a[4], b[4])}
 end
 local function buildingKind(tags) return tags.building or (tags['building:part'] and 'yes') or 'yes' end
@@ -520,16 +623,24 @@ M.prep.add = function(e, out, project)
   local tags = copyTags(e.tags)
   tags['e2r:edit'] = e.id
   local f = {id = 'e:' .. e.id, tags = tags}
-  if e.kind == 'buildings' then
+  local kind = e.kind
+  if kind == 'roads' and not rules.drivable(tags) then
+    -- a track, a footway: a line, as the pack keeps them (the generator draws highway=track as a
+    -- ribbon to drive). The tool still shows it as the road the player drew (e2rAs): its class
+    -- can go back to a street's.
+    kind = 'lines'
+    f.kind = rules.lineKind(tags) or 'path'
+    f.e2rAs = {kind = 'roads'}
+  elseif kind == 'buildings' then
     f.kind = e.fkind or buildingKind(tags)
     f.height, f.minHeight = rules.buildingHeight(tags), rules.minHeight(tags)
-  elseif e.kind == 'areas' then
+  elseif kind == 'areas' then
     f.kind = e.fkind or rules.groundKind(tags) or 'meadow'
-  elseif e.kind == 'lines' then
+  elseif kind == 'lines' then
     f.kind = e.fkind or rules.lineKind(tags) or 'fence'
-  elseif e.kind == 'points' then
+  elseif kind == 'points' then
     f.kind = (tags['e2r:shape'] and 'shape') or e.fkind or rules.pointKind(tags) or (tags.natural == 'tree' and 'tree') or 'tree'
-  elseif e.kind == 'roads' then
+  elseif kind == 'roads' then
     f.width = rules.roadWidth(tags)
     local ends = e.ends or {}
     local a, b = ends.a or ('e:' .. e.id .. ':a'), ends.b or ('e:' .. e.id .. ':b')
@@ -547,7 +658,7 @@ M.prep.add = function(e, out, project)
   if out.ring then f.rings = {out.ring}
   elseif out.line then f.points = out.line
   else f.pos = out.pos end
-  out.add = {kind = e.kind, feature = f}
+  out.add = {kind = kind, feature = f}
 end
 M.prep.rule = function(e, out)
   out.zone, out.rule, out.force = true, true, e.force or nil
@@ -593,19 +704,38 @@ end
 -- layers: {{name, edits}, ...} in the order they apply (a later layer's edit of the same feature
 -- wins: its op runs after). project(lat, lon) -> x, y of the landing's frame, nil outside it.
 -- Returns {list = {...}, index = grid}: each prepared edit a plain table with its frame box.
+M.BOX_MOST = 60000   -- metres: the largest box an edit may have (a zone's ring is under 0.3 x 0.45 degrees)
 function M.prepare(layers, project)
   local list, order = {}, 0
+  -- One application per id: an edit that two layers hold (a layer baked into a pack and the same
+  -- one in the player's folder, a layer installed twice) is the later layer's. (Until 13.12 both
+  -- applied: a raise of 2 m was 4 m, a new road two roads on each other.)
+  local last, at = {}, 0
   for _, layer in ipairs(layers or {}) do
     for _, e in ipairs(layer.edits or {}) do
-      order = order + 1
-      local out = {id = e.id, op = e.op, layer = layer.name, order = order, sig = M.sig(e)}
-      local ok = pcall(M.prep[e.op], e, out, function(a, b)
-        local x, y = project(a, b)
-        if not finite(x) or not finite(y) then error('outside the frame') end
-        return x, y
-      end)
-      if ok and out.box and math.abs(out.box[1]) < 2e6 and math.abs(out.box[2]) < 2e6 then
-        list[#list + 1] = out
+      at = at + 1
+      if e.id ~= nil then last[e.id] = at end
+    end
+  end
+  at = 0
+  for _, layer in ipairs(layers or {}) do
+    for _, e in ipairs(layer.edits or {}) do
+      at = at + 1
+      if e.id == nil or last[e.id] == at then
+        order = order + 1
+        local out = {id = e.id, op = e.op, layer = layer.name, order = order, sig = M.sig(e)}
+        local ok = pcall(M.prep[e.op], e, out, function(a, b)
+          local x, y = project(a, b)
+          if not finite(x) or not finite(y) then error('outside the frame') end
+          return x, y
+        end)
+        -- (both corners in the frame and the box no larger than an edit can be: the grid below
+        -- takes a square for every 500 m of it)
+        local b = ok and out.box
+        if b and (out.rule or (math.abs(b[1]) < 2e6 and math.abs(b[2]) < 2e6 and math.abs(b[3]) < 2e6 and math.abs(b[4]) < 2e6
+            and b[3] - b[1] <= M.BOX_MOST and b[4] - b[2] <= M.BOX_MOST and b[3] >= b[1] and b[4] >= b[2])) then
+          list[#list + 1] = out
+        end
       end
     end
   end
@@ -683,6 +813,19 @@ M.centre = centre
 
 local function near2(ax, ay, bx, by) return (ax - bx) ^ 2 + (ay - by) ^ 2 end
 
+local function segDist2(x, y, a, b)
+  local dx, dy = b[1] - a[1], b[2] - a[2]
+  local d = dx * dx + dy * dy
+  local t = d > 0 and math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / d)) or 0
+  return (x - a[1] - t * dx) ^ 2 + (y - a[2] - t * dy) ^ 2
+end
+local function lineDist(x, y, pts)
+  local best = math.huge
+  for k = 1, #pts - 1 do best = math.min(best, segDist2(x, y, pts[k], pts[k + 1])) end
+  if #pts == 1 then best = (x - pts[1][1]) ^ 2 + (y - pts[1][2]) ^ 2 end
+  return math.sqrt(best)
+end
+
 -- does feature f (of kind) answer edit e's target
 local function byId(e, f, kind)
   if e.kind ~= kind then return false end
@@ -693,6 +836,14 @@ local function byId(e, f, kind)
       if (a == e.nodes[1] and b == e.nodes[2]) or (a == e.nodes[2] and b == e.nodes[1]) then return true end
     end
     return false
+  end
+  if e.part then
+    -- one part of an area or a line: its id (or, for a shape saved before 13.12, any part of the
+    -- whole id) and its place, which tells it from the next cell's part of the same number
+    local fid = tostring(f.id)
+    if fid ~= e.tid and not (not e.tid:find(':', 1, true) and fid:sub(1, #e.tid + 1) == e.tid .. ':') then return false end
+    local x, y = centre(f, kind)
+    return x ~= nil and near2(x, y, e.at[1], e.at[2]) < M.MATCH.near ^ 2
   end
   if e.whole then
     local fid = tostring(f.id)
@@ -761,17 +912,24 @@ M.change.tag = function(e, f, kind)
     end
     if e.fkind then g.kind = e.fkind end
   elseif kind == 'roads' then
-    if any(touched, CLASS) and not rules.drivable(tags) then
-      -- no longer a road: a path or nothing (the pack keeps paths as lines)
+    if any(touched, WIDTH) then g.width = rules.roadWidth(tags) end
+    -- Only a change of the class itself takes a road out of the roads. The pack's own rule kept
+    -- this road; a layer, a bridge or an access tag laid on it by an edit does not undo that
+    -- (until 13.12 any class tag did: layer = 1 on a raceway, which this file did not know as a
+    -- road, deleted it).
+    if touched.highway and not rules.drivable(tags) then
+      -- no longer a road: a path or nothing (the pack keeps paths as lines). The line carries the
+      -- road it was (e2rAs): the tool picks it as that road again, so its class can go back.
       local lk = rules.lineKind(tags)
       if not lk then return nil end
-      return {id = g.id, kind = lk, tags = tags, points = g.points}, 'lines'
+      return {id = g.id, kind = lk, tags = tags, points = g.points, e2rLift = f.e2rLift and 'ground' or nil,
+        e2rAs = {kind = 'roads', feature = g}}, 'lines'
     end
-    if any(touched, WIDTH) then g.width = rules.roadWidth(tags) end
   elseif kind == 'lines' then
-    if any(touched, CLASS) and rules.drivable(tags) then
+    if touched.highway and rules.drivable(tags) then
       return {id = g.id, width = rules.roadWidth(tags), tags = tags, points = g.points,
-        nodes = {'e:' .. e.id .. ':a', 'e:' .. e.id .. ':b'}}, 'roads'
+        nodes = {'e:' .. e.id .. ':a', 'e:' .. e.id .. ':b'}, e2rLift = f.e2rLift and 'road' or nil,
+        e2rHome = f.e2rHome, e2rAs = {kind = 'lines', feature = g}}, 'roads'
     end
     if e.fkind then g.kind = e.fkind
     elseif any(touched, CLASS) then g.kind = rules.lineKind(tags) or g.kind end
@@ -818,12 +976,20 @@ M.change.shape = function(e, f, kind)
     end
     g.points = pts
     g.e2rLift = kind == 'roads' and 'road' or 'ground'
+    -- (what the tool shows in its place, a road an edit made a path: with the new line too)
+    if g.e2rAs and g.e2rAs.feature then
+      local v = copy(g.e2rAs.feature)
+      v.points = pts
+      g.e2rAs = {kind = g.e2rAs.kind, feature = v}
+    end
   elseif e.pos and f.pos then
     g.pos = {e.pos[1], e.pos[2], 0}
     g.e2rLift = 'ground'
   else
     return f, kind
   end
+  -- where the pack has it (the first edit's target): edits.targetOf of the feature as it is now
+  g.e2rHome = f.e2rHome or e.home
   return g, kind
 end
 
@@ -859,15 +1025,47 @@ function M.apply(cells, list, rect, stats)
     local fid = tostring(f.id)
     for _, e in ipairs(edits) do
       if (not found[e.id] or found[e.id] == fid or e.whole) and match(e, f, kind) then
-        local other = found[e.id] and found[e.id] ~= fid
-        if not other then found[e.id] = fid end
+        if not found[e.id] then found[e.id] = fid end
         hit = true
-        -- a whole area drawn anew: its new outline in the first part found, the other parts go
-        if g and other and e.op == 'shape' then g = nil
-        elseif g then g, gk = M.change[e.op](e, g, gk) end
+        if g then g, gk = M.change[e.op](e, g, gk) end
       end
     end
     return hit, g, gk
+  end
+  -- Two roads of the pack between the same two nodes (the halves of a short dual carriageway, a
+  -- loop): the edit is of the one its place lies on. (Until 13.12 it took the first in the cells'
+  -- order: hiding one hid the other.)
+  if byKind.roads then
+    local pairsOf
+    for _, e in ipairs(byKind.roads) do
+      if e.nodes then
+        if not pairsOf then
+          pairsOf = {}
+          for _, cell in ipairs(cells) do
+            for _, road in ipairs(cell.roads or NONE) do
+              local n = road.nodes
+              if n and n[1] and road.points then
+                local a, b = tostring(n[1]), tostring(n[#n])
+                if b < a then a, b = b, a end
+                local key = a .. '|' .. b
+                local t = pairsOf[key]
+                if not t then t = {}; pairsOf[key] = t end
+                t[tostring(road.id)] = road
+              end
+            end
+          end
+        end
+        local a, b = e.nodes[1], e.nodes[2]
+        if b < a then a, b = b, a end
+        local best, bd, n = nil, math.huge, 0
+        for id, road in pairs(pairsOf[a .. '|' .. b] or NONE) do
+          n = n + 1
+          local d = lineDist(e.at[1], e.at[2], road.points)
+          if d < bd or (d == bd and id < best) then best, bd = id, d end
+        end
+        if n > 1 then found[e.id] = best end
+      end
+    end
   end
   local function walk(match)
     for _, cell in ipairs(cells) do
@@ -914,7 +1112,7 @@ function M.apply(cells, list, rect, stats)
   -- the cells again, each changed list new
   local out = {}
   for n, cell in ipairs(cells) do
-    local copyCell
+    local copyCell, incoming
     for _, kind in ipairs(LISTS) do
       local res = results[kind]
       local src = cell[kind]
@@ -923,8 +1121,7 @@ function M.apply(cells, list, rect, stats)
         for _, f in ipairs(src) do if res[f] ~= nil then changed = true; break end end
         if changed then
           copyCell = copyCell or copy(cell)
-          local kept = copyCell[kind] == src and {} or copyCell[kind]
-          copyCell[kind] = kept
+          local kept = {}
           for _, f in ipairs(src) do
             local r = res[f]
             if r == nil then
@@ -933,21 +1130,30 @@ function M.apply(cells, list, rect, stats)
               if r[2] == kind then
                 kept[#kept + 1] = r[1]
               else
-                -- moved to another list: the copy's list of that kind gets it
-                local other = copyCell[r[2]]
-                if other == cell[r[2]] then
-                  local fresh = {}
-                  for k, v in ipairs(other or {}) do fresh[k] = v end
-                  copyCell[r[2]] = fresh
-                  other = fresh
-                end
-                other[#other + 1] = r[1]
+                -- moved to another list: it joins that kind's list once every list is made. (Until
+                -- 13.12 it went into a copy of that list at once, and that list's own turn then
+                -- wrote every feature into the copy again: a road made a path beside a hidden
+                -- fence left the fence standing and the other lines twice.)
+                incoming = incoming or {}
+                local l = incoming[r[2]]
+                if not l then l = {}; incoming[r[2]] = l end
+                l[#l + 1] = r[1]
               end
             end
           end
+          copyCell[kind] = kept
           stats.changed = stats.changed + 1
         end
       end
+    end
+    for kind, l in pairs(incoming or NONE) do
+      local list2 = copyCell[kind]
+      if list2 == cell[kind] then
+        list2 = {}
+        for k, v in ipairs(cell[kind] or NONE) do list2[k] = v end
+        copyCell[kind] = list2
+      end
+      for _, f in ipairs(l) do list2[#list2 + 1] = f end
     end
     out[n] = copyCell or cell
   end
@@ -1297,8 +1503,21 @@ M.adders[#M.adders + 1] = function(out, list, rect, stats)
         local f = finer(g, fine and M.FINE_STEP or M.STAMP_STEP)
         if fine then f.lattice = M.FINE_STEP end
         local h = f.heights
+        -- For the generator's pull of the ground to its roads (generator.lua `pulled`), which
+        -- keeps the relief a stamp made: the pack's own grid, the box of the stamps, and under a
+        -- flat or a grade stamp the share of the pack's relief left at each node (a stamp makes
+        -- h * share + c of a height h; raise, lower and a raster leave all of it).
+        f.pack = g
         for _, e in ipairs(touched) do
           local b = e.box
+          local u = f.stampBox
+          f.stampBox = u and {math.min(u[1], b[1]), math.min(u[2], b[2]), math.max(u[3], b[3]), math.max(u[4], b[4])}
+            or {b[1], b[2], b[3], b[4]}
+          local levels = e.stamp.mode == 'flat' or e.stamp.mode == 'grade'
+          if levels and not f.kept then
+            f.kept = {}
+            for k = 1, #h do f.kept[k] = 1 end
+          end
           local sx = (r[3] - r[1]) / (f.nx - 1)
           local sy = (r[4] - r[2]) / (f.ny - 1)
           local i0, i1 = math.max(0, math.floor((b[1] - r[1]) / sx)), math.min(f.nx - 1, math.ceil((b[3] - r[1]) / sx))
@@ -1307,7 +1526,9 @@ M.adders[#M.adders + 1] = function(out, list, rect, stats)
             local y = r[2] + j * sy
             for i = i0, i1 do
               local k = j * f.nx + i + 1
-              h[k] = stamped(e.stamp, e.ring, r[1] + i * sx, y, h[k])
+              local z = stamped(e.stamp, e.ring, r[1] + i * sx, y, h[k])
+              if levels then f.kept[k] = f.kept[k] * (stamped(e.stamp, e.ring, r[1] + i * sx, y, h[k] + 1) - z) end
+              h[k] = z
             end
           end
         end
@@ -1434,44 +1655,71 @@ local function endsOf(road)
   return tostring(n[1]), tostring(n[#n])
 end
 
--- cut the roads a tee joins: returns the height of each joint (tee.node -> z)
+-- Cut the roads a tee joins. Returns the joints (tee.node -> {x, y, z, node}): where each lies
+-- on the road, its height, and under `node` the road's own end node when the joint is that end.
+-- A road cut before (another tee) is two pieces that answer to the same two nodes (e2rWas): the
+-- piece the joint lies on is cut, and only that one. (Until 13.12 every piece within 25 m was: a
+-- crescent with both ends on one street 15 m apart left a road of no length at the first joint.)
+-- A joint within M.TEE_SAME m of a piece's end is that end: nothing is cut, the new road takes its node.
+M.TEE_SAME = 1
 local function cutTees(out, tees, stats)
   local joints = {}
+  local function reach(road, t)
+    local a, b = endsOf(road)
+    local hit = a and ((a == t.nodes[1] and b == t.nodes[2]) or (a == t.nodes[2] and b == t.nodes[1]))
+    if hit and road.points and #road.points >= 2 then return nearestOn(road.points, t.at[1], t.at[2]) end
+  end
   for _, t in ipairs(tees) do
-    -- the copy of the road nearest the joint decides where it is cut (all copies are alike)
+    local best = math.huge
+    for _, cell in ipairs(out) do
+      for _, road in ipairs(cell.roads or NONE) do
+        local k, _, d = reach(road, t)
+        if k and d < best then best = d end
+      end
+    end
     local cut
-    for n, cell in ipairs(out) do
+    for n, cell in ipairs(best < M.TEE_REACH and out or NONE) do
       local roads = cell.roads
       if roads then
         local list2
         for idx, road in ipairs(roads) do
-          local a, b = endsOf(road)
-          local hit = a and ((a == t.nodes[1] and b == t.nodes[2]) or (a == t.nodes[2] and b == t.nodes[1]))
-          local k, p, d
-          if hit and road.points and #road.points >= 2 then k, p, d = nearestOn(road.points, t.at[1], t.at[2]) end
-          if k and d < 25 then
+          -- (every cell's copy of the road is alike: each is as near, each is cut)
+          local k, p, d = reach(road, t)
+          local done = false
+          if k and d <= best + 1e-6 then
             local pts = road.points
-            local first, second = {}, {}
-            for q = 1, k do first[#first + 1] = pts[q] end
-            first[#first + 1] = p
-            second[1] = {p[1], p[2], p[3]}
-            for q = k + 1, #pts do second[#second + 1] = pts[q] end
-            local was = road.e2rWas or road.nodes
-            local n1, n2 = road.nodes[1], road.nodes[#road.nodes]
-            local A, B = copy(road), copy(road)
-            A.id, A.points, A.nodes, A.e2rWas = tostring(road.id) .. ':' .. t.id .. 'a', first, {n1, t.node}, was
-            B.id, B.points, B.nodes, B.e2rWas = tostring(road.id) .. ':' .. t.id .. 'b', second, {t.node, n2}, was
-            if not list2 then
-              list2 = {}
-              for q = 1, idx - 1 do list2[q] = roads[q] end
+            local first, last = pts[1], pts[#pts]
+            local dA = math.sqrt((p[1] - first[1]) ^ 2 + (p[2] - first[2]) ^ 2)
+            local dB = math.sqrt((p[1] - last[1]) ^ 2 + (p[2] - last[2]) ^ 2)
+            if math.min(dA, dB) < M.TEE_SAME then
+              local e = dA <= dB and first or last
+              joints[t.node] = joints[t.node] or {e[1], e[2], e[3],
+                node = tostring(dA <= dB and road.nodes[1] or road.nodes[#road.nodes])}
+            else
+              local head, tail = {}, {}
+              for q = 1, k do head[#head + 1] = pts[q] end
+              head[#head + 1] = p
+              tail[1] = {p[1], p[2], p[3]}
+              for q = k + 1, #pts do tail[#tail + 1] = pts[q] end
+              local was = road.e2rWas or road.nodes
+              local n1, n2 = road.nodes[1], road.nodes[#road.nodes]
+              local A, B = copy(road), copy(road)
+              A.id, A.points, A.nodes, A.e2rWas = tostring(road.id) .. ':' .. t.id .. 'a', head, {n1, t.node}, was
+              B.id, B.points, B.nodes, B.e2rWas = tostring(road.id) .. ':' .. t.id .. 'b', tail, {t.node, n2}, was
+              -- the road as it was before any cut: what an edit of a piece is an edit of (targetOf)
+              A.e2rRoot = road.e2rRoot or road
+              B.e2rRoot = A.e2rRoot
+              if not list2 then
+                list2 = {}
+                for q = 1, idx - 1 do list2[q] = roads[q] end
+              end
+              list2[#list2 + 1] = A
+              list2[#list2 + 1] = B
+              joints[t.node] = joints[t.node] or {p[1], p[2], p[3]}
+              cut, done = true, true
             end
-            list2[#list2 + 1] = A
-            list2[#list2 + 1] = B
-            joints[t.node] = joints[t.node] or p[3]
-            cut = true
-          elseif list2 then
-            list2[#list2 + 1] = road
           end
+          if not done and list2 then list2[#list2 + 1] = road end
         end
         if list2 then
           local c = copy(cell)
@@ -1505,24 +1753,69 @@ M.adders[#M.adders + 1] = function(out, list, rect, stats)
   local joints = {}
   for _, e in ipairs(adds) do
     if e.tees and #e.tees > 0 then
-      for node, h in pairs(cutTees(out, e.tees, stats)) do joints[node] = h end
+      for node, j in pairs(cutTees(out, e.tees, stats)) do joints[node] = j end
     end
+  end
+  -- the junctions moved (the node op): a road drawn up to one goes with it, as the pack's roads
+  -- there did (until 13.12 it stayed where the junction had been)
+  local moves
+  for _, e in ipairs(list) do
+    if e.node and e.to then moves = moves or {}; moves[e.node] = e end
   end
   local z = groundOf(stats.grids or gridsOf(out))
   local extra = {roads = {}, junctions = {}, buildings = {}, areas = {}, lines = {}, points = {}, edits = true}
+  -- a tee into a road the player drew: that road is not in the pack's cells but among the adds
+  -- made so far (until 13.12 only the pack's roads were cut, and a driveway drawn up to the
+  -- player's own street lay on it with no junction)
+  local function cutOwn(tees)
+    local open = {}
+    for _, t in ipairs(tees) do if joints[t.node] == nil then open[#open + 1] = t end end
+    if #open == 0 or #extra.roads == 0 then return end
+    local box = {extra}
+    for node, j in pairs(cutTees(box, open, stats)) do joints[node] = j end
+    extra = box[1]
+  end
   for _, e in ipairs(adds) do
-    local pins
-    if e.add.kind == 'roads' then
-      local nodes = e.add.feature.nodes
-      local pa = joints[nodes[1]] or (e.pins and e.pins.a and nodeHeight(out, e.pins.a))
-      local pb = joints[nodes[2]] or (e.pins and e.pins.b and nodeHeight(out, e.pins.b))
+    local add, pins, names = e.add, nil, nil
+    if add.kind == 'roads' then
+      if e.tees and #e.tees > 0 then cutOwn(e.tees) end
+      local f = add.feature
+      local nodes = f.nodes
+      local ja, jb = joints[nodes[1]], joints[nodes[2]]
+      -- each end where it joins: at the joint on the road it tees into (that road may have been
+      -- drawn again or pulled by a moved junction since), or at the junction where that went
+      local pts
+      for _, m in ipairs({{ja, e.pins and e.pins.a, true}, {jb, e.pins and e.pins.b, false}}) do
+        local joint, pin, atStart = m[1], m[2], m[3]
+        local to = joint or (pin and moves and moves[pin] and moves[pin].to)
+        if to then
+          local cur = pts or f.points
+          local p = atStart and cur[1] or cur[#cur]
+          local dx, dy = to[1] - p[1], to[2] - p[2]
+          if dx * dx + dy * dy > 1e-6 then pts = pulled(cur, atStart, dx, dy) end
+        end
+      end
+      if pts then
+        local g = copy(f)
+        g.points = pts
+        add = {kind = add.kind, feature = g}
+      end
+      local pa = (ja and ja[3]) or (e.pins and e.pins.a and nodeHeight(out, e.pins.a))
+      local pb = (jb and jb[3]) or (e.pins and e.pins.b and nodeHeight(out, e.pins.b))
       pins = {pa, pb}
+      -- (a joint that is the end of the road it meets: that end's node, not one of its own)
+      names = {ja and ja.node, jb and jb.node}
     end
-    local f = M.made(e.add, z, pins)
+    local f = M.made(add, z, pins)
     if f then
-      local l = extra[e.add.kind]
+      if names and f.nodes then f.nodes = {names[1] or f.nodes[1], names[2] or f.nodes[2]} end
+      local l = extra[add.kind]
       l[#l + 1] = f
     end
+  end
+  -- (a tee into a road that comes later in the list: cut now, the joint at that road's height)
+  for _, e in ipairs(adds) do
+    if e.add.kind == 'roads' and e.tees and #e.tees > 0 then cutOwn(e.tees) end
   end
   out[#out + 1] = extra
   stats.added = (stats.added or 0) + #adds
@@ -1733,6 +2026,7 @@ local function longestYaw(ring)
   end
   return yaw
 end
+M.longestYaw = longestYaw
 M.adders[#M.adders + 1] = function(out, list, rect, stats)
   for n, cell in ipairs(out) do
     local c
@@ -1749,7 +2043,11 @@ M.adders[#M.adders + 1] = function(out, list, rect, stats)
           local x, y = centre(b, 'areas')
           local tags = copyTags(b.tags)
           if not tags['e2r:yaw'] then tags['e2r:yaw'] = string.format('%.2f', math.deg(longestYaw(b.rings[1]))) end
-          moved[#moved + 1] = {id = 'shape:' .. tostring(b.id), kind = 'shape', tags = tags, pos = {x, y, b.rings[1][1][3] or 0}}
+          -- (e2rAs: the tool picks the model as the building it stands for, so turning, scaling,
+          -- moving and hiding it are edits of that building. Until 13.12 they were edits of a
+          -- point 'shape:<id>' that no pack has, and changed nothing.)
+          moved[#moved + 1] = {id = 'shape:' .. tostring(b.id), kind = 'shape', tags = tags, pos = {x, y, b.rings[1][1][3] or 0},
+            e2rAs = {kind = 'buildings', feature = b}}
         elseif kept then
           kept[#kept + 1] = b
         end
@@ -1801,9 +2099,10 @@ function M.models(cells, rect)
         seen[tostring(p.id)] = true
         local x, y = p.pos[1], p.pos[2]
         if not rect or (x >= rect[1] - 50 and x <= rect[3] + 50 and y >= rect[2] - 50 and y <= rect[4] + 50) then
-          local scale = tonumber(t['e2r:scale']) or 1
+          -- (numbers the engine can take, whatever the tags hold: a pack's own tags are not checked)
+          local scale = M.shapeNumber(t, 'e2r:scale', 1)
           out[#out + 1] = {id = 'edit_' .. tostring(p.id):gsub('[^%w]', '_'), shape = t['e2r:shape'], x = x, y = y,
-            height = tonumber(t['e2r:height']) or 0, yaw = math.rad(tonumber(t['e2r:yaw']) or 0),
+            height = M.shapeNumber(t, 'e2r:height', 0), yaw = math.rad(M.shapeNumber(t, 'e2r:yaw', 0)),
             scale = scale, radius = 2 * scale}
         end
       end
@@ -1829,18 +2128,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- What the editor picks
 
-local function segDist2(x, y, a, b)
-  local dx, dy = b[1] - a[1], b[2] - a[2]
-  local d = dx * dx + dy * dy
-  local t = d > 0 and math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / d)) or 0
-  return (x - a[1] - t * dx) ^ 2 + (y - a[2] - t * dy) ^ 2
-end
-local function lineDist(x, y, pts)
-  local best = math.huge
-  for k = 1, #pts - 1 do best = math.min(best, segDist2(x, y, pts[k], pts[k + 1])) end
-  if #pts == 1 then best = (x - pts[1][1]) ^ 2 + (y - pts[1][2]) ^ 2 end
-  return math.sqrt(best)
-end
 local function insideRing(x, y, ring)
   local hit = false
   local n = #ring
@@ -1858,12 +2145,90 @@ end
 M.inside, M.lineDist = inside, lineDist
 
 local ORDER = {points = 0, buildings = 1, roads = 2, lines = 3, areas = 4}
+-- the extent of a feature: x0, y0, x1, y1 (nil when it has no geometry)
+local function boxOf(f)
+  local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+  local function take(pts)
+    for _, p in ipairs(pts) do
+      x0, y0 = math.min(x0, p[1]), math.min(y0, p[2])
+      x1, y1 = math.max(x1, p[1]), math.max(y1, p[2])
+    end
+  end
+  if f.points then take(f.points) end
+  for _, ring in ipairs(f.rings or NONE) do take(ring) end
+  if f.pos then take({f.pos}) end
+  if x0 == math.huge then return nil end
+  return x0, y0, x1, y1
+end
+M.boxOf = boxOf
+-- An area or a line of the pack is cut at its cell's edge, HALO m outside it (build_country.py
+-- CELL, HALO): each cell holds its own parts '<osm id>:<n>'. Its whole OSM id, nil for another id.
+M.CLIP = {cell = 1000, halo = 100}
+function M.wholeId(kind, f)
+  if kind ~= 'areas' and kind ~= 'lines' then return nil end
+  return (tostring(f.id):match('^(.-):%d+$'))
+end
+-- does an edge of box lie on a line the cells are cut along (so the feature goes on past it)
+function M.clipped(box)
+  local s, h = M.CLIP.cell, M.CLIP.halo
+  for _, c in ipairs(box) do
+    for _, off in ipairs({h, -h}) do
+      local m = (c - off) % s
+      if m < .03 or s - m < .03 then return true end
+    end
+  end
+  return false
+end
+-- The boxes of the cut features among cells: '<kind>|<whole id>' -> {x0, y0, x1, y1} over every
+-- part of it there. An edit of the whole feature (its tags, hiding it) takes its box from all the
+-- parts, so every tile that holds one gets the edit (editui.lua wholeBox).
+local function wholesOf(cells)
+  local out = {}
+  for _, cell in ipairs(cells or NONE) do
+    for _, kind in ipairs({'areas', 'lines'}) do
+      for _, f in ipairs(cell[kind] or NONE) do
+        local id = M.wholeId(kind, f)
+        local x0, y0, x1, y1 = boxOf(f)
+        if id and x0 then
+          local key = kind .. '|' .. id
+          local b = out[key]
+          if not b then out[key] = {x0, y0, x1, y1}
+          else b[1], b[2], b[3], b[4] = math.min(b[1], x0), math.min(b[2], y0), math.max(b[3], x1), math.max(b[4], y1) end
+        end
+      end
+    end
+  end
+  return out
+end
+M.wholesOf = wholesOf
+-- the boxes that go with a list pick or within returned (the list itself holds hits only)
+local WHOLES = setmetatable({}, {__mode = 'k'})
+function M.wholes(hits) return hits and WHOLES[hits] or nil end
+-- what the tool is given for feature f of a list: the feature it stands for when it carries one
+-- (e2rAs: a road an edit made a path, a model that stands for a building), with the box of its whole
+local function hitOf(kind, f, d, wholes)
+  local as = f.e2rAs
+  local hit = {kind = as and as.kind or kind, feature = as and as.feature or f, distance = d}
+  local id = M.wholeId(kind, f)
+  if id then hit.whole = wholes[kind .. '|' .. id] end
+  return hit
+end
 -- The features of cells at (x, y) within radius m (a building or an area only when the point lies
 -- in it), each once: {{kind, feature, distance}, ...}, nearest first (points before buildings
--- before roads before lines before areas at the same distance).
+-- before roads before lines before areas at the same distance). M.wholes(list): wholesOf.
 function M.pick(cells, x, y, radius)
   local seen, out = {}, {}
+  -- the cell the point lies in first: of two cells' parts with one number, that cell's is the one
+  -- its tiles draw (native.lua loads a tile's own cell first)
+  local order = {}
   for _, cell in ipairs(cells or {}) do
+    local r = cell.terrain and cell.terrain.rect
+    if r and x >= r[1] and x < r[3] and y >= r[2] and y < r[4] then table.insert(order, 1, cell)
+    else order[#order + 1] = cell end
+  end
+  local wholes = wholesOf(order)
+  WHOLES[out] = wholes
+  for _, cell in ipairs(order) do
     for _, kind in ipairs(LISTS) do
       seen[kind] = seen[kind] or {}
       for _, f in ipairs(cell[kind] or {}) do
@@ -1883,8 +2248,11 @@ function M.pick(cells, x, y, radius)
             d = lineDist(x, y, f.points or {})
           elseif f.pos then
             d = math.sqrt((x - f.pos[1]) ^ 2 + (y - f.pos[2]) ^ 2)
+            -- (a model that stands for a building: anywhere in the building's outline)
+            local as = f.e2rAs
+            if as and as.kind == 'buildings' and as.feature and inside(x, y, as.feature.rings) then d = 0 end
           end
-          if d and d <= radius then out[#out + 1] = {kind = kind, feature = f, distance = d} end
+          if d and d <= radius then out[#out + 1] = hitOf(kind, f, d, wholes) end
         end
       end
     end
@@ -1898,9 +2266,11 @@ function M.pick(cells, x, y, radius)
 end
 
 -- The features whose middle lies in rect {x0, y0, x1, y1} (a box selection): {kind, feature},
--- each feature once however many cells hold a copy of it.
+-- each feature once however many cells hold a copy of it. M.wholes(list): wholesOf.
 function M.within(cells, rect)
   local seen, out = {}, {}
+  local wholes = wholesOf(cells)
+  WHOLES[out] = wholes
   for _, cell in ipairs(cells or {}) do
     for _, kind in ipairs(LISTS) do
       seen[kind] = seen[kind] or {}
@@ -1910,7 +2280,7 @@ function M.within(cells, rect)
           seen[kind][id] = true
           local x, y = centre(f, kind == 'buildings' and 'areas' or kind)
           if x and x >= rect[1] and x <= rect[3] and y >= rect[2] and y <= rect[4] then
-            out[#out + 1] = {kind = kind, feature = f, distance = 0}
+            out[#out + 1] = hitOf(kind, f, 0, wholes)
           end
         end
       end
@@ -1920,36 +2290,50 @@ function M.within(cells, rect)
 end
 
 -- The target (schema form, lat/lon) of a feature of the pack, for an edit of it. toGeo(x, y) ->
--- lat, lon of a frame point.
-function M.targetOf(kind, f, toGeo)
-  local pts = f.points or (f.rings and f.rings[1]) or (f.pos and {f.pos}) or {}
+-- lat, lon of a frame point. part: one part of an area or a line (its id with its :n), for a new
+-- shape; without it the whole OSM id, for its tags and hiding.
+function M.targetOf(kind, f, toGeo, part)
+  -- a piece a tee cut off a road answers as the road it was cut from (its nodes, its place): an
+  -- edit of the piece is an edit of that road of the pack
+  local g = kind == 'roads' and f.e2rRoot or f
+  local pts = g.points or (g.rings and g.rings[1]) or (g.pos and {g.pos}) or {}
   if #pts == 0 then return nil end
   local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
   for _, p in ipairs(pts) do
     x0, y0 = math.min(x0, p[1]), math.min(y0, p[2])
     x1, y1 = math.max(x1, p[1]), math.max(y1, p[2])
   end
-  local cx, cy = centre(f, kind)
+  local cx, cy = centre(g, kind)
+  local ends = (kind == 'roads' or kind == 'lines') and #pts >= 2 and {pts[1], pts[#pts]} or nil
+  -- drawn again by an edit: its target is where the pack has it, not where it is drawn now (the
+  -- next edit is of the same target, and its box still holds the place the feature left)
+  local home = f.e2rHome or g.e2rHome
+  if home then
+    cx, cy = home.at[1], home.at[2]
+    x0, y0, x1, y1 = home.box[1], home.box[2], home.box[3], home.box[4]
+    ends = home.ends or ends
+  end
   local alat, alon = toGeo(cx, cy)
   local la0, lo0 = toGeo(x0, y0)
   local la1, lo1 = toGeo(x1, y1)
   if not (finite(alat) and finite(la0) and finite(la1)) then return nil end
   local t = {kind = kind, at = {alat, alon},
     box = {math.min(la0, la1), math.min(lo0, lo1), math.max(la0, la1), math.max(lo0, lo1)}}
-  if kind == 'roads' and f.nodes and f.nodes[1] then
-    t.nodes = {tostring(f.nodes[1]), tostring(f.nodes[#f.nodes])}
+  local nodes = kind == 'roads' and (f.e2rWas or g.nodes)
+  if nodes and nodes[1] then
+    t.nodes = {tostring(nodes[1]), tostring(nodes[#nodes])}
   end
-  local id = tostring(f.id)
-  -- an area or a line: its whole OSM id, every part in every cell (the :n of a cut part differs by cell)
-  if kind == 'areas' or kind == 'lines' then id = id:match('^(.-):%d+$') or id end
+  local id = tostring(g.id)
+  -- an area's or a line's tags: its whole OSM id, every part in every cell (the :n of a cut part differs by cell)
+  if (kind == 'areas' or kind == 'lines') and not part then id = id:match('^(.-):%d+$') or id end
   -- a road's number is the pack build's own: its nodes find it, its OSM way when they changed,
   -- and its ends when they are new
   if kind ~= 'roads' or not t.nodes then t.id = #id <= 64 and id or nil end
-  local way = kind == 'roads' and f.tags and f.tags.e2r_way
+  local way = kind == 'roads' and g.tags and g.tags.e2r_way
   if way and tostring(way):match('^%d+$') and #tostring(way) <= 20 then t.way = tostring(way) end
-  if (kind == 'roads' or kind == 'lines') and #pts >= 2 then
-    local a1, b1 = toGeo(pts[1][1], pts[1][2])
-    local a2, b2 = toGeo(pts[#pts][1], pts[#pts][2])
+  if ends then
+    local a1, b1 = toGeo(ends[1][1], ends[1][2])
+    local a2, b2 = toGeo(ends[2][1], ends[2][2])
     t.ends = {{a1, b1}, {a2, b2}}
   end
   if not t.id and not t.nodes then return nil end

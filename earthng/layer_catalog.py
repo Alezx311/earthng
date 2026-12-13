@@ -149,13 +149,16 @@ def check_zip(entry, path):
         raise ValueError(f"{entry['id']}: the file does not match the catalogue")
     want = pack_edits.ENTRY.format(name=entry['id'])
     with zipfile.ZipFile(path) as archive:
-        names = [n for n in archive.namelist() if not n.endswith('/')]
-        if names != [want]:
+        # (every entry counts: a name ending in "/" can carry bytes too, and the game mounts them)
+        if archive.namelist() != [want]:
             raise ValueError(f"{entry['id']}: a layer zip holds only {want}")
         info = archive.getinfo(want)
         if info.file_size > 64 * 2**20:
             raise ValueError(f"{entry['id']}: the layer is too large")
-        doc = json.loads(archive.read(want).decode('utf-8'))
+        try:
+            doc = json.loads(archive.read(want).decode('utf-8'))
+        except RecursionError:
+            raise ValueError(f"{entry['id']}: the layer is not a layer document") from None
     return len(pack_edits.check(doc))
 
 

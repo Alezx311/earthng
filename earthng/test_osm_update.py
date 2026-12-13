@@ -2,7 +2,10 @@
 
 python -m unittest discover -s earthng -p test_osm_update.py
 """
+import tempfile
+import threading
 import unittest
+from pathlib import Path
 
 import osm_update
 import pack_edits
@@ -50,7 +53,7 @@ class DiffTests(unittest.TestCase):
         ]}
         box = [50 - 1e-4, 30 - 1e-4, 50 + 4e-4, 30 + 3e-3]
         edits, stats = osm_update.diff(found, answer, box)
-        self.assertEqual(stats, {'tag': 1, 'shape': 1, 'add': 1, 'hide': 1, 'same': 1})
+        self.assertEqual(stats, {'tag': 1, 'shape': 1, 'add': 1, 'hide': 1, 'same': 1, 'skipped': 0})
         by = {(e['op'], (e.get('target') or {}).get('id')): e for e in edits}
         self.assertEqual(by[('tag', '20:0')]['set'], {'building:levels': '9'})
         self.assertEqual(len(by[('shape', '40:0')]['ring']), 4)
@@ -77,6 +80,101 @@ class DiffTests(unittest.TestCase):
         self.assertEqual(edits[0]['target']['way'], '70')
         self.assertEqual(edits[1]['target']['nodes'], ['2', '3'], 'each segment of the way')
         pack_edits.check({'schema': pack_edits.SCHEMA, 'edits': edits})
+
+    def test_an_unfinished_or_empty_answer_is_an_error_not_a_square_of_gone_buildings(self):
+        from test_edit_layers import made_up_pack
+        timed_out = {'elements': [], 'remark': 'runtime error: Query timed out in "query" at line 1 after 91 seconds.'}
+        with tempfile.TemporaryDirectory() as d:
+            pack = Path(d) / 'earthng_c.zip'
+            made_up_pack(pack)
+            box = [50.0, 30.0, 50.003, 30.003]
+            for answer in (timed_out, {'elements': []}, {'remark': 'x'}, []):
+                with self.assertRaises(ValueError, msg=answer):
+                    osm_update.update(pack, box, answer)
+            # the map with the pack's building on it: nothing to do, and nothing hidden
+            doc, stats = osm_update.update(pack, box, {'elements': [way(10, 100, 100, 120, 120, building='yes')]})
+            self.assertEqual((doc['edits'], stats['hide'], stats['same']), ([], 0, 1))
+
+    def test_a_server_that_did_not_finish_is_passed_over_for_the_next(self):
+        good = {'elements': [way(10, 0, 0, 20, 20, building='yes')]}
+        answers = {'a': {'elements': [], 'remark': 'runtime error: out of memory'}, 'b': good}
+        asked = []
+
+        def post(url):
+            asked.append(url)
+            return answers[url]
+        self.assertIs(osm_update.fetch('q', urls=('a', 'b'), waits=(0,), post=post), good)
+        self.assertEqual(asked, ['a', 'b'])
+        with self.assertRaisesRegex(RuntimeError, 'out of memory'):
+            osm_update.fetch('q', urls=('a',), waits=(0, 0), post=post)
+
+    def test_stop_ends_the_asking(self):
+        stop = threading.Event()
+        stop.set()
+        asked = []
+        with self.assertRaises(InterruptedError):
+            osm_update.fetch('q', urls=('a', 'b'), waits=(0, 30, 30), cancel=stop, post=asked.append)
+        self.assertEqual(asked, [], 'no server asked, no wait slept through')
+
+    def test_an_outline_of_several_ways_is_joined_or_left_alone(self):
+        whole = ring_geo(0, 0, 20, 20)
+
+        def relation(rid, *ways, **tags):
+            members = [{'type': 'way', 'ref': n, 'role': 'outer', 'geometry': [{'lat': p[0], 'lon': p[1]} for p in w]}
+                       for n, w in enumerate(ways)]
+            return {'type': 'relation', 'id': rid, 'tags': dict(tags, type='multipolygon'), 'members': members}
+        # the outline as two ways, the second drawn against the first
+        two = relation(10, whole[:3], [whole[0], whole[3], whole[2]], building='yes')
+        self.assertEqual(osm_update.outers(two), [whole[:3] + [whole[3], whole[0]]])
+        found = {'frame': Frame(), 'features': {'buildings': [pack_building(21, 0, 0, 20, 20, building='yes'),
+                                                              pack_building(23, 50, 0, 70, 20, building='yes')]}}
+        open_one = relation(11, ring_geo(50, 0, 70, 20)[:3], building='yes')       # its other way is not in the answer
+        box = [50 - 1e-4, 30 - 1e-4, 50 + 4e-4, 30 + 3e-3]
+        edits, stats = osm_update.diff(found, {'elements': [two, open_one]}, box)
+        self.assertEqual(edits, [], 'no outline of three points for the first, no hide or shape for the second')
+        self.assertEqual((stats['same'], stats['skipped'], stats['shape'], stats['hide']), (1, 1, 0, 0))
+
+    def test_tags_the_pack_build_gave_are_not_tags_the_map_lost(self):
+        found = {'frame': Frame(), 'features': {'buildings': [
+            # a part: wall material and colour of the building it stands in (fast_sources.link_parts)
+            pack_building(20, 0, 0, 20, 20, building='yes', e2r_part='1', e2r_of='40',
+                          **{'building:part': 'yes', 'building:colour': 'white', 'building:material': 'brick'}),
+            # a building that holds parts in the air: a height of the pack build's
+            pack_building(40, 50, 0, 70, 20, building='yes', height='136'),
+            # and a tag the map did lose
+            pack_building(60, 100, 0, 120, 20, building='yes', **{'roof:shape': 'gabled'}),
+        ]}}
+        answer = {'elements': [way(10, 0, 0, 20, 20, **{'building:part': 'yes'}), way(20, 50, 0, 70, 20, building='yes'),
+                               way(30, 100, 0, 120, 20, building='yes')]}
+        edits, stats = osm_update.diff(found, answer, [50 - 1e-4, 30 - 1e-4, 50 + 4e-4, 30 + 3e-3])
+        self.assertEqual([(e['op'], e['target']['id'], e.get('unset')) for e in edits], [('tag', '60:0', ['roof:shape'])])
+
+    def test_what_the_game_would_refuse_is_left_out_not_written(self):
+        long_name = 'Дуже довга назва ' * 20                                         # 340 bytes: over the game's 255
+        huge = {'type': 'way', 'id': 50, 'tags': {'building': 'yes'},
+                'geometry': [{'lat': 50 + i * 1e-7, 'lon': 30 + (i % 2) * 1e-4} for i in range(2500)]}
+        huge['geometry'].append(huge['geometry'][0])
+        found = {'frame': Frame(), 'features': {'buildings': [pack_building(20, 0, 0, 20, 20, building='yes')]}}
+        answer = {'elements': [way(10, 0, 0, 20, 20, building='yes', name=long_name, shop=''), huge]}
+        edits, stats = osm_update.diff(found, answer, [50 - 1e-4, 30 - 1e-4, 50 + 4e-4, 30 + 3e-3])
+        self.assertEqual((edits, stats['skipped'], stats['same']), ([], 1, 1))
+
+    def test_a_second_square_keeps_the_first_and_the_players_own(self):
+        def at(lat, lon, op='hide', note=None, ident='20:0'):
+            e = {'id': osm_update.new_id(), 'op': op,
+                 'target': {'kind': 'buildings', 'id': ident, 'at': [lat, lon], 'box': [lat, lon, lat + 1e-4, lon + 1e-4]}}
+            if note:
+                e['note'] = note
+            return e
+        first = at(50.001, 30.001, note=osm_update.GONE)                    # an earlier update, another square
+        stale = at(50.005, 30.005, note=osm_update.GONE, ident='40:0')      # an earlier update of this square
+        added = {'id': osm_update.new_id(), 'op': 'add', 'kind': 'buildings', 'tags': {'building': 'yes'},
+                 'ring': [[50.005, 30.005], [50.005, 30.0051], [50.0051, 30.0051]], 'note': 'OSM way 77'}
+        own = at(50.0055, 30.0055, ident='60:0')                             # the player's own, in this square
+        old_tag = dict(at(50.0056, 30.0056, op='tag', ident='80:0'), set={'building': 'yes'})    # written before notes
+        new_tag = dict(at(50.0056, 30.0056, op='tag', note=osm_update.NOTE, ident='80:0'), set={'building': 'school'})
+        merged = osm_update.merge([first, stale, added, own, old_tag], [new_tag], [50.004, 30.004, 50.007, 30.007])
+        self.assertEqual(merged, [first, own, new_tag])
 
     def test_the_query_asks_for_buildings_and_their_parts(self):
         q = osm_update.query(50.441, 30.52, 50.44, 30.51)

@@ -74,7 +74,7 @@
 .venv\Scripts\python.exe earthng\hub_client.py install kyiv-yards 1d3efcf06dea --mods "$env:LOCALAPPDATA\BeamNG\BeamNG.drive\current"
 ```
 
-Клієнт звіряє розмір і sha256 з маніфестом. Вміст перевіряє `layer_catalog.check_zip`: у ZIP лише `earthng/edits/<шар>/edits.json`, і гра його приймає. Файл кладеться в `mods/earthng_edits_<шар>.zip` атомарно. Відкриття вебсторінки нічого не встановлює й не вмикає. Шар вмикають, вимикають і впорядковують у меню паузи, EarthNG > Правки.
+Клієнт звіряє розмір і sha256 з маніфестом. Вміст перевіряє `layer_catalog.check_zip`: у ZIP рівно один запис `earthng/edits/<шар>/edits.json`, і шар проходить повну перевірку гри (жодної пропущеної правки). Файл кладеться в `mods/earthng_edits_<шар>.zip` атомарно, хоч яке ім'я називає маніфест. EarthNG.exe не публікує шар під іменем `mine` чи `osm-update`: ім'я береться з назви публікації. Відкриття вебсторінки нічого не встановлює й не вмикає. Шар вмикають, вимикають і впорядковують у меню паузи, EarthNG > Правки.
 
 ## Шар у 3D-перегляді
 

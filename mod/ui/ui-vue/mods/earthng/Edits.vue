@@ -20,6 +20,7 @@
             <span> · {{ layer.count }} {{ T.edits }}</span>
             <span v-if="layer.off" class="eng-state"> · {{ T.off }}</span>
             <div v-if="layer.error" class="eng-mono">{{ layer.error }}</div>
+            <div v-if="layer.skipped" class="eng-mono">{{ layer.skipped }} {{ T.skipped }} {{ layer.skippedWhy }}</div>
           </div>
           <div class="eng-bar">
             <button class="eng-btn" :class="{ on: !layer.off }" bng-nav-item
@@ -71,6 +72,7 @@ const T = computed(() => lang.value === "en"
       turnOn: "Turn on", turnOff: "Turn off", up: "Earlier", down: "Later", share: "Share as a mod",
       order: "Layers apply top to bottom: a later layer wins.",
       copies: "Put back a copy:",
+      skipped: "edit(s) of this layer left out, the others apply. This version cannot read them; the first:",
     }
   : {
       title: "Правки", sub: "шари", empty: "Шари з’являться, щойно мод завантажиться.",
@@ -80,6 +82,7 @@ const T = computed(() => lang.value === "en"
       turnOn: "Увімкнути", turnOff: "Вимкнути", up: "Раніше", down: "Пізніше", share: "Поділитися як мод",
       order: "Шари діють згори донизу: нижчий перемагає.",
       copies: "Повернути копію:",
+      skipped: "правок цього шару пропущено, решта діє. Ця версія їх не читає; перша:",
     })
 
 // the shared copy's name: the layer's own, 'mine' becomes 'mine-shared' (a name of letters,

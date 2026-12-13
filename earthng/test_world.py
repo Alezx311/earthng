@@ -119,6 +119,8 @@ def main():
                    help="the developer's loop (earthng/dev/dev.py): --out is a profile that stays, the repository's "
                         'mod/lua and mod/ui go in as an unpacked mod over the planet, with --manual and --probe')
     p.add_argument('--mcp', action='store_true', help="the game's own MCP server (-enablemcp, http://127.0.0.1:29292/mcp)")
+    p.add_argument('--game-arg', action='append', default=[], metavar='ARG',
+                   help="another argument of the game's exe, as --game-arg=-noui (may repeat)")
     p.add_argument('--sound', action='store_true', help='keep the master volume (manual play; tests run muted)')
     p.add_argument('--seed-editor-objects', type=Path,
                    help='copy a saved EarthNG editor-object file into this new test profile before landing')
@@ -500,7 +502,7 @@ def main():
     started = time.perf_counter()
     game = subprocess.Popen([str(EXE), '-userpath', str(user), '-level', build_mod.LEVEL, '-nosteam']
                             + (['-enablemcp'] if a.mcp else [])
-                            + (['-gfx', 'vk'] if a.renderer == 'Vulkan' else []), cwd=str(EXE.parent))
+                            + (['-gfx', 'vk'] if a.renderer == 'Vulkan' else []) + a.game_arg, cwd=str(EXE.parent))
     peak = 0
     recorder = Recorder(out, a.record_fps) if a.record else None
     try:

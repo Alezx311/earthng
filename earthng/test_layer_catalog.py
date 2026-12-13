@@ -13,10 +13,13 @@ import zipfile
 import layer_catalog as C
 
 
+TARGET = {'kind': 'buildings', 'id': '20:0', 'at': [50.0, 30.0], 'box': [50.0, 30.0, 50.001, 30.001]}
+
+
 def layer_zip(folder, ident, edits=1, extra=None):
     path = Path(folder) / f'earthng_edits_{ident}.zip'
     doc = {'schema': 'earthng-edits-v1', 'layer': ident,
-           'edits': [{'id': str(uuid.uuid4()), 'op': 'hide', 'target': {}} for _ in range(edits)]}
+           'edits': [{'id': str(uuid.uuid4()), 'op': 'hide', 'target': TARGET} for _ in range(edits)]}
     with zipfile.ZipFile(path, 'w') as z:
         z.writestr(f'earthng/edits/{ident}/edits.json', json.dumps(doc))
         if extra:
@@ -79,6 +82,31 @@ class CatalogTests(unittest.TestCase):
         bigger = dict(row, size=other.stat().st_size, sha256=C.file_sha256(other))
         with self.assertRaises(ValueError):
             C.check_zip(bigger, other)
+
+    def as_row(self, path):
+        return {'id': 'kyiv-yards', 'size': path.stat().st_size, 'sha256': C.file_sha256(path)}
+
+    def test_an_entry_named_like_a_folder_still_counts(self):
+        # a name ending in "/" can carry bytes: the game mounts the zip, so nothing but the layer goes in
+        path = layer_zip(self.tmp, 'kyiv-yards', 1, extra='scripts/evil/modScript.lua/')
+        with self.assertRaisesRegex(ValueError, 'holds only'):
+            C.check_zip(self.as_row(path), path)
+        with zipfile.ZipFile(path, 'a') as z:
+            z.writestr('earthng/', '')
+        with self.assertRaisesRegex(ValueError, 'holds only'):
+            C.check_zip(self.as_row(path), path)
+
+    def test_a_layer_the_game_would_drop_is_not_installed(self):
+        path = self.tmp / 'earthng_edits_kyiv-yards.zip'
+        edit = {'id': str(uuid.uuid4()), 'op': 'tag', 'target': TARGET, 'set': {'': 'x'}}        # a tag with no key
+        with zipfile.ZipFile(path, 'w') as z:
+            z.writestr('earthng/edits/kyiv-yards/edits.json', json.dumps({'schema': 'earthng-edits-v1', 'edits': [edit]}))
+        with self.assertRaisesRegex(ValueError, 'edit 1.*no key'):
+            C.check_zip(self.as_row(path), path)
+        with zipfile.ZipFile(path, 'w') as z:                                                   # nested 100000 deep
+            z.writestr('earthng/edits/kyiv-yards/edits.json', '[' * 100000 + ']' * 100000)
+        with self.assertRaises(ValueError):
+            C.check_zip(self.as_row(path), path)
 
     def test_the_committed_catalogue_reads(self):
         self.assertIsInstance(C.load(), list)

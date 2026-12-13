@@ -343,6 +343,51 @@ class ShoreTileTest(unittest.TestCase):
                 self.assertGreater(self.height(ground, x, 280), z, x)
                 self.assertLess(self.height(ground, x, 245), z, x)
 
+    def hillside(self):
+        # the ground falls 16 m to the east over 400 m: a hillside, not a river's valley
+        size = 21
+        heights = [40 - x * 1.0 for y in range(size) for x in range(size)]
+        return {'rect': [0, 0, 500, 500], 'nx': size, 'ny': size, 'heights': heights}
+
+    def water_levels(self, scene):
+        levels = []
+        for it in self.g.water_items(scene):
+            if it.kind == 'water':
+                levels.append((it.pos[1], it.pos[3]))
+            elif it.kind == 'river':
+                levels += [(node[0], node[2]) for node in self.g.plain(it.nodes)]
+        return levels
+
+    def test_a_river_the_player_drew_down_a_hillside_falls_in_reaches(self):
+        """Draw's band along a line (its left side forward, its right side back): each reach has
+        its own level a little under its ground. One plane for the whole body left the upper end
+        in a trench 12 m deep (in game, 13.12)."""
+        band = [[100, 260], [400, 260], [400, 240], [100, 240]]
+        river = water('e:1', [band], natural='water', water='river', **{'e2r:edit': '1'})
+        road, scene = self.build({'terrain': self.hillside(), 'areas': [river]})[:2]
+        levels = self.water_levels(scene)
+        self.assertTrue(levels)
+        self.assertGreater(max(z for _, z in levels) - min(z for _, z in levels), 8)
+        ground = self.ground(road)
+        for x in range(110, 395, 15):
+            bank, bed = self.height(ground, x, 285), self.height(ground, x, 250)
+            near = [z for bx, z in levels if abs(bx - x) < 30]
+            self.assertTrue(near, x)
+            level = min(near, key=lambda z: abs(z - bed))
+            self.assertLess(bed, max(near), x)
+            # the water is within a couple of metres under the bank beside it, all the way down
+            self.assertLess(bank - min(near), 3.5, x)
+            self.assertGreater(bank, level - .5, x)
+
+    def test_a_mapped_river_keeps_one_plane_in_a_tile(self):
+        """The pack's own river is not cut into reaches: its look does not change."""
+        band = [[100, 260], [400, 260], [400, 240], [100, 240]]
+        river = water('7', [band], natural='water', water='river')
+        road, scene = self.build({'terrain': self.hillside(), 'areas': [river]})[:2]
+        levels = self.water_levels(scene)
+        self.assertTrue(levels)
+        self.assertGreater(self.height(self.ground(road), 110, 285) - max(z for _, z in levels), 5)
+
 
 if __name__ == '__main__':
     unittest.main()
