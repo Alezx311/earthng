@@ -59,6 +59,10 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(second['ok'])
         self.assertEqual((third['id'], third['ok']), (2, True))
 
+    def test_a_result_cannot_replace_the_request_id(self):
+        self.service.cmd_echo = lambda: {'id': 'other', 'ok': False, 'value': 1}
+        self.assertEqual(self.ask(cmd='echo'), {'value': 1, 'id': 7, 'ok': True})
+
     def test_status_reports_the_game_folder_and_a_missing_planet(self):
         status = self.ask(cmd='status')
         self.assertTrue(status['ok'])
@@ -305,7 +309,9 @@ class ServiceTests(unittest.TestCase):
         project = {'schema': app_service.PROJECT_SCHEMA, 'id': 'tirana-centre', 'title': 'Tirana',
                    'selection': {'place': 'albania', 'box': [19.8, 41.3, 19.85, 41.34]},
                    'edits': [{'op': 'add', 'kind': 'bench', 'lat': 41.32, 'lon': 19.82}]}
-        self.assertTrue(self.ask(cmd='project_save', project=project)['ok'])
+        saved = self.ask(cmd='project_save', project=project)
+        # the page waits for the answer by the request's id: a build saves its project first
+        self.assertEqual((saved['id'], saved['ok'], saved['project']), (7, True, 'tirana-centre'))
         self.assertEqual(self.ask(cmd='projects')['projects'], [{'id': 'tirana-centre', 'title': 'Tirana'}])
         loaded = self.ask(cmd='project_load', name='tirana-centre')['project']
         self.assertEqual(loaded['edits'], project['edits'])
