@@ -42,6 +42,16 @@ def pem_bodies(text):
     return chunks
 
 
+def reach(host):
+    """A socket to host:443, or skip: these tests check the chain a server sends, not the network
+    (the Linux package CI's container sometimes has no route out: Errno 101)."""
+    import socket
+    try:
+        return socket.create_connection((host, 443), timeout=20)
+    except OSError as e:
+        raise unittest.SkipTest(f'{host} unreachable: {e}')
+
+
 class TlsTests(unittest.TestCase):
     def test_reader_sees_the_bundled_roots(self):
         spans = [tls.certificate_dates(der) for der in pem_bodies(tls._ROOTS)]
@@ -74,9 +84,8 @@ class TlsTests(unittest.TestCase):
         # A machine whose system store has neither root still has to open the index.
         ctx = tls.build_context(system=False)
         self.assertEqual(len(ctx.get_ca_certs()), 3)
-        import socket
         host = 'download.geofabrik.de'
-        with socket.create_connection((host, 443), timeout=20) as sock:
+        with reach(host) as sock:
             with ctx.wrap_socket(sock, server_hostname=host) as connected:
                 self.assertEqual(connected.getpeercert()['subject'][0][0][1], host)
 
@@ -84,9 +93,8 @@ class TlsTests(unittest.TestCase):
         # teeregister.mnt.ee sends its leaf and Sectigo DV R36; the anchor is Sectigo R46,
         # missing from a Windows store until the system fetched it for another program.
         ctx = tls.build_context(system=False)
-        import socket
         host = 'teeregister.mnt.ee'
-        with socket.create_connection((host, 443), timeout=20) as sock:
+        with reach(host) as sock:
             with ctx.wrap_socket(sock, server_hostname=host) as connected:
                 self.assertEqual(connected.getpeercert()['subject'][0][0][1], '*.mnt.ee')
 
