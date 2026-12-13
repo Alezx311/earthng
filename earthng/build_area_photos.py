@@ -44,10 +44,16 @@ FLOOR = 6            # a sheet shows from this zoom at the least (the planet's o
 # The service is a public one and says when it has had enough (HTTP 429 after ~350 sheets asked
 # four at a time, 24.11): one request at a time with a pause, and a 429 or 503 is waited out as
 # long as its Retry-After says (WAIT at most, RETRIES times) before the build gives the sheet up.
-# What was fetched stays in the cache, so the next run only asks for the rest.
+# A passing fault (HTTP 500, 502, 504, a dropped connection, a read that timed out) is asked again
+# after a short wait (SHORT, 2 SHORT, ...): until issue #50 it failed the sheet at once, and three
+# such sheets anywhere in a country stopped its imagery. The build gives up after GIVE_UP sheets
+# failed in a row. What was fetched stays in the cache, so the next run only asks for the rest.
 WORKERS = 1          # sheets asked for at once
 PAUSE = .6           # s between two requests
 WAIT, RETRIES = 120, 3
+BUSY, FLAKY = (429, 503), (500, 502, 504)
+SHORT = 5            # s, the first wait after a passing fault
+GIVE_UP = 3          # sheets failed in a row
 # The composite is surface reflectance: true to the ground and dark as a map (a forest is 25 of
 # 255, a field 70), names and roads sink in it. A sheet is lifted before it is saved: gamma, gain,
 # saturation (Kyiv oblast side by side, 24.11: .70 / 1.15 / 1.2 reads, .60 / 1.2 / 1.3 washes out).
@@ -132,8 +138,10 @@ def request_url(z, x, y):
 
 
 def fetch(z, x, y, sleep=None):
+    import http.client
+    import ssl
     import time
-    from urllib.error import HTTPError
+    from urllib.error import HTTPError, URLError
     sleep = sleep or time.sleep
     request = Request(request_url(z, x, y), headers={'User-Agent': 'EarthNG MapBuilder (offline map imagery)'})
     for attempt in range(RETRIES + 1):
@@ -142,13 +150,23 @@ def fetch(z, x, y, sleep=None):
                 data = response.read(12 * 1024 * 1024 + 1)
             break
         except HTTPError as exc:
-            if exc.code not in (429, 503) or attempt == RETRIES:
+            if exc.code not in BUSY + FLAKY or attempt == RETRIES:
                 raise
+            if exc.code in FLAKY:
+                sleep(SHORT * (attempt + 1))
+                continue
             try:
                 asked = float(exc.headers.get('Retry-After') or 0)
             except (TypeError, ValueError):
                 asked = 0
             sleep(min(WAIT, max(asked, 15 * (attempt + 1))))
+        except (URLError, TimeoutError, ConnectionError, http.client.HTTPException) as exc:
+            # a certificate the builder does not trust stays untrusted however often it is asked
+            if isinstance(getattr(exc, 'reason', None), ssl.SSLError) or attempt == RETRIES:
+                if isinstance(exc, OSError):
+                    raise
+                raise OSError(f'imagery response broken off ({exc!r})') from exc
+            sleep(SHORT * (attempt + 1))
     sleep(PAUSE)
     if len(data) > 12 * 1024 * 1024:
         raise ValueError('imagery response too large')
@@ -225,7 +243,8 @@ def build(box, cache, emit=print, cancel=None, coverage=None):
     """Prepare the selection's photo index. Reuse each completed tile on retry.
 
     Service failure keeps already completed imagery and leaves the chart available;
-    the next build retries missing sheets. Cancellation always stops the export.
+    the next build retries missing sheets. GIVE_UP sheets failed in a row stop the fetching.
+    Cancellation always stops the export.
     """
     from concurrent.futures import ThreadPoolExecutor
     cache = Path(cache) / TONED
@@ -248,7 +267,7 @@ def build(box, cache, emit=print, cancel=None, coverage=None):
         return _obtain(cache, *task)
 
     with ThreadPoolExecutor(WORKERS) as pool:
-        while at < len(tasks) and failed < 3:
+        while at < len(tasks) and failed < GIVE_UP:
             if stopped():
                 raise InterruptedError('build stopped')
             # one at a time until the service has answered: an unavailable service must not
@@ -258,7 +277,7 @@ def build(box, cache, emit=print, cancel=None, coverage=None):
             for task, job in [(task, pool.submit(one, task)) for task in batch]:
                 try:
                     names[task] = job.result()
-                    answered = True
+                    answered, failed = True, 0
                 except InterruptedError:
                     raise
                 except (OSError, ValueError) as exc:
@@ -266,6 +285,9 @@ def build(box, cache, emit=print, cancel=None, coverage=None):
                     emit(f'Map imagery: s2-{task[0]}-{task[1]}-{task[2]} unavailable ({exc}); keeping the chart there')
             if at % 80 < len(batch) and at < len(tasks):
                 emit(f'Map imagery: {at} of {len(tasks)} sheets')
+    if failed >= GIVE_UP and at < len(tasks):
+        emit(f'Map imagery: {GIVE_UP} sheets in a row unavailable; the other {len(tasks) - at} keep the chart '
+             'until the next build')
     if stopped():
         raise InterruptedError('build stopped')
     for z, tiles in reversed(pyramid[:-1]):

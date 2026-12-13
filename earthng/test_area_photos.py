@@ -137,6 +137,61 @@ class AreaPhotoTests(unittest.TestCase):
             photos.fetch(9, 299, 172, sleep=slept.append)
         self.assertEqual(len(slept), 3 + photos.RETRIES)
 
+    def test_a_passing_fault_is_asked_again_and_a_certificate_is_not(self):
+        # (issue #50: a 502 or a dropped connection failed the sheet at once)
+        import socket
+        import ssl
+        from email.message import Message
+        from urllib.error import HTTPError, URLError
+        png = __import__('io').BytesIO()
+        Image.new('RGBA', (photos.SIZE, photos.SIZE), (10, 60, 20, 255)).save(png, 'PNG')
+        answers = [HTTPError('u', 502, 'Bad Gateway', Message(), None), URLError(ConnectionResetError(104, 'reset')),
+                   socket.timeout('timed out')]
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self, _):
+                return png.getvalue()
+
+        def urlopen(request, timeout, context):
+            if answers:
+                raise answers.pop(0)
+            return Response()
+        slept = []
+        with patch.object(photos, 'urlopen', urlopen):
+            self.assertEqual(photos.fetch(9, 299, 172, sleep=slept.append).size, (photos.SIZE, photos.SIZE))
+        self.assertEqual(slept, [photos.SHORT, 2 * photos.SHORT, 3 * photos.SHORT, photos.PAUSE])
+        # a 500 that never passes is given up after RETRIES waits
+        slept.clear()
+        answers.extend(HTTPError('u', 500, 'Server Error', Message(), None) for _ in range(photos.RETRIES + 1))
+        with patch.object(photos, 'urlopen', urlopen), self.assertRaises(HTTPError):
+            photos.fetch(9, 299, 172, sleep=slept.append)
+        self.assertEqual(len(slept), photos.RETRIES)
+        # an untrusted certificate, and a 404, are not asked again
+        for answer in (URLError(ssl.SSLCertVerificationError('certificate verify failed')),
+                       HTTPError('u', 404, 'Not Found', Message(), None)):
+            slept.clear()
+            answers[:] = [answer, answer]
+            with patch.object(photos, 'urlopen', urlopen), self.assertRaises(OSError):
+                photos.fetch(9, 299, 172, sleep=slept.append)
+            self.assertEqual(slept, [], answer)
+
+    def test_the_build_gives_up_only_after_sheets_failed_in_a_row(self):
+        image = Image.new('RGBA', (photos.SIZE, photos.SIZE), (10, 60, 20, 255))
+        box = [30.3, 50.3, 30.75, 50.6]
+        count = len(photos.levels(box)[-1][1])
+        # every other sheet fails: more than GIVE_UP failures in all, never two in a row
+        answers = [OSError('busy') if k % 2 else image for k in range(count)]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(photos, 'fetch', side_effect=answers) as fetch:
+            photos.build(box, tmp, emit=lambda _: None)
+            self.assertEqual(fetch.call_count, count)
+        self.assertGreater(count // 2, photos.GIVE_UP)
+
     def test_wms_uses_mercator_and_correct_axis_order(self):
         p = parse_qs(urlparse(photos.request_url(1, 0, 0)).query)
         self.assertEqual(p['version'], ['1.3.0'])
