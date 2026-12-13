@@ -238,7 +238,10 @@ function WATER.fill(scene, key, rect, sea, seaQuads, areas, distant, demAt, leve
           -- and both arms, the Dnipro) and a lake are blocks over their wet rows
           -- (the level this body's water takes in the tile, for its banks: WATER.banks)
           if SH and lakeLevels then lakeLevels[area] = surface end
-          local nodes = class == 'river' and (not realStyle or #area.rings == 1)
+          -- (a reach of a river the player drew is its own flat water: blocks at its level. A
+          -- River's nodes lie DROP under the lowest ground round them, which here is the reach's
+          -- own bed: the canal's water stood 1.2 m under its bed, in game 13.12)
+          local nodes = class == 'river' and not area.reachLevel and (not realStyle or #area.rings == 1)
             and WATER.riverNodes(area.rings, rect, math.max(rect[1], box[1]), math.max(rect[2], box[2]),
               math.min(rect[3], box[3]), math.min(rect[4], box[4]), surface, demAt, level, inside, realStyle, SH)
           local narrow = nodes and #nodes >= 2
@@ -2574,6 +2577,18 @@ function ROADS.boreKinds(cut, only)
     return cut(a, b, c)
   end
 end
+-- A terrain grid's array at (x, y), bilinear as demAt reads the heights (values: its heights or
+-- an array node for node with them); a point off the grid takes the edge's.
+function ROADS.gridAt(grid, values, x, y)
+  local box = grid.rect
+  local gx = math.max(0, math.min(grid.nx - 1, (x - box[1]) / (box[3] - box[1]) * (grid.nx - 1)))
+  local gy = math.max(0, math.min(grid.ny - 1, (y - box[2]) / (box[4] - box[2]) * (grid.ny - 1)))
+  local ix, iy = math.min(grid.nx - 2, math.floor(gx)), math.min(grid.ny - 2, math.floor(gy))
+  local tx, ty = gx - ix, gy - iy
+  local row = iy * grid.nx + ix + 1
+  return ((values[row] or 0) * (1 - tx) + (values[row + 1] or 0) * tx) * (1 - ty)
+    + ((values[row + grid.nx] or 0) * (1 - tx) + (values[row + grid.nx + 1] or 0) * tx) * ty
+end
 -- A tunnel that is no hole in the ground. OSM tags the arch through a house tunnel=yes as
 -- often as building_passage (254 of Kyiv's 303 tunnels), and an underpass a pack keeps level
 -- with the ground it should dive under (a road or a railway on a bank the 24 m DEM does not
@@ -2892,6 +2907,129 @@ function WATER.planes(rect, demAt, pause)
     end
     if pause and index % 8 == 0 then pause() end
   end
+end
+-- A river, a stream or a canal the player drew (Draw: a band along a line, edittool.band) falls
+-- with its ground. One plane for the whole body in a tile (WATER.planes) is right for a mapped
+-- river, which falls a metre in a tile; a stream drawn down a hillside (in game, 13.12: 9 m in
+-- 300 m) then lay in a trench 12 m deep at its upper end. Such a band becomes reaches along its
+-- line, each with its own level: DROP m under the lowest ground on its outline, never over the
+-- reach above it. A cut between two reaches has water on both sides, so it is no shoreline
+-- (shore.index). every: m between the cross-sections a band is cut at; drop: m of fall a reach
+-- may take before the next one starts.
+-- lattice: m, the ground's lattice in a tile with such a band (edits.lua FINE_STEP).
+WATER.reach = {every = 8, drop = .3, most = 400, lattice = 6.25}
+function WATER.band(area)
+  local tags = area.tags or NONE
+  local w = tags.water or tags.waterway
+  if not tags['e2r:edit'] or tags['e2r:level'] or area.rings == nil or #area.rings ~= 1
+      or not (w == 'river' or w == 'stream' or w == 'canal' or w == 'ditch' or w == 'drain') then
+    return nil
+  end
+  local ring = area.rings[1]
+  local m = #ring
+  if m >= 2 and ring[1][1] == ring[m][1] and ring[1][2] == ring[m][2] then m = m - 1 end
+  if m < 4 or m % 2 ~= 0 then return nil end
+  local n = m / 2
+  -- (the band's outline: its left side forward, its right side back; a cross-section is square
+  -- to the line it was drawn along, or this ring is no band)
+  local cs = {}
+  for k = 1, n do
+    local l, r = ring[k], ring[m + 1 - k]
+    cs[k] = {l[1], l[2], r[1], r[2], (l[1] + r[1]) * .5, (l[2] + r[2]) * .5}
+  end
+  for k = 1, n do
+    local a, b, c = cs[math.max(1, k - 1)], cs[math.min(n, k + 1)], cs[k]
+    local tx, ty, wx, wy = b[5] - a[5], b[6] - a[6], c[1] - c[3], c[2] - c[4]
+    local tl, wl = math.sqrt(tx * tx + ty * ty), math.sqrt(wx * wx + wy * wy)
+    if tl < .5 or wl < .5 or math.abs(tx * wx + ty * wy) > .3 * tl * wl then return nil end
+  end
+  return cs
+end
+function WATER.reaches(areas, demAt, under)
+  local R = WATER.reach
+  local out
+  for index, area in ipairs(areas) do
+    local cs = area.kind == 'water' and WATER.band(area)
+    local parts
+    if cs then
+      -- the cross-sections every R.every m along the line
+      local st = {cs[1]}
+      for k = 2, #cs do
+        local a, b = cs[k - 1], cs[k]
+        local len = math.sqrt((b[5] - a[5]) ^ 2 + (b[6] - a[6]) ^ 2)
+        local pieces = math.max(1, math.ceil(len / R.every))
+        for j = 1, pieces do
+          local t = j / pieces
+          local s = {}
+          for q = 1, 6 do s[q] = a[q] + (b[q] - a[q]) * t end
+          st[#st + 1] = s
+        end
+      end
+      if #st <= R.most then
+        local low, known = {}, 0
+        for k, s in ipairs(st) do
+          local z
+          for q = 1, 5, 2 do
+            local h = demAt(s[q], s[q + 1])
+            if h and (not z or h < z) then z = h end
+          end
+          low[k] = z
+          if z then known = known + 1 end
+        end
+        if known >= 2 then
+          -- downstream: from the higher end; the level never rises on the way
+          local first, last
+          for k = 1, #st do if low[k] then first = first or k; last = k end end
+          local from, to, by = 1, #st - 1, 1
+          if low[first] < low[last] then from, to, by = #st - 1, 1, -1 end
+          parts = {}
+          local run, level
+          local function close()
+            if not run then return end
+            local ring = {}
+            local a, b = math.min(run[1], run[2]), math.max(run[1], run[2])
+            for k = a, b do ring[#ring + 1] = {st[k][1], st[k][2]} end
+            for k = b, a, -1 do ring[#ring + 1] = {st[k][3], st[k][4]} end
+            local piece = {}
+            for key, value in pairs(area) do piece[key] = value end
+            piece.id = tostring(area.id) .. '~' .. (#parts + 1)
+            piece.rings, piece.reachLevel, piece.reachAcross = {ring}, run[3] - under, run[4]
+            parts[#parts + 1] = piece
+            run = nil
+          end
+          for j = from, to, by do
+            local z = low[j] and low[j + 1] and math.min(low[j], low[j + 1]) or low[j] or low[j + 1]
+            if z then
+              if level and z > level then z = level end
+              level = z
+              local across = math.sqrt((st[j][1] - st[j][3]) ^ 2 + (st[j][2] - st[j][4]) ^ 2)
+              if run and run[5] - z > R.drop then close() end
+              if run then
+                run[2], run[3] = j + (by > 0 and 1 or 0), z
+              else
+                run = {by > 0 and j or j + 1, by > 0 and j + 1 or j, z, across, z}
+              end
+            elseif run then
+              -- (no ground here: past what this tile knows; the reach above runs on at its level)
+              run[2] = j + (by > 0 and 1 or 0)
+            end
+          end
+          close()
+          if #parts == 0 then parts = nil end
+        end
+      end
+    end
+    if parts then
+      if not out then
+        out = {}
+        for q = 1, index - 1 do out[q] = areas[q] end
+      end
+      for _, piece in ipairs(parts) do out[#out + 1] = piece end
+    elseif out then
+      out[#out + 1] = area
+    end
+  end
+  return out or areas
 end
 -- The sea's plane over a tile, nil where there is none: Death Valley's floor lies 86 m under the
 -- sea, and a tile far inland (land on the climate grid ~3 km round its corners and centre) has
@@ -20524,6 +20662,21 @@ local function build(cells, i, j, options)
       tune.fineLattice = math.min(tune.fineLattice or math.huge, grid.lattice)
     end
   end
+  -- A river, a stream or a canal the player drew (WATER.band) is narrower than the lattice can
+  -- hold a bed for: the tile takes the fine one, as under a fine ground edit (in game, 13.12: a
+  -- canal 10 m wide cut through a rise was a dry concrete trough, its water 1.3 m under it).
+  if not options.terrainStep and not options.horizon and (tune.fineLattice or math.huge) > WATER.reach.lattice then
+    local pad = 40
+    for _, area in ipairs(lists.areas or NONE) do
+      if area.kind == 'water' and (area.tags or NONE)['e2r:edit'] and WATER.band(area) then
+        local b = ringBounds(area.rings)
+        if b[1] <= rect[3] + pad and b[3] >= rect[1] - pad and b[2] <= rect[4] + pad and b[4] >= rect[2] - pad then
+          tune.fineLattice = WATER.reach.lattice
+          break
+        end
+      end
+    end
+  end
   if gridStep < tune.terrainStep - EPS then
     tune.terrainStep = gridStep
     if gridStep <= FINE_DEM.grid then tune.pullFull, tune.pullZero = FINE_DEM.pullFull, FINE_DEM.pullZero end
@@ -20773,13 +20926,18 @@ local function build(cells, i, j, options)
   -- same nodes, so it meets the near tile beside it; the horizon keeps the DEM.
   -- options.shore = false (the lab): the water on its DEM, as before.
   ROADS.waters.shore = options.realStyle ~= false and options.shore ~= false and not options.horizon and WATER.shore or nil
+  -- (a river the player drew falls in reaches: WATER.reaches)
+  if ROADS.waters.shore then lists.areas = WATER.reaches(lists.areas, demAt, ROADS.waters.shore.DROP) end
   for _, area in ipairs(lists.areas) do
     if area.kind == 'water' then
       local bounds = ringBounds(area.rings)
       local surface
       -- the player's level (e2r:level, metres above sea level as OSM ele): any water, river too
       local own = tonumber((area.tags or NONE)['e2r:level'])
-      if own and own == own and math.abs(own) < 12000 and type(options.seaLevel) == 'number' then
+      if area.reachLevel then
+        surface = area.reachLevel
+        ROADS.waters.levels[area] = surface
+      elseif own and own == own and math.abs(own) < 12000 and type(options.seaLevel) == 'number' then
         surface = options.seaLevel + own + (ROADS.waters.shore and 0 or WATER.above)
         ROADS.waters.levels[area] = surface
       elseif options.realStyle ~= false and (not distant or ROADS.waters.shore) and WATER.classOf(area, bounds) == 'lake' then
@@ -20808,7 +20966,7 @@ local function build(cells, i, j, options)
       end
       -- the player's depth (e2r:depth, m): how deep the bed is SHELF m from the bank (shore.lua depth)
       local deep = tonumber((area.tags or NONE)['e2r:depth'])
-      local least = surface and ROADS.waters.shore and ROADS.waters.shore.pond(math.min(bounds[3] - bounds[1], bounds[4] - bounds[2])) or nil
+      local least = surface and ROADS.waters.shore and ROADS.waters.shore.pond(area.reachAcross or math.min(bounds[3] - bounds[1], bounds[4] - bounds[2])) or nil
       if deep and deep == deep and deep > 0 and ROADS.waters.shore then
         least = math.min(1, deep / ROADS.waters.shore.SHELF)
       end
@@ -20830,6 +20988,24 @@ local function build(cells, i, j, options)
     end, rect, 4 * step + ROADS.waters.shore.REACH, pause)
     mark('shoreindex')
   end
+  -- The player's ground stamps (edits.lua: a stamped grid keeps the pack's own as .pack, the
+  -- stamps' box as .stampBox and, under a flat or a grade stamp, the share of the pack's relief
+  -- left at each node as .kept). tune.stamps: the box of them all, nil in a tile none reaches.
+  -- tune.packAt(x, y): the ground there, the pack's own and that share (the ground twice and 1
+  -- off the stamped grids).
+  for _, grid in ipairs(terrain) do
+    local b = grid.pack and grid.stampBox
+    if b then
+      local u = tune.stamps
+      tune.stamps = u and {math.min(u[1], b[1]), math.min(u[2], b[2]), math.max(u[3], b[3]), math.max(u[4], b[4])} or b
+    end
+  end
+  tune.packAt = function(x, y)
+    local z = demAt(x, y)
+    local grid = z and lastGrid
+    if not grid or not grid.pack then return z, z, 1 end
+    return z, ROADS.gridAt(grid.pack, grid.pack.heights, x, y), grid.kept and ROADS.gridAt(grid, grid.kept, x, y) or 1
+  end
   local heightOperations = 0
   local span = math.max(1, tune.pullZero - tune.pullFull)
   local function pulled(x, y)
@@ -20837,6 +21013,10 @@ local function build(cells, i, j, options)
     if base == nil then return nil end
     local nearby = segmentBins[(floor(x / 50) + 32768) * 65536 + floor(y / 50) + 32768] or NONE
     local sa, sz, pull, near = 0, 0, 0, math.huge
+    -- (under the player's stamps: the pack's own ground at the node and the share of its relief
+    -- left there, read when the first road asks)
+    local stamps, own, kept = tune.stamps, nil, nil
+    local stamped = stamps and x >= stamps[1] and x <= stamps[3] and y >= stamps[2] and y <= stamps[4]
     for _, segment in ipairs(nearby) do
       if segment.surface then
         local a = segment.a
@@ -20853,6 +21033,21 @@ local function build(cells, i, j, options)
           local dd = math.max(d, 1)
           local weight = tune.near and w / (dd * dd) or w / dd
           local z = (a[3] or 0) + t * ((segment.b[3] or 0) - (a[3] or 0))
+          -- The relief the player stamped between a road and the land beside it stands: the
+          -- road's height comes to the node with the rise the stamps made from the road to it
+          -- (the stamped ground's rise, less what is left there of the pack's own, which is
+          -- pulled as ever). The pull is for a 25 m DEM that does not know its roads, and it
+          -- took a stamp for the same noise: a hill raised 9 m with a street ending 4 m from its
+          -- foot stood 1-4 m high beside the tunnel through it, a cone cut down to the street's
+          -- height, and the tunnel's tube lay bare in the cutting (in game, 13.12).
+          if stamps and (stamped or (px >= stamps[1] and px <= stamps[3] and py >= stamps[2] and py <= stamps[4])) then
+            if own == nil then
+              local _
+              _, own, kept = tune.packAt(x, y)
+            end
+            local roadGround, roadOwn = tune.packAt(px, py)
+            if roadGround and own then z = z + (base - roadGround) - kept * (own - roadOwn) end
+          end
           -- a leaning road's land goes on in its plane to pullFull past the edge (ROADS.FALL),
           -- less with the pull itself: far from the road the lean is nothing (and two tiles
           -- that know different stretches of a far road still agree on a node)
@@ -25280,7 +25475,18 @@ local function build(cells, i, j, options)
           layer = 'scene', collision = 'Collision Mesh', editorObject = true,
           editorId = p.id, editorRev = p.rev}
       else
-        static('manual_' .. p.id:gsub('-', '_'), p.shape, p.x, p.y, ground(p.x, p.y) + p.height, p.yaw, p.scale)
+        -- A model of the player's edit (e2r:shape, edits.lua models). Its materials lie beside
+        -- it in its mod (main.materials.json): nobody loads a mod's /art folder for a shape made
+        -- at run time, and the model stood orange with the engine's "NO" on it (in game, 13.12).
+        -- It stands in the way with its collision mesh (a node Colmesh-1), as a World Editor
+        -- object does: not decor, so the collision rebuild takes it.
+        local own = type(p.id) == 'string' and p.id:sub(1, 5) == 'edit_' and type(p.shape) == 'string'
+        static('manual_' .. p.id:gsub('-', '_'), p.shape, p.x, p.y, ground(p.x, p.y) + p.height, p.yaw, p.scale,
+          own and (p.shape:match('^(.*/)[^/]*$') or '/') .. 'main.materials.json' or nil)
+        if own then
+          local it = scene.items[#scene.items]
+          it.decor, it.collision = nil, 'Collision Mesh'
+        end
       end
     end
   end

@@ -2028,6 +2028,9 @@ local function buildTile(key, wanted)
       -- building loop; test_world.py --no-shell)
       shell = M.shell,
       cellSize = s}
+  -- what the tile is built with, for M.reloadEdits (a tile built while changes were collected)
+  active.editStamps = active.editStamps or {}
+  active.editStamps[key .. (wanted.far and not wanted.horizon and '|far' or '')] = edits.stamp(options.edits)
   -- the player's zones (edits.lua): the knobs of those that hold the tile's middle
   if options.edits and not wanted.horizon and not wanted.vista then
     M.zoneInto(options, edits.zoneOptions(options.edits, x0 + size / 2, y0 + size / 2))
@@ -3353,7 +3356,53 @@ function M.reloadEdits()
     end
   end
   for id, was in pairs(sig) do if not now[id] then boxes[#boxes + 1] = was[2] end end
-  return M.editKeys(boxes, active.tiles, active.horizon, active.region.data.tileSize, edits.PAD)
+  local keys = M.editKeys(boxes, active.tiles, active.horizon, active.region.data.tileSize, edits.PAD)
+  return M.staleKeys(keys, after, active.editStamps, active.tiles, active.horizon, active.region.data.tileSize)
+end
+-- The standing tiles built with other edits than those that reach them now, added to keys (the
+-- tiles the changed edits' boxes name). A tile built while changes were collected (M.stageEdits)
+-- has them; when the player then undoes one, the edits are again those of before the collecting
+-- and no box names the tile. (Until 13.12 it kept the undone change until it was built for another
+-- reason.) stamps: key (.. '|far' for a far tile) -> edits.stamp of what it was built with; a key
+-- named here is built again, so its stamp is the edits of now.
+M.STAMPS_MOST = 4000
+function M.staleKeys(keys, prepared, stamps, tiles, horizon, tileSize)
+  if not stamps then return keys end
+  local listed = {}
+  for _, k in ipairs(keys) do listed[k] = true end
+  local standing = {}
+  local function check(k, sk, x0, y0, size)
+    standing[sk] = true
+    local have = stamps[sk]
+    if have == nil then return end
+    local now = edits.stamp(edits.forRect(prepared, {x0, y0, x0 + size, y0 + size}))
+    if have ~= now then
+      stamps[sk] = now
+      if not listed[k] then listed[k] = true; keys[#keys + 1] = k end
+    end
+  end
+  for k, entry in pairs(tiles or {}) do
+    local i, j = k:match('^(-?%d+)_(-?%d+)$')
+    i, j = tonumber(i), tonumber(j)
+    if i then
+      if type(entry) ~= 'table' or entry.road or entry.scene then check(k, k, i * tileSize, j * tileSize, tileSize) end
+      if type(entry) == 'table' and entry.far then check(k, k .. '|far', i * tileSize, j * tileSize, tileSize) end
+    end
+  end
+  for k in pairs(horizon or {}) do
+    local size, i, j = k:match('^[hv](%d+):(-?%d+)_(-?%d+)$')
+    size, i, j = tonumber(size), tonumber(i), tonumber(j)
+    if size then check(k, k, i * size, j * size, size) end
+  end
+  -- (the stamps of tiles long gone, once there are many; a tile being built now is not standing
+  -- yet and keeps its own)
+  local n = 0
+  for _ in pairs(stamps) do n = n + 1 end
+  if n > M.STAMPS_MOST then
+    for sk in pairs(stamps) do if not standing[sk] then stamps[sk] = nil end end
+  end
+  table.sort(keys)
+  return keys
 end
 -- The keys of the tiles a box of an edit reaches: near and far tiles 'i_j' of tileSize, horizon
 -- and vista blocks '<h|v><size>:i_j' of their own size (they carry the stamps' ground too; until

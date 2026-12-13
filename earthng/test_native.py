@@ -258,6 +258,58 @@ class NativeTests(unittest.TestCase):
         mod.stageEdits()
         self.assertEqual(len(mod.reloadEdits()), 0)
 
+    def test_a_tile_built_with_a_collected_change_is_built_again_when_the_change_is_undone(self):
+        lat, lon = geographic(1750, 1750)
+        files = fixture()
+        def doc(height):
+            a, b = geographic(1700, 1700), geographic(1800, 1800)
+            return {'schema': 'earthng-edits-v1', 'edits': [{
+                'id': 'a07fe504-2403-4129-81b7-53724bf21874', 'op': 'tag', 'set': {'height': height},
+                'target': {'kind': 'buildings', 'id': '1:0', 'at': [lat, lon], 'box': [a[0], a[1], b[0], b[1]]}}]}
+        path = 'settings/earthng/edits/mine.json'
+        files[path] = doc('20')
+        lua, mod, cv = self.make(files)
+        mod.land(cv(dict(seq=1, lat=lat, lon=lon)))
+        self.pump(mod)
+        self.assertEqual(len(mod.reloadEdits()), 0)
+        # a change is collected (not built), and tile 3_3 is built meanwhile for another reason:
+        # it has the change
+        lua.globals().files[path] = cv(doc('60'))
+        self.assertTrue(mod.stageEdits())
+        seen = len(lua.globals().seenEdits)
+        self.assertEqual(mod.rebuild('3_3'), 1)
+        for _ in range(400):
+            mod.update(.016, 2)
+        built = [s for s in list(lua.globals().seenEdits.values())[seen:] if (s.i, s.j) == (3, 3)]
+        self.assertTrue(built and built[-1].edits[1].set.height == '60', 'tile 3_3 was built with the change')
+        # the player undoes it before the build: the edits are those of before, and that tile alone
+        # stands with other ones
+        lua.globals().files[path] = cv(doc('20'))
+        self.assertTrue(mod.stageEdits())
+        self.assertEqual(list(mod.reloadEdits().values()), ['3_3'])
+        self.assertEqual(len(mod.reloadEdits()), 0, 'named once: it is being built again')
+        # pure: a tile whose stamp is that of the edits now is not named; a far tile by its own stamp
+        stamps = cv({'3_3': 'x', '3_3|far': '', '2_2': ''})
+        tiles = cv({'3_3': {'road': True, 'far': True}, '2_2': {'road': True}})
+        keys = mod.staleKeys(cv([]), mod.edits(), stamps, tiles, cv({}), 500)
+        self.assertEqual(list(keys.values()), ['3_3'])
+
+    def test_a_layers_unreadable_edits_are_left_out_and_reported_at_the_landing(self):
+        lat, lon = geographic(1750, 1750)
+        a, b = geographic(1700, 1700), geographic(1800, 1800)
+        good = {'id': 'a07fe504-2403-4129-81b7-53724bf21874', 'op': 'tag', 'set': {'height': '20'},
+                'target': {'kind': 'buildings', 'id': '1:0', 'at': [lat, lon], 'box': [a[0], a[1], b[0], b[1]]}}
+        files = fixture()
+        files['settings/earthng/edits/mine.json'] = {'schema': 'earthng-edits-v1', 'edits': [
+            good, {'id': 'b17fe504-2403-4129-81b7-53724bf21875', 'op': 'terraform'}]}
+        lua, mod, cv = self.make(files)
+        mod.land(cv(dict(seq=1, lat=lat, lon=lon)))
+        self.pump(mod)
+        stream = mod.status().stream
+        self.assertEqual(stream.edits, 1, 'the valid edit applies')
+        self.assertEqual(list(stream.editErrors.values()),
+                         ['settings/earthng/edits/mine.json: 1 edit left out (the first: unknown op at edit 2)'])
+
     def test_edit_keys_reach_horizon_and_vista_blocks_by_their_own_size(self):
         lua, mod, cv = self.make(fixture())
         boxes = cv([[1700, 1700, 1800, 1800]])

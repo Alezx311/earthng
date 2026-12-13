@@ -193,6 +193,12 @@ function M.validate(doc, houses, zoneOptions, own)
         end
         out.tags[kind] = plainTags(t)
         if not out.tags[kind] then return nil, 'preset ' .. p.id .. ': bad tags' end
+        -- (a preset's tags become a zone's or a rule's: the model and the numbers the generator
+        -- reads as they are, checked here as in an edit; 'nan' is a number to tonumber)
+        local okE, edits = pcall(require, 'ge/extensions/e2r/edits')
+        if okE and type(edits) == 'table' and edits.shapeTags and not edits.shapeTags(out.tags[kind]) then
+          return nil, 'preset ' .. p.id .. ': ' .. edits.BAD_MODEL
+        end
       end
     end
     if p.options ~= nil then

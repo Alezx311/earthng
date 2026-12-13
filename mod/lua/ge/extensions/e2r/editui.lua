@@ -290,21 +290,37 @@ local function history(name, undo, redo)
     redo()
   end
 end
+-- A change the store will not take is said so and is not a step of the history: commit and
+-- commitMany return false, and the caller says nothing more. (Until 13.12 the refused change still
+-- made an undo step, and the caller's "New street" came over "not saved" at once.)
+local function refused(change)
+  if not store.check then return false end
+  local ok, why = store.check(change)
+  if ok then return false end
+  say('not saved: ' .. tostring(why))
+  return true
+end
 local function commit(name, put, old, removeOnly)
   local doChange = removeOnly and {remove = {removeOnly.id}} or {put = {put}}
   local undoChange = removeOnly and {put = {removeOnly}} or tool.undoOf(put, old)
-  history(name, function() write(undoChange); M.refresh() end, function() write(doChange); M.refresh() end)
+  if refused(doChange) then return false end
+  local wrote
+  history(name, function() write(undoChange); M.refresh() end, function() wrote = write(doChange); M.refresh() end)
+  return wrote ~= false
 end
 M.commit = commit
 -- many edits as one change: puts {edit}, olds {edit or nil} in the same order
 local function commitMany(name, puts, olds)
-  if #puts == 0 then return end
+  if #puts == 0 then return false end
   local undoPut, undoRemove = {}, {}
   for k, p in ipairs(puts) do
     if olds[k] then undoPut[#undoPut + 1] = olds[k] else undoRemove[#undoRemove + 1] = p.id end
   end
+  if refused({put = puts}) then return false end
+  local wrote
   history(name, function() write({put = undoPut, remove = undoRemove}); M.refresh() end,
-    function() write({put = puts}); M.refresh() end)
+    function() wrote = write({put = puts}); M.refresh() end)
+  return wrote ~= false
 end
 M.commitMany = commitMany
 
@@ -353,6 +369,68 @@ function M.refresh()
   S.ghost = nil
 end
 
+-- The extent of the whole area or line a hit is a part of (the pack cuts them at its cells'
+-- edges: edits.CLIP), in the frame; nil for anything else. The parts near the click come with the
+-- hit (hit.whole); while the box ends on a line the cells are cut along, the next cell is read for
+-- its parts, WHOLE_CELLS cells at the most.
+M.WHOLE_CELLS = 24
+function M.wholeBox(hit)
+  local id = edits.wholeId(hit.kind, hit.feature)
+  if not id or not hit.whole then return nil end
+  local box = {hit.whole[1], hit.whole[2], hit.whole[3], hit.whole[4]}
+  if not edits.clipped(box) or not native.featuresIn then return box end
+  local key, s = hit.kind .. '|' .. id, edits.CLIP.cell
+  local seen, left, grew = {}, M.WHOLE_CELLS, true
+  while grew and left > 0 do
+    grew = false
+    local i0, i1, j0, j1 = math.floor(box[1] / s), math.floor(box[3] / s), math.floor(box[2] / s), math.floor(box[4] / s)
+    for i = i0, i1 do
+      for j = j0, j1 do
+        local k = i .. '_' .. j
+        if not seen[k] and left > 0 then
+          seen[k], left = true, left - 1
+          -- (a window inside the cell: with the map's own 60 m round it, this cell alone is read)
+          local hits = native.featuresIn({i * s + 60, j * s + 60, i * s + s - 60.5, j * s + s - 60.5})
+          local w = hits and edits.wholes(hits)
+          w = w and w[key]
+          if w and (w[1] < box[1] or w[2] < box[2] or w[3] > box[3] or w[4] > box[4]) then
+            box = {math.min(box[1], w[1]), math.min(box[2], w[2]), math.max(box[3], w[3]), math.max(box[4], w[4])}
+            grew = true
+          end
+        end
+      end
+    end
+  end
+  return box
+end
+-- An edit of a whole area or line (its tags, hiding it) with the box of all its parts, so every
+-- tile that holds one takes the edit. (Until 13.12 the box was the clicked part's: a wood made a
+-- meadow stayed a wood in the next cell's tiles.) old: the edit it replaces; its tiles stay in.
+local function widen(put, old, hit)
+  local t = put and put.target
+  if not t or not hit or not (hit.kind == 'areas' or hit.kind == 'lines') or not t.id or t.id:find(':', 1, true) then
+    return put
+  end
+  local box = {t.box[1], t.box[2], t.box[3], t.box[4]}
+  local function take(la0, lo0, la1, lo1)
+    box = {math.min(box[1], la0, la1), math.min(box[2], lo0, lo1), math.max(box[3], la0, la1), math.max(box[4], lo0, lo1)}
+  end
+  local b = M.wholeBox(hit)
+  if b then
+    local la0, lo0 = toGeo(b[1], b[2])
+    local la1, lo1 = toGeo(b[3], b[4])
+    if la0 and la1 then take(la0, lo0, la1, lo1) end
+  end
+  local ob = old and old.target and old.target.box
+  if ob then take(ob[1], ob[2], ob[3], ob[4]) end
+  -- (a target's box is under 0.2 x 0.3 degrees: of a larger feature, what lies round the click)
+  box[1], box[3] = math.max(box[1], t.at[1] - .099), math.min(box[3], t.at[1] + .099)
+  box[2], box[4] = math.max(box[2], t.at[2] - .149), math.min(box[4], t.at[2] + .149)
+  t.box = box
+  return put
+end
+M.widen = widen
+
 -- the tag edit of one hit with the tags now (nil when nothing changed), and the edit it replaces
 local function tagPut(doc, hit, now, drawAs)
   local own = tool.ownEdit(doc, hit.feature)
@@ -361,7 +439,7 @@ local function tagPut(doc, hit, now, drawAs)
     return put, own, why
   end
   local put, old, why = tool.tagEdit(doc, hit.kind, hit.feature, now, toGeo, drawAs)
-  return put, old, why
+  return widen(put, old, hit), old, why
 end
 
 function M.applyTags()
@@ -373,8 +451,7 @@ function M.applyTags()
   local put, old, why = tagPut(doc, hit, S.tags, drawAs)
   if why then say(why); return end
   if not put then say('nothing changed'); return end
-  commit('change ' .. tool.KIND_NAMES[hit.kind]:lower(), put, old)
-  say(tool.describe(put))
+  if commit('change ' .. tool.KIND_NAMES[hit.kind]:lower(), put, old) then say(tool.describe(put)) end
 end
 
 function M.hide()
@@ -386,20 +463,21 @@ function M.hide()
   if own then M.removeEdit(own); return end
   local put, why = tool.hideEdit(doc, hit.kind, hit.feature, toGeo)
   if not put then say(why); return end
-  commit('hide ' .. tool.KIND_NAMES[hit.kind]:lower(), put, nil)
-  say(tool.describe(put))
+  if commit('hide ' .. tool.KIND_NAMES[hit.kind]:lower(), widen(put, nil, hit), nil) then say(tool.describe(put)) end
 end
 
 function M.removeEdit(e)
-  commit('remove edit', nil, nil, e)
-  say('removed: ' .. tool.describe(e))
+  if commit('remove edit', nil, nil, e) then say('removed: ' .. tool.describe(e)) end
 end
 
 -- a ready set laid on the chosen feature (or on every selected one) and applied
 function M.applyChoice(choice)
   S.recent = tool.remember(S.recent, choice.id)
   if S.selection then
-    M.applyToSelection(function(tags) return tool.withChoice(tags, choice) end, 'set ' .. choice.en:lower())
+    -- (a set is for one kind: of a selection of several kinds, the features of that kind take it.
+    -- Until 13.12 a road's set went onto the selected buildings too.)
+    M.applyToSelection(function(tags, kind) return kind == choice.kind and tool.withChoice(tags, choice) or nil end,
+      'set ' .. choice.en:lower())
     return
   end
   local hit = chosen()
@@ -455,12 +533,19 @@ function M.duplicate()
   local doc = store.read()
   local own = doc and tool.ownEdit(doc, hit.feature)
   if not own or own.op ~= 'add' or own.kind == 'roads' then say('only a feature you drew can be copied'); return end
-  local pts = tool.moved(hit.kind, hit.feature, 10, 0)
+  -- beside the feature, not over it: its own width along x and 2 m more (10 m lay a copy of a
+  -- 20 m house half inside the house: in game, 13.12)
+  local f = hit.feature
+  local x0, x1 = math.huge, -math.huge
+  for _, q in ipairs((f.rings and f.rings[1]) or f.points or (f.pos and {f.pos}) or {}) do
+    x0, x1 = math.min(x0, q[1]), math.max(x1, q[1])
+  end
+  local pts = tool.moved(hit.kind, f, math.max(10, x1 > x0 and x1 - x0 + 2 or 0), 0)
   if not pts then return end
   local e = tool.deepCopy(own)
   e.id = tool.uuid()
   local put = select(1, tool.shapeEdit({edits = {e}}, hit.kind, {tags = {['e2r:edit'] = e.id}}, pts, toGeo))
-  if put then commit('copy ' .. tool.KIND_NAMES[hit.kind]:lower(), put, nil); say(tool.describe(put)) end
+  if put and commit('copy ' .. tool.KIND_NAMES[hit.kind]:lower(), put, nil) then say(tool.describe(put)) end
 end
 
 -- --- object sets (edittool makeSet/placeSet, editstore listSets/saveSet) ------------------------
@@ -485,8 +570,7 @@ function M.placeSet(x, y)
   if not (P and P.set) then return end
   local puts, why = tool.placeSet(P.set, x, y, P.yaw or 0, toGeo)
   if not puts then say(why); return end
-  commitMany('place ' .. P.set.name, puts, {})
-  say(string.format(L('Placed: %s'), P.set.name))
+  if commitMany('place ' .. P.set.name, puts, {}) then say(string.format(L('Placed: %s'), P.set.name)) end
 end
 
 -- --- the multi-selection ----------------------------------------------------------------------
@@ -513,10 +597,19 @@ function M.selectSimilar(radius)
   local key = M.SIMILAR[hit.kind]
   local want = hit.feature.tags and hit.feature.tags[key]
   local cx, cy = tool.middle(hit.kind, hit.feature)
-  local hits = native.featuresAt(cx, cy, radius or 100) or {}
+  -- (the features whose middle lies within the radius. Until 13.12 this asked what lies AT the
+  -- middle within the radius, and an area lies at a point only when it holds it: no other area
+  -- was ever similar.)
+  local r = math.min(radius or 100, 500)
+  local hits = native.featuresIn and native.featuresIn({cx - r, cy - r, cx + r, cy + r}) or native.featuresAt(cx, cy, r) or {}
   local out = {}
   for _, h in ipairs(hits) do
-    if h.kind == hit.kind and (h.feature.tags or {})[key] == want then out[#out + 1] = h end
+    local have = (h.feature.tags or {})[key]
+    -- (a feature without that tag, a wood by natural=wood, a park: those the generator draws as
+    -- the same kind. Until 13.12 "similar" to it was every feature without the tag: a pond, a
+    -- beach and a car park with the wood.)
+    local same = have == want and (want ~= nil or h.feature.kind == hit.feature.kind)
+    if h.kind == hit.kind and same then out[#out + 1] = h end
   end
   S.selection = #out > 0 and {hits = out} or nil
   return out
@@ -537,7 +630,8 @@ function M.applyToSelection(f, name)
     end
   end
   for k = 1, #puts do if olds[k] == false then olds[k] = nil end end
-  commitMany(name or 'change many', puts, olds)
+  if #puts == 0 then say('0 changed'); return 0 end
+  if not commitMany(name or 'change many', puts, olds) then return 0 end
   say(#puts .. ' changed')
   return #puts
 end
@@ -551,10 +645,11 @@ function M.hideSelection()
   for _, h in ipairs(sel.hits) do
     if not tool.ownEdit(doc, h.feature) then
       local put = tool.hideEdit(doc, h.kind, h.feature, toGeo)
-      if put then puts[#puts + 1] = put end
+      if put then puts[#puts + 1] = widen(put, nil, h) end
     end
   end
-  commitMany('hide many', puts, {})
+  if #puts == 0 then say('0 hidden'); return 0 end
+  if not commitMany('hide many', puts, {}) then return 0 end
   say(#puts .. ' hidden')
   return #puts
 end
@@ -566,10 +661,11 @@ function M.saveShape(hit, pts)
   local doc, err = store.read()
   if not doc then say(err); return end
   local put, old, why = tool.shapeEdit(doc, hit.kind, hit.feature, pts, toGeo)
-  if not put then say(why); return end
+  if not put then say(why); return false end
   S.ghost = {pts = pts, closed = S.closed}
-  commit('reshape ' .. tool.KIND_NAMES[hit.kind]:lower(), put, old)
+  if not commit('reshape ' .. tool.KIND_NAMES[hit.kind]:lower(), put, old) then S.ghost = nil; return false end
   say(tool.describe(put))
+  return true
 end
 
 -- handle k of the chosen feature to (x, y, z)
@@ -577,13 +673,22 @@ function M.moveHandle(k, x, y, z)
   local hit = chosen()
   if not hit or not S.handles then return end
   if hit.kind == 'roads' and S.handles[k] and S.handles[k].fixed then
-    -- a road's end: the junction moves, every road with that end follows
+    -- a road's end. A junction of the map moves, every road with that end follows; the end of a
+    -- road the player drew goes to the new place and joins what is there (tool.endEdit).
     local doc, err = store.read()
     if not doc then say(err); return end
-    local put, old = tool.nodeEdit(doc, hit.feature, S.handles, k, x, y, toGeo)
-    if not put then say(old); return end
-    commit('move junction', put, old)
-    say(tool.describe(put))
+    local own = tool.ownEdit(doc, hit.feature)
+    local snap
+    if own then
+      local others = {}
+      for _, h in ipairs(native.featuresAt(x, y, tool.SNAP.node + 2) or {}) do
+        if not (h.feature.tags and h.feature.tags['e2r:edit'] == own.id) then others[#others + 1] = h end
+      end
+      snap = tool.snapRoad(others, x, y)
+    end
+    local put, old, why, name = tool.endEdit(doc, hit.feature, S.handles, k, x, y, z, toGeo, snap)
+    if not put then say(why); return end
+    if commit(name, put, old) then say(tool.describe(put)) end
     return
   end
   local pts, why = tool.handleMoved(S.handles, k, x, y, z)
@@ -622,8 +727,14 @@ end
 function M.turn(deg)
   local hit = chosen()
   if not hit then return end
-  if hit.kind == 'points' and (hit.feature.tags or {})['e2r:shape'] then
-    local yaw = (tonumber(S.tags['e2r:yaw']) or 0) + deg
+  if (hit.kind == 'points' or hit.kind == 'buildings') and (hit.feature.tags or {})['e2r:shape'] then
+    -- an own model turns by its tag (a building that stands as a model too: its outline is not
+    -- what is drawn). With no turn of its own a building's model faces along its longest wall.
+    local base = tonumber(S.tags['e2r:yaw'])
+    if not base and hit.kind == 'buildings' and hit.feature.rings and hit.feature.rings[1] then
+      base = math.deg(edits.longestYaw(hit.feature.rings[1]))
+    end
+    local yaw = math.floor(((base or 0) + deg) * 100 + .5) / 100
     S.tags['e2r:yaw'] = tostring((yaw % 360 + 360) % 360)
     S.fields = {}
     M.applyTags()
@@ -642,7 +753,7 @@ function M.saveGround()
     kind = g.kind, roads = g.roads, fine = g.fine}
   local e, err = tool.groundEdit(S.ring, spec, toGeo)
   if not e then say(err); return end
-  commit('ground', e, nil)
+  if not commit('ground', e, nil) then return end
   S.ring = {}
   say(tool.describe(e))
 end
@@ -658,7 +769,7 @@ function M.saveDraw(pts)
   end
   local e, err = tool.addEdit(d, pts or S.ring, toGeo, extra)
   if not e then say(err); return end
-  commit('new ' .. d[2]:lower(), e, nil)
+  if not commit('new ' .. d[2]:lower(), e, nil) then return end
   if not pts then S.ring = {} end
   say(tool.describe(e))
   return e
@@ -671,7 +782,7 @@ function M.saveGrade()
   local levels = {g.za or (a and a[3]), g.zb or (b and b[3])}
   local e, err = tool.gradeEdit(a, b, levels, g.width, g.falloff, toGeo, g.roads)
   if not e then say(err); return end
-  commit('level road', e, nil)
+  if not commit('level road', e, nil) then return end
   S.ring, g.za, g.zb = {}, nil, nil
   say(tool.describe(e))
   return e
@@ -681,7 +792,7 @@ end
 function M.saveClear()
   local e, err = tool.clearEdit(S.ring, S.clear, toGeo)
   if not e then say(err); return end
-  commit('clear here', e, nil)
+  if not commit('clear here', e, nil) then return end
   S.ring = {}
   say(tool.describe(e))
   return e
@@ -715,7 +826,7 @@ function M.saveZone(name)
   local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
   local e, err = tool.zoneEdit(S.ring, preset, toGeo, name, S.force, tool.whereOf(S.where))
   if not e then say(err); return end
-  commit('zone', e, nil)
+  if not commit('zone', e, nil) then return end
   S.ring = {}
   say(tool.describe(e))
 end
@@ -725,8 +836,7 @@ function M.saveRule()
   local preset = (tool.presetList()[S.preset] or tool.PRESETS[1])
   local puts, err = tool.ruleEdits(preset, tool.whereOf(S.where), S.force)
   if not puts then say(err); return end
-  commitMany('rule', puts, {})
-  say(tool.describe(puts[1]))
+  if commitMany('rule', puts, {}) then say(tool.describe(puts[1])) end
 end
 
 -- the ground under (x, y): a ray down onto what stands there, or nil
@@ -757,7 +867,7 @@ function M.brushEnd()
   if not stroke then return end
   local e, why = tool.strokeEdit(stroke, toGeo)
   if not e then say(why); return end
-  commit('ground brush', e, nil)
+  if not commit('ground brush', e, nil) then return end
   say(tool.describe(e))
   return e
 end
@@ -779,7 +889,8 @@ function M.paintEnd()
   local p = S.paint
   if not p or #p.hits == 0 then return 0 end
   S.selection = {hits = p.hits}
-  local n = M.applyToSelection(function(tags) return tool.withChoice(tags, p.choice) end, 'paint ' .. p.choice.en:lower())
+  local n = M.applyToSelection(function(tags, kind) return kind == p.choice.kind and tool.withChoice(tags, p.choice) or nil end,
+    'paint ' .. p.choice.en:lower())
   S.selection = nil
   p.hits, p.done = {}, {}
   S.recent = tool.remember(S.recent, p.choice.id)
@@ -1125,7 +1236,16 @@ function M.key(name)
     elseif S.mode == 'grade' and #S.ring >= 2 then M.saveGrade()
     elseif S.mode == 'clear' and #S.ring >= 3 then M.saveClear()
     elseif S.mode == 'draw' then M.saveDraw()
-    elseif S.mode == 'redraw' and S.redraw then M.saveShape(S.redraw, S.ring); S.ring, S.redraw, S.mode = {}, nil, 'pick'
+    elseif S.mode == 'redraw' and S.redraw then
+      -- (Enter before a click: nothing to save yet. Until 13.12 it threw on the empty ring and
+      -- left the mode.)
+      local kind = S.redraw.kind
+      if #S.ring < (edits_ring(kind) and 3 or (kind == 'points' and 1 or 2)) then
+        say(kind == 'points' and 'click its new place first' or 'click its new shape first')
+      else
+        M.saveShape(S.redraw, S.ring)
+        S.ring, S.redraw, S.mode = {}, nil, 'pick'
+      end
     elseif S.mode == 'pick' then M.applyTags() end
   elseif name == 'cancel' then
     if #S.ring > 0 then S.ring = {}

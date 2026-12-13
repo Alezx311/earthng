@@ -5,7 +5,13 @@
 local M = {}
 
 local DRIVABLE = {motorway = true, trunk = true, primary = true, secondary = true, tertiary = true,
-  residential = true, unclassified = true, service = true, living_street = true, road = true}
+  residential = true, unclassified = true, service = true, living_street = true, road = true,
+  -- a race track is driven too (fast_sources.DRIVABLE). Until 13.12 it was missing here: a class
+  -- tag laid on a pack's raceway by an edit (layer, bridge) took the road out of the map
+  raceway = true}
+-- a raceway's carriageway when it has no width tag (fast_sources.RACEWAY, RACEWAY_WIDTH)
+local RACEWAY = {karting = 8}
+local RACEWAY_WIDTH = 12
 
 local LANE = {motorway = 3.75, trunk = 3.5, primary = 3.5, secondary = 3.25, tertiary = 3,
   unclassified = 2.75, residential = 2.75, road = 3}
@@ -45,7 +51,9 @@ local function roadWidth(tags)
   local klass = highway:gsub('_link$', '')
   local one = oneway(tags)
   local fallback
-  if NARROW[klass] and tags.lanes == nil then
+  if klass == 'raceway' then
+    fallback = RACEWAY[tags.sport] or RACEWAY_WIDTH
+  elseif NARROW[klass] and tags.lanes == nil then
     fallback = (tags.service == 'driveway' or tags.service == 'alley') and 3 or NARROW[klass]
   else
     local lanes = math.max(1, number(tags.lanes, (highway == 'motorway' or not one) and 2 or 1))
