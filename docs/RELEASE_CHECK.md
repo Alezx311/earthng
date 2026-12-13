@@ -4,6 +4,54 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.2.8, release v1.2.8 (2026-12-13): builds on your PC start again, map editing fixed up
+
+`v1.2.8` (latest, tag on 88bfe3d, the merge of PR #63 from `feature/street-view-packs`; the
+files are built from b8c561a, its head). Two things in one release. The build fix (c06ca95, PR
+#62): since 1.2.5 the answer to `project_save` came back under the wrong request, so "Create the
+map" and "Download and create the map" never started a build. And the round of checks of map
+editing before 1.3 (5b27300, b0a1d5a, d57b578): every operation of the in-game editor was run in
+the game on the edit lab pack with before and after stills, and the defects found were fixed,
+each with a test. The generator changed (drawn water falls in reaches, an own model loads its
+materials and collides, a ground stamp near a road stands as stamped), so the planet is 1.2.8 as
+well as the app. An exe-only draft of 1.2.8 from 8bc8027 with the 1.2.7 planet, staged earlier
+the same day, was never published; this release replaced it. Assets: `EarthNG.exe`,
+`EarthNG.json`, `EarthNG-linux-x86_64.tar.gz`, `earthng_planet.zip` and, unchanged,
+`earthng_flora.zip` and `earthng_polygon.zip`.
+
+- Python on the branch before the version commit: 2421 tests OK (1 skipped). CI on b8c561a:
+  `Tests` (push and PR) and `Linux package` (run 49163061366, started by hand on the branch:
+  build, 2421 tests, the smoke on a bare Ubuntu 20.04) green. `Tests` on 5b27300 had failed once
+  in `test_flow.test_a_lit_crossing_lets_its_two_roads_take_turns` (1 car through on the other
+  road's green); the same code passed twice on b8c561a and passes here. Not looked into.
+- In the game, on the edit lab pack through the dev loop: Pick, the 30 kinds of Draw, Ground,
+  shapes, copy and paste of a look, sets, zones, a rule, layers off and on, backup and restore,
+  export, a moved junction, the dragged end of an own road, an own model and own textures from
+  the example mod, a hill raised 9 m over a drawn tunnel (39.0 to 40.9 m on the plateau where
+  39.9 was asked). Stills in `out/edit-check/shots`.
+- Planet 1.2.8 from a clean LF `git archive b8c561a mod`: 547 740 939 bytes, sha256 f46e722d…,
+  22 025 entries, CRC check clean, no Lua file with CRLF.
+- EarthNG.exe 1.2.8 from `prepare_release.py --ref b8c561a`: 692 312 263 bytes, sha256
+  a0d3aefe…, BUILD_INFO 1.2.8 / planet 1.2.8.
+- The swap of the exe in a temporary `LOCALAPPDATA`: a copy of the earlier exe (the updater is
+  the same code as in 1.2.7: `rust/` differs by the version alone) run as `--apply-update` put
+  the new file in place (sha256 equal), started it, saw it live through the 15 s watch and
+  removed `EarthNG.exe.previous`. A second start of the swapped exe stayed up too. Its service,
+  from the unpacked runtime, answered `status`, saved a project and started a build of Monaco
+  that went through Planet, Sources, Cut tiles, Map detail, Elevation and Region index before it
+  was stopped.
+- That service run installed the new planet into the real game's `mods` (the Planet stage does,
+  whatever `EARTHNG_HOME` says). The 1.2.7 planet that was there was put back from the release
+  folder, sha256 equal. Run such a check with a stand-in game folder.
+- Linux: the CI artifact of b8c561a repacked with the same planet (`prepare_linux.py --repack`):
+  756 461 917 bytes, sha256 7251c446…
+- Published as a draft first; each asset's GitHub digest and size compared with the local file
+  before the release was made public and latest. `releases/latest/download/EarthNG.json` answers
+  with 1.2.8.
+- Not checked: the exe's edit window by hand (the 2D editor's fixes are covered by tests and
+  page scenarios only), the in-app update walked through from a real 1.2.7 window, a route of
+  the navigator over a drawn road, a build of a map to its end with this exe.
+
 ## 1.2.7, release v1.2.7 (2026-12-12): far buildings and trees no longer stay beside the real ones
 
 A hotfix release of its own, `v1.2.7` (latest, tag on f5fb5ab, the merge of PR #59 from
