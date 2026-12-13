@@ -9041,17 +9041,38 @@ BLD.GLYPHS = '0123456789/-.,\'’№ ()АБВГҐДЕЄЖЗИІЇЙКЛМНОП�
 BLD.PLATE = {reach = 45, number = .36, street = .18, least = .12, aspect = .6, pad = .07, z = 2.7, perRow = 16,
   short = {{'вулиця ', 'вул. '}, {'проспект ', 'просп. '}, {'провулок ', 'пров. '}, {'бульвар ', 'бульв. '},
     {'площа ', 'пл. '}, {'узвіз ', 'узв. '}, {'набережна ', 'наб. '}, {' вулиця', ''}, {' провулок', ' пров.'}}}
-local glyphIndex
+-- A Latin letter the atlas lacks is set as its base letter (issue #50: "Kościuszki" showed as
+-- "Ko ciuszki"): Latin-1 and Latin Extended-A, and the Romanian comma letters. Ł, Đ, Ø, Ħ have
+-- no decomposition to a base letter, so the table names them itself. Real glyphs for these
+-- letters would mean more cells in fast_style.GLYPHS and a new planet (the atlas is fast_art.py's).
+BLD.FOLD = {A = 'ÀÁÂÃÄÅĀĂĄ', AE = 'Æ', C = 'ÇĆĈĊČ', D = 'ÐĎĐ', E = 'ÈÉÊËĒĔĖĘĚ', G = 'ĜĞĠĢ', H = 'ĤĦ',
+  I = 'ÌÍÎÏĨĪĬĮİ', IJ = 'Ĳ', J = 'Ĵ', K = 'Ķ', L = 'ĹĻĽĿŁ', N = 'ÑŃŅŇŊ', O = 'ÒÓÔÕÖØŌŎŐ', OE = 'Œ',
+  R = 'ŔŖŘ', S = 'ŚŜŞŠȘ', T = 'ŢŤŦȚ', Th = 'Þ', U = 'ÙÚÛÜŨŪŬŮŰŲ', W = 'Ŵ', Y = 'ÝŶŸ', Z = 'ŹŻŽ',
+  a = 'àáâãäåāăą', ae = 'æ', c = 'çćĉċč', d = 'ðďđ', e = 'èéêëēĕėęě', g = 'ĝğġģ', h = 'ĥħ',
+  i = 'ìíîïĩīĭįı', ij = 'ĳ', j = 'ĵ', k = 'ķĸ', l = 'ĺļľŀł', n = 'ñńņňŉŋ', o = 'òóôõöøōŏő', oe = 'œ',
+  r = 'ŕŗř', s = 'śŝşšſș', ss = 'ß', t = 'ţťŧț', th = 'þ', u = 'ùúûüũūŭůűų', w = 'ŵ', y = 'ýÿŷ', z = 'źżž'}
+local glyphIndex, glyphFold
 function BLD.glyphs(text)
+  local UTF8 = '[%z\1-\127\194-\244][\128-\191]*'
   if not glyphIndex then
-    glyphIndex = {}
+    glyphIndex, glyphFold = {}, {}
     local k = 0
-    for ch in BLD.GLYPHS:gmatch('[%z\1-\127\194-\244][\128-\191]*') do glyphIndex[ch], k = k, k + 1 end
+    for ch in BLD.GLYPHS:gmatch(UTF8) do glyphIndex[ch], k = k, k + 1 end
+    for base, letters in pairs(BLD.FOLD) do
+      for ch in letters:gmatch(UTF8) do
+        if not glyphIndex[ch] then glyphFold[ch] = base end
+      end
+    end
   end
   -- a space keeps its place but draws nothing (its cell would show its neighbours' mips)
   local out = {}
-  for ch in tostring(text):gmatch('[%z\1-\127\194-\244][\128-\191]*') do
-    out[#out + 1] = ch ~= ' ' and glyphIndex[ch] or -1
+  for ch in tostring(text):gmatch(UTF8) do
+    local base = glyphFold[ch]
+    if base then
+      for b in base:gmatch('.') do out[#out + 1] = glyphIndex[b] or -1 end
+    else
+      out[#out + 1] = ch ~= ' ' and glyphIndex[ch] or -1
+    end
   end
   return out
 end
@@ -14899,8 +14920,8 @@ function SIGNS.drawTown(mesh, x, y, z, yaw, name)
   SIGNS.word(mesh, ink, T, chars, size, -w / 2 + B.pad, -.045, B.z + (B.height - size) / 2, 1)
 end
 -- A town sign's name in letters the glyph atlas has: a name in another script (Greek, Georgian,
--- Arabic) left only spaces on the board, so its English name where OSM has one. A name of the
--- atlas's own script short of a letter or two (Köln, Łódź) keeps its own.
+-- Arabic) left only spaces on the board, so its English name where OSM has one. A Latin name with
+-- letters the atlas lacks (Köln, Łódź) keeps its own, set with base letters (BLD.FOLD).
 function SIGNS.townName(tags)
   local name, en = tags.name, tags['name:en']
   if not en or en == name then return name end
@@ -15476,13 +15497,9 @@ function BLD.pinWrap(mesh, T, name, n, r, z0, z1)
       u0 + (u1 - u0) * (k - 1) / n, v0, u0 + (u1 - u0) * k / n, v1)
   end
 end
--- the letters of a line; one the atlas lacks leaves its place empty
+-- the letters of a line; one the atlas lacks (and has no base letter for) leaves its place empty
 function BLD.wallChars(text)
-  local out = {}
-  for ch in tostring(text or ''):gmatch('[%z\1-\127\194-\244][\128-\191]*') do
-    out[#out + 1] = ch ~= ' ' and BLD.glyphs(ch)[1] or -1
-  end
-  return out
+  return BLD.glyphs(text or '')
 end
 -- The board's plan for a list: {wide, tall, cols, rows, size, title, thanks, colW, k} (k: the
 -- scale of every size), or nil without names.
@@ -27107,6 +27124,8 @@ M.AERO = AERO
 M.YARD = YARD
 M.BRANDS = SOLID.BRANDS
 M.serviceOf = BLD.serviceOf
+-- the glyph cells of a text (test_facade_details.py)
+M.glyphs = BLD.glyphs
 M.PIN = BLD.PIN
 M.pinCell, M.pinPoster, M.pinModel = BLD.pinCell, BLD.pinPoster, BLD.pinModel
 M.shopClass = BLD.shopClass
