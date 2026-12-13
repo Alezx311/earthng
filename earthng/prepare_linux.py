@@ -138,6 +138,8 @@ if [ "$EARTHNG_TEST" = 1 ]; then
     echo OK > $OUT/python-tests.status
   else
     echo FAILED > $OUT/python-tests.status
+    # the CI log shows only this output, and the log file stays inside the artifact: name what failed
+    awk '/^(FAIL|ERROR): /{p=1} /^Ran [0-9]+ test/{p=0} p' $OUT/python-tests.log | head -300
   fi
   tail -5 $OUT/python-tests.log
 fi
