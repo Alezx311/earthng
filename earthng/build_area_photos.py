@@ -28,6 +28,7 @@ from urllib.request import Request, urlopen
 
 from PIL import Image
 from map_photo_codec import save_photo
+import tls
 
 SERVICE = 'https://titiler.terrascope.be/wms'
 LAYER = 'esa-worldcover-s2rgbnir-10m-2021-v2_tcc'
@@ -137,7 +138,7 @@ def fetch(z, x, y, sleep=None):
     request = Request(request_url(z, x, y), headers={'User-Agent': 'EarthNG MapBuilder (offline map imagery)'})
     for attempt in range(RETRIES + 1):
         try:
-            with urlopen(request, timeout=40) as response:
+            with urlopen(request, timeout=40, context=tls.context()) as response:
                 data = response.read(12 * 1024 * 1024 + 1)
             break
         except HTTPError as exc:

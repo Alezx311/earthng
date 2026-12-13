@@ -39,6 +39,8 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
+import tls
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 UI = ROOT / 'app' / 'ui'
@@ -107,7 +109,7 @@ def tile_key(rest):
 def fetch_tile(z, x, y):
     agent = f'EarthNG-MapBuilder/{version()} (+https://github.com/Alezx311/earthng)'
     request = urllib.request.Request(f'{TILE_SERVER}/{z}/{x}/{y}.png', headers={'User-Agent': agent})
-    with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310 - fixed https host
+    with urllib.request.urlopen(request, timeout=20, context=tls.context()) as response:  # noqa: S310 - fixed https host
         return response.read(TILE_LIMIT)
 
 

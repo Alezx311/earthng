@@ -120,7 +120,9 @@ class AreaPhotoTests(unittest.TestCase):
             def read(self, _):
                 return png.getvalue()
 
-        def urlopen(request, timeout):
+        def urlopen(request, timeout, context):
+            # the Windows root store alone failed with CERTIFICATE_VERIFY_FAILED (issue #50)
+            self.assertIs(context, photos.tls.context())
             if answers:
                 raise answers.pop(0)
             return Response()
