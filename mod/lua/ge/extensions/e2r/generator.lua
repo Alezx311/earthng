@@ -1036,8 +1036,9 @@ function VEG.warm(...)
   end
   return out
 end
--- The stock material files a manifest's shapes need, sorted.
-function VEG.stockFor(items, shapes)
+-- The stock material files a manifest's shapes need, sorted. pause (optional): a pause point every 512
+-- shapes (a near scene's thousands of plants ran here in one piece; PR #28, generator_budget.py).
+function VEG.stockFor(items, shapes, pause)
   local files, out = {}, {}
   local all = {}
   for _, item in ipairs(items) do
@@ -1046,7 +1047,8 @@ function VEG.stockFor(items, shapes)
     if type(item.materials) == 'string' then files[item.materials] = true end
   end
   for _, shape in ipairs(shapes or NONE) do all[#all + 1] = shape end
-  for _, shape in ipairs(all) do
+  for index, shape in ipairs(all) do
+    if pause and index % 512 == 0 then pause() end
     -- a flora model's materials lie beside it (earthng/flora_mesh.py)
     if type(shape) == 'string' and shape:sub(1, 26) == '/art/shapes/earthng/flora/' then
       files[shape:match('^(.*/)[^/]*$') .. 'main.materials.json'] = true
@@ -3859,7 +3861,8 @@ end
 ROADS.onDeck = {reach = 3, parallel = .85, step = 2, cross = .3, across = .5, under = 8, clear = 3.5}
 -- the runs of points ({x, y, ...}) off every bridge deck and carriageway in strips; nil when
 -- none is near. ground(x, y): the drawn ground, for a deck's clearance (none: decks only).
-function ROADS.offDecks(strips, points, ground)
+-- pause (optional): a pause point every 16 segments of the barrier
+function ROADS.offDecks(strips, points, ground, pause)
   local od, decks = ROADS.onDeck, nil
   local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
   for _, p in ipairs(points) do
@@ -3906,6 +3909,7 @@ function ROADS.offDecks(strips, points, ground)
   end
   local runs, run = {}, nil
   for k = 1, #points - 1 do
+    if pause and k % 16 == 0 then pause() end
     local a, b = points[k], points[k + 1]
     local n = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / od.step))
     for i = 1, n do
@@ -3930,7 +3934,9 @@ end
 -- pieces under `min` m go. The kept pieces keep the rail's own vertices, so its corners round
 -- as before.
 ROADS.byRoad = {far = 4, step = 2, min = 4, hole = 10, slack = 3}
-function ROADS.besideRoads(strips, points, sidewalk)
+-- pause (optional): a pause point every 8 segments of the barrier (every sample measures the gap to
+-- every carriageway segment near the whole barrier)
+function ROADS.besideRoads(strips, points, sidewalk, pause)
   local br = ROADS.byRoad
   local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
   for _, p in ipairs(points) do
@@ -3970,6 +3976,7 @@ function ROADS.besideRoads(strips, points, sidewalk)
   end
   local samples = {}
   for k = 1, #points - 1 do
+    if pause and k % 8 == 0 then pause() end
     local a, b = points[k], points[k + 1]
     local n = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / br.step))
     for i = k == 1 and 0 or 1, n do
@@ -23936,7 +23943,7 @@ local function build(cells, i, j, options)
     return {version = 1, generator = 'earthng-lua-v1', source = options.regionId, layer = layer,
       tile = {i, j}, rect = rect, materials = options.materials or '/earthng/planet/materials.json',
       items = collector.items, mats = mats, triangles = total, packs = options.packs,
-      warmShapes = warm, stockMaterials = VEG.stockFor(collector.items, warm), yard = collector.yard,
+      warmShapes = warm, stockMaterials = VEG.stockFor(collector.items, warm, pause), yard = collector.yard,
       scatter = collector.scatter, city3d = collector.city3d and collector.city3d.report or nil}
   end
   -- No road: the car stands on the ground at the landing (native.lua's off-road landing). The
@@ -24820,7 +24827,8 @@ local function build(cells, i, j, options)
       end}, line)
     end
     local barrier = (line.kind == 'fence' or line.kind == 'guard_rail') and #points >= 2
-    for _, run in ipairs(barrier and (ROADS.offDecks(strips, points, ground) or {points}) or NONE) do
+    -- (a long rail's passes over the strips ran ~12 ms in one piece, PR #28: each takes pause)
+    for _, run in ipairs(barrier and (ROADS.offDecks(strips, points, ground, pause) or {points}) or NONE) do
       if #run >= 2 and line.kind == 'fence' and gatePoints then
         for _, piece in ipairs(BLD.openGates(run, gatePoints, lists.roads)) do
           fence({tags = line.tags, points = piece})
@@ -24828,7 +24836,7 @@ local function build(cells, i, j, options)
       elseif #run >= 2 and line.kind == 'fence' then
         fence(run == points and line or {tags = line.tags, points = run})
       elseif #run >= 2 then
-        for _, piece in ipairs(ROADS.besideRoads(strips, run, tune.sidewalk)) do
+        for _, piece in ipairs(ROADS.besideRoads(strips, run, tune.sidewalk, pause)) do
           local path = {}
           for k, p in ipairs(piece) do path[k] = {p[1], p[2], 0} end
           ROADS.guardRail({rect = rect, ground = ground, beside = ground, face = function(poly, ox, oy, oz, material)
