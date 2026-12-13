@@ -67,14 +67,17 @@ function mockService(m) {
     case 'projects': return answer({ projects: [] });
     case 'edit_layers': return answer({ layers: [{ name: 'mine', title: 'mine', count: 0 }],
       packs: [{ file: 'earthng_ukraine.zip', path: 'mods/earthng_ukraine.zip', id: 'ukraine', title: 'Ukraine' }] });
-    case 'edit_layer_load': return answer({ layer: { schema: 'earthng-edits-v1', title: m.name, edits: [] } });
-    case 'edit_layer_save': return answer({ path: `settings/earthng/edits/${m.name}.json`, edits: m.layer.edits.length });
-    case 'edit_share': return answer({ path: `shared/earthng_edits_${m.name}.zip` });
+    case 'edit_layer_load': return answer({ layer: { schema: 'earthng-edits-v1', title: m.name, edits: [] }, skipped: 0, why: [] });
+    case 'edit_layer_save': {
+      const name = (m.title || m.name || 'mine').replace(/[^A-Za-z0-9_-]+/g, '-');
+      return answer({ path: `settings/earthng/edits/${name}.json`, name, edits: m.layer.edits.length, layer: { title: m.title || name, ...m.layer } });
+    }
+    case 'edit_share': return answer({ path: `shared/earthng_edits_${(m.title || m.name).replace(/[^A-Za-z0-9_-]+/g, '-')}.zip` });
     case 'hub_author': return answer({ author: mockAuthor, site: 'https://earthng.com' });
     case 'hub_register': mockAuthor = { alias: m.alias }; return answer({ author: mockAuthor });
     case 'hub_key': return answer({ key: 'k'.repeat(43) });
     case 'edit_publish': return answer({ slug: m.name.toLowerCase(), revision: '1b65e18a05ff', link: `https://earthng.com/edits/${m.name.toLowerCase()}/1b65e18a05ff`, again: false, status: 'checked' });
-    case 'import_osc': return answer({ edits: [], stats: { add: 0, tag: 0, hide: 0, skipped: 0 } });
+    case 'import_osc': return answer({ edits: [], stats: { add: 0, tag: 0, hide: 0, skipped: 0, unplaced: 0 } });
     case 'layer_catalog': return answer({ source: 'local', layers: [{ id: 'kyiv-yards', title: 'Kyiv yards', author: 'demo',
       description: 'Courtyards of Obolon redrawn.', size: 18432, sha256: '0'.repeat(64), url: 'https://github.com/x', edits: 42,
       area: [50.49, 30.48, 50.52, 30.52], state: 'missing' }] });
@@ -194,7 +197,8 @@ function renderMode() {
 let dragStart = null, dragLayer = null;
 map.on('mousedown', e => {
   if (state.building || routeDraft) return;
-  if (state.mode === 'box' || e.originalEvent.shiftKey) {
+  // (not in the editor: a slip of Shift there would start a new area and drop the project's edits)
+  if (state.mode === 'box' || (e.originalEvent.shiftKey && state.mode !== 'edit')) {
     map.dragging.disable();
     dragStart = e.latlng;
     dragLayer = L.rectangle([dragStart, dragStart], { color: getComputedStyle(document.body).getPropertyValue('--box'), weight: 2 }).addTo(map);

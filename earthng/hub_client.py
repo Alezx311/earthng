@@ -144,6 +144,14 @@ def show(slug, revision=None, hub=HUB):
     return _call('GET', f'layers/{slug}' + (f'/revisions/{revision}' if revision else ''), hub=hub)
 
 
+def zip_file(z):
+    """The zip's file name from a hub manifest: a plain name, or it is not asked for."""
+    name = str(z.get('file') or '')
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}', name):
+        raise ValueError('the hub names a layer file that is not a plain file name')
+    return name
+
+
 def install(slug, revision, mods, hub=HUB):
     """Download the revision's layer zip, check it against the hub's manifest and the game's rules,
     and put it into <mods>/mods atomically. Returns the installed path."""
@@ -151,9 +159,10 @@ def install(slug, revision, mods, hub=HUB):
         raise ValueError('bad layer or revision')
     manifest = show(slug, revision, hub)['manifest']
     z = manifest['zip']
-    data, _ = _call('GET', f'layers/{slug}/revisions/{revision}/{z["file"]}', hub=hub, raw=True)
+    data, _ = _call('GET', f'layers/{slug}/revisions/{revision}/{zip_file(z)}', hub=hub, raw=True)
     entry = {'id': slug, 'size': z['size'], 'sha256': z['sha256']}
-    final = Path(mods) / 'mods' / z['file']
+    # (the file's name is ours: the manifest's own could name any place on the disk)
+    final = Path(mods) / 'mods' / layer_catalog.FILE.format(id=slug)
     final.parent.mkdir(parents=True, exist_ok=True)
     part = final.with_suffix('.zip.part')
     part.write_bytes(data)
@@ -190,7 +199,7 @@ def layer_zip(slug, revision, hub=HUB):
     if not SLUG.match(slug) or not REVISION.match(revision):
         raise ValueError('bad layer or revision')
     z = show(slug, revision, hub)['manifest']['zip']
-    data, _ = _call('GET', f'layers/{slug}/revisions/{revision}/{z["file"]}', hub=hub, raw=True)
+    data, _ = _call('GET', f'layers/{slug}/revisions/{revision}/{zip_file(z)}', hub=hub, raw=True)
     return data
 
 

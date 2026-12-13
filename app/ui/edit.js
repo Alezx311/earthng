@@ -3,9 +3,13 @@
 // drawn anew by hand (clear here, ground cover, a building, a road), the installed pack's features
 // picked to change their tags or hide them, a JOSM .osc taken in, the map's changes since the pack
 // (OSM update), a layer saved into the game, shared as a zip or baked into a pack.
-// app.js gives map, state, call, $, el, t; state.edits holds the layer's edits.
+// app.js gives map, state, call, $, el, t, saveProject. ED.edits holds the edits being changed: a
+// layer of the game, or a copy of the open project's (state.edits, which a build bakes into its
+// pack). The two never share one list: opening a project or clearing the area leaves a layer alone.
 'use strict';
 
+const PROJECT = '(project)';          // the entry of the layer list that stands for the project's edits
+const LOCAL = ['mine', 'osm-update']; // the names every player has a layer under (edit_layers.py LOCAL)
 const ED = {
   tool: 'pick',        // pick | clear | cover | building | road
   draft: [],           // the points drawn so far, [lat, lon]
@@ -15,8 +19,14 @@ const ED = {
   featureLayer: L.layerGroup(),
   vertexLayer: L.layerGroup(),
   layers: [], packs: [],
-  layerName: 'mine',
+  layerName: 'mine',   // the layer open, or PROJECT
+  edits: [],
+  baseline: [],        // the ids of the edits read from the layer's file: a save sends them, so the
+                       // service keeps what the game wrote into the file since (edit_layers.merge)
+  dirty: false,        // changed since the layer was read or saved
 };
+const clone = v => JSON.parse(JSON.stringify(v));
+const isProject = () => ED.layerName === PROJECT;
 const MAX_BOX = 0.025;                // degrees: the pack's features are read for at most ~2.5 km
 const COVERS = ['meadow', 'grass', 'forest', 'park', 'paved', 'farmland', 'orchard', 'water', 'wetland', 'scrub', 'beach', 'bare_rock'];
 const ROAD_CLASSES = ['residential', 'tertiary', 'secondary', 'primary', 'service', 'track', 'unclassified'];
@@ -62,7 +72,7 @@ function styleOf(e, on) {
 function drawEditsOnMap() {
   editLayer.clearLayers();
   ED.vertexLayer.clearLayers();
-  (state.edits || []).forEach((e, i) => {
+  ED.edits.forEach((e, i) => {
     const g = geometryOf(e);
     if (!g) return;
     const on = ED.picked && ED.picked.edit === i;
@@ -75,10 +85,15 @@ function drawEditsOnMap() {
     if (on && (g.ring || g.line) && (e.op === 'add' || e.op === 'zone' || e.op === 'ground' || e.op === 'shape')) drawVertices(i, g);
   });
   ED.vertexLayer.addTo(map);
-  const n = (state.edits || []).length;
-  if ($('edits-count')) $('edits-count').textContent = t('edits.count', n);
-  if ($('ed-count')) $('ed-count').textContent = t('ed.count', n, ED.layerName);
+  if ($('edits-count')) $('edits-count').textContent = t('edits.count', (state.edits || []).length);
+  if ($('ed-count')) $('ed-count').textContent = t('ed.count', ED.edits.length, isProject() ? t('ed.project') : ED.layerName);
   renderList();
+}
+
+// app.js changed the project's edits (a project opened, the area cleared): shown when they are what is open
+function projectChanged() {
+  if (isProject()) { ED.edits = clone(state.edits || []); ED.picked = null; renderInspector(); }
+  drawEditsOnMap();
 }
 
 // the points of a picked own edit, to drag
@@ -87,14 +102,14 @@ function drawVertices(i, g) {
   pts.forEach((p, k) => {
     L.marker(p, { draggable: true, icon: L.divIcon({ className: 'ed-vertex', iconSize: [12, 12] }) })
       .on('dragend', ev => {
-        const ll = ev.target.getLatLng();
-        const e = state.edits[i];
+        const ll = ev.target.getLatLng().wrap();
+        const e = ED.edits[i];
         const key = e.ring ? 'ring' : e.area ? 'area' : 'line';
         e[key] = e[key].map((q, j) => (j === k ? [r7(ll.lat), r7(ll.lng)] : q));
         changed();
       })
       .on('contextmenu', () => {
-        const e = state.edits[i];
+        const e = ED.edits[i];
         const key = e.ring ? 'ring' : e.area ? 'area' : 'line';
         if (e[key].length > (key === 'line' ? 2 : 3)) { e[key].splice(k, 1); changed(); }
       })
@@ -103,6 +118,8 @@ function drawVertices(i, g) {
 }
 
 function changed() {
+  // the project's edits are the project's at once (its Save and a build write them); a layer's wait for Save
+  if (isProject()) state.edits = clone(ED.edits); else ED.dirty = true;
   drawEditsOnMap();
   renderInspector();
 }
@@ -146,10 +163,13 @@ function finishDraft() {
     const levels = Math.max(1, Math.min(60, parseInt($('ed-levels').value, 10) || 3));
     e = { id: uuid(), op: 'add', kind: 'buildings', tags: { building: 'yes', 'building:levels': String(levels) }, ring };
   } else if (ED.tool === 'road') {
-    e = { id: uuid(), op: 'add', kind: 'roads', tags: { highway: $('ed-road-class').value }, line: ring };
+    // a dirt track is no road to the game but a path line (osmrules.lua): written as one, or the
+    // game would refuse the whole layer
+    const cls = $('ed-road-class').value;
+    e = { id: uuid(), op: 'add', kind: cls === 'track' ? 'lines' : 'roads', tags: { highway: cls }, line: ring };
   }
   if (!e) return;
-  state.edits.push(e);
+  ED.edits.push(e);
   ED.draft = [];
   redrawDraft();
   changed();
@@ -157,7 +177,8 @@ function finishDraft() {
 
 function mapClick(e) {
   if (ED.tool === 'pick') return false;
-  ED.draft.push([e.latlng.lat, e.latlng.lng]);
+  const ll = e.latlng.wrap();           // (a copy of the world east or west of the first: the same place)
+  ED.draft.push([ll.lat, ll.lng]);
   redrawDraft();
   return true;
 }
@@ -170,7 +191,7 @@ function viewBox() {
 
 // the installed pack whose coverage holds the middle of the view (the choice stays the player's)
 function packHere() {
-  const c = map.getCenter();
+  const c = map.getCenter().wrap();
   const p = ED.packs.find(p => (p.coverage || []).some(b => b[0] <= c.lng && c.lng <= b[2] && b[1] <= c.lat && c.lat <= b[3]));
   if (p && !ED.packChosen) $('ed-pack').value = p.file;
 }
@@ -185,6 +206,7 @@ async function loadFeatures() {
   try {
     const got = await call('features', { pack, box: box.map(v => +v.toFixed(6)) });
     ED.features = got.features;
+    ED.shown = { pack, box: box.map(v => +v.toFixed(6)) };
     drawFeatures();
     const n = Object.values(got.features).reduce((a, l) => a + l.length, 0);
     $('ed-status').textContent = t('ed.read', n);
@@ -230,29 +252,49 @@ function parseTags(text) {
   const out = {};
   for (const line of text.split('\n')) {
     const k = line.indexOf('=');
-    if (k > 0) out[line.slice(0, k).trim()] = line.slice(k + 1).trim();
+    const key = k > 0 ? line.slice(0, k).trim() : '';
+    if (key) out[key] = line.slice(k + 1).trim();
   }
   return out;
 }
 
+const tagEditsOf = f => ED.edits.filter(e => e.op === 'tag' && sameTarget(e.target, f.target));
+
+// the tags of a pack feature as the layer's tag edits of it leave them: what the inspector shows,
+// so that a second change is made on top of the first
+function tagsNow(f) {
+  const tags = { ...(f.tags || {}) };
+  for (const e of tagEditsOf(f)) {
+    for (const k of e.unset || []) delete tags[k];
+    Object.assign(tags, e.set || {});
+  }
+  return tags;
+}
+
+// the text of the inspector as one tag edit of the feature: everything that differs from the pack
 function applyTags(kind, f, text) {
   const now = parseTags(text);
   const had = f.tags || {};
   const set = {}, unset = [];
   for (const [k, v] of Object.entries(now)) if (had[k] !== v && v !== '') set[k] = v;
   for (const k of Object.keys(had)) if (!(k in now) || now[k] === '') unset.push(k);
-  if (!Object.keys(set).length && !unset.length) return;
-  const old = state.edits.findIndex(e => e.op === 'tag' && sameTarget(e.target, f.target));
-  const e = { id: old >= 0 ? state.edits[old].id : uuid(), op: 'tag', target: f.target };
+  const [old, ...more] = tagEditsOf(f);
+  const differs = Object.keys(set).length || unset.length;
+  if (!differs && !old) return;
+  const e = { ...(old || {}), id: old ? old.id : uuid(), op: 'tag', target: f.target };
+  delete e.set; delete e.unset;
   if (Object.keys(set).length) e.set = set;
   if (unset.length) e.unset = unset;
-  if (old >= 0) state.edits[old] = e; else state.edits.push(e);
+  // (back to the pack's own tags: the edit goes, unless it also changes the feature's kind)
+  const keep = differs || e.kind;
+  ED.edits = ED.edits.flatMap(x => (x === old ? (keep ? [e] : []) : more.includes(x) ? [] : [x]));
+  if (!old) ED.edits.push(e);
   changed();
 }
 
 function hideFeature(f) {
-  if (!state.edits.some(e => e.op === 'hide' && sameTarget(e.target, f.target))) {
-    state.edits.push({ id: uuid(), op: 'hide', target: f.target });
+  if (!ED.edits.some(e => e.op === 'hide' && sameTarget(e.target, f.target))) {
+    ED.edits.push({ id: uuid(), op: 'hide', target: f.target });
   }
   ED.picked = null;
   changed();
@@ -264,17 +306,17 @@ function renderInspector() {
   const p = ED.picked;
   if (!p) { box.replaceChildren(el('p', { className: 'muted small', textContent: t('ed.pickHint') })); return; }
   if (p.edit != null) {
-    const e = state.edits[p.edit];
+    const e = ED.edits[p.edit];
     if (!e) { ED.picked = null; box.replaceChildren(); return; }
     box.replaceChildren(
       el('p', { textContent: describe(e) }),
       el('p', { className: 'muted small', textContent: t('ed.dragHint') }),
       Object.assign(el('button', { className: 'danger', textContent: t('ed.remove') }),
-        { onclick: () => { state.edits.splice(p.edit, 1); ED.picked = null; changed(); } }));
+        { onclick: () => { ED.edits.splice(p.edit, 1); ED.picked = null; changed(); } }));
     return;
   }
   const { kind, f } = p;
-  const area = el('textarea', { rows: 8, className: 'ed-tags', value: Object.entries(f.tags || {}).map(([k, v]) => `${k}=${v}`).join('\n') });
+  const area = el('textarea', { rows: 8, className: 'ed-tags', value: Object.entries(tagsNow(f)).map(([k, v]) => `${k}=${v}`).join('\n') });
   box.replaceChildren(
     el('p', {}, el('strong', { textContent: `${t('ed.kind.' + kind)} ${f.id}` })),
     area,
@@ -286,14 +328,14 @@ function renderInspector() {
 function renderList() {
   const list = $('ed-list');
   if (!list) return;
-  list.replaceChildren(...(state.edits || []).map((e, i) => el('li', {},
+  list.replaceChildren(...ED.edits.map((e, i) => el('li', {},
     Object.assign(el('span', { className: 'link', textContent: describe(e) }), { onclick: () => {
       const g = geometryOf(e);
       if (g) map.fitBounds(L.latLngBounds(g.ring || g.line || [g.pos]).pad(0.5), { maxZoom: 18 });
       pickEdit(i);
     } }),
     Object.assign(el('button', { className: 'link', textContent: '✕', title: t('ed.remove') }),
-      { onclick: () => { state.edits.splice(i, 1); ED.picked = null; changed(); } }))));
+      { onclick: () => { ED.edits.splice(i, 1); ED.picked = null; changed(); } }))));
 }
 
 // ---------------------------------------------------------------- layers of the game
@@ -305,40 +347,90 @@ async function refreshLayers() {
   } catch (err) {
     ED.layers = []; ED.packs = [];
   }
-  $('ed-layer').replaceChildren(...ED.layers.map(l => el('option', { value: l.name, textContent: `${l.title} (${l.count})` })));
-  if (!ED.layers.some(l => l.name === ED.layerName)) $('ed-layer').append(el('option', { value: ED.layerName, textContent: ED.layerName }));
+  const pack = $('ed-pack').value;
+  $('ed-layer').replaceChildren(...ED.layers.map(l => el('option', { value: l.name, textContent: `${l.title} (${l.count})` })),
+    el('option', { value: PROJECT, textContent: t('ed.project') }));
+  if (!isProject() && !ED.layers.some(l => l.name === ED.layerName)) $('ed-layer').append(el('option', { value: ED.layerName, textContent: ED.layerName }));
   $('ed-layer').value = ED.layerName;
   $('ed-pack').replaceChildren(...ED.packs.map(p => el('option', { value: p.file, textContent: p.title })));
+  if (ED.packChosen && ED.packs.some(p => p.file === pack)) $('ed-pack').value = pack;
   packHere();
 }
 
-async function openLayer() {
-  ED.layerName = $('ed-layer').value || 'mine';
-  const { layer } = await call('edit_layer_load', { name: ED.layerName });
-  state.edits = layer.edits || [];
+// Open the layer chosen in the list. Nothing of the page changes until it is read: a layer that
+// does not read leaves the open one open.
+async function openLayer(fit = true) {
+  const name = $('ed-layer').value || 'mine';
+  if (ED.dirty && !confirm(t('ed.unsaved', ED.layerName))) { $('ed-layer').value = ED.layerName; return; }
+  let edits, note = '';
+  if (name === PROJECT) edits = clone(state.edits || []);
+  else {
+    const got = await call('edit_layer_load', { name });
+    edits = got.layer.edits || [];
+    // (the game leaves out an edit it does not take, and so does the page: the rest of the layer is open)
+    if (got.skipped) note = t('ed.skipped', got.skipped, (got.why || []).join('; '));
+  }
+  ED.layerName = name;
+  ED.edits = edits;
+  ED.baseline = name === PROJECT ? [] : edits.map(e => e.id);
   ED.picked = null;
-  changed();
-  const pts = state.edits.map(geometryOf).filter(Boolean).flatMap(g => g.ring || g.line || [g.pos]);
-  if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 17 });
+  ED.dirty = false;
+  if (note) $('ed-status').textContent = note;
+  drawEditsOnMap();
+  renderInspector();
+  const pts = edits.map(geometryOf).filter(Boolean).flatMap(g => g.ring || g.line || [g.pos]);
+  if (fit && pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 17 });
 }
 
+// Save the open edits: a layer into the game (merged there with what the game wrote meanwhile),
+// the project's with the project. A name typed beside Save, in any script, saves them as that
+// layer. Returns whether they are saved: Share, Publish and Bake go on only then.
 async function saveLayer() {
-  const name = ($('ed-new').value.trim() || ED.layerName).replace(/[^A-Za-z0-9_-]+/g, '-');
+  const typed = $('ed-new').value.trim();
+  if (isProject() && !typed) {
+    await saveProject(true);
+    $('ed-status').textContent = t('ed.savedProject', ED.edits.length);
+    return true;
+  }
   try {
-    const got = await call('edit_layer_save', { name, layer: { schema: 'earthng-edits-v1', title: name, edits: state.edits } });
-    ED.layerName = name;
+    const got = await call('edit_layer_save', { name: isProject() ? null : ED.layerName, title: typed || null,
+      baseline: ED.baseline, layer: { schema: 'earthng-edits-v1', edits: ED.edits } });
+    ED.layerName = got.name;
+    ED.edits = got.layer.edits;
+    ED.baseline = ED.edits.map(e => e.id);
+    ED.picked = null;
+    ED.dirty = false;
     $('ed-new').value = '';
-    $('ed-status').textContent = t('ed.saved', got.edits, name);
-    refreshLayers();
+    $('ed-status').textContent = t('ed.saved', got.edits, got.layer.title || got.name)
+      + (got.dropped ? ' ' + t('ed.dropped', got.dropped, got.name) : '');
+    drawEditsOnMap();
+    renderInspector();
+    await refreshLayers();
+    return true;
   } catch (err) {
+    $('ed-status').textContent = err.message;
     alert(err.message);
+    return false;
   }
 }
 
+// Share, Publish and Bake take a layer saved in the game, never the project's edits
+async function savedLayer() {
+  if (isProject() && !$('ed-new').value.trim()) { alert(t('ed.needLayer')); return false; }
+  return saveLayer();
+}
+
+// "mine" and "osm-update" are names every player has: shared under one, a layer would hide behind
+// the receiver's own. Such a layer leaves this PC under a title asked for here (the service refuses without).
+function ownTitle() {
+  if (!LOCAL.includes(ED.layerName.toLowerCase())) return null;
+  return (prompt(t('ed.askTitle', ED.layerName)) || '').trim() || null;
+}
+
 async function shareLayer() {
+  if (!(await savedLayer())) return;
   try {
-    await saveLayer();
-    const got = await call('edit_share', { name: ED.layerName });
+    const got = await call('edit_share', { name: ED.layerName, title: ownTitle() });
     $('ed-status').textContent = got.path;
   } catch (err) {
     alert(err.message);
@@ -353,18 +445,18 @@ async function publishBox() {
   } catch (err) { ED.author = null; }
   $('ed-pub-alias-row').hidden = Boolean(ED.author);
   $('ed-pub-key').hidden = !ED.author;
-  if (!$('ed-pub-title').value) $('ed-pub-title').value = ED.layerName;
+  if (!$('ed-pub-title').value && !isProject() && !LOCAL.includes(ED.layerName.toLowerCase())) $('ed-pub-title').value = ED.layerName;
   $('ed-pub-status').textContent = ED.author ? t('ed.pubAs', ED.author.alias) : '';
 }
 
 async function publishLayer() {
   const status = $('ed-pub-status');
-  if (!state.edits.length) return alert(t('ed.pubEmpty'));
+  if (!ED.edits.length) return alert(t('ed.pubEmpty'));
   if (!$('ed-pub-rights').checked) return alert(t('ed.pubNeedRights'));
   const go = $('ed-pub-go');
   go.disabled = true;
   try {
-    await saveLayer();
+    if (!(await savedLayer())) return;
     if (!ED.author) {
       const alias = $('ed-pub-alias').value.trim();
       if (alias.length < 2) throw new Error(t('ed.pubNeedAlias'));
@@ -401,6 +493,8 @@ async function osmUpdate() {
   if (!pack) return alert(t('ed.noPack'));
   const box = viewBox();
   if (box[2] - box[0] > MAX_BOX || box[3] - box[1] > MAX_BOX * 1.6) return alert(t('ed.zoomIn'));
+  // the update ends with its layer opened: what is open now is saved first, not thrown away
+  if (ED.dirty && !(await saveLayer())) return;
   $('ed-status').textContent = t('ed.osmAsking');
   ED.waiting = 'osm_update';
   try { await call('osm_update', { pack, box: box.map(v => +v.toFixed(6)), name: 'osm-update' }); } catch (err) { ED.waiting = null; alert(err.message); }
@@ -410,7 +504,7 @@ async function bake() {
   const pack = $('ed-pack').value;
   if (!pack) return alert(t('ed.noPack'));
   if (!confirm(t('ed.bakeAsk', ED.layerName, pack))) return;
-  await saveLayer();
+  if (!(await savedLayer())) return;
   ED.waiting = 'bake_edits';
   try { await call('bake_edits', { name: ED.layerName, pack }); } catch (err) { ED.waiting = null; alert(err.message); }
 }
@@ -418,9 +512,12 @@ async function bake() {
 async function importOsc(file) {
   if (!file) return;
   try {
-    const got = await call('import_osc', { text: await file.text() });
-    state.edits.push(...got.edits);
-    $('ed-status').textContent = t('ed.oscDone', got.stats.add, got.stats.tag, got.stats.hide, got.stats.skipped);
+    // (the pack's buildings shown on the map: JOSM writes a way it only retagged or deleted without
+    // its nodes, and the service finds its place among them)
+    const got = await call('import_osc', { text: await file.text(), ...(ED.shown || {}) });
+    ED.edits.push(...got.edits);
+    $('ed-status').textContent = t('ed.oscDone', got.stats.add, got.stats.tag, got.stats.hide, got.stats.skipped)
+      + (got.stats.unplaced ? ' ' + t('ed.oscUnplaced', got.stats.unplaced) : '');
     changed();
   } catch (err) {
     alert(err.message);
@@ -477,8 +574,8 @@ function jobDone(message) {
   ED.waiting = null;
   if (message.result !== 'complete') { $('ed-status').textContent = message.error || message.result; return true; }
   if (message.job === 'osm_update') {
-    ED.layerName = 'osm-update';
-    refreshLayers().then(openLayer);
+    refreshLayers().then(() => { $('ed-layer').value = 'osm-update'; return openLayer(); })
+      .catch(err => { $('ed-status').textContent = err.message; });
     $('ed-status').textContent = t('ed.osmDone');
   } else {
     $('ed-status').textContent = t('ed.baked', message.path || '');
@@ -487,7 +584,16 @@ function jobDone(message) {
 }
 
 function onEditMode(on) {
-  if (on) { refreshLayers(); setTool(ED.tool); } else { ED.draft = []; redrawDraft(); }
+  if (!on) { ED.draft = []; redrawDraft(); return; }
+  setTool(ED.tool);
+  // the first time, what there is to edit is read: the project's edits when it has some, else the
+  // game's layer "mine" from its file (a Save of a page that read nothing would have little to merge with)
+  refreshLayers().then(() => {
+    if (ED.opened) return null;
+    ED.opened = true;
+    $('ed-layer').value = (state.edits || []).length ? PROJECT : ED.layerName;
+    return openLayer(false);
+  }).catch(err => { $('ed-status').textContent = err.message; });
 }
 
 // ---------------------------------------------------------------- wiring
@@ -518,5 +624,5 @@ document.addEventListener('keydown', e => {
 });
 // colour of one edited thing to drag: styles in app.css (.ed-vertex)
 
-window.EarthEdit = { draw: drawEditsOnMap, click: mapClick, jobDone, onEditMode, describe, uuid, setTool };
+window.EarthEdit = { draw: projectChanged, click: mapClick, jobDone, onEditMode, describe, uuid, setTool };
 drawEditsOnMap();

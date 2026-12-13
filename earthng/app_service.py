@@ -917,19 +917,24 @@ class Service:
                 self.fetch_planet(Path(mods), cancel)
                 progress(PLANET_STAGE, time.monotonic() - start)
             warnings = self.install_addons(Path(mods), cancel)
-            return with_warnings(bake_layer(build_area(cancel)), warnings)
+            built = build_area(cancel)
+            packs = [Path(p) for p in (built if isinstance(built, list) else [built]) if p]
+            bake_layer(packs)
+            # (the page gets one pack's path, or the folder of the several a selection made)
+            result = built if not isinstance(built, list) else packs[0] if len(packs) == 1 else packs[0].parent
+            return with_warnings(result, warnings)
 
-        def bake_layer(result):
-            # the project's edits go into each pack it built (pack_edits.py): the game applies them
-            # as the pack's own shared layer of edits
-            if layer is None or result is None:
-                return result
+        def bake_layer(packs):
+            # the project's edits go into the packs this build made, and no other zip of mods/
+            # (pack_edits.py): the game applies them as the pack's own shared layer of edits
+            if layer is None:
+                return
             import pack_edits
-            packs = [Path(result)] if Path(result).suffix == '.zip' else sorted(Path(result).glob('*.zip'))
             for pack in packs:
+                if pack.suffix != '.zip' or not pack.is_file():
+                    continue
                 name = pack_edits.bake(pack, layer)
                 self.log(f"edits: {len(layer['edits'])} in {pack.name} (layer {name})")
-            return result
 
         def build_area(cancel):
             if plan:
@@ -946,7 +951,7 @@ class Service:
                 paths = selection_build.build(plan, self.by_id, mods, self.root, look=look, include=include,
                                               allow_pbf=allow_pbf or len(plan['parts']) > 1,
                                               emit=self.log, cancel=cancel, progress=progress, on_part=part)
-                return paths[0] if len(paths) == 1 else paths[0].parent
+                return list(paths)
             self.log(f"Building {chosen['name']}" + (f' {box}' if box else ''))
             try:
                 return country_fetch.build_place(chosen, mods, root=self.root, look=look, include=include, box=box,
@@ -1018,19 +1023,42 @@ class Service:
         return {'layers': edit_layers.list_layers(self.mods), 'packs': edit_layers.installed_packs(self.mods)}
 
     def cmd_edit_layer_load(self, name):
+        """A layer as the game loads it: the edits it takes; skipped, how many of the file it
+        leaves out, and why (the first three reasons)."""
         import edit_layers
-        return {'layer': edit_layers.load_layer(self.mods, name)}
+        layer, skipped = edit_layers.read(self.mods, name)
+        return {'layer': layer, 'skipped': len(skipped), 'why': skipped[:3]}
 
-    def cmd_edit_layer_save(self, name, layer):
-        """Write a layer into the game's settings/earthng/edits (the game reads it at its next landing)."""
-        import edit_layers
-        path = edit_layers.save_layer(self.mods, name, layer)
-        return {'path': str(path), 'edits': len(layer['edits'])}
+    def cmd_edit_layer_save(self, name=None, layer=None, baseline=None, title=None):
+        """Write a layer into the game's settings/earthng/edits (the game reads it at its next landing).
 
-    def cmd_edit_share(self, name):
-        """A layer as a mod zip in the app's shared folder, which opens."""
+        baseline: the ids of the edits the page read from this layer's file; what the file holds
+        beside them (made in the game since, or never opened on the page) stays, see
+        edit_layers.merge. title: the name typed for a new layer, in any script: the file's name
+        is made of it (edit_layers.name_for) and it is the title of a file that is new. The answer
+        carries the layer as written, for the page to go on from."""
         import edit_layers
-        path = edit_layers.share_layer(self.mods, name, self.root / 'shared')
+        if not game_folder_ok(self.mods):
+            raise ValueError(f'{self.mods} is not a BeamNG user folder: choose it in Settings')
+        if not isinstance(layer, dict):
+            raise ValueError('no layer to save')
+        typed = str(title or '').strip()
+        if typed:
+            saved_as = typed if edit_layers.valid_name(typed) else edit_layers.name_for(typed)
+            if saved_as != name:
+                baseline = None         # another layer's file: the page read none of it, all of it stays
+            name = saved_as
+            if not (edit_layers.layers_dir(self.mods) / f'{name}.json').is_file():
+                layer = dict(layer, title=typed)
+        dropped = []
+        path, merged = edit_layers.write_layer(self.mods, name, layer, baseline, dropped)
+        return {'path': str(path), 'name': name, 'edits': len(merged['edits']), 'layer': merged, 'dropped': len(dropped)}
+
+    def cmd_edit_share(self, name, title=None):
+        """A layer as a mod zip in the app's shared folder, which opens. title: the name it is
+        shared under when its own is "mine" (edit_layers.public_name)."""
+        import edit_layers
+        path = edit_layers.share_layer(self.mods, name, self.root / 'shared', title)
         try:
             open_in_file_manager(path.parent)
         except OSError:
@@ -1059,7 +1087,9 @@ class Service:
         if not rights:
             raise ValueError('Confirm that these are your edits and that you may share them.')
         doc = edit_layers.load_layer(self.mods, name)
-        target = slug or hub_client.slug_for(name)
+        # (never under "mine": the name on the hub is the first author's, and a layer of that name
+        # hides behind every player's own)
+        target = slug or hub_client.slug_for(edit_layers.public_name(name, title))
         try:
             answer = hub_client.share(doc, target, title=str(title).strip() or name, description=str(description or ''),
                                       nature='variant' if nature == 'variant' else 'fix', catalog=bool(catalog),
@@ -1111,35 +1141,51 @@ class Service:
         import edit_layers
         return edit_layers.features(self.pack_path(pack), [float(v) for v in box])
 
-    def cmd_import_osc(self, text):
-        """A JOSM change file's text as edits."""
+    def cmd_import_osc(self, text, pack=None, box=None):
+        """A JOSM change file's text as edits. pack, box: the pack and the square shown on the map
+        now; a way the file retags or deletes without its nodes is found among its buildings."""
         import edit_layers
-        edits, stats = edit_layers.import_osc(text)
+        known = {}
+        if pack and box:
+            try:
+                shown = edit_layers.features(self.pack_path(pack), [float(v) for v in box])
+                known = {f['id']: f['target'] for f in shown['features'].get('buildings', ())}
+            except ValueError:
+                pass            # the pack is gone or does not cover that square: no lookup, such ways are unplaced
+        edits, stats = edit_layers.import_osc(text, known)
         return {'edits': edits, 'stats': stats}
 
     def cmd_osm_update(self, pack, box, name='osm-update'):
-        """Job: the map's changes in the box since the pack, written as the game layer `name`."""
+        """Job: the map's changes in the box since the pack, into the game layer `name`: the
+        squares updated before and the player's own edits of that layer stay (osm_update.merge)."""
         import edit_layers
         import osm_update
         path = self.pack_path(pack)
         box = [float(v) for v in box]
+        if not game_folder_ok(self.mods):
+            raise ValueError(f'{self.mods} is not a BeamNG user folder: choose it in Settings')
 
         def target(cancel):
             self.log('Asking OpenStreetMap (Overpass) for the buildings of the square...')
-            doc, stats = osm_update.update(path, box)
+            doc, stats = osm_update.update(path, box, cancel=cancel)
+            if cancel.is_set():
+                raise InterruptedError('stopped')
             self.log('OSM update: ' + ', '.join(f'{k} {v}' for k, v in stats.items()))
-            return edit_layers.save_layer(self.mods, name, doc)
+            old = edit_layers.load_layer(self.mods, name)
+            merged = dict(doc, edits=osm_update.merge(old['edits'], doc['edits'], box))
+            return edit_layers.save_layer(self.mods, name, merged, baseline=[e['id'] for e in old['edits']])
         return self.start_job('osm_update', target)
 
     def cmd_bake_edits(self, name, pack):
-        """Job: a game layer baked into an installed pack (pack_edits.bake)."""
+        """Job: a game layer baked into an installed pack as the pack's own layer,
+        earthng/edits/<pack>/edits.json (pack_edits.bake): not under the player's name for it."""
         import edit_layers
         import pack_edits
         path = self.pack_path(pack)
         doc = edit_layers.load_layer(self.mods, name)
 
         def target(cancel):
-            baked = pack_edits.bake(path, doc, name)
+            baked = pack_edits.bake(path, doc)
             self.log(f'Layer {baked} baked into {path.name}: {len(doc["edits"])} edits.')
             return path
         return self.start_job('bake_edits', target)

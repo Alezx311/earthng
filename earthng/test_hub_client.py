@@ -80,6 +80,7 @@ class AppPublish(unittest.TestCase):
     def test_publish_sends_the_saved_layer_and_returns_its_link(self):
         import edit_layers
         user = Path(self.tmp.name) / 'game'
+        user.mkdir()
         edit_layers.save_layer(user, 'Kyiv_Yard', LAYER)
         service = self.service()
         sent = {}
@@ -96,6 +97,49 @@ class AppPublish(unittest.TestCase):
         self.assertEqual(sent['layer']['edits'], LAYER['edits'])
         self.assertEqual(sent['base'], {'pack': 'earthng_ukraine'})
         self.assertEqual(sent['nature'], 'fix')
+
+    def test_a_layer_called_mine_is_published_under_its_title_or_not_at_all(self):
+        import edit_layers
+        user = Path(self.tmp.name) / 'game'
+        user.mkdir()
+        edit_layers.save_layer(user, 'mine', dict(LAYER, title='mine'))
+        service = self.service()
+        slugs = []
+
+        def share(layer, slug, **options):
+            slugs.append(slug)
+            return {'revision': 'a' * 12, 'url': '/x', 'link': 'https://earthng.com/x', 'status': 'checked'}
+        with mock.patch.object(type(service), 'mods', new_callable=mock.PropertyMock, return_value=user), \
+                mock.patch.object(hub_client, 'share', share):
+            self.assertEqual(service.cmd_edit_publish('mine', 'Kyiv yard fixes', rights=True)['slug'], 'kyiv-yard-fixes')
+            for title in ('', 'Mine', 'osm-update'):
+                with self.assertRaisesRegex(ValueError, 'title of its own'):
+                    service.cmd_edit_publish('mine', title, rights=True)
+        self.assertEqual(slugs, ['kyiv-yard-fixes'], 'the hub never asked for the name "mine"')
+
+    def test_install_writes_under_its_own_file_name_whatever_the_manifest_says(self):
+        import io
+        import zipfile
+        import hashlib
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, 'w') as z:
+            z.writestr('earthng/edits/kyiv_yard/edits.json', json.dumps(LAYER))
+        data = data.getvalue()
+        mods = Path(self.tmp.name) / 'game'
+        outside = Path(self.tmp.name) / 'Startup' / 'evil.zip'
+        revision = 'a' * 12
+        for named in ('..\\..\\Startup\\evil.zip', '../../Startup/evil.zip', str(outside)):
+            manifest = {'manifest': {'revision': revision, 'zip': {'file': named, 'size': len(data),
+                                                                   'sha256': hashlib.sha256(data).hexdigest()}}}
+            with mock.patch.object(hub_client, '_call', FakeHub([(200, manifest), (200, (data, {}))])):
+                with self.assertRaisesRegex(ValueError, 'plain file name'):
+                    hub_client.install('kyiv_yard', revision, mods)
+        self.assertFalse(outside.exists())
+        manifest['manifest']['zip']['file'] = 'anything.zip'
+        with mock.patch.object(hub_client, '_call', FakeHub([(200, manifest), (200, (data, {}))])):
+            got = hub_client.install('kyiv_yard', revision, mods)
+        self.assertEqual(got, mods / 'mods' / 'earthng_edits_kyiv_yard.zip')
+        self.assertEqual(sorted(p.name for p in (mods / 'mods').iterdir()), ['earthng_edits_kyiv_yard.zip'])
 
     def test_author_is_none_until_registered(self):
         self.assertIsNone(self.service().cmd_hub_author()['author'])
