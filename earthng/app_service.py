@@ -233,7 +233,8 @@ class Service:
             if method is None:
                 raise ValueError(f'unknown command: {name}')
             result = method(**{k: v for k, v in request.items() if k not in ('id', 'cmd')})
-            self.send({'id': rid, 'ok': True, **(result or {})})
+            # the request's id and ok go last: a result with a key of that name must not replace them
+            self.send({**(result or {}), 'id': rid, 'ok': True})
         except Exception as exc:  # noqa: BLE001 - every failure goes back to the page
             self.send({'id': rid, 'ok': False, 'error': str(exc) or type(exc).__name__})
 
@@ -983,7 +984,7 @@ class Service:
         tmp = folder / 'project.json.part'
         tmp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding='utf-8')
         tmp.replace(folder / 'project.json')
-        return {'id': project['id']}
+        return {'project': project['id']}
 
     def project_layer(self, project):
         """The edits a build bakes into its pack: project is a project's id or the project itself;
@@ -1008,7 +1009,7 @@ class Service:
         project = self.cmd_project_load(name)['project']
         project['edits'] = doc['edits']
         self.cmd_project_save(project)
-        return {'id': project['id'], 'edits': len(doc['edits'])}
+        return {'project': project['id'], 'edits': len(doc['edits'])}
 
     # ------------------------------------------------------------------ edits on the 2D map
     def cmd_edit_layers(self):
