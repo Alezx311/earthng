@@ -323,7 +323,9 @@ def write_archive(archive, index, prefix):
 
 def pack_targets(pack):
     """What an installed pack covers: [(folder in the game's file system, bounds, coverage)], one
-    for the country or for each of its sections, from the manifests in the ZIP."""
+    for the country or for each of its sections, from the manifests in the ZIP (a section's is
+    sections/<id>/section.json, build_country.py and pack_sections.py; until issue #50 only a
+    manifest.json there was read, and a section pack had "no manifest with coverage")."""
     import zipfile
     found = []
     with zipfile.ZipFile(pack) as archive:
@@ -331,7 +333,7 @@ def pack_targets(pack):
             parts = name.split('/')
             country = len(parts) == 4 and parts[:2] == ['earthng', 'countries'] and parts[3] == 'manifest.json'
             section = (len(parts) == 6 and parts[:2] == ['earthng', 'countries'] and parts[3] == 'sections'
-                       and parts[5] == 'manifest.json')
+                       and parts[5] in ('section.json', 'manifest.json'))
             if not (country or section):
                 continue
             manifest = json.loads(archive.read(name))

@@ -82,6 +82,16 @@ class AreaPhotoTests(unittest.TestCase):
             with zipfile.ZipFile(root / 'earthng_area.zip', 'w') as archive:
                 archive.writestr('earthng/countries/demo/sections/s1/manifest.json', json.dumps({'coverage': [[1, 1, 1.01, 1.01]]}))
             self.assertEqual(photos.pack_targets(root / 'earthng_area.zip')[0][0], 'earthng/countries/demo/sections/s1')
+            # a section pack as build_country.py and pack_sections.py write it: section.json (issue #50)
+            with zipfile.ZipFile(root / 'earthng_demo_s2.zip', 'w') as archive:
+                archive.writestr('earthng/countries/demo/sections/s2/section.json',
+                                 json.dumps({'kind': 'earthng-section', 'coverage': [[30.50, 50.44, 30.51, 50.45]]}))
+                archive.writestr('earthng/countries/demo/sections/s2/CREDITS.txt', '')
+            self.assertEqual(photos.pack_targets(root / 'earthng_demo_s2.zip'),
+                             [('earthng/countries/demo/sections/s2', [30.50, 50.44, 30.51, 50.45], [[30.50, 50.44, 30.51, 50.45]])])
+            path = photos.addon(root / 'earthng_demo_s2.zip', root / 'out', root / 'cache', emit=lambda _: None)
+            with zipfile.ZipFile(path) as archive:
+                self.assertIn('earthng/countries/demo/sections/s2/photos/index.json', archive.namelist())
 
     def test_only_the_finest_level_is_fetched_the_rest_is_put_together(self):
         image = Image.new('RGBA', (photos.SIZE, photos.SIZE), (10, 60, 20, 255))
