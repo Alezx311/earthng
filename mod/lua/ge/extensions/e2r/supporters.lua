@@ -6,7 +6,7 @@
 -- To add a name: a line in `names`, then rebuild the planet (Rebuild.bat). The board lays its
 -- columns out by the count and grows with the list; the pack is not rebuilt. Letters outside the
 -- glyph atlas (fast_style.GLYPHS: Latin, Ukrainian and Russian letters, digits, / - . , ' ( ))
--- are set as spaces.
+-- are set as their base letter (ł as l) or, with none, as spaces.
 return {
   title = 'EARTHNG SUPPORTERS',
   thanks = 'THANK YOU    ДЯКУЄМО',

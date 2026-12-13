@@ -25,6 +25,8 @@ import time
 import urllib.parse
 import urllib.request
 
+import tls
+
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / 'data' / 'wikidata'
 API = 'https://www.wikidata.org/w/api.php'
@@ -52,7 +54,7 @@ def fetch_json(params, timeout=30):
     query = urllib.parse.urlencode(dict(params, format='json', maxlag=5))
     request = urllib.request.Request(f'{API}?{query}', headers={'User-Agent': AGENT, 'Accept': 'application/json'})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout, context=tls.context()) as response:
             data = json.loads(response.read().decode('utf8'))
     except (OSError, ValueError) as error:
         raise Offline(str(error)) from error

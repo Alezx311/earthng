@@ -791,6 +791,8 @@ async function listProjects() {
 }
 
 async function openProject(name) {
+  // a project opened during a build swapped the build card (log, Stop) for the area card (issue #50)
+  if (state.building) return;
   const { project } = await call('project_load', { name });
   showSection('map');
   state.projectId = project.id;

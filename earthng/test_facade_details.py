@@ -230,6 +230,24 @@ class FacadeDetailTests(unittest.TestCase):
         self.assertEqual(lua.decode('utf8') if isinstance(lua, bytes) else lua, fast_style.GLYPHS)
         self.assertLessEqual(len(fast_style.GLYPHS), fast_style.GLYPHS_PER_ROW ** 2)
 
+    def test_latin_letters_the_atlas_lacks_are_set_as_their_base_letter(self):
+        # (issue #50: "Kościuszki" showed as "Ko ciuszki"; ł has no decomposition of its own)
+        import fast_style
+        def cells(text):
+            return self.h.plain(self.h.generator.glyphs(text))
+        def plain(text):
+            return [fast_style.GLYPHS.index(c) if c != ' ' else -1 for c in text]
+        for name, base in (('Kościuszki', 'Kosciuszki'), ('Łódź', 'Lodz'), ('Żółć', 'Zolc'),
+                           ('Příbram', 'Pribram'), ('Straße', 'Strasse'), ('Köln', 'Koln')):
+            self.assertEqual(cells(name), plain(base), name)
+        # Cyrillic stays its own; a letter of another script is still an empty cell
+        self.assertEqual(cells('Київ'), plain('Київ'))
+        self.assertEqual(cells('Αθ'), [-1, -1])
+        # a Polish town keeps its own name; a Greek one takes name:en
+        town = self.h.generator.SIGNS.townName
+        self.assertEqual(town(self.h.table({'name': 'Łódź', 'name:en': 'Lodz'})), 'Łódź')
+        self.assertEqual(town(self.h.table({'name': 'Αθήνα', 'name:en': 'Athens'})), 'Athens')
+
     def test_mapped_benches_face_the_nearest_path(self):
         import math
         bench = {'id': '-1000000000555:0', 'kind': 'bench', 'pos': [130, 150, 0], 'tags': {'amenity': 'bench'}}

@@ -61,6 +61,27 @@ class FactsTests(unittest.TestCase):
         for value in ('', None, 'q42', 'Q0', 'P31', 'Q42 extra'):
             self.assertIsNone(wf.qid(value), value)
 
+    def test_a_request_trusts_the_builders_roots(self):
+        # the Windows root store alone failed with CERTIFICATE_VERIFY_FAILED (issue #50)
+        seen = []
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self):
+                return b'{"entities": {}}'
+
+        def urlopen(request, timeout, context):
+            seen.append(context)
+            return Response()
+        with mock.patch.object(wf.urllib.request, 'urlopen', urlopen):
+            self.assertEqual(wf.fetch_json({'action': 'wbgetentities', 'ids': 'Q1'}), {'entities': {}})
+        self.assertEqual(seen, [wf.tls.context()])
+
 
 class EnrichTests(unittest.TestCase):
     def setUp(self):
