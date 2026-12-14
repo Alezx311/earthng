@@ -1073,6 +1073,42 @@ class NativeV2Tests(NativeTests.__base__):
         self.assertNotIn('points:q', out[5][0])
         self.assertEqual(out[6][0], '')
 
+    def test_a_track_is_kept_as_far_out_of_a_tile_as_a_road(self):
+        # (14.12) the generator makes a road of a 'path' line with highway=track, and a deck is raised over
+        # a track under it. Kept 5 m out like the other lines, a track 60 m past a tile's edge raised the S52
+        # viaduct at Piaski (50.1004, 19.8304) in the next tile alone: 1.26 m across both carriageways at the seam.
+        def path(name, x, **tags):
+            return dict(id=name, kind='path', tags=tags, points=[[x, 200, 100], [x, 300, 100]])
+        cell = dict(roads=[dict(id='r', nodes=['a', 'b'], width=6, tags={'highway': 'residential'},
+                               points=[[1610, 200, 100], [1610, 300, 100]])],
+                    junctions=[], buildings=[], areas=[], points=[],
+                    lines=[path('near', 1560, highway='track'), path('walk', 1562, highway='footway'),
+                           path('far', 1630, highway='track', tracktype='grade3'), path('in', 1400, highway='footway'),
+                           dict(id='fence', kind='fence', tags={'highway': 'track'}, points=[[1561, 200, 100], [1561, 300, 100]])],
+                    terrain=dict(rect=[1000, 0, 2000, 1000], nx=2, ny=2, heights=[100, 101, 102, 103]))
+        for fixed in (False, True):
+            data, _ = binary.encode_block({binary.slot(1, 0): binary.encode_cell(cell, (1000, 0))}, fixed)
+            lua, _, _ = self.make()
+            lua.globals().blockData = data
+            run = lua.eval('''function(keep)
+              local r = cellformat.block(blockData)[1]
+              local grid, out = {}, {}
+              -- twice with the shared grid: the second read goes by the first one's feature index
+              for k = 1, 3 do
+                local cell = cellformat.cell(blockData, r[1], r[2], 1000, 0, {1000, 0, 2000, 1000}, nil, keep, k > 1 and grid or nil)
+                local ids = {}
+                for _, kind in ipairs({'roads', 'lines'}) do
+                  for _, f in ipairs(cell[kind]) do ids[#ids + 1] = f.id end
+                end
+                out[k] = table.concat(ids, ' ')
+              end
+              return out
+            end''')
+            for keep, expected in (([1000, 0, 1500, 500], 'r near in'),        # 60 m out: the track; 130 m: not
+                                   ([1500, 0, 2000, 500], 'r near walk far fence'),
+                                   ([1000, 500, 1500, 1000], '')):
+                self.assertEqual(self.plain(run(lua.table_from(keep))), [expected] * 3, (fixed, keep))
+
     def egb3_cell(self):
         """A cell whose numbers need the escape: a road reaching 60 km out, 4.4 km mountains."""
         return dict(roads=[dict(id='far', nodes=['1', '2'], width=12.5, tags={'highway': 'motorway'},

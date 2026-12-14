@@ -19910,6 +19910,18 @@ local function liftDecks(roads, pause, realStyle)
       easeSide(m, right, 1)
     end
   end
+  -- The eased curve is laid level from its foot's height and ends `need` m out. Where the approach goes
+  -- on down past the foot (a dip before the bridge) the curve's last point stood over the next one of
+  -- the road: on the S52 at Piaski (50.1004, 19.8304) the carriageways, raised 3 m over a track under
+  -- the viaduct's far end, stepped 0.9 m between two points 4 m apart, 45 m before the viaduct. The
+  -- step runs out at the class grade, as a raised end does.
+  for _hop = 1, 8 do
+    local moved = equalize()
+    for _, m in ipairs(meta) do
+      if m.level >= 0 and #m.points >= 2 and sweep(m) then moved = true end
+    end
+    if not moved then break end
+  end
   for _, m in ipairs(meta) do
     for i, p in ipairs(m.points) do
       local cap = m.base[i] + DECK_CLEAR.cap

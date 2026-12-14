@@ -49,6 +49,49 @@ class GradeTests(unittest.TestCase):
         self.assertEqual(kinds, [('missing', 12), ('missing', 6), ('buried', 6)])
 
 
+class SeamTests(unittest.TestCase):
+    # (14.12) the S52 viaduct at Piaski: two tiles drew one deck 1.26 m apart at their seam, and steps(), which
+    # walks a road inside one tile, saw neither side jump
+
+    def tile(self, i, z):
+        rect = [i * 100, 0, (i + 1) * 100, 100]
+        asphalt = np.full((100, 100), np.nan)
+        asphalt[45:55, :] = z
+        return rect, asphalt
+
+    def road(self, z=20.):
+        return [[x, 50, z] for x in range(-20, 221, 20)]
+
+    def found(self, *heights, **kw):
+        out = []
+        for i, z in enumerate(heights):
+            rect, asphalt = self.tile(i, z)
+            out += [(*c, 'r') for c in audit.crossings(self.road(), rect, asphalt, **kw)]
+        return out
+
+    def test_a_road_drawn_at_two_heights_by_two_tiles_is_a_step_at_their_seam(self):
+        steps = audit.seam_steps(self.found(20.1, 21.36))
+        self.assertEqual(len(steps), 1)
+        x, y, m, road = steps[0]
+        self.assertEqual((x, y, road), (100, 50, 'r'))
+        self.assertAlmostEqual(m, 1.26)
+
+    def test_a_road_at_one_height_or_with_one_side_alone_is_not(self):
+        self.assertEqual(audit.seam_steps(self.found(20.1, 20.3)), [])       # the road's own grade over a metre
+        self.assertEqual(audit.seam_steps(self.found(20.1)), [])             # no tile built past the seam
+        _rect, hole = self.tile(1, np.nan)
+        self.assertEqual(audit.crossings(self.road(), [100, 0, 200, 100], hole), [])   # none drawn: 'missing' says so
+
+    def test_under_a_deck_the_roads_own_asphalt_is_compared(self):
+        # a street at 20 m under a deck at 27 m in the west tile's last pixel only: the street's heights agree
+        rect, top = self.tile(0, 20.1)
+        low = top.copy()
+        top[45:55, 99] = 27.
+        west = [(*c, 'r') for c in audit.crossings(self.road(), rect, top, lowest=low)]
+        rect, east = self.tile(1, 20.1)
+        self.assertEqual(audit.seam_steps(west + [(*c, 'r') for c in audit.crossings(self.road(), rect, east, lowest=east)]), [])
+
+
 class BarrierTests(unittest.TestCase):
     def setUp(self):
         self.asphalt = np.full((100, 100), np.nan)

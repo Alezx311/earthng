@@ -99,6 +99,11 @@ end
 -- Margins round a tile for M.cell's keep filter: a road shapes the ground up to 70 m from its
 -- edge (generator PULL), so roads are kept 120 m out (half of an 80 m road + 70 m + slack);
 -- everything else only matters inside the tile (parked cars reach 3 m past it).
+-- A track (a 'path' line with highway=track) is a road to the generator (collect makes it one), so
+-- it is kept as far out as a road: a deck is raised over a track under it (liftDecks) and the raise
+-- runs 120 m along the deck at its class grade. Kept 5 m out as a line, a track 60 m past a tile's
+-- edge raised the S52 viaduct at Piaski (50.1004, 19.8304) by 2.3-3 m in the tile that held it and
+-- not in the next one: a 1.26 m step across both carriageways at the seam.
 M.ROAD_MARGIN, M.MARGIN = 120, 5
 -- road details at a way node (fast_style.ROAD_DETAILS): a zebra or a turning circle reaches
 -- into the tile from up to this far outside it
@@ -133,6 +138,8 @@ local function features(M, cell, u, s, strings, ocx, ocy, pause, keep, index, se
   end
   -- Coordinates go to a scratch buffer first (bounds while reading); tables only when kept.
   local buf, nbuf, bx0, by0, bx1, by1, work = {}, 0, 0, 0, 0, 0, 0
+  -- how much further out than its kind the last feature read is kept (a track: a road's margin)
+  local wider = 0
   local function read(minimum)
     local n = u()
     if n < minimum then error('too few source coordinates') end
@@ -151,7 +158,7 @@ local function features(M, cell, u, s, strings, ocx, ocy, pause, keep, index, se
     end
     return n
   end
-  local function start() nbuf, bx0, by0, bx1, by1 = 0, math.huge, math.huge, -math.huge, -math.huge end
+  local function start() nbuf, bx0, by0, bx1, by1, wider = 0, math.huge, math.huge, -math.huge, -math.huge, 0 end
   local function wanted(margin)
     return not keep or (bx0 <= keep[3] + margin and bx1 >= keep[1] - margin and by0 <= keep[4] + margin and by1 >= keep[2] - margin)
   end
@@ -226,7 +233,15 @@ local function features(M, cell, u, s, strings, ocx, ocy, pause, keep, index, se
       local lkind = ref()
       local nt = readTags()
       local n = read(2)
-      if wanted(M.MARGIN) then
+      if lkind == 'path' then
+        for k = 1, 2 * nt, 2 do
+          if tagBuf[k] == 'highway' then
+            if tagBuf[k + 1] == 'track' then wider = M.ROAD_MARGIN - M.MARGIN end
+            break
+          end
+        end
+      end
+      if wanted(M.MARGIN + wider) then
         f = {id = id}
         f.kind = lkind; f.tags = tags(nt)
         f.points = points(0, n)
@@ -247,7 +262,9 @@ local function features(M, cell, u, s, strings, ocx, ocy, pause, keep, index, se
   -- index[kind]; recorded by a decode that reads the cell through, and with it (index.ready) a
   -- later decode with keep reads only the features keep reaches. A tile needs a quarter of a 1 km
   -- cell but read every byte of up to four (its own and those its 40 m pad reaches), ~30 ms a cell
-  -- in Manhattan with keep and 36 ms without (cell_bench, w0750-n400 3_2).
+  -- in Manhattan with keep and 36 ms without (cell_bench, w0750-n400 3_2). A feature kept further
+  -- out than its kind (`wider`: a track) has its bounds in the index that much larger, so the
+  -- kind's own margin finds it and one() decides by its real bounds.
   local done = 0
   local indexed = index and index.ready and keep and seek
   for _, kind in ipairs(KINDS) do
@@ -272,7 +289,7 @@ local function features(M, cell, u, s, strings, ocx, ocy, pause, keep, index, se
         local f = one(kind)
         if rec then
           local n = #rec
-          rec[n + 1], rec[n + 2], rec[n + 3], rec[n + 4], rec[n + 5] = at, bx0, by0, bx1, by1
+          rec[n + 1], rec[n + 2], rec[n + 3], rec[n + 4], rec[n + 5] = at, bx0 - wider, by0 - wider, bx1 + wider, by1 + wider
         end
         if f then list[#list + 1] = f end
         done = done + 1

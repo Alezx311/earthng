@@ -701,6 +701,68 @@ class GeneratorTests(unittest.TestCase):
             self.assertAlmostEqual(west(499.9, y), east(500.1, y), places=2, msg=y)
         self.assertAlmostEqual(east(620, 262), 21.6, places=2)
 
+    def test_a_deck_over_a_track_past_the_seam_stands_at_one_height_in_both_tiles(self):
+        # (14.12) The S52 viaduct at Piaski near Krakow, 50.1004, 19.8304: a track passes under it 60 m east of
+        # a tile seam. The pack keeps a track as a 'path' line and the cell reader kept lines 5 m out of a tile
+        # (roads: 120 m), so the east tile raised the deck 2.3-3 m over the track and ran the raise down the
+        # deck at its class grade, and the west tile, which never read the track, kept the pack's height:
+        # a 1.26 m wall across both carriageways at the seam. Each tile reads the cell as the game does.
+        import country_format as binary
+        cellformat = self.lua.execute((SOURCE.parent / 'cellformat.lua').read_text(encoding='utf8'))
+        deck = {'id': 'deck', 'nodes': ['a', 'b'], 'width': 10, 'points': line(300, 250, 700, 250, 23),
+                'tags': {'highway': 'motorway', 'oneway': 'yes', 'bridge': 'viaduct', 'layer': '1'}}
+        track = {'id': 't', 'kind': 'path', 'tags': {'highway': 'track'}, 'points': line(560, 150, 560, 350, 20)}
+        cell = {'roads': [deck], 'junctions': [], 'buildings': [], 'areas': [], 'points': [], 'lines': [track],
+                'terrain': {'rect': [0, 0, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [20, 20, 20, 20]}}
+        data, _ = binary.encode_block({binary.slot(0, 0): binary.encode_cell(cell, (0, 0))}, False)
+        read = self.lua.eval('''function(cellformat, data, keep)
+          local r = cellformat.block(data)[0]
+          return {cellformat.cell(data, r[1], r[2], 0, 0, {0, 0, 1000, 1000}, nil, keep)}
+        end''')
+
+        def deck_at(i):
+            cells = read(cellformat, data, self.table([i * 500, 0, (i + 1) * 500, 500]))
+            options = self.table({'relief': False, 'tune': {'lanes': 0, 'crown': 0, 'ruts': 0}})
+            road = self.generator.build(cells, i, 0, options)[0]
+            asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major', 'e2rf_road_worn') for t in self.triangles(road, kind)]
+            return lambda x: self.surface_at(asphalt, x, 250)
+        west, east = deck_at(0), deck_at(1)
+        # over the track the deck clears it by 6 m (and the asphalt's .1), in the tile that draws it
+        self.assertAlmostEqual(east(560), 26.2, delta=.05)
+        # and at the seam, 60 m down the raise's grade, both tiles have it at one height
+        self.assertGreater(west(499.5), 23.5)
+        self.assertAlmostEqual(west(499.5), east(500.5), delta=.06)
+
+    def test_a_raised_decks_eased_ramp_ends_on_the_road_where_the_approach_dips(self):
+        # (14.12) The S52 at Piaski again: with the viaduct raised 3 m over the track in both tiles, the
+        # eased ramp (liftDecks easeSide: a smoothstep laid level from its foot's height) ran out 45 m
+        # before the viaduct, where the approach had gone on down past the foot: 0.9 m between two points
+        # of the carriageway 4 m apart. A pack's points are 20 m apart and hide it; the points ROADS.twins
+        # adds (every 8 m) do not, so this approach has a point every 4 m.
+        def dense(x0, x1, f):
+            n = round((x1 - x0) / 4)
+            return [[x0 + (x1 - x0) * k / n, 250, f(x0 + (x1 - x0) * k / n)] for k in range(n + 1)]
+
+        def approach(x):          # west of the deck: nearly level for 30 m, then 4 % down into a hollow
+            if x >= 270:
+                return 21 - (300 - x) * .005
+            return 20.85 - (270 - x) * .04 if x >= 230 else (19.25 if x >= 110 else 19.25 + (110 - x) * .03)
+        tags = {'highway': 'motorway', 'oneway': 'yes'}
+        roads = [{'id': 'w', 'nodes': ['a', 'b'], 'width': 10, 'tags': tags, 'points': dense(-200, 300, approach)},
+                 {'id': 'd', 'nodes': ['b', 'c'], 'width': 10, 'tags': {**tags, 'bridge': 'viaduct', 'layer': '1'},
+                  'points': dense(300, 360, lambda x: 21 + (x - 300) * .011)},
+                 {'id': 'e', 'nodes': ['c', 'e'], 'width': 10, 'tags': tags, 'points': dense(360, 700, lambda x: 21.66)},
+                 {'id': 'u', 'nodes': ['u1', 'u2'], 'width': 4, 'tags': {'highway': 'unclassified'},
+                  'points': line(352, 150, 352, 350, 18.57)}]
+        built = self.build([{'roads': roads, 'terrain': {'rect': [-500, -500, 1500, 1500], 'nx': 5, 'ny': 5,
+                                                         'heights': [18.5] * 25}}])
+        asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major', 'e2rf_road_worn') for t in self.triangles(built[0], kind)]
+        heights = [self.surface_at(asphalt, x + .5, 250) for x in range(100, 345, 2)]
+        self.assertAlmostEqual(self.surface_at(asphalt, 340.5, 250), 21.45 + 3.1, delta=.4)    # raised over the road under it
+        self.assertAlmostEqual(heights[0], 19.65, delta=.05)                                    # and not out in the hollow
+        # the motorway's grade (5 %), not a wall: it was 1.6 m in 8 m
+        self.assertLess(max(abs(b - a) / 2 for a, b in zip(heights, heights[1:])), .056)
+
     def test_close_carriageways_on_the_ground_share_a_paved_median_and_a_barrier(self):
         # Two carriageways of a divided road a few metres apart had a strip of verge between their
         # lanes: grass and an edge decal down either side. The median is paved, and between a

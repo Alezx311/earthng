@@ -184,10 +184,11 @@ class Pack:
         return g[3] + g[6] * x + g[7] * y, g[2] + g[4] * x + g[5] * y
 
 
-def lua_runtime(pack, generator=None):
+def lua_runtime(pack, generator=None, cellformat=None):
+    """generator, cellformat: other copies of generator.lua and cellformat.lua (an A/B)."""
     lua = LuaRuntime(unpack_returned_tuples=True)
     load = lua.eval('function(source, name) return assert(load(source, "@" .. name))() end')
-    sources = {'cellformat': LUA / 'cellformat.lua', 'generator': Path(generator or LUA / 'generator.lua')}
+    sources = {'cellformat': Path(cellformat or LUA / 'cellformat.lua'), 'generator': Path(generator or LUA / 'generator.lua')}
     mods = {name: load(path.read_text(encoding='utf8'), f'{name}.lua') for name, path in sources.items()}
     build = lua.eval('function(src) return assert(load(src, "@road_quality")) end')(BUILD)
 
