@@ -699,6 +699,13 @@ function M.hAt(rows, k)
   local lo, hi = byte(rows[y + 1], 2 * x + 1, 2 * x + 2)
   return lo + hi * 256
 end
+-- is the block's square at (x, y) a hole (a tunnel's mouth)?
+function M.emptyAt(x, y)
+  if not (block and block.layers and block.x0) then return false end
+  local cx, cy = floor((x - block.x0) / M.SQUARE), floor((y - block.y0) / M.SQUARE)
+  if cx < 0 or cy < 0 or cx >= M.N or cy >= M.N then return false end
+  return M.lAt(block.layers, cy * M.N + cx) == M.EMPTY
+end
 function M.lAt(rows, k)
   local N = M.N
   local y = floor(k / N)
