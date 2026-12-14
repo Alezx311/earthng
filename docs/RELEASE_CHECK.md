@@ -6,16 +6,16 @@ in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`
 
 ## 1.3.0, release v1.3.0 (2026-12-14): street names keep every letter, imagery asks again, the generator pauses
 
-`v1.3.0` on 9c7e4dd (the merge of PR #69, the version commit; the files are built from it).
-Staged as a draft (release id 481656709); not public when this entry was written. New since
-1.2.8: PR #65 (issue #50: a Latin letter the sign atlas lacks is set as its base letter,
-`BLD.FOLD`; imagery, Wikidata facts and the Linux street tiles use `tls.context()`; imagery asks
-again after 500, 502, 504, a dropped connection or a timeout; `build_area_photos.py --pack` takes
-a section pack; opening a project during a build keeps the build card), PR #66 (from #28: pause
-points in `ROADS.offDecks`, `ROADS.besideRoads` and `VEG.stockFor`), PR #27 (`road_audit.py`: a
-rail at the foot of a ramp's embankment) and PR #67 (Linux CI). The generator changed, so the
-planet is 1.3.0 as well as the app. Assets: `EarthNG.exe`, `EarthNG.json`, `EarthNG-linux-x86_64.tar.gz`,
-`earthng_planet.zip` and, unchanged, `earthng_flora.zip` and `earthng_polygon.zip`.
+`v1.3.0` (latest, tag on 9c7e4dd, the merge of PR #69, the version commit; the files are built from
+it). New since 1.2.8: PR #65 (issue #50: a Latin letter the sign atlas lacks is set as its base
+letter, `BLD.FOLD`; imagery, Wikidata facts and the Linux street tiles use `tls.context()`; imagery
+asks again after 500, 502, 504, a dropped connection or a timeout; `build_area_photos.py --pack`
+takes a section pack; opening a project during a build keeps the build card), PR #66 (from #28:
+pause points in `ROADS.offDecks`, `ROADS.besideRoads` and `VEG.stockFor`), PR #27 (`road_audit.py`:
+a rail at the foot of a ramp's embankment) and PR #67 (Linux CI). The generator changed, so the
+planet is 1.3.0 as well as the app. Assets: `EarthNG.exe`, `EarthNG.json`,
+`EarthNG-linux-x86_64.tar.gz`, `earthng_planet.zip` and, unchanged, `earthng_flora.zip` and
+`earthng_polygon.zip`.
 
 - CI on 9c7e4dd: `Tests` (push, run 49280979208) green, 2426 tests OK (25 skipped). `Linux
   package` started by hand (run 49280994104): build, 2426 tests (8 skipped) and the smoke on a
@@ -57,7 +57,9 @@ planet is 1.3.0 as well as the app. Assets: `EarthNG.exe`, `EarthNG.json`, `Eart
     engine's `FramePresent` while the window was being recorded. Short runs of the same stretch
     had 1 of 6811 (1.3.0) and 570 of 2479, 207 of 4608 (1.2.8), so it follows the session, not
     the planet. Not looked into.
-- Each asset of the draft compared with the local file by GitHub's digest and size.
+- Published as a draft first (release id 481656709); each asset's GitHub digest and size compared
+  with the local file before the release was made public and latest, and the public links'
+  sizes after. `releases/latest/download/EarthNG.json` answers with 1.3.0.
 - Not checked: imagery's retries and certificates in a real build, imagery for a section pack
   and the build card (tests only); what the new pause points do to frame times (no comparison
   with 1.2.8 was measured); the in-app update walked through from a real 1.2.8 window; a build of
