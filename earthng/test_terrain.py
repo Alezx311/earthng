@@ -271,6 +271,21 @@ class GeneratorDetailTests(unittest.TestCase):
         # deep in the hill the land over the roof is whole
         self.assertIn((250., 250.), grid)
 
+    def test_the_land_does_not_stand_through_a_deck(self):
+        # Mexico City, Supervía Poniente (19.3337, -99.2382): a link's bridge along a hillside, the
+        # DEM 0.7 m over its deck. A deck did not press the ground, and humps of earth lay across it.
+        cell = {'terrain': {'rect': [0, 0, 500, 500], 'nx': 2, 'ny': 2, 'heights': [21.] * 4}, 'roads': [
+            {'id': 'w', 'nodes': ['w', 'a'], 'width': 6, 'tags': {'highway': 'secondary'}, 'points': [[0, 250, 21], [150, 250, 20]]},
+            {'id': 'b', 'nodes': ['a', 'b'], 'width': 6, 'tags': {'highway': 'secondary', 'bridge': 'yes', 'layer': '1'},
+             'points': [[150, 250, 20], [350, 250, 20]]},
+            {'id': 'e', 'nodes': ['b', 'e'], 'width': 6, 'tags': {'highway': 'secondary'}, 'points': [[350, 250, 20], [500, 250, 21]]}]}
+        grid = self.grid([cell])
+        under = [grid[(x, y)][0] for x in range(160, 342, 2) for y in (248, 250, 252) if (x, y) in grid]
+        self.assertTrue(under)
+        self.assertLess(max(under), 20 - .25)
+        # away from the deck the land is the DEM's
+        self.assertAlmostEqual(grid[(250, 400)][0], 21, delta=.2)
+
     def test_the_grid_goes_out_right_after_the_road(self):
         cell = self.slope(30)
         seen = []
