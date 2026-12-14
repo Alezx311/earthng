@@ -9044,14 +9044,15 @@ end
 -- that street (the nearest segment of a road of that name within `reach` m). Without a road
 -- of that name near, no plate: a guess of the wall would put the number on the yard.
 -- Letters are cells of the glyph atlas (fast_style.GLYPHS, the same string), a monospace font.
-BLD.GLYPHS = '0123456789/-.,\'’№ ()АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюяЁЭЪЫёэъыABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+BLD.GLYPHS = '0123456789/-.,\'’№ ()АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюяЁЭЪЫёэъыABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ'
 BLD.PLATE = {reach = 45, number = .36, street = .18, least = .12, aspect = .6, pad = .07, z = 2.7, perRow = 16,
   short = {{'вулиця ', 'вул. '}, {'проспект ', 'просп. '}, {'провулок ', 'пров. '}, {'бульвар ', 'бульв. '},
     {'площа ', 'пл. '}, {'узвіз ', 'узв. '}, {'набережна ', 'наб. '}, {' вулиця', ''}, {' провулок', ' пров.'}}}
 -- A Latin letter the atlas lacks is set as its base letter (issue #50: "Kościuszki" showed as
 -- "Ko ciuszki"): Latin-1 and Latin Extended-A, and the Romanian comma letters. Ł, Đ, Ø, Ħ have
--- no decomposition to a base letter, so the table names them itself. Real glyphs for these
--- letters would mean more cells in fast_style.GLYPHS and a new planet (the atlas is fast_art.py's).
+-- no decomposition to a base letter, so the table names them itself. The Latin-1 letters have
+-- cells of their own ("Periférico", "Köln"); real glyphs for the rest would mean more cells in
+-- fast_style.GLYPHS and a new planet (the atlas is fast_art.py's).
 BLD.FOLD = {A = 'ÀÁÂÃÄÅĀĂĄ', AE = 'Æ', C = 'ÇĆĈĊČ', D = 'ÐĎĐ', E = 'ÈÉÊËĒĔĖĘĚ', G = 'ĜĞĠĢ', H = 'ĤĦ',
   I = 'ÌÍÎÏĨĪĬĮİ', IJ = 'Ĳ', J = 'Ĵ', K = 'Ķ', L = 'ĹĻĽĿŁ', N = 'ÑŃŅŇŊ', O = 'ÒÓÔÕÖØŌŎŐ', OE = 'Œ',
   R = 'ŔŖŘ', S = 'ŚŜŞŠȘ', T = 'ŢŤŦȚ', Th = 'Þ', U = 'ÙÚÛÜŨŪŬŮŰŲ', W = 'Ŵ', Y = 'ÝŶŸ', Z = 'ŹŻŽ',

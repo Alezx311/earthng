@@ -237,9 +237,12 @@ class FacadeDetailTests(unittest.TestCase):
             return self.h.plain(self.h.generator.glyphs(text))
         def plain(text):
             return [fast_style.GLYPHS.index(c) if c != ' ' else -1 for c in text]
-        for name, base in (('Kościuszki', 'Kosciuszki'), ('Łódź', 'Lodz'), ('Żółć', 'Zolc'),
-                           ('Příbram', 'Pribram'), ('Straße', 'Strasse'), ('Köln', 'Koln')):
+        for name, base in (('Kościuszki', 'Kosciuszki'), ('Łódź', 'Lódz'), ('Żółć', 'Zólc'),
+                           ('Příbram', 'Príbram'), ('Şişli', 'Sisli'), ('Œuvre', 'OEuvre')):
             self.assertEqual(cells(name), plain(base), name)
+        # the Latin-1 letters have cells of their own ("Periférico" showed as "Perif rico")
+        for name in ('Periférico', 'Río Churubusco', 'Peñón', 'Straße', 'Köln', 'São João', 'Ærø'):
+            self.assertEqual(cells(name), plain(name), name)
         # Cyrillic stays its own; a letter of another script is still an empty cell
         self.assertEqual(cells('Київ'), plain('Київ'))
         self.assertEqual(cells('Αθ'), [-1, -1])
