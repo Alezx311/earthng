@@ -185,6 +185,8 @@ M.MESH = {
   {'^e2rfar_rock$', 'rock'}, {'^e2rfar_tex_', 'farmap'}, {'^e2rf_farmap_', 'farmap'}, {'^e2rf_far_tree', 'forest'},
   -- the engine's grass in the land's tone (turf.lua tintedMaterial)
   {'^e2rTurf_', 'blades'},
+  -- the land's ready-made rock pieces in the place's rock (groundkit.lua M.TONE)
+  {'^e2rk_rock', 'rock'},
 }
 -- the drawn ground's layers (turf.lua M.LAYERS order) -> key
 M.LAYER_KEY = {e2rLandNone = 'soil', e2rLandGrass = 'grass', e2rLandLush = 'lush', e2rLandDry = 'dry',

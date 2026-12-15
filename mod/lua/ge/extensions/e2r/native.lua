@@ -1596,6 +1596,13 @@ function M.roadsideWanted()
   return ok and type(kit) == 'table' and type(kit.wanted) == 'function' and kit.wanted(M.roadsideKit) or false
 end
 
+-- The ground's ready-made pieces (groundkit.lua): the families of shapes this game has, or false.
+-- M.groundKit: the player's switch (nil: the console's E2R_GROUNDKIT, then the module's default).
+function M.groundKitWanted()
+  local ok, kit = pcall(require, 'ge/extensions/e2r/groundkit')
+  return ok and type(kit) == 'table' and type(kit.wanted) == 'function' and kit.wanted(M.groundKit) or false
+end
+
 -- Hand the tile to a free worker with the options buildTile made for it (its functions stay
 -- here: the worker has its own pause and sends the layers back itself). The job's id, or nil.
 function REMOTE.send(key, wanted, options, size)
@@ -1979,6 +1986,8 @@ local function buildTile(key, wanted)
       -- the roadside from the game's own ready-made pieces (roadside.lua: 0.41's kit; M.roadsideKit
       -- the player's switch, E2R_ROADSIDE the console's)
       roadsideKit = realStyle ~= false and M.roadsideWanted() or nil,
+      -- the land's stones, boulders and rock sheets from the game's own pieces (groundkit.lua)
+      groundKit = realStyle ~= false and M.groundKitWanted() or nil,
       -- and the dry lands' own cover (a steppe, a savanna, a desert: turf.lua M.SETS)
       aridLawn = realStyle ~= false and package.loaded['ge/extensions/e2r/turf'] ~= nil
         and package.loaded['ge/extensions/e2r/turf'].active() or false,

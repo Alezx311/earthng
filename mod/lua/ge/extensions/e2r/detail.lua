@@ -37,7 +37,8 @@ local OWN = {[-1] = {[-1] = 0, [0] = 0, [1] = 1}, [0] = {[-1] = 0, [1] = 0}, [1]
 
 function M.kind(it)
   local s = it and it.shape
-  if it and it.kind ~= 'proc' and type(s) == 'string' then
+  -- (a prop is a copy in the Forest, whatever its shape: groundkit.lua's rocks, 15.12)
+  if it and it.kind ~= 'proc' and not it.prop and type(s) == 'string' then
     -- grass tufts, and the clover, daisy and fern patches beside them (all East Coast
     -- groundcover): placed per tile as TSStatics they cost ~3 ms a frame in Obolon (vegab-obolon)
     if s:find('3d_grass', 1, true) or s:find('/groundcover/', 1, true) then return 'grass' end

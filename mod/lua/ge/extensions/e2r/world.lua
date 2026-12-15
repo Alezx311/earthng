@@ -69,6 +69,7 @@ M.pedHit = require('ge/extensions/e2r/pedhit')   -- a physical body in a walker'
 M.knock = require('ge/extensions/e2r/knock')   -- street furniture a vehicle knocks down (knock.lua)
 M.breakaway = require('ge/extensions/e2r/breakaway')   -- the shapes of what breaks off a road (guard rails)
 M.roadside = require('ge/extensions/e2r/roadside')   -- the roadside's ready-made pieces (0.41's kit)
+M.groundkit = require('ge/extensions/e2r/groundkit') -- the land's: stones, boulders, rock sheets
 M.driven = require('ge/extensions/e2r/driven')   -- the roads the player has driven (driven.lua)
 M.winguard = require('ge/extensions/e2r/winguard')   -- widget windows stay on the game screen (winguard.lua)
 M.waterfx = require('ge/extensions/e2r/waterfx')     -- the water's look by the weather (waterfx.lua)
@@ -5942,6 +5943,27 @@ local function beginArrival(job, early)
   for _, path in ipairs(stockMaterials) do
     if FS:fileExists(path) then loadJsonMaterialsFile(path) end
   end
+  -- the moss and snow families of the land's ready-made pieces (groundkit.lua): their two
+  -- definitions alone, out of a level's file that defines Johnson Valley's own rock anew as well
+  pcall(function()
+    local K = M.groundkit and M.groundkit.MATERIALS
+    if not K or M.groundkitMaterials or not FS:fileExists(K.file) then return end
+    local defs, out = jsonReadFile(K.file), {}
+    for _, name in ipairs(K.names) do
+      if type(defs) == 'table' and type(defs[name]) == 'table' then
+        out[name] = defs[name]
+        out[name].persistentId = nil
+      end
+    end
+    if next(out) then
+      jsonWriteFile('e2r_world/groundkit_materials.json', out, false)
+      loadJsonMaterialsFile('/e2r_world/groundkit_materials.json')
+      M.groundkitMaterials = true
+    end
+  end)
+  -- (the plain family in the colour of the place's rock is made by groundkit.lua itself when the
+  -- pieces are first asked for: M.wanted, M.TONE)
+  if M.groundkit and M.groundkit.toneWhy then log('W', logTag, 'ground kit tone: ' .. M.groundkit.toneWhy) end
   -- the shapes of what breaks off a road (breakaway.lua), before the first tile names them
   -- (once a session: a file written again under a shape the Forest holds is a resource reload)
   if not M.breakaway.ready then

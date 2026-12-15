@@ -110,7 +110,8 @@ M.GRID_MATERIALS = false
 -- (and four more kinds of bare ground: sand, mud, scree and the worn patches of a meadow)
 M.LAYERS = {'e2rTurfNone', 'e2rTurfGrass', 'e2rTurfLush', 'e2rTurfDry', 'e2rTurfCrop', 'e2rTurfForest', 'e2rTurfPine',
   'e2rTurfVerge', 'e2rTurfRock', 'e2rTurfRocky', 'e2rTurfSand', 'e2rTurfMud', 'e2rTurfScree', 'e2rTurfWorn'}
--- the layers nothing grows on: no set has a definition for them
+-- the layers nothing grows on: no set has a plant for them (stones lie on four of them with the
+-- land's ready-made pieces on, M.STONES)
 M.BARE = {e2rTurfNone = true, e2rTurfRock = true, e2rTurfRocky = true, e2rTurfSand = true, e2rTurfMud = true,
   e2rTurfScree = true, e2rTurfWorn = true}
 -- (1.12, the user: the grass and the plants are drawn again all the time, and it shows. The full
@@ -452,6 +453,32 @@ M.VERGE = {
 }
 for name, defs in pairs(M.SETS) do
   for _, d in ipairs(M.VERGE.drySets[name] and M.VERGE.dry or M.VERGE.green) do defs[#defs + 1] = d end
+end
+-- Stones on the bare layers (15.12, the small end of groundkit.lua's pieces). A level's rocky
+-- ground is not a picture of stones: Johnson Valley, the Cliff and Snowy Mountain lay the same five
+-- definitions of `Ground_cover_rocks` over theirs, pebbles to fist-sized stones of 0.1-0.5 m, up
+-- to 122 000 within 70 m, placed and culled by the engine. Here they lie on our scree, rocky
+-- ground, rock and worn ground in every climate; the shares are over the level's own counts. Only
+-- with the land's ready-made pieces on (M.stonesOn), and never on a planet without the layers.
+M.SOURCES.stones = {materials = '/levels/johnson_valley/art/shapes/rocks/main.materials.json',
+  items = '/levels/johnson_valley/main/MissionGroup/level_object/vegetation/Ground_cover_rocks/items.level.json'}
+M.STONES = {
+  D('stones', 'dirt_rocky', 'e2rTurfScree', 1, {name = 'stones_scree', stones = true}),
+  D('stones', 'dirt_rocky_large', 'e2rTurfScree', 1, {name = 'stones_scree_large', stones = true}),
+  D('stones', 'rockydirt', 'e2rTurfRocky', 1, {name = 'stones_rocky', stones = true}),
+  D('stones', 'dirt_loose_dusty', 'e2rTurfRock', 1, {name = 'stones_rock', stones = true}),
+  D('stones', 'Dirt', 'e2rTurfWorn', 1, {name = 'stones_worn', stones = true}),
+}
+for _, defs in pairs(M.SETS) do
+  for _, d in ipairs(M.STONES) do defs[#defs + 1] = d end
+end
+-- whether the stones are wanted: groundkit.lua's switch, asked once (nil: not asked yet)
+function M.stonesOn()
+  if M.stones == nil then
+    local ok, kit = pcall(require, 'ge/extensions/e2r/groundkit')
+    M.stones = ok and type(kit) == 'table' and type(kit.wanted) == 'function' and kit.wanted() and true or false
+  end
+  return M.stones
 end
 
 -- climate group (biome.lua) -> set; the temperate group by its class (14 Cfa humid subtropical,
@@ -1118,6 +1145,11 @@ function M.wanted(d)
   if d.still and not M.still then return false end
   if M.woodLayers == false and (d.layer == M.LAYERS[6] or d.layer == M.LAYERS[7]) then return false end
   if M.vergeLayer == false and d.layer == M.LAYERS[8] then return false end
+  if d.stones then
+    if M.rockLayers == false and (d.layer == M.LAYERS[9] or d.layer == M.LAYERS[10]) then return false end
+    if M.bareLayers == false and (d.layer == M.LAYERS[13] or d.layer == M.LAYERS[14]) then return false end
+    return M.stonesOn()
+  end
   return true
 end
 

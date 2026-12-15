@@ -106,7 +106,7 @@ def runtime(pack, game_structs=False, kit=False, houses=False, terrain=False, ga
     # the player's edits (edits.lua over osmrules.lua): native.lua prepares an empty layer list at the landing;
     # the world tour and the edit lab's grid (tour.lua): each stop's place, country and look
     # the roadside's ready-made pieces (roadside.lua; the generator lays them only with options.roadsideKit)
-    for name in ('osmrules', 'edits', 'tour', 'roadside'):
+    for name in ('osmrules', 'edits', 'tour', 'roadside', 'groundkit'):
         g.module_ = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
         lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = module_")
         mods[name] = g.module_

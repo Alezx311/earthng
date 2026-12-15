@@ -14188,7 +14188,58 @@ VEG.terrain = (function()
   local ok, module = pcall(require, 'ge/extensions/e2r/terrain')
   return ok and type(module) == 'table' and module.ready and module.ready() and module or nil
 end)()
+-- The ground's ready-made pieces (groundkit.lua: the stones, boulders, outcrops and rock sheets of
+-- the game's own levels), laid where the land is rock, scree or steep (options.groundKit: the
+-- families of shapes this game has). They take the place of the three scatters of single stones
+-- (scatter 'rock', scatterSlopeRocks, bio.layers' rock layer), whose stones were scene objects, a
+-- hundred or two a tile; these are copies in the Forest.
+VEG.KIT = (function()
+  local ok, module = pcall(require, 'ge/extensions/e2r/groundkit')
+  return ok and type(module) == 'table' and module.lay and module or nil
+end)()
+-- Pure: the kind of ground (groundkit.lua M.RULES) a piece lies on and its family. surface: the
+-- drawn surface (surfaceKind), slope: deg, p: the climate (biome.lua, nil: none), e: m over the
+-- sea, treeline: the climate's (m). A rock face is a slope from `rock` deg (under trees from the
+-- second), a slope too steep for a meadow from `rocky`; open land within `high` m under the tree
+-- line and over it is a mountain meadow, a stone in its turf here and there.
+VEG.kitGround = {rock = {38, 42}, rocky = {28, 35}, flat = 18, snow = 250, high = 600,
+  open = {ground = true, meadow = true, heath = true, scrub = true, bare_ground = true, dry_grass = true, steppe = true},
+  green = {ground = true, meadow = true, heath = true, scrub = true, forest = true, wood = true, bare_ground = true}}
+function VEG.kitClass(surface, slope, p, e, treeline)
+  local K, class = VEG.kitGround
+  local wood = surface == 'forest' or surface == 'wood'
+  if surface == 'snow' or surface == 'snow_edge' then
+    class = 'snow'
+  elseif surface == 'bare_rock' then
+    class = slope < K.flat and 'rocky' or 'rock'
+  elseif surface == 'scree' then
+    class = slope >= K.rock[1] and 'rock' or 'scree'
+  elseif surface == 'alpine' or surface == 'tundra' then
+    class = slope >= K.rock[1] and 'rock' or slope >= K.rocky[1] and 'rocky' or 'alp'
+  elseif surface == 'desert' then
+    class = slope >= K.rock[1] and 'rock' or slope >= K.rocky[1] and 'rocky' or 'desert'
+  elseif K.open[surface] or wood then
+    local k = wood and 2 or 1
+    class = slope >= K.rock[k] and 'rock' or slope >= K.rocky[k] and 'rocky' or nil
+    if not class and surface == 'steppe' and p and p.arid then class = 'desert' end
+    if not class and not wood and treeline and e and e > treeline - K.high then class = 'alp' end
+  end
+  if not class then return nil end
+  local family = 'plain'
+  if class == 'snow' or (p and e and e > p.snowline - K.snow) then
+    family = 'snow'
+  elseif K.green[surface] and not (p and (p.arid or p.group == 'mediterranean' or p.group == 'savanna'))
+      and not (treeline and e and e > treeline) then
+    family = 'moss'
+  end
+  return class, family
+end
 VEG.fine = {least = 4, most = 16, road = {2.5, 7}, track = {1, 6}, town = {.01, .08}, net = .4, rocky = {30, 35},
+  -- (calm: with the ground's ready-made pieces a rock face has the texture of a slope of this many
+  -- deg at most. The measured amplitudes of a cliff are metres at 8-16 m, and as noise on the
+  -- block's 2 m squares they are a field of cones (the Tre Cime, 15.12); a face's relief is its
+  -- rock sheets now, VEG.KIT)
+  calm = 8,
   rock = {38, 42}, jitter = .05, flags = {rock = 8192, rocky = 16384, dry = 32, sand = 32768, mud = 65536, scree = 131072,
     worn = 262144},
   -- the block's layer for a square of open land that is no lawn: by the surface drawn there.
@@ -14225,7 +14276,8 @@ function VEG.fine.at(o, x, y, nz, z)
   if f > 0 and o.trackOff then f = f * smooth01((o.trackOff(x, y) - F.track[1]) / (F.track[2] - F.track[1])) end
   if f <= 0 or (o.waterAt and o.waterAt(x, y)) then return 0 end
   local slope = nz and math.deg(math.acos(math.max(-1, math.min(1, nz)))) or F.slope(o, x, y)
-  local h = T.texture(x, y, slope, group, F.least, F.most) * (o.strength or 1)
+  local h = T.texture(x, y, (o.calm and group == 'rock') and math.min(slope, o.calm) or slope, group, F.least, F.most)
+    * (o.strength or 1)
   -- the forms of this kind of ground (terrain.lua M.forms), by the player's own setting
   if (o.forms or 1) > 0 then
     h = h + T.forms(x, y, z or o.ground(x, y), slope, group, o.coverAt(x, y), o.fall) * (o.forms or 1)
@@ -23557,6 +23609,8 @@ local function build(cells, i, j, options)
   end
   -- the roadside's ready-made pieces (ROADS.kitLay), on the ground the verges are shaped by
   -- (only on the engine's block: the ground is cut away under a piece, VEG.groundGridSample)
+  tune.groundKit = VEG.KIT and options.realStyle ~= false and not distant and type(options.groundKit) == 'table'
+    and options.groundKit or nil
   tune.kit, tune.kitBins = nil, nil
   if ROADS.KIT and options.roadsideKit and options.groundBlock and options.realStyle ~= false and not distant and tune.seat ~= 0 then
     tune.kit = ROADS.kitLay({strips = strips, rect = rect, ground = ground, normal = groundNormal, pause = pause,
@@ -23975,6 +24029,7 @@ local function build(cells, i, j, options)
   -- build() is at LuaJIT's 200 locals). options.groundPhysics: the proxy is a net under the block.
   if not distant and options.groundBlock and options.terrainDetail and VEG.terrain then
     tune.fine = {ground = ground, step = step, coverAt = coverAt, builtAt = builtAt,
+      calm = tune.groundKit and VEG.fine.calm or nil,
       strength = tonumber(options.reliefStrength) or 1, forms = tonumber(options.reliefForms) or 1, falls = {},
       waterAt = ROADS.waters and #ROADS.waters > 0 and ROADS.waterAt or nil,
       groupAt = function(x, y)
@@ -27064,8 +27119,10 @@ local function build(cells, i, j, options)
         and bio.zone((rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2) then
       bio.herbs(scatter, floor(maxGrass * VEG.layers.herbs.share), treeline)
     end
-    scatter('rock', {bare_rock = 11, scree = 8}, {bare_rock = .72, scree = .84},
-      VEG.rocks, maxRocks, math.min(16, maxRocks), .55, 1.25, .45, nil)
+    if not tune.groundKit then
+      scatter('rock', {bare_rock = 11, scree = 8}, {bare_rock = .72, scree = .84},
+        VEG.rocks, maxRocks, math.min(16, maxRocks), .55, 1.25, .45, nil)
+    end
     -- along the shorelines (WATER.plants): reed and cattail in the shallows of a grown bank (the
     -- flora pack's bank layer), loose stone on shingle and rock
     if bio.shore and not distant and ROADS.waters.index.count > 0 then
@@ -27135,10 +27192,31 @@ local function build(cells, i, j, options)
         return true
       end)
     end
-    scatterSlopeRocks()
+    if tune.groundKit and maxRocks > 0 then
+      -- the ground's ready-made pieces (groundkit.lua) in place of the single stones
+      for n, s in ipairs(VEG.KIT.lay({rect = rect, ground = ground, normal = groundNormal, hash = ihash, pause = pause,
+        families = tune.groundKit, most = floor(VEG.KIT.RULE.most * math.min(1, maxRocks / 200)),
+        blocked = function(x, y, r) return (sea and ground(x, y) <= sea) or blocked(x, y, r) end,
+        classAt = function(x, y, slope)
+          local kind = coverAt(x, y)
+          if kind == 'water' or kind == 'paved' or kind == 'residential' or kind == 'farmland' or builtAt(x, y) > .05 then return nil end
+          local p = bio.on and bio.at(x, y) or nil
+          local e = p and rawHeight(x, y) - bio.sea or nil
+          return VEG.kitClass(surfaceKind(x, y), slope, p, e, p and bio.treeline(p) or nil)
+        end})) do
+        static('gk_' .. n, s.shape, s[1], s[2], s[3], s.yaw, s.scale)
+        local it = scene.items[#scene.items]
+        it.prop, it.kit, it.still, it.pitch, it.roll = true, true, s.still or nil, s.pitch, s.roll
+        if not s.still then it.collision = 'Collision Mesh' end
+        -- (on the block's fine relief: this layer goes out after SPLIT.out settled the scene)
+        if tune.fine then it.pos[3] = it.pos[3] + VEG.fine.at(tune.fine, s[1], s[2], nil, ground(s[1], s[2])) end
+      end
+    else
+      scatterSlopeRocks()
+    end
     -- deserts, steppes, the alpine belt and the tundra: their own tufts and many more stones
     -- (detail.lua shows the nearest within its budget)
-    bio.layers(math.floor(maxGrass * .6), math.min(600, maxRocks * 3), spread)
+    bio.layers(math.floor(maxGrass * .6), tune.groundKit and 0 or math.min(600, maxRocks * 3), spread)
   end
   mark('trees')
   if SPLIT.scene then
