@@ -637,6 +637,22 @@ VEG.land = {fine = 12.5, kinds = {ground = true, meadow = true}, levels = 6, und
 -- thin (dry tufts) from `thin` or moisture under -`dry`, tall from moisture `lush` where
 -- bareness is under `bare`. lawnDither: the spread of each sample's shift of them.
 VEG.lawnLand, VEG.lawnDither = {none = .55, thin = .35, dry = .5, lush = .32, bare = .15}, .12
+-- The land of a mountain grassland (15.12; terrain.lua M.REGION's `upland` and `alp`). VEG.land's
+-- slopes are a plain's: there a bank steeper than 17 deg is a ravine's wall of loam, and by them
+-- a polonyna, whose every side is that steep, was dry tufts and bare loam (Borzhava's tile:
+-- 26 % dry, 16 % bare, 16 % worn; round the car in the game no grass layer at all). A mountain's sward holds to the slope the block calls rocky
+-- (VEG.fine.rocky, 30 deg): `steep` the slope (rise over run) the land dries from and over,
+-- `cliff` the one it is bare from and over, `brow` a convex brow's; the first of each a plain's.
+VEG.land.mountain = {steep = {.05, .23, .3, .43}, cliff = {.3, .32, .62, .3}, brow = {.12, .18, .32, .3}}
+-- 0 on a plain .. 1 on a mountain grassland: by the ground of open land at the place
+function VEG.land.hold(p, over)
+  local T = VEG.terrain
+  if not (p and T and T.regionOf) then return 0 end
+  local group, other, share = T.regionOf('ground', p.group, over, p.west)
+  local a = (group == 'alp' or group == 'upland') and 1 or 0
+  if not other then return a end
+  return a + (((other == 'alp' or other == 'upland') and 1 or 0) - a) * share
+end
 -- the level of `a` (0 under the first threshold) in thresholds `t`
 function VEG.land.level(t, a)
   local l = 0
@@ -14235,10 +14251,11 @@ function VEG.kitClass(surface, slope, p, e, treeline)
   return class, family
 end
 VEG.fine = {least = 4, most = 16, road = {2.5, 7}, track = {1, 6}, town = {.01, .08}, net = .4, rocky = {30, 35},
-  -- (calm: with the ground's ready-made pieces a rock face has the texture of a slope of this many
-  -- deg at most. The measured amplitudes of a cliff are metres at 8-16 m, and as noise on the
-  -- block's 2 m squares they are a field of cones (the Tre Cime, 15.12); a face's relief is its
-  -- rock sheets now, VEG.KIT)
+  -- (calm: a rock face has the texture of a slope of this many deg at most. The measured
+  -- amplitudes of a cliff are metres at 8-16 m, and as noise on the block's 2 m squares they are a
+  -- field of cones (the Tre Cime, 15.12). First only with the ground's ready-made pieces, whose rock
+  -- sheets are a face's relief (VEG.KIT); the same day for every build: the pieces are off by
+  -- default, and the cones stood on.)
   calm = 8,
   rock = {38, 42}, jitter = .05, flags = {rock = 8192, rocky = 16384, dry = 32, sand = 32768, mud = 65536, scree = 131072,
     worn = 262144},
@@ -14249,12 +14266,18 @@ VEG.fine = {least = 4, most = 16, road = {2.5, 7}, track = {1, 6}, town = {.01, 
   -- Variety: a meadow has worn patches (`worn`: the share of a 9 m noise that is one, where a 60 m
   -- noise says the place is trodden at all), bare ground is worn ground in patches of 14 m, and
   -- rocky ground is scree where a 17 m noise is over `scree`.
-  worn = {.8, .45}, wornBare = .5, scree = .55, green = .5,
+  -- (greenOf: a heath and a thicket are green ground with dry patches, not half straw: Borzhava's
+  -- heath stood as a ripe field, 15.12)
+  worn = {.8, .45}, wornBare = .5, scree = .55, green = .5, greenOf = {heath = .28, scrub = .28},
   -- the climate's own open grounds that are grass (biome.lua's kinds, where no cover is mapped): the
   -- dry grass layer with its green patches, wherever they lie (Hoverla's summit, with no meadow
   -- drawn on it in OSM, was bare soil)
-  grassy = {alpine = true, tundra = true, dry_grass = true, steppe = true}}
--- o (tune.fine, a build's own): ground (the lattice's), step, coverAt, groupAt (the climate's group),
+  -- (15.12: a heath and a thicket too. Borzhava's polonyna is natural=heath in OSM, and on the block
+  -- it was bare loam with worn patches from end to end: a heath has no lawn, and its layer fell to
+  -- the bare ground's.)
+  grassy = {alpine = true, tundra = true, dry_grass = true, steppe = true, heath = true, scrub = true}}
+-- o (tune.fine, a build's own): ground (the lattice's), step, coverAt, zoneAt (the climate's group,
+-- the tree line's height in the ground's own metres and whether the place is the Americas'),
 -- builtAt, waterAt, nearAsphalt (once the asphalt is laid). The slope (deg) of the lattice's ground
 -- at a point.
 function VEG.fine.slope(o, x, y)
@@ -14262,36 +14285,74 @@ function VEG.fine.slope(o, x, y)
   local zx, zy = (o.ground(x + s, y) - o.ground(x - s, y)) / (2 * s), (o.ground(x, y + s) - o.ground(x, y - s)) / (2 * s)
   return math.deg(math.atan(math.sqrt(zx * zx + zy * zy)))
 end
--- the texture at a point, m either way; nz: the surface normal's z there, where the caller has it
-function VEG.fine.at(o, x, y, nz, z)
+-- The ground of a point (terrain.lua M.regionOf: the open grass of a region is its own ground,
+-- 15.12): the group, and where two meet the other and its share. z: the ground's height there.
+function VEG.fine.groupAt(o, x, y, z, cover)
+  local climate, line, west = o.zoneAt(x, y)
+  return VEG.terrain.regionOf(cover, climate, line and (z or o.ground(x, y)) - line or nil, west)
+end
+-- the texture and the forms of one kind of ground at a point, and the forms' mark (terrain.lua M.mark)
+function VEG.fine.of(o, x, y, z, slope, group, cover)
   local F, T = VEG.fine, VEG.terrain
-  local group = T.groupOf(o.coverAt(x, y), o.groupAt(x, y))
-  if not group then return 0 end
+  local at = (o.calm and group == 'rock') and math.min(slope, o.calm) or T.textureSlope(group, slope)
+  local h = T.texture(x, y, at, group, F.least, F.most) * (o.strength or 1)
+  -- the forms of this kind of ground (terrain.lua M.forms), by the player's own setting
+  if (o.forms or 1) > 0 then
+    return h + T.forms(x, y, z, slope, group, cover, o.fall) * (o.forms or 1), T.mark
+  end
+  return h, 0
+end
+-- the texture at a point, m either way; nz: the surface normal's z there, where the caller has it.
+-- Second: the mark of the form the point is on (terrain.lua M.mark), for the layer of its square.
+function VEG.fine.at(o, x, y, nz, z)
+  local F = VEG.fine
+  local cover = o.coverAt(x, y)
+  z = z or o.ground(x, y)
+  local group, other, share = F.groupAt(o, x, y, z, cover)
+  if not group then return 0, 0 end
   local f = 1
   if o.nearAsphalt then
-    if o.nearAsphalt(x, y, F.road[1]) then return 0 end
+    if o.nearAsphalt(x, y, F.road[1]) then return 0, 0 end
     if o.nearAsphalt(x, y, F.road[2]) then f = .5 end
   end
   f = f * (1 - smooth01((o.builtAt(x, y) - F.town[1]) / (F.town[2] - F.town[1])))
   if f > 0 and o.trackOff then f = f * smooth01((o.trackOff(x, y) - F.track[1]) / (F.track[2] - F.track[1])) end
-  if f <= 0 or (o.waterAt and o.waterAt(x, y)) then return 0 end
+  if f <= 0 or (o.waterAt and o.waterAt(x, y)) then return 0, 0 end
   local slope = nz and math.deg(math.acos(math.max(-1, math.min(1, nz)))) or F.slope(o, x, y)
-  local h = T.texture(x, y, (o.calm and group == 'rock') and math.min(slope, o.calm) or slope, group, F.least, F.most)
-    * (o.strength or 1)
-  -- the forms of this kind of ground (terrain.lua M.forms), by the player's own setting
-  if (o.forms or 1) > 0 then
-    h = h + T.forms(x, y, z or o.ground(x, y), slope, group, o.coverAt(x, y), o.fall) * (o.forms or 1)
+  local h, mark = F.of(o, x, y, z, slope, group, cover)
+  -- (where two grounds meet: both, by the other's share; the mark is the nearer one's)
+  if other then
+    local h2, mark2 = F.of(o, x, y, z, slope, other, cover)
+    h = h + (h2 - h) * share
+    if share > .5 then mark = mark2 end
   end
-  return h * f
+  return h * f, f >= 1 and mark or 0
 end
 -- how far under the lattice's ground the collision net lies at a point
 function VEG.fine.netAt(o, x, y)
   local F, T = VEG.fine, VEG.terrain
-  local group = T.groupOf(o.coverAt(x, y), o.groupAt(x, y))
+  local cover = o.coverAt(x, y)
+  local group, other = F.groupAt(o, x, y, nil, cover)
   -- (a quarter more: between two nodes the ground may be steeper, and its texture larger, than at either)
   if not group then return F.net end
-  return F.net + (T.reach(F.slope(o, x, y), group, F.least, F.most) * (o.strength or 1)
-    + T.formReach(group, o.coverAt(x, y)) * (o.forms or 1)) * 1.25
+  local slope = F.slope(o, x, y)
+  local reach = T.reach(T.textureSlope(group, slope), group, F.least, F.most) * (o.strength or 1)
+    + T.formReach(group, cover) * (o.forms or 1)
+  if other then
+    reach = math.max(reach, T.reach(T.textureSlope(other, slope), other, F.least, F.most) * (o.strength or 1)
+      + T.formReach(other, cover) * (o.forms or 1))
+  end
+  return F.net + reach * 1.25
+end
+-- The layer of a square by the form it is on (terrain.lua M.mark; flag: a lawn's, VEG.fine.flags).
+-- A heap's top is the drier sward (the common grass there, the dry one on it), or the worn ground
+-- where the heap is thrown-out soil; the bed of a rill is the greener one. Other flags as they are.
+function VEG.fine.marked(flag, mark)
+  local D = VEG.fine.flags.dry
+  if mark == 0 or (flag ~= 0 and flag ~= 16 and flag ~= D) then return flag end
+  if mark == 2 then return VEG.fine.flags.worn end
+  if mark == 1 then return flag == 16 and 0 or D end
+  return flag == D and 0 or 16
 end
 -- the least normal's z of a lawn's square at a point (wood: under trees), and the flag of a
 -- square that is no lawn: rock, rocky ground or the plain bare ground (VEG.groundBlock.flag)
@@ -14520,21 +14581,28 @@ function VEG.groundGridSample(o, R, x, y, k)
   local rel = 0
   if flag then
     if side and side < V.band and (flag == 0 or flag == 16) then flag = V.flag end
-    if o.fine then rel = F.at(o.fine, x, y, nz, z) end
+    if o.fine then
+      local mark
+      rel, mark = F.at(o.fine, x, y, nz, z)
+      if mark ~= 0 then flag = F.marked(flag, mark) end
+    end
     return z + rel, GR.index[flag] or 0, rel
   end
   local bare = G.flag
   if asphalt <= G.pad then
     z = z - G.paved
   elseif o.fine then
-    rel, bare = F.at(o.fine, x, y, nz, z), F.bare(o.fine, x, y, nz)
+    local mark
+    rel, mark = F.at(o.fine, x, y, nz, z)
+    bare = F.bare(o.fine, x, y, nz)
     -- where the climate grows no lawn (above the tree line) open land is still land: the layer of
     -- the surface drawn there (VEG.fine.open)
     if bare == G.flag and road >= 1.5 then
       local kind = o.surfaceKind(x, y)
       bare = F.open[kind] or (F.grassy[kind] and F.flags.dry) or (not allowed and o.natural[kind] and F.flags.dry) or G.flag
-      if bare == F.flags.dry and VEG.terrain.valueNoise(x, y, 38, 5527) > F.green then bare = 0 end
+      if bare == F.flags.dry and VEG.terrain.valueNoise(x, y, 38, 5527) > (F.greenOf[kind] or F.green) then bare = 0 end
       if bare == G.flag and o.natural[kind] and VEG.terrain.valueNoise(x, y, 14, 5525) > F.wornBare then bare = F.flags.worn end
+      if mark ~= 0 then bare = F.marked(bare, mark) end
     end
   end
   return z + rel, GR.index[bare] or GR.index[G.flag], rel
@@ -14745,9 +14813,10 @@ function VEG.groundGrid(o, rect, pause)
   local at = 0
   if o.fine then
     o.fine = setmetatable({coverAt = o.cover,
-      groupAt = function(x, y)
+      zoneAt = function(x, y)
         local p = o.bio.on and o.place(x, y)
-        return p and p.group or nil
+        if not p then return nil end
+        return p.group, o.bio.treeline(p) + o.bio.sea, p.west
       end,
       -- (VEG.fine.at asks for road[1] m, then road[2] m; the sample at hand is `at`)
       nearAsphalt = function(_, _, pad) return R.asphalt[at] <= pad end,
@@ -23104,13 +23173,18 @@ local function build(cells, i, j, options)
     local sun = slope > 1e-3 and gy / slope or 0
     local p = bio.on and bio.at(x, y)
     if p and p.south then sun = -sun end
-    local steep = math.max(0, math.min(1, (slope - .05) / .23))
+    -- (a mountain grassland's sward holds where a plain's bank is loam: VEG.land.mountain)
+    local K, hold = VEG.land.mountain, p and VEG.land.hold(p, c - bio.sea - bio.treeline(p)) or 0
+    local steep = math.max(0, math.min(1, (slope - (K.steep[1] + (K.steep[3] - K.steep[1]) * hold))
+      / (K.steep[2] + (K.steep[4] - K.steep[2]) * hold)))
     steep = steep * steep * (3 - 2 * steep)
     local n1, n2, n3 = bio.noise(x, y, 320, 71), bio.noise(x, y, 85, 73), bio.noise(x, y, 23, 75)
     local moist = math.max(-1, math.min(1, curve * 9)) * .9 - steep * (.75 + .45 * sun) * 1.1
       + (n1 - .5) * 1.1 + (n2 - .5) * .5 + (n3 - .5) * .05
-    local cliff = math.max(0, math.min(1, (slope - .3) / .32))
-    local brow = math.max(0, math.min(1, (slope - .12) / .18))
+    local cliff = math.max(0, math.min(1, (slope - (K.cliff[1] + (K.cliff[3] - K.cliff[1]) * hold))
+      / (K.cliff[2] + (K.cliff[4] - K.cliff[2]) * hold)))
+    local brow = math.max(0, math.min(1, (slope - (K.brow[1] + (K.brow[3] - K.brow[1]) * hold))
+      / (K.brow[2] + (K.brow[4] - K.brow[2]) * hold)))
     local bare = cliff * cliff * (3 - 2 * cliff) + math.max(0, -curve * 6 - .25) * brow + (n3 - .5) * .1 * brow
     local town = math.max(0, math.min(1, (builtAt(x, y) - .015) / .045))
     return math.max(-1, math.min(1, moist)) * (1 - town), math.max(0, math.min(1, bare)) * (1 - town)
@@ -24029,12 +24103,13 @@ local function build(cells, i, j, options)
   -- build() is at LuaJIT's 200 locals). options.groundPhysics: the proxy is a net under the block.
   if not distant and options.groundBlock and options.terrainDetail and VEG.terrain then
     tune.fine = {ground = ground, step = step, coverAt = coverAt, builtAt = builtAt,
-      calm = tune.groundKit and VEG.fine.calm or nil,
+      calm = VEG.fine.calm,
       strength = tonumber(options.reliefStrength) or 1, forms = tonumber(options.reliefForms) or 1, falls = {},
       waterAt = ROADS.waters and #ROADS.waters > 0 and ROADS.waterAt or nil,
-      groupAt = function(x, y)
+      zoneAt = function(x, y)
         local p = bio.on and bio.at(x, y)
-        return p and p.group or nil
+        if not p then return nil end
+        return p.group, bio.treeline(p) + bio.sea, p.west
       end,
       -- the lattice's ground's gradient at a corner of the rills' own lattice, kept: four squares
       -- in five ask for a corner another has asked for
@@ -26964,7 +27039,9 @@ local function build(cells, i, j, options)
                       bare = VEG.fine.open[kind] or (VEG.fine.grassy[kind] and VEG.fine.flags.dry)
                         or (not allowed and NATURAL_GROUND[kind] and VEG.fine.flags.dry) or G.flag
                       -- (an alpine meadow is not one colour: green grass where a 38 m noise is high)
-                      if bare == VEG.fine.flags.dry and VEG.terrain.valueNoise(x, y, 38, 5527) > VEG.fine.green then bare = 0 end
+                      if bare == VEG.fine.flags.dry and VEG.terrain.valueNoise(x, y, 38, 5527) > (VEG.fine.greenOf[kind] or VEG.fine.green) then
+                        bare = 0
+                      end
                       -- plain bare ground of open land: worn ground in patches, the rest the soil
                       if bare == G.flag and NATURAL_GROUND[kind]
                           and VEG.terrain.valueNoise(x, y, 14, 5525) > VEG.fine.wornBare then

@@ -979,7 +979,12 @@ function M.forestWarmStep(ms)
     local name = W.list[W.k]
     W.k = W.k + 1
     local q = S.forestQ and S.forestQ[name]
-    if not (q and (q.keep or q.met)) then
+    -- (the land's toned rocks are this profile's own copies, drawn with a material groundkit.lua
+    -- makes only with the pieces on: a profile that once had them warmed 37 shapes without it,
+    -- [NO-MATERIAL] e2rk_rock_toned, 15.12)
+    local K = M.groundkit
+    local toned = K and K.TONE and not K.toneReady and name:find(K.TONE.dir, 1, true)
+    if not toned and not (q and (q.keep or q.met)) then
       -- The kind's material files first, as a tile's manifest names them (generator.lua
       -- VEG.stockFor): a shape loaded before its materials draws orange, "No Texture", for the
       -- session. The warm-up came before any manifest, so every flora model, the junipers and the
