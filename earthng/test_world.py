@@ -284,6 +284,18 @@ def main():
         'userLanguage': GAME_LANG[a.lang]}
     if fresh_settings:
         (profile / 'settings/settings.json').write_text(json.dumps(game_settings), encoding='utf8')
+    else:
+        # A game update turns the mods of a profile off (core_modmanager, disableModsAfterUpdate):
+        # the session's own mods never loaded and the landing never came (15.12, the first start on
+        # 0.41 sat in the main menu for its 600 s). The profile is the test's own: they stay on.
+        kept_path = profile / 'settings/settings.json'
+        try:
+            kept = json.loads(kept_path.read_text(encoding='utf8'))
+        except ValueError:
+            kept = None
+        if isinstance(kept, dict) and kept.get('disableModsAfterUpdate'):
+            kept['disableModsAfterUpdate'] = False
+            kept_path.write_text(json.dumps(kept), encoding='utf8')
     # EarthNG's UI language, whatever the planet was built with (world.lua loadLang)
     earthng_settings = {}
     if a.dev and (profile / 'settings/earthng.json').exists():

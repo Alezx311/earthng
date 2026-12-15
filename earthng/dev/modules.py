@@ -101,6 +101,7 @@ MODULES = {
     'poiindex': _m(C, note='worldmap.lua attaches the catalogue at load'),
     'predict': _m(A),
     'quality': _m(A),
+    'roadside': _m(A, True, note='the generator keeps the table (ROADS.KIT): a swap over it reaches the workers too'),
     'routing': _m(A),
     's2': _m(B, carry=['enabled']),
     'services': _m(A, note='the card on screen stays the old code until the car moves off'),

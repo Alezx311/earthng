@@ -68,6 +68,7 @@ M.useBatches = true
 M.pedHit = require('ge/extensions/e2r/pedhit')   -- a physical body in a walker's place before a hit
 M.knock = require('ge/extensions/e2r/knock')   -- street furniture a vehicle knocks down (knock.lua)
 M.breakaway = require('ge/extensions/e2r/breakaway')   -- the shapes of what breaks off a road (guard rails)
+M.roadside = require('ge/extensions/e2r/roadside')   -- the roadside's ready-made pieces (0.41's kit)
 M.driven = require('ge/extensions/e2r/driven')   -- the roads the player has driven (driven.lua)
 M.winguard = require('ge/extensions/e2r/winguard')   -- widget windows stay on the game screen (winguard.lua)
 M.waterfx = require('ge/extensions/e2r/waterfx')     -- the water's look by the weather (waterfx.lua)
@@ -604,10 +605,12 @@ local function plantDataFor(shape)
     -- shape .. '#knock': a prop knock.lua can knock down; no static collision, since an item that
     -- leaves the Forest keeps its collision until the next reloadCollision (p24_knock_forest)
     local knockFile = shape:match('^(.-)#knock$')
-    setPlantField(created, 'shapeFile', file or knockFile or shape)
+    -- shape .. '#still': a piece that neither collides nor sways (roadside.lua's kit)
+    local stillFile = shape:match('^(.-)#still$')
+    setPlantField(created, 'shapeFile', file or knockFile or stillFile or shape)
     setPlantField(created, 'collidable', file and '1' or '0')
     -- props do not sway (a small tree that can be knocked down does)
-    file = file or knockFile
+    file = file or knockFile or stillFile
     if file and vegetationShape(file) then file = nil end
     setPlantField(created, 'windScale', file and '0' or '0.35')
     setPlantField(created, 'branchAmp', file and '0' or '0.08')
@@ -726,8 +729,8 @@ local function spawnForestItem(it, tile)
   -- a knockable prop (knock.lua's table) has no static collision while knocking is on
   -- (and a small tree or a shrub, a prop or a wood's own: knock.lua specOf; one kind a shape,
   -- no spelling by cells, so knock.lua's hide finds the item by its shape)
-  local spec = not S.knockOff and (M.knock.specOf and M.knock.specOf(it) or (it.prop and M.knock.kindOf(it.shape)))
-  local key = it.prop and it.shape .. (spec and '#knock' or '#solid')
+  local spec = not it.still and not S.knockOff and (M.knock.specOf and M.knock.specOf(it) or (it.prop and M.knock.kindOf(it.shape)))
+  local key = it.prop and it.shape .. (it.still and '#still' or spec and '#knock' or '#solid')
     or (spec and it.shape .. '#knock')
     or M.variantShape(it.shape, it.pos[1], it.pos[2])
   if it.prop then
@@ -859,17 +862,19 @@ function M.commitKind(name, q, data, limit)
     if kind and not tile.dropped and not tile.vegetationDropped and (tile.forestGen or 0) == entry[3] then
       euler.z = yawOf(it.rot)
       m:setFromEuler(euler)
-      if it.pitch and it.pitch ~= 0 and m.setColumn then
+      if (it.pitch and it.pitch ~= 0 or it.roll and it.roll ~= 0) and m.setColumn then
         -- a section tipped along its own length (breakaway.lua: a rail on a slope). The engine turns
         -- a yaw the other way round (its x axis to (cos, -sin)), and its Euler pitch is about the
         -- world's axis after the yaw, not the model's own (research/goal/p_matrix.lua): the columns
         -- are set outright: x along the slope, y level, z their cross.
-        local hx, hy, cp, sp = math.cos(euler.z), -math.sin(euler.z), math.cos(it.pitch), math.sin(it.pitch)
+        -- (it.roll, roadside.lua's pieces: then turned about its own x, its y up by the roll)
+        local hx, hy, cp, sp = math.cos(euler.z), -math.sin(euler.z), math.cos(it.pitch or 0), math.sin(it.pitch or 0)
+        local cr, sr = math.cos(it.roll or 0), math.sin(it.roll or 0)
         at.x, at.y, at.z = hx * cp, hy * cp, sp
         m:setColumn(0, at)
-        at.x, at.y, at.z = -hy, hx, 0
+        at.x, at.y, at.z = -hy * cr - sp * hx * sr, hx * cr - sp * hy * sr, cp * sr
         m:setColumn(1, at)
-        at.x, at.y, at.z = -sp * hx, -sp * hy, cp
+        at.x, at.y, at.z = hy * sr - sp * hx * cr, -hx * sr - sp * hy * cr, cp * cr
         m:setColumn(2, at)
       end
       at.x, at.y, at.z = it.pos[1], it.pos[2], it.pos[3]
@@ -5932,6 +5937,8 @@ local function beginArrival(job, early)
     '/levels/east_coast_usa/art/shapes/trees/ECA_coast_bush/main.materials.json',
     '/levels/east_coast_usa/art/shapes/groundcover/main.materials.json',
     '/levels/automation_test_track/art/shapes/trees/trees_poplar/main.materials.json'}
+  -- the roadside kit of 0.41's Snowy Mountain (roadside.lua)
+  for _, path in ipairs(M.roadside and M.roadside.MATERIALS or {}) do stockMaterials[#stockMaterials + 1] = path end
   for _, path in ipairs(stockMaterials) do
     if FS:fileExists(path) then loadJsonMaterialsFile(path) end
   end

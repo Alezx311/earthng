@@ -3701,6 +3701,67 @@ do
   local ok, module = pcall(require, 'ge/extensions/e2r/breakaway')
   ROADS.BREAK = ok and type(module) == 'table' and module.railSections and module or nil
 end
+do
+  -- the roadside's ready-made pieces (roadside.lua; nil outside the mod's own tree)
+  local ok, module = pcall(require, 'ge/extensions/e2r/roadside')
+  ROADS.KIT = ok and type(module) == 'table' and module.chord and module or nil
+end
+-- The pieces along the open edges of a tile's carriageways (options.roadsideKit, roadside.lua):
+-- every verge chord with an edge (no sidewalk, no paved median) of a road at grade. o.strips,
+-- o.rect, o.ground, o.normal, o.kindAt, o.blocked, o.pause. Returns the pieces (roadside.lua
+-- M.chord's), the tile's own and those just past its edge.
+function ROADS.kitLay(o)
+  local K, V = ROADS.KIT, ROADS.VERGE
+  local rect, out, ops = o.rect, {}, 0
+  local stations
+  local ctx = {kindAt = o.kindAt, blocked = o.blocked, height = o.ground,
+    mine = function(x, y) return x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] end,
+    put = function(piece) out[#out + 1] = piece; stations[#stations + 1] = piece.d end}
+  for _, strip in ipairs(o.strips) do
+    if strip.surface and strip.dist and strip.grade <= K.RULE.road and strip.tags.service ~= 'parking_aisle' then
+      for _, item in ipairs(strip.verges or NONE) do
+        if item.edge and #out < K.RULE.most then
+          local k = item.k
+          -- the stations of the side's pieces: what they take from its verge (ROADS.kitTrim)
+          strip.kit = strip.kit or {}
+          stations = strip.kit[item.sign]
+          if not stations then stations = {}; strip.kit[item.sign] = stations end
+          local p = V.at(strip, k, item.sign, item.outer, item.top, o.ground, o.normal)
+          local q = V.at(strip, k + 1, item.sign, item.outer, item.top, o.ground, o.normal)
+          K.chord(p.a, q.a, p.o, q.o, strip.dist[k], strip.dist[k + 1], ctx)
+          ops = ops + 1
+          if o.pause and ops % 8 == 0 then o.pause() end
+        end
+      end
+    end
+  end
+  return out
+end
+-- A point between two of a verge quad's corners (its normal and its mark with it).
+function ROADS.kitMix(a, b, t)
+  local c = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t}
+  if a[6] and b[6] then c[6], c[7], c[8] = a[6] + (b[6] - a[6]) * t, a[7] + (b[7] - a[7]) * t, a[8] + (b[8] - a[8]) * t end
+  if a[9] and b[9] then c[9] = a[9] end
+  return c
+end
+-- The quads of a verge chord (ROADS.VERGE.quads) less what the roadside's pieces lie on: a piece
+-- is the verge there. item.kit: the chord has a piece.
+function ROADS.kitTrim(strip, item, quads)
+  local stations = strip.kit and strip.kit[item.sign]
+  if not stations or #stations == 0 then return quads end
+  local d0, d1 = strip.dist[item.k], strip.dist[item.k + 1]
+  local open = ROADS.KIT.uncovered(stations, d0, d1)
+  if #open == 1 and open[1][1] <= d0 and open[1][2] >= d1 then return quads end
+  item.kit = true
+  local out, mix = {}, ROADS.kitMix
+  for _, part in ipairs(open) do
+    local t0, t1 = (part[1] - d0) / (d1 - d0), (part[2] - d0) / (d1 - d0)
+    for _, quad in ipairs(quads) do
+      out[#out + 1] = {mix(quad[1], quad[4], t0), mix(quad[2], quad[3], t0), mix(quad[2], quad[3], t1), mix(quad[1], quad[4], t1)}
+    end
+  end
+  return out
+end
 function ROADS.guardRail(ctx, path)
   local rail, rect, face = ROADS.rail, ctx.rect, ctx.face
   local behind = ctx.behind or 1
@@ -14393,6 +14454,11 @@ function VEG.groundGridSample(o, R, x, y, k)
       z = z - V.hide / (math.max(0, side) + e + V.into) * e
     end
   end
+  -- under a ready-made piece of the roadside (roadside.lua M.GROUND): the bare ground, cut away
+  if o.kit then
+    local sunk = ROADS.KIT.sinkAt(o.kit, x, y)
+    if sunk > 0 then return z - sunk, GR.index[G.flag], 0 end
+  end
   if flag and o.fine and flag == 0 and not side and asphalt > 3 and F.wornAt(x, y) then flag = nil end
   if flag and not (nz >= (o.fine and F.lawnNz(x, y, flag >= 512) or .72) and (not o.sea or z > o.sea)
       and road >= (side and V.pad or 1.5)) then
@@ -23473,6 +23539,8 @@ local function build(cells, i, j, options)
     local out = math.min(DECAL.edgeWidth * (1 - DECAL.edgeAt), math.min(wa or tune.shoulder, wb or tune.shoulder))
     emit(roadDecor, kind, {edgePoint(a, o, -inside, low, v0, wa, nil, ia), edgePoint(a, o, 0, low, v0, wa),
       edgePoint(b, p, 0, low, v1, wb), edgePoint(b, p, -inside, low, v1, wb, nil, ib)}, item[2], 'flat')
+    -- (a chord with the roadside's pieces has no verge for the outer part to lie on)
+    if item.kit then return end
     local B = ROADS.VERGE.berm
     if ma and (out > B * wa + .05 or out > B * wb + .05) then
       -- over a bank's break: the berm's part, then the slope's
@@ -23487,6 +23555,17 @@ local function build(cells, i, j, options)
         edgePoint(b, p, out, high, v1, wb, mb), edgePoint(b, p, 0, low, v1, wb, mb)}, item[2], true)
     end
   end
+  -- the roadside's ready-made pieces (ROADS.kitLay), on the ground the verges are shaped by
+  -- (only on the engine's block: the ground is cut away under a piece, VEG.groundGridSample)
+  tune.kit, tune.kitBins = nil, nil
+  if ROADS.KIT and options.roadsideKit and options.groundBlock and options.realStyle ~= false and not distant and tune.seat ~= 0 then
+    tune.kit = ROADS.kitLay({strips = strips, rect = rect, ground = ground, normal = groundNormal, pause = pause,
+      kindAt = function(x, y) return builtAt(x, y) <= ROADS.KIT.RULE.built and surfaceKind(x, y) or nil end,
+      blocked = function(x, y)
+        return ROADS.onAsphaltIn(asphaltBins, x, y) or (ROADS.waters[1] ~= nil and ROADS.waterAt(x, y) ~= nil)
+      end})
+    tune.kitBins = ROADS.KIT.bins(tune.kit)
+  end
   local edgeOps = 0
   for _, strip in ipairs(strips) do
     local kind = edgeKind(strip)
@@ -23499,7 +23578,10 @@ local function build(cells, i, j, options)
         -- the seated road's verge, shaped by the ground as it now lies (ROADS.VERGE)
         local quads = ROADS.VERGE.quads(strip, item.k, item.sign, item.outer, item.top, ground, groundNormal)
         if not distant or vergeWanted(ringBounds(quads)) then
-          for _, quad in ipairs(quads) do emit(distant and scene or roads.verges, vergeKind, quad, item[2], true) end
+          -- (less what the roadside's pieces lie on, ROADS.kitTrim; the edge decal keeps the whole chord)
+          for _, quad in ipairs(tune.kit and item.edge and ROADS.kitTrim(strip, item, quads) or quads) do
+            emit(distant and scene or roads.verges, vergeKind, quad, item[2], true)
+          end
           if kind and item.edge then
             emitEdge(kind, strip, item, quads)
             edgeOps = edgeOps + 1
@@ -24042,7 +24124,7 @@ local function build(cells, i, j, options)
       bio = bio, options = options, surfaceKind = surfaceKind, natural = NATURAL_GROUND, tube = ROADS.tubeAt,
       onAsphalt = function(x, y) return ROADS.onAsphaltIn(asphaltBins, x, y) end, asphaltPieces = asphalt, segments = segments,
       edges = options.turf and VEG.roadEdges(strips, rect, tune, pause) or nil, fine = tune.fine, seat = tune.seat ~= 0,
-      sea = sea}, rect, pause)
+      kit = tune.kitBins, sea = sea}, rect, pause)
     mark('groundgrid')
   end
   if options.roadReady and options.groundReady and not distant then options.groundReady(tune.grid) end
@@ -24890,6 +24972,16 @@ local function build(cells, i, j, options)
     it.prop, it.streetKind, it.collision, it.pitch = true, 'rail', 'Collision Mesh', s[6]
   end
   scene.railSections = nil
+  -- the roadside's pieces (ROADS.kitLay): plain copies in the Forest, tipped as the land lies
+  for n, s in ipairs(tune.kit or NONE) do
+    if s.mine then
+      static('kit_' .. n, s.shape, s[1], s[2], s[3], s.yaw, 1)
+      local it = scene.items[#scene.items]
+      -- (still: no collision and no sway; else a prop of the Forest with its shape's own collision)
+      it.prop, it.still, it.pitch, it.roll = true, not ROADS.KIT.RULE.solid or nil, s.pitch, s.roll
+      if ROADS.KIT.RULE.solid then it.collision, it.kit = 'Collision Mesh', true end
+    end
+  end
   local parking = {}
   BLD.homeParked(scene, parking)
   if not distant then
