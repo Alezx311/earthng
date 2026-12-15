@@ -217,17 +217,22 @@ class Runtime(unittest.TestCase):
     def test_steep_rock_uses_vertical_uv_and_keeps_p0_normals(self):
         cell = {'terrain': dict(terrain(), heights=[0, 3600, 0, 3600]), 'areas': [patch('meadow')]}
         manifest = self.g.build([cell])[0]
-        meshes = list(self.g.meshes(manifest, 'e2rf_bare_rock'))
-        self.assertTrue(meshes)
+        # (16.12) a wall of bare rock is the cliff's stone, 40 m a repeat (generator VEG.CLIFF);
+        # with the place's description off it is bare_rock's 12 m, as before
+        off = self.g.build([cell], site=False)[0]
+        for built, material, scale in ((manifest, 'e2rf_cliff', 40), (off, 'e2rf_bare_rock', 12)):
+            meshes = list(self.g.meshes(built, material))
+            self.assertTrue(meshes, material)
+            for item, mesh in meshes:
+                for face in mesh.faces.values():
+                    p, uv = mesh.verts[face.v+1], mesh.uvs[face.u+1]
+                    self.assertAlmostEqual(uv.u, (p.y+item.pos[2])/scale, places=4)
+                    self.assertAlmostEqual(uv.v, (p.z+item.pos[3])/scale, places=4)
+                self.assertTrue(all(n.z > 0 for n in mesh.normals.values()))
+        self.assertFalse(list(self.g.meshes(off, 'e2rf_cliff')))
         steep_forest = self.statics(self.g.build([dict(cell, areas=[patch('forest')])])[1])
         self.assertTrue(steep_forest)
         self.assertTrue(all('rock' in item[0] for item in steep_forest))
-        for item, mesh in meshes:
-            for face in mesh.faces.values():
-                p, uv = mesh.verts[face.v+1], mesh.uvs[face.u+1]
-                self.assertAlmostEqual(uv.u, (p.y+item.pos[2])/12, places=4)
-                self.assertAlmostEqual(uv.v, (p.z+item.pos[3])/12, places=4)
-            self.assertTrue(all(n.z > 0 for n in mesh.normals.values()))
 
     def test_negative_tile_boundary_has_no_duplicate_plants(self):
         cell = {'areas': [patch('forest', (-1000, -500, 500, 500))]}

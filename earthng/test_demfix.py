@@ -187,6 +187,33 @@ class PatchTests(Lua):
         self.assertIsNone(self.fix.forRegion('another-region'))
 
 
+class PinCheckTests(unittest.TestCase):
+    """dem_patch.check_pins: a pin beside its top is read at the top within TOP_R m."""
+
+    def test_a_pin_beside_a_tower_reads_the_towers_top(self):
+        step = dem_patch.STEP
+        xs = np.arange(0, 1000 + step, step)
+        X, Y = np.meshgrid(xs, xs)
+        tower = lambda top: SEA + 1700 + top * (np.hypot(X - 500, Y - 500) < 40)
+        P, patched = tower(100.0), tower(180.0)          # the pack's top 80 m low, the DEM's right
+
+        class Region:
+            def to_frame(self, lat, lon):
+                return lat, lon
+        arrays = {'region': Region(), 'sea': SEA, 'X': X, 'Y': Y, 'P': P, 'delta': patched - P}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'pins.json'
+            # the pin 90 m off the tower's middle, on the plain: a label's place
+            path.write_text(json.dumps({'pins': [{'name': 'Butte', 'tag': 1880.0, 'lat_lon': [590.0, 500.0]}]}))
+            check = dem_patch.check_pins(arrays, path)
+        row = check['pins'][0]
+        self.assertAlmostEqual(row['pack'], 1700, places=1)
+        self.assertAlmostEqual(row['patched'], 1700, places=1)
+        self.assertAlmostEqual(row['pack_top'], 1800, places=1)
+        self.assertAlmostEqual(row['patched_top'], 1880, places=1)
+        self.assertEqual(check['median_abs_patched_top_m'], 0.0)
+
+
 class MassifTests(Lua):
     """The real generator over the patched grids: the engine block's ground of the tiles."""
 

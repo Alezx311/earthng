@@ -238,6 +238,9 @@ def build(pack_path, tif, box, name, fade=200.0, keep=70.0, ease=120.0, source='
                                'region': region, 'sea': sea}
 
 
+TOP_R = 150.0
+
+
 def check_pins(arrays, check_path):
     """The patched surface at the audit's peaks and saddles (tin_check.json: OSM ele)."""
     region, sea = arrays['region'], arrays['sea']
@@ -254,10 +257,17 @@ def check_pins(arrays, check_path):
 
         def bil(A):
             return (A[iy, ix] * (1 - tx) + A[iy, ix + 1] * tx) * (1 - ty) + (A[iy + 1, ix] * (1 - tx) + A[iy + 1, ix + 1] * tx) * ty
+        # a pin stands beside its top as often as on it (a label's place): the highest node within
+        # TOP_R m is the summit the silhouette shows (Monument Valley: West Mitten's pin 87 m under
+        # the patched top beside it)
+        near = np.hypot(X - x, Y - y) < TOP_R
         rows.append({'name': p['name'], 'tag': p['tag'], 'pack': round(bil(arrays['P']) - sea, 1),
-                     'patched': round(bil(arrays['P'] + arrays['delta']) - sea, 1)})
+                     'patched': round(bil(arrays['P'] + arrays['delta']) - sea, 1),
+                     'pack_top': round(float(arrays['P'][near].max()) - sea, 1),
+                     'patched_top': round(float((arrays['P'] + arrays['delta'])[near].max()) - sea, 1)})
     med = lambda k: round(float(np.median([abs(r[k] - r['tag']) for r in rows])), 1) if rows else None
-    return {'pins': rows, 'median_abs_pack_m': med('pack'), 'median_abs_patched_m': med('patched')}
+    return {'pins': rows, 'median_abs_pack_m': med('pack'), 'median_abs_patched_m': med('patched'),
+            'top_radius_m': TOP_R, 'median_abs_pack_top_m': med('pack_top'), 'median_abs_patched_top_m': med('patched_top')}
 
 
 def write(meta, data, out, credits_text):

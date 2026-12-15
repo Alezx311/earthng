@@ -210,10 +210,14 @@ class SiteInTheGenerator(unittest.TestCase):
         cells = [dict(roads=[], junctions=[], buildings=[], areas=list(areas), lines=[], points=[],
                       terrain=dict(rect=[-250, -250, 750, 750], nx=n, ny=n, heights=heights))]
         options = dict(tileSize=500, seaLevel=SEA, latitude=45.5, maxTrees=2400, maxGrass=0, maxRocks=0,
-                       geo=GEO, relief=False, **extra)
-        road, scene = gen.build(table(cells), 0, 0, table(options))[:2]
+                       geo=GEO, relief=False)
+        options.update(extra)
+        # a far tile's land is the third manifest (the far one)
+        out = gen.build(table(cells), 0, 0, table(options))[:3]
         ground, trees = Counter(), []
-        for manifest in (road, scene):
+        for manifest in out:
+            if manifest is None or not manifest['items']:
+                continue
             for item in manifest['items'].values():
                 if item.kind == 'proc':
                     for mesh in item.meshes.values():
@@ -233,12 +237,44 @@ class SiteInTheGenerator(unittest.TestCase):
         self.assertGreater(on['e2rf_alpine'] + on['e2rf_tundra'] + on['e2rf_steppe'], 0)
         self.assertNotEqual(on, off)
 
+    def test_a_wall_of_bare_rock_is_the_cliffs_stone(self):
+        climate(self.root, 29)
+        lua, gen = self.generator()
+        on, _ = self.build(lua, gen, towers)
+        off, _ = self.build(lua, gen, towers, site=False)
+        toon, _ = self.build(lua, gen, towers, realStyle=False)
+        self.assertGreater(on['e2rf_cliff'], 0)
+        # the gentler rock round the walls stays bare_rock; switched off or another pack: no cliff
+        self.assertGreater(on['e2rf_bare_rock'], 0)
+        self.assertEqual(off['e2rf_cliff'], 0)
+        self.assertEqual(toon['e2rf_cliff'], 0)
+
+    def test_a_far_wood_is_its_crowns_not_its_litter(self):
+        climate(self.root, 15)                               # Dfb: woods below the line
+        lua, gen = self.generator()
+        wood = {'id': 'w', 'kind': 'forest', 'tags': {}, 'rings': [[[-250, -250], [750, -250], [750, 750], [-250, 750]]]}
+        flat = lambda x, y: SEA + 400
+        on, _ = self.build(lua, gen, flat, areas=[wood], far=True, maxTrees=0)
+        self.assertGreater(on['e2rf_forest_far'], 0)
+        self.assertEqual(on['e2rf_forest'], 0)
+        # switched off, another pack (the seasons, toon): the wood's own floor
+        for extra in ({'site': False}, {'realStyle': False}):
+            off, _ = self.build(lua, gen, flat, areas=[wood], far=True, maxTrees=0, **extra)
+            self.assertEqual(off['e2rf_forest_far'], 0)
+            self.assertGreater(off['e2rf_forest'], 0)
+        # a near tile keeps the floor under its trees
+        near, _ = self.build(lua, gen, flat, areas=[wood], maxTrees=0)
+        self.assertEqual(near['e2rf_forest_far'], 0)
+
     def test_a_mapped_meadow_keeps_its_own_rule(self):
         climate(self.root, 29)
         lua, gen = self.generator()
         meadow = {'id': 'm', 'kind': 'meadow', 'tags': {}, 'rings': [[[-250, -250], [750, -250], [750, 750], [-250, 750]]]}
         on, _ = self.build(lua, gen, towers, areas=[meadow])
         off, _ = self.build(lua, gen, towers, areas=[meadow], site=False)
+        # the same ground; only its walls of bare rock in the cliff's stone (VEG.CLIFF)
+        self.assertGreater(on['e2rf_cliff'], 0)
+        on['e2rf_bare_rock'] += on.pop('e2rf_cliff')
         self.assertEqual(on, off)
 
     def test_a_mountain_wood_climbs_the_gully_and_leaves_the_ridge(self):

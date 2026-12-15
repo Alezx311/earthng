@@ -75,7 +75,7 @@ local CLAIM = {paved = 1, ballast = 1, water = 2, glacier = 3, bare_rock = 4, sc
 -- (fast_style.ROAD_M, DETAIL_M).
 local COVER_SCALE = {ground = 96, forest = 24, park = 24, meadow = 96, orchard = 24,
   grass_dry = 96, grass_lush = 96, earth = 96,   -- the open land's sheets (fast_style.MACRO_M)
-  scrub = 24, heath = 24, glacier = 24, farmland = 32, vineyard = 12, bare_rock = 12,
+  scrub = 24, heath = 24, glacier = 24, farmland = 32, vineyard = 12, bare_rock = 12, cliff = 40,
   scree = 12, beach = 12, wetland = 12, bare_ground = 12, ballast = 4,
   road = 30, road_major = 30, road_worn = 30, footway_asphalt = 30, road_sett = 3,
   sidewalk_tile = 2.4, sidewalk_asphalt = 3,   -- a town's walking surfaces (street_art.MATERIALS)
@@ -1008,6 +1008,10 @@ VEG.SITE = (function()
   local ok, module = pcall(require, 'ge/extensions/e2r/site')
   return ok and type(module) == 'table' and module.lattice and module or nil
 end)()
+-- A wall of bare rock (steeper than acos(nz)) is the cliff's stone (fast_style cliff), not the
+-- gravel of bare_rock 12 m a repeat that a Dolomite face was from a kilometre: smooth, one grey.
+-- build() turns it on for the real pack with the place's description (options.site).
+VEG.CLIFF = {on = false, nz = math.cos(math.rad(50))}
 -- The wood's own layers under the canopy where the flora is in force (build(): FLORA.*). under:
 -- shrubs and young trees, a lattice of `step` m planted with `chance` (old stands open up, young
 -- ones shade their floor: by the stand's age from `young` to `old` of it), twice that within
@@ -1985,6 +1989,7 @@ local function collector(rect, key, layer, pause, mixed)
       kind = hooks.swap(kind)
       if kind == false then return end
     end
+    if kind == 'bare_rock' and VEG.CLIFF.on and math.abs(nz) < VEG.CLIFF.nz then kind = 'cliff' end
     local material = MATERIAL_OF[kind]
     -- hooks.cell buckets an invisible collision proxy into its own object ({ix, iy, size})
     local gkey = material
@@ -2028,7 +2033,7 @@ local function collector(rect, key, layer, pause, mixed)
       scales[kind] = scale
     end
     n = normalIndex(mesh, nx, ny, nz)
-    if plain or kind == 'bare_rock' or kind == 'scree' then
+    if plain or kind == 'bare_rock' or kind == 'scree' or kind == 'cliff' then
       local ax, ay, az = math.abs(nx), math.abs(ny), math.abs(nz)
       if ax > az and ax >= ay then axis = 'x' elseif ay > az then axis = 'y' end
     end
@@ -21598,6 +21603,7 @@ local function build(cells, i, j, options)
   -- where it is dry or rocky; 1 on flat land), and scrub, dwarf shrubs' share over the tree line
   -- (in the shelter of a slope, none on rock, about 1 on the mean).
   bio.siteO = {}
+  VEG.CLIFF.on = options.realStyle ~= false and options.site ~= false
   bio.site = bio.on and VEG.SITE and options.site ~= false and options.realStyle ~= false
     and VEG.SITE.lattice(demAt, function(x, y)
       local p, o = bio.at(x, y), bio.siteO
@@ -24409,6 +24415,10 @@ local function build(cells, i, j, options)
       end
       -- a field keeps its crop in the far ring (FIELD)
       if kind == 'farmland' then kind = FIELD.of(select(2, coverAt(cx, cy)), kind) end
+      -- (16.12) a wood from the far ring is its crowns in their shade (fast_style forest_far), not
+      -- its floor's litter: rust-brown between the cards on Kukul's ridges. The real pack's, with
+      -- the place's description (options.site); the seasons keep their floors
+      if kind == 'forest' and options.realStyle ~= false and options.site ~= false then kind = 'forest_far' end
       bio.landFarTri(kind, a, b, c)
     end
     local function at(x, y)

@@ -471,6 +471,11 @@ TEXTURES['far_tree'] = {'baseColorMap': f'{ART}/real/far_trees.color.png', 'opac
 KINDS['far_tree'] = ('far_tree', [.22, .30, .16, 1], 'GRASS', 1.0, 'strip')
 EXTRA['far_tree'] = {'alphaTest': True, 'alphaRef': 96, 'doubleSided': True, 'castShadows': False}
 FAR_TREE_MIP_REF = 96
+# A wood's floor in a far tile (generator.lua emitTri) is its crowns in their own shade, not the
+# litter of the near floor: the leaves' photo (fast_photo forest: leaves_brown) read rust-brown
+# between the far cards from 1-4 km (visual night 16.12, Kukul's ridges). far_tree_art's dark and
+# mid crowns, flat: no map, nothing to stream.
+KINDS['forest_far'] = (None, [.14, .21, .10, 1], 'GRASS', 24.0, 'plan')
 # a playground's sand: a flat colour (the beach sheet read as grey asphalt in the yard)
 KINDS['sand'] = (None, [.80, .71, .53, 1], 'SAND', 3.0, 'plan')
 # the photo ground covers a 24 m sheet (fast_photo.GROUND_M)
@@ -536,6 +541,18 @@ for _name, _path in {
     TEXTURES[_name] = {'baseColorMap': _base + '_b.color.dds',
                        'normalMap': _base + '_nm.normal.dds',
                        'roughnessMap': _base + '_r.data.dds'}
+
+# A rock wall (generator.lua VEG.CLIFF: bare rock steeper than 50 deg, with the place's description):
+# the game's cliff stone, its layers across the wall, at a wall's scale; its own detail map for the
+# grain up close. The macro rock of bare_rock is gravel 12 m a repeat: from a kilometre a Dolomite
+# tower's face was one smooth grey (visual night 16.12). The cliff's base colour has no .dds in the
+# game (0.40): the .png is the file the game loads.
+_cliff = '/assets/materials/terrain/rock/t_rock_cliff_01/t_rock_cliff_01'
+TEXTURES['cliff'] = {'baseColorMap': _cliff + '_b.png', 'normalMap': _cliff + '_nm.normal.dds',
+                     'roughnessMap': _cliff + '_r.data.dds', 'detailMap': _cliff + '_detail_b.data.dds',
+                     'detailScale': [10, 10], 'detailBaseColorMapStrength': .35}
+KINDS['cliff'] = ('cliff', [.88, .86, .80, 1], 'ROCK', 40, 'plan')
+TINT['cliff'] = KINDS['cliff'][1]
 
 # Macrocolour comes from mapped land use; fine grain uses existing tileable PBR.
 for _kind, _tex, _tint, _ground, _scale in (
