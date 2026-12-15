@@ -1002,6 +1002,12 @@ do
   local ok, flora = pcall(require, 'ge/extensions/e2r/flora')
   VEG.flora = ok and type(flora) == 'table' and flora or nil
 end
+-- One description of a place's ground (site.lua): bare rock, debris, shelter, moisture and the
+-- torn tree line, for the land's surface and the woods alike (build(): bio.site)
+VEG.SITE = (function()
+  local ok, module = pcall(require, 'ge/extensions/e2r/site')
+  return ok and type(module) == 'table' and module.lattice and module or nil
+end)()
 -- The wood's own layers under the canopy where the flora is in force (build(): FLORA.*). under:
 -- shrubs and young trees, a lattice of `step` m planted with `chance` (old stands open up, young
 -- ones shade their floor: by the stand's age from `young` to `old` of it), twice that within
@@ -14213,6 +14219,12 @@ VEG.KIT = (function()
   local ok, module = pcall(require, 'ge/extensions/e2r/groundkit')
   return ok and type(module) == 'table' and module.lay and module or nil
 end)()
+-- A local finer DEM over a pack region (demfix.lua, earthng/dem_patch.py): the cells' grids a
+-- mounted patch reaches, resampled with its delta before anything reads a height (build).
+ROADS.DEMFIX = (function()
+  local ok, module = pcall(require, 'ge/extensions/e2r/demfix')
+  return ok and type(module) == 'table' and module.apply and module or nil
+end)()
 -- Pure: the kind of ground (groundkit.lua M.RULES) a piece lies on and its family. surface: the
 -- drawn surface (surfaceKind), slope: deg, p: the climate (biome.lua, nil: none), e: m over the
 -- sea, treeline: the climate's (m). A rock face is a slope from `rock` deg (under trees from the
@@ -20752,6 +20764,11 @@ local function build(cells, i, j, options)
     lists, terrain = collect(cells, pause)
     if single then prepared[single] = {lists, terrain} end
   end
+  -- the finer DEM of a mounted patch (options.demFix: its files, GE finds them), the real pack's:
+  -- grids of the same step on the same rects, so the lattice and every reader below take it as is
+  if options.demFix and options.realStyle ~= false and ROADS.DEMFIX then
+    terrain = ROADS.DEMFIX.apply(terrain, options.demFix)
+  end
   -- a tunnel that is an arch through a house, or level with the ground, is a ground road
   ROADS.span.open(lists.roads, lists.buildings, terrain)
   ROADS.tubeAt = nil
@@ -21573,6 +21590,27 @@ local function build(cells, i, j, options)
     return p
   end
   function bio.treeline(p) return p.fixedTreeline or tonumber(bio.config.treeLine) or p.treeline end
+  -- The place's ground (site.lua), the real pack's: one answer per node of a world 16 m lattice
+  -- over the DEM, read bilinearly, so tiles agree. bio.site(x, y, name) -> number (nil off the
+  -- DEM). options.site == false: the generator as it was.
+  -- Two numbers of the woods are a node's too (bio.grouped, bio.scrubAt): groups, the share of a
+  -- mountain wood's points that are crowns, not its clearing (two octaves of noise, more open
+  -- where it is dry or rocky; 1 on flat land), and scrub, dwarf shrubs' share over the tree line
+  -- (in the shelter of a slope, none on rock, about 1 on the mean).
+  bio.siteO = {}
+  bio.site = bio.on and VEG.SITE and options.site ~= false and options.realStyle ~= false
+    and VEG.SITE.lattice(demAt, function(x, y)
+      local p, o = bio.at(x, y), bio.siteO
+      o.treeline, o.sea, o.south = p and bio.treeline(p), bio.sea, p and p.south
+      o.wet = bio.wet(x, y)
+      return o
+    end, nil, function(r, x, y)
+      local S = VEG.SITE
+      local relief = S.smooth(6, 18, r.slope)
+      local n = bio.noise(x, y, 70, 87) * .7 + bio.noise(x, y, 30, 89) * .3 + (r.moist - .5) * .2 - r.rock * .3
+      r.groups = 1 - relief * .88 * (1 - S.smooth(.3, .4, n))
+      r.scrub = (.25 + 1.5 * S.smooth(.4, .65, r.shelter + (bio.noise(x, y, 40, 91) - .5) * .35)) * (1 - r.rock)
+    end) or nil
   -- Smooth 0..1 noise with `size` m features (the decor's grove() is the same).
   function bio.noise(x, y, size, seed)
     local fx, fy = x / size, y / size
@@ -21679,7 +21717,9 @@ local function build(cells, i, j, options)
     local stand = bio.stands[k]
     if stand == nil then
       local q = bio.q
-      q.zone, q.lon, q.e, q.mixed, q.wet = zone, lon, e, needle == 3, wet
+      -- a cold, moist hollow is the spruce's lower than a sunny brow (site.lua cool)
+      local cool = bio.site and bio.site((gx + .5) * 16, (gy + .5) * 16, 'cool') or 0
+      q.zone, q.lon, q.e, q.mixed, q.wet = zone, lon, e + math.max(-250, math.min(250, cool)), needle == 3, wet
       q.needle = nil
       if needle == 1 then q.needle = true elseif needle == 2 then q.needle = false end
       stand = bio.flora.stand(q, (gx + .5) * 16, (gy + .5) * 16) or false
@@ -21702,15 +21742,25 @@ local function build(cells, i, j, options)
   -- The open ground of a place: grass where it was (temperate, boreal, tropics), dry ground in
   -- deserts and steppes, golden grass under the Mediterranean and savanna sun, moss in the
   -- tundra; above the tree line alpine turf, scree and rock as it climbs.
-  function bio.ground(p, x, y, e, nz)
+  -- mapped: the map drew the cover (a meadow, a forest): its own rule stands, not the site's
+  function bio.ground(p, x, y, e, nz, mapped)
     local treeline = bio.treeline(p)
     -- patches of 150-200 m: at 45-60 m every 25 m ground triangle flipped between turf, scree
     -- and rock, a camouflage of jagged triangles from a summit (Mount Whitney, in game)
     local alpine = e - treeline - 120 + (bio.noise(x, y, 180, 51) - .5) * 160
+    -- the place's own rock and debris (site.lua) over the alpine belt and the dry lands: bare
+    -- where a face or a brow is, scree in the fan under a wall; a 60 m noise frays the borders
+    local rock = bio.site and not mapped and (alpine > 0 or p.arid or p.group == 'tundra') and p.group ~= 'ice' and bio.site(x, y, 'rock')
+    if rock then
+      local fray = (bio.noise(x, y, 60, 67) - .5) * .3
+      if rock + fray > .55 then return 'bare_rock' end
+      if bio.site(x, y, 'debris') + fray > .35 then return 'scree' end
+    end
     if alpine > 0 and p.group ~= 'ice' then
       if nz < .62 then return 'bare_rock' end
       local high = alpine / math.max(300, p.snowline - treeline)
-      if nz < .8 or bio.noise(x, y, 160, 53) < high * 1.1 - .15 then return 'scree' end
+      -- (with the site's own rock the steep turf stays turf: a fan, a face or the height is scree)
+      if (nz < .8 and not rock) or bio.noise(x, y, 160, 53) < high * 1.1 - .15 then return 'scree' end
       if p.arid then return 'steppe' end
       return p.group == 'tundra' and 'tundra' or 'alpine'
     end
@@ -21772,13 +21822,13 @@ local function build(cells, i, j, options)
       -- mapped land of a dry climate: a National Forest drawn over Nevada's sagebrush, dunes
       if kind == 'beach' and group == 'desert' then return 'dune' end
       if (kind == 'forest' or kind == 'meadow' or kind == 'heath' or kind == 'scrub') and (arid or group == 'mediterranean' or group == 'savanna') then
-        local open = bio.ground(p, x, y, e, nz)
+        local open = bio.ground(p, x, y, e, nz, true)
         if open ~= 'ground' then return open end
       end
-      if (kind == 'meadow' or kind == 'heath') and e > bio.treeline(p) + 150 then return bio.ground(p, x, y, e, nz) end
+      if (kind == 'meadow' or kind == 'heath') and e > bio.treeline(p) + 150 then return bio.ground(p, x, y, e, nz, true) end
       -- a park of a dry town is a lawn where it is flat; a park drawn over a desert mountain is
       -- the mountain (Las Vegas' Lone Mountain stood bright green)
-      if kind == 'park' and (arid or group == 'mediterranean') and nz < .96 then return bio.ground(p, x, y, e, nz) end
+      if kind == 'park' and (arid or group == 'mediterranean') and nz < .96 then return bio.ground(p, x, y, e, nz, true) end
     end
     if kind == 'forest' or kind == 'meadow' or kind == 'scrub' or kind == 'heath' or kind == 'bare_ground' then
       local _, _, nz = groundNormal(x, y)
@@ -26002,6 +26052,22 @@ local function build(cells, i, j, options)
       end
       return false
     end
+    -- A mountain wood by its place (site.lua): (trees, groups). trees: the share of a lattice
+    -- point's chance that stands, thinning out over the torn tree line. groups: on a slope the
+    -- trees gather with ragged edges (two octaves of noise) round clearings, more open where it is
+    -- dry or rocky; a point in a clearing (a hash over groups) is the young growth and shrubs of
+    -- the clearing instead of a crown, so the wood keeps its budget. Flat land's woods: 1, 1.
+    function bio.grouped(x, y)
+      local S = bio.site
+      local trees = S and S(x, y, 'trees')
+      if not trees then return 1, 1 end
+      return trees, S(x, y, 'groups')
+    end
+    -- Dwarf shrubs over the tree line in patches (dwarf pine and juniper in the shelter of a
+    -- slope, the open turf on the ridges), none on rock; the mean about the same.
+    function bio.scrubAt(x, y)
+      return bio.site and bio.site(x, y, 'scrub') or 1
+    end
     -- Open woodland of dry mountains (pinyon and juniper on Nevada's ranges): from 1500 m under
     -- the tree line, fully 900 m under it, thinning out to the line.
     function bio.woodland(p, e)
@@ -26425,14 +26491,28 @@ local function build(cells, i, j, options)
                     chance = chance * math.max(.25, bio.woodland(p, rawHeight(x, y) - bio.sea))
                   end
                 end
+                -- a mountain wood by its place: groups, clearings, a torn upper line (bio.grouped);
+                -- half a clearing's points are its shrubs, the rest open
+                local clearing = false
+                if kind == 'forest' and not wooded and not owner.parkWood and bio.site then
+                  local trees, groups = bio.grouped(x, y)
+                  chance = chance * trees
+                  if groups < 1 and keyHash(9, position) % 1000 / 1000 >= groups then
+                    clearing = true
+                    if keyHash(11, position) % 2 == 0 then chance = 0 end
+                  end
+                end
+                -- a mapped scrub or heath in patches by its place (dwarf pine in the shelter, the
+                -- turf between): the map's cover stays, its fill is not an even lattice
+                if (kind == 'scrub' or kind == 'heath') and bio.site then chance = chance * bio.scrubAt(x, y) end
                 -- a park's own wood (VEG.parkWoods): more of the park's trees than its lawns have
                 if owner.parkWood then chance = VEG.parkWood.chance end
                 -- (scrub and heath are bushes: the thinning is the trees')
                 local hash4 = keyHash(4, position)
-                if VEG.kept(hash4, chance, (kind == 'scrub' or kind == 'heath') and 1 or nil) then
+                if VEG.kept(hash4, chance, (kind == 'scrub' or kind == 'heath' or clearing) and 1 or nil) then
                   candidates[#candidates + 1] = {x=x, y=y, hash=h, key=position, kind=kind, tags=owner.tags or NONE,
-                    wooded=wooded}
-                elseif deep and bio.deepShare > 0 and VEG.kept(hash4, chance, VEG.deep.thin)
+                    wooded=wooded, shrub=clearing or nil}
+                elseif not clearing and deep and bio.deepShare > 0 and VEG.kept(hash4, chance, VEG.deep.thin)
                     and not bio.roadWithin(x, y, VEG.deep.road) then
                   bio.deeper[#bio.deeper + 1] = {x=x, y=y, hash=h, key=position, kind=kind, tags=owner.tags or NONE}
                 end
@@ -26488,7 +26568,9 @@ local function build(cells, i, j, options)
             end
             -- another climate's open land (bio.open); shrubs only near: they do not read from 3 km
             local p, shrub = bio.on and bio.at(x, y), false
-            if p then chance, kind, shrub = bio.open(p, x, y, chance, kind, rawHeight(x, y) - bio.sea) end
+            -- (the tree line the place lifts or lowers: site.lua lift)
+            if p then chance, kind, shrub = bio.open(p, x, y, chance, kind, rawHeight(x, y) - bio.sea - (bio.site and bio.site(x, y, 'lift') or 0)) end
+            if bio.site and kind == 'ground' then chance = chance * (shrub and bio.scrubAt(x, y) or bio.grouped(x, y)) end
             if copse and kind == 'ground' and h % C.bush == 0 then shrub = true end
             -- (a far tile takes the shrubs into its count without planting them: bio.accept)
             if VEG.kept(keyHash(4, position), chance, shrub and 1 or nil) then
@@ -26672,12 +26754,19 @@ local function build(cells, i, j, options)
       local p = bio.on and bio.at(x, y)
       local line, shrubLine = treeline, 250
       if p then line, shrubLine = bio.treeline(p), math.max(250, p.snowline - 300 - bio.treeline(p)) end
+      -- the place's own tree line (site.lua): up in shelter, down on a ridge; crooked trees stand
+      -- in a deep pocket over it
+      local pocket = 0
+      if p and bio.site and not settled then
+        line = line + (bio.site(x, y, 'lift') or 0)
+        pocket = (bio.site(x, y, 'trees') or 0) > .05 and 220 or 0
+      end
       if p and bush and (p.arid or elevation > line - 150) and bio.bare[surfaceKind(x, y, kind == 'ground' and 'ground' or nil)] then
         return false
       end
       -- a crown's radius from walls (4.5 m) and roads (4 m) where people live: it stood 3 m off a wall.
       -- A garden's small fruit-sized trees keep 3 m.
-      if not (nz >= (bush and .64 or .72) and elevation < line + (bush and shrubLine or 0)
+      if not (nz >= (bush and .64 or .72) and elevation < line + (bush and shrubLine or pocket)
           and (not sea or z > sea) and not blocked(x, y, settled and (kind == 'garden' and 3 or 4) or nil,
             bush and 1.5 or (settled and (kind == 'garden' and 3 or 4.5) or WALL))) then return false end
       -- Open land's shrubs do not read from 3 km: a far tile leaves them out. It counts them as

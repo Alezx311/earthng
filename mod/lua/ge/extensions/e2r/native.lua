@@ -1603,6 +1603,21 @@ function M.groundKitWanted()
   return ok and type(kit) == 'table' and type(kit.wanted) == 'function' and kit.wanted(M.groundKit) or false
 end
 
+-- The place's description in the real pack's generator (site.lua): false only when switched off.
+function M.siteWanted()
+  local on = M.site
+  if on == nil then on = rawget(_G, 'E2R_SITE') end
+  if on == false or on == 0 then return false end
+  return nil
+end
+
+-- The local DEM patches mounted for a region (demfix.lua), or nil. M.demFix: the player's switch
+-- (nil: the console's E2R_DEMFIX, else on where a patch is mounted).
+function M.demFixFor(regionId)
+  local ok, fix = pcall(require, 'ge/extensions/e2r/demfix')
+  return ok and type(fix) == 'table' and type(fix.forRegion) == 'function' and fix.forRegion(regionId, M.demFix) or nil
+end
+
 -- Hand the tile to a free worker with the options buildTile made for it (its functions stay
 -- here: the worker has its own pause and sends the layers back itself). The job's id, or nil.
 function REMOTE.send(key, wanted, options, size)
@@ -1968,6 +1983,11 @@ local function buildTile(key, wanted)
       -- (the tour's road keeps one side all its length: its lanes go on from tile to tile)
       leftHand = not tourAt and generator.keepsLeft and generator.keepsLeft(r.country and r.country.id, r.data.look) or nil,
       seaLevel = finite(r.data.seaLevel) and r.data.seaLevel or nil,
+      -- a local finer DEM mounted for this region (demfix.lua: the patch files' paths, plain data)
+      demFix = realStyle ~= false and M.demFixFor(r.descriptor.id) or nil,
+      -- the place's ground (site.lua) for the land and the woods; M.site: the player's switch
+      -- (nil: the console's E2R_SITE, else on)
+      site = M.siteWanted(),
       maxTrees = density('maxTrees'), maxFarTrees = tune.maxFarTrees, maxGrass = density('maxGrass'),
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),

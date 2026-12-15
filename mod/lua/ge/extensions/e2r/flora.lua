@@ -427,6 +427,9 @@ local ZONES = {
     spruce = {conifer = .8, conifer_stand = {{'spruce', 76}, {'fir', 14}, {'beech', 6}, {'rowan', 4}},
       broadleaf = {{'beech', 54}, {'spruce', 22}, {'maple', 10}, {'rowan', 8}, {'birch', 6}}},
     wet = {{'alder', 66}, {'willow', 22}, {'ash', 12}},
+    -- a bank in the spruce belt (a mountain lake, a stream in the cold valleys): the spruce comes
+    -- down to the water with the grey alder among it, not a wall of alder and willow (Synevyr)
+    wet_spruce = {{'spruce', 52}, {'alder', 26}, {'fir', 12}, {'willow', 10}},
     under = {{'hazel', 30}, {'beech_young', 26}, {'elder', 12}, {'raspberry', 12}, {'rowan', 10}, {'bush', 10}},
     under_conifer = {{'spruce_young', 34}, {'rowan', 18}, {'raspberry', 16}, {'beech_young', 14}, {'bush', 10}, {'juniper', 8}},
   },
@@ -604,10 +607,15 @@ function M.stand(q, x, y)
   local Z = ZONES[q.zone]
   if not Z then return nil end
   local T = M.STAND
-  local zone = Z
-  if q.zone == 'carpathians' then zone = Z[M.belt(q.e or 600, M.field(x, y, 400, 617))] end
+  local zone, belt = Z, nil
+  if q.zone == 'carpathians' then
+    belt = M.belt(q.e or 600, M.field(x, y, 400, 617))
+    zone = Z[belt]
+  end
   local list, conifer
-  if q.wet then
+  if q.wet and belt == 'spruce' and Z.wet_spruce then
+    list, conifer = Z.wet_spruce, true
+  elseif q.wet then
     list, conifer = Z.wet, false
   else
     conifer = q.needle

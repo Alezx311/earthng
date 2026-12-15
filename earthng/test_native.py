@@ -58,6 +58,23 @@ class NativeTests(unittest.TestCase):
             mod.update(.016, 2)
         self.assertTrue(lua.globals().lastRealStyle)
 
+    def test_the_place_description_is_on_unless_switched_off(self):
+        # site.lua: options.site is nil (on) by default, false only from the switch (native.site,
+        # E2R_SITE); an `and nil or false` once made it always false
+        lua, mod, cv = self.make()
+        lat, lon = geographic(1750, 1750)
+        mod.land(cv(dict(seq=1, lat=lat, lon=lon)))
+        self.pump(mod)
+        self.assertEqual(lua.globals().lastSite, 'nil')
+        self.assertIsNone(mod.siteWanted())
+        mod.site = False
+        self.assertIs(mod.siteWanted(), False)
+        mod.site = None
+        lua.globals().E2R_SITE = False
+        self.assertIs(mod.siteWanted(), False)
+        lua.globals().E2R_SITE = None
+        self.assertIsNone(mod.siteWanted())
+
     def test_quality_invalidates_prepared_density_but_distance_keeps_ready_tiles(self):
         _, mod, cv = self.make()
         lat, lon = geographic(1750, 1750)
@@ -123,6 +140,7 @@ class NativeTests(unittest.TestCase):
           stubGenerator={build=function(cells,i,j,options)
             buildCalls=buildCalls+1
             lastRealStyle=options.realStyle
+            lastSite=options.site == nil and 'nil' or options.site
             if options.manualPlan then
               local t = options.tileSize
               local plan = options.manualPlan({i*t,j*t,(i+1)*t,(j+1)*t}, {}, {}, {items={}}, {})

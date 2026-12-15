@@ -7572,6 +7572,10 @@ function LIMIT.poolStart()
   -- test_world.py --no-park / --no-shell, or E2R_PARK = false / E2R_SHELL = false in the console
   -- before a landing: the pool and the collision as they were until 24.11, for an A/B on one planet
   if native.park and ((test and test.park == false) or rawget(_G, 'E2R_PARK') == false) then native.park(false) end
+  -- test_world.py --no-site / --no-demfix: the place's description (site.lua) and the local DEM
+  -- patches (demfix.lua) off, for an A/B on one planet
+  if test and test.site == false then native.site = false end
+  if test and test.demFix == false then native.demFix = false end
   if (test and test.shell == false) or rawget(_G, 'E2R_SHELL') == false then
     native.shell = false
     collision.KEEP_RING = collision.WANT_RING
