@@ -183,6 +183,8 @@ M.MESH = {
   {'^e2rfar_forest$', 'forest'}, {'^e2rfar_canopy', 'forest'}, {'^e2rfar_orchard$', 'orchard'},
   {'^e2rfar_park$', 'park'}, {'^e2rfar_wetland$', 'wetland'}, {'^e2rfar_bare$', 'sand'}, {'^e2rfar_scrub$', 'scrub'},
   {'^e2rfar_rock$', 'rock'}, {'^e2rfar_tex_', 'farmap'}, {'^e2rf_farmap_', 'farmap'}, {'^e2rf_far_tree', 'forest'},
+  -- a far wood's ground is the shade of its crowns (generator.lua emitTri): the cards' tone
+  {'^e2rf_forest_far$', 'forest'},
   -- the engine's grass in the land's tone (turf.lua tintedMaterial)
   {'^e2rTurf_', 'blades'},
   -- the land's ready-made rock pieces in the place's rock (groundkit.lua M.TONE)
