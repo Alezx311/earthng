@@ -28,6 +28,7 @@ import json
 import math
 from pathlib import Path
 import statistics
+import sys
 import tempfile
 import time
 import zipfile
@@ -169,6 +170,8 @@ def bands(rel, hole):
 
 
 def main():
+    # a pack's names (Provence's accents) on a Windows console: the result is UTF-8, not cp1251
+    sys.stdout.reconfigure(encoding='utf-8')
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('--pack', type=Path, required=True)
     p.add_argument('--planet', type=Path, required=True, help='a planet zip (its climate grid)')

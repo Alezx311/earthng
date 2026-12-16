@@ -87,7 +87,7 @@ class SiteModule(unittest.TestCase):
         cls.site = cls.lua.eval('require')('ge/extensions/e2r/site')
 
     def at(self, ground, x, y, **o):
-        r = self.site.at(ground, x, y, self.lua.table_from(o))
+        r = self.site.at(ground, x, y, self.lua.table_from({'brink': True, **o}))
         return None if r is None else dict(r)
 
     def test_a_tower_is_rock_its_foot_is_scree_the_saddle_is_sheltered(self):
@@ -157,6 +157,8 @@ class SiteModule(unittest.TestCase):
         self.assertEqual(side['brink'], 0, side)
         self.assertGreater(under['slope'], 30)
         self.assertEqual(under['brink'], 0, under)
+        # off unless asked: its held-out round failed (16.12)
+        self.assertEqual(dict(self.site.at(escarpment, 250, 470, self.lua.table_from({})))['brink'], 0)
 
     def test_the_tree_line_climbs_a_gully_and_drops_on_a_ridge(self):
         y = 400

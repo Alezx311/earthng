@@ -21774,6 +21774,8 @@ local function build(cells, i, j, options)
       local p, o = bio.at(x, y), bio.siteO
       o.treeline, o.sea, o.south = p and bio.treeline(p), bio.sea, p and p.south
       o.wet = bio.wet(x, y)
+      -- (site.lua's brink: off unless asked, options.groundBrink; its held-out round failed, 16.12)
+      o.brink = options.groundBrink == true or nil
       return o
     end, nil, function(r, x, y)
       local S = VEG.SITE

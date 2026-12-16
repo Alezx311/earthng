@@ -29,7 +29,8 @@
 --            land much gentler than itself that keeps up, neither falling away (a ridge's crest)
 --            nor climbing on as steep (a long mountainside); the band under the edge is the crag
 --            (Quiraing's basalt under the Trotternish moor, 16.12: the DEM smooths its 100 m face
---            to 35 deg under the moor's 20)
+--            to 35 deg under the moor's 20). Only with o.brink: its held-out round failed (Mu Cang
+--            Chai's hills, the negative control, gained 1.2 points of stone, the limit was 1)
 --
 -- The numbers are not measured: they are the rule's own scales, written so a test can hold them.
 -- The callers (generator.lua bio.site) keep one answer per node of a world-anchored 16 m lattice
@@ -72,7 +73,7 @@ local function slopeDeg(dz, run) return math.deg(math.atan(math.abs(dz) / run)) 
 
 -- ground(x, y): the height (nil off the land: the answer is nil then). o: {treeline (m over the
 -- sea, nil: no mountain), sea (the height of the sea in ground metres), south (the southern
--- hemisphere), wet (water within reach: a number 0..1 or a bool)}.
+-- hemisphere), wet (water within reach: a number 0..1 or a bool), brink (the brink is wanted)}.
 function M.at(ground, x, y, o)
   o = o or {}
   local z = ground(x, y)
@@ -112,7 +113,7 @@ function M.at(ground, x, y, o)
   -- the brink over a steep place: the plateau's edge within reach upslope
   local brink = 0
   local B = M.BRINK
-  if grade > 1e-3 and slope >= M.SCARP[3] then
+  if o.brink and grade > 1e-3 and slope >= M.SCARP[3] then
     local ux, uy = gx / grade, gy / grade
     local last = z
     local gentle = math.tan(math.rad(math.max(B.flat, slope - B.drop)))
