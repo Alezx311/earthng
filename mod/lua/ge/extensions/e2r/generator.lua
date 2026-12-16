@@ -1012,6 +1012,10 @@ end)()
 -- gravel of bare_rock 12 m a repeat that a Dolomite face was from a kilometre: smooth, one grey.
 -- build() turns it on for the real pack with the place's description (options.site).
 VEG.CLIFF = {on = false, nz = math.cos(math.rad(50))}
+-- A mountain wood's glade (bio.site groups under this: most of its points are clearing) is
+-- grass, not the litter under crowns: a brown bald patch on Synevyr's slopes (16.12). A near
+-- tile's only: the far wood stays the shade of its crowns.
+VEG.GLADE = .45
 -- The wood's own layers under the canopy where the flora is in force (build(): FLORA.*). under:
 -- shrubs and young trees, a lattice of `step` m planted with `chance` (old stands open up, young
 -- ones shade their floor: by the stand's age from `young` to `old` of it), twice that within
@@ -21814,6 +21818,7 @@ local function build(cells, i, j, options)
     end
     if kind == 'residential' then kind = 'ground' end
     if kind == 'yard' then kind = FIELD.yardAt(x, y, builtAt(x, y)) end
+    if kind == 'forest' and bio.site and not distant and (bio.site(x, y, 'groups') or 1) < VEG.GLADE then kind = 'meadow' end
     local p = bio.on and NATURAL_GROUND[kind] and bio.at(x, y)
     if p then
       local e = rawHeight(x, y) - bio.sea

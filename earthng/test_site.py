@@ -302,6 +302,24 @@ class SiteInTheGenerator(unittest.TestCase):
             return (sum((v - mean) ** 2 for v in values) / len(values)) ** .5 / max(mean, 1e-9)
         self.assertGreater(spread(on), spread(off))
 
+    def test_a_mountain_woods_glade_is_grass_near_and_crowns_far(self):
+        climate(self.root, 26)                               # Dfb
+        lua, gen = self.generator()
+        biome = lua.eval('require')('ge/extensions/e2r/biome')
+        line = biome.at(lua.table_from(GEO), 250, 250).treeline
+        # the whole slope 400 m under the line: a wood, not its torn upper edge
+        shift = line - 400 + SEA - gully_ridge(250, 250)
+        height = lambda x, y: gully_ridge(x, y) + shift
+        wood = {'id': 'w', 'kind': 'forest', 'tags': {}, 'rings': [[[-250, -250], [750, -250], [750, 750], [-250, 750]]]}
+        on, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0)
+        off, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0, site=False)
+        self.assertGreater(on['e2rf_meadow'], 0)
+        self.assertEqual(off['e2rf_meadow'], 0)
+        # most of the wood keeps its floor
+        self.assertGreater(on['e2rf_forest'], 2 * on['e2rf_meadow'])
+        far, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0, far=True)
+        self.assertEqual(far['e2rf_meadow'], 0)
+
     def test_flat_land_builds_what_it_built_before(self):
         climate(self.root, 26)
         lua, gen = self.generator()
