@@ -70,7 +70,7 @@ local function leg(name, x0, y0, x1, y1)
   if x0 then place(x0, y0, x1, y1) end
   frames(90)
   if not x0 then local p = veh:getPosition(); x0, y0 = p.x, p.y end
-  local t, reached, least, most = 0, false, 1e9, -1e9
+  local t, reached, least, most, asked = 0, false, 1e9, -1e9, nil
   local full = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
   while t < timeout do
     local p = veh:getPosition()
@@ -89,13 +89,18 @@ local function leg(name, x0, y0, x1, y1)
     control(steer, throttle, brake)
     wheels()
     frames(30)
-    -- what the car had against what was asked (the throttle and brake of the frame before the next ask)
+    -- what the car had against what was asked: the read is queued with this ask, so it sees the
+    -- inputs of the ask before (`asked`, the last 30 frames' own); the input's smoothing leaves
+    -- 0.2 at the speed's edge, a hand on a gamepad far more
     local got = rawget(_G, 'e2rInput')
     local inputs = '?'
     if type(got) == 'table' then
       inputs = string.format('in t%.2f b%.2f s%.2f', got[1], got[2], got[3])
-      if math.abs(got[1] - throttle) > .15 or math.abs(got[2] - brake) > .15 then out.foreign = out.foreign + 1 end
+      if asked and (math.abs(got[1] - asked[1]) > .25 or math.abs(got[2] - asked[2]) > .25) then
+        out.foreign = out.foreign + 1
+      end
     end
+    asked = {throttle, brake}
     t = t + .5
     local here = blockAt(p.x, p.y)
     local over = here and (p.z - here) or nil
