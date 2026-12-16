@@ -835,17 +835,24 @@ class FlowTests(unittest.TestCase):
           local F = flow.new{seed = 6}
           flow.sync(F, crossing(), nil, nil, {{2, 3}})
           local inbound = {['w+'] = 'main', ['e-'] = 'main', ['s+'] = 'side', ['n-'] = 'side'}
-          local was, through, wrong, axes = {}, {main = 0, side = 0}, 0, {}
+          local was, through, wrong, axes, line = {}, {main = 0, side = 0}, 0, {}, {}
           for id in pairs(inbound) do axes[id] = F.links[id].light.axis end
           for t = 1, 30 * 240 do
             for id in pairs(inbound) do flow.spawn(F, F.links[id], 3, nil, 10) end
             flow.step(F, 1 / 30)
             for id, car in pairs(F.cars) do
               local from = was[id]
+              -- the other road's colour when the car passed its stop line (flow.lua STOP_GAP, 1 m
+              -- before the link's end): a car past the line whose way out was taken waits at the
+              -- link's end (cross) and clears the crossing later, as a car in a real junction does
+              local here = inbound[car.link.id] and car.link
+              if here and not line[id] and car.s >= here.len - 1 then
+                line[id] = flow.colour(here.light.c.offset, 1 - here.light.axis, F.now)
+              end
               if from and inbound[from.id] and car.link ~= from then
                 through[inbound[from.id]] = through[inbound[from.id]] + 1
-                -- never while the other road has green
-                local other = flow.colour(from.light.c.offset, 1 - from.light.axis, F.now)
+                -- never over the line while the other road has green
+                local other = line[id] or flow.colour(from.light.c.offset, 1 - from.light.axis, F.now)
                 if other == 'green' then wrong = wrong + 1 end
               end
               was[id] = car.link

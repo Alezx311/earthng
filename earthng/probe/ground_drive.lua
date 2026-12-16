@@ -8,6 +8,10 @@
 -- the time, the way left, the speed, the four wheels' contact materials (what the physics feels),
 -- the block's layer under the car (what is drawn), the car's height over the block. At the end:
 -- the materials met in order, whether it got there and back, the least and most height over the block.
+-- Each sample also says what the car itself had: throttle, brake and steering as the vehicle's
+-- electrics saw them (`in t.. b.. s..`), and `foreign` counts the samples where that was not what
+-- the loop asked (an attached gamepad's input reaches the car even when the game is not in front:
+-- three 'launches' at Glen Coe on 16.12 came while another game was played with a controller).
 local DRIVE = rawget(_G, 'DRIVE') or {}
 local veh = getPlayerVehicle(0)
 if not veh then return {error = 'no car'} end
@@ -18,7 +22,7 @@ local fx, fy = native.localPoint(DRIVE.from[1], DRIVE.from[2])
 local tx, ty = native.localPoint(DRIVE.to[1], DRIVE.to[2])
 if not (fx and tx) then return {error = 'off the region'} end
 local speed, timeout = DRIVE.speed or 3, DRIVE.timeout or 70
-local out = {samples = {}, met = {}, legs = {}}
+local out = {samples = {}, met = {}, legs = {}, foreign = 0}
 local function frames(n) for _ = 1, n do coroutine.yield() end end
 local function blockAt(x, y) return core_terrain.getTerrainHeight(vec3(x, y, 0)) end
 local function layerAt(x, y)
@@ -30,13 +34,17 @@ local function layerAt(x, y)
 end
 local function wheels()
   rawset(_G, 'e2rContact', nil)
+  rawset(_G, 'e2rInput', nil)
   veh:queueLuaCommand([[
     local m, t = particles.getMaterialsParticlesTable(), {}
     for _, wd in pairs(wheels.wheels) do
       local a = m[wd.contactMaterialID1]
       t[#t + 1] = a and a.name or tostring(wd.contactMaterialID1)
     end
-    obj:queueGameEngineLua('rawset(_G, "e2rContact", ' .. serialize(t) .. ')')]])
+    local e = electrics.values
+    obj:queueGameEngineLua('rawset(_G, "e2rContact", ' .. serialize(t) .. ') rawset(_G, "e2rInput", '
+      .. serialize({e.throttle_input or e.throttle or -1, e.brake_input or e.brake or -1,
+        e.steering_input or -9}) .. ')')]])
 end
 local function control(steer, throttle, brake)
   veh:queueLuaCommand(string.format(
@@ -81,14 +89,21 @@ local function leg(name, x0, y0, x1, y1)
     control(steer, throttle, brake)
     wheels()
     frames(30)
+    -- what the car had against what was asked (the throttle and brake of the frame before the next ask)
+    local got = rawget(_G, 'e2rInput')
+    local inputs = '?'
+    if type(got) == 'table' then
+      inputs = string.format('in t%.2f b%.2f s%.2f', got[1], got[2], got[3])
+      if math.abs(got[1] - throttle) > .15 or math.abs(got[2] - brake) > .15 then out.foreign = out.foreign + 1 end
+    end
     t = t + .5
     local here = blockAt(p.x, p.y)
     local over = here and (p.z - here) or nil
     if over then least, most = math.min(least, over), math.max(most, over) end
     local w = rawget(_G, 'e2rContact') or {}
     local layer = layerAt(p.x, p.y)
-    out.samples[#out.samples + 1] = string.format('%s t%.1f left%.1f v%.1f over%s %s | %s', name, t, left, v,
-      over and string.format('%.2f', over) or '?', layer or '?', table.concat(w, ','))
+    out.samples[#out.samples + 1] = string.format('%s t%.1f left%.1f v%.1f over%s %s | %s | %s', name, t, left, v,
+      over and string.format('%.2f', over) or '?', layer or '?', table.concat(w, ','), inputs)
     local key = (layer or '?') .. ':' .. table.concat(w, ',')
     if key ~= lastMet then out.met[#out.met + 1] = name .. ' ' .. key; lastMet = key end
   end
