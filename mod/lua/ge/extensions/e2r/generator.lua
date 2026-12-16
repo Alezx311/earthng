@@ -1010,7 +1010,9 @@ VEG.SITE = (function()
 end)()
 -- A wall of bare rock (steeper than acos(nz)) is the cliff's stone (fast_style cliff), not the
 -- gravel of bare_rock 12 m a repeat that a Dolomite face was from a kilometre: smooth, one grey.
--- build() turns it on for the real pack with the place's description (options.site).
+-- Off unless asked (options.cliff: E2R_CLIFF): in game (16.12) a shaded face read the same and a
+-- sunlit one turned to bright saw-teeth where the triangles crossed 50 deg; the real pack with the
+-- place's description only.
 VEG.CLIFF = {on = false, nz = math.cos(math.rad(50))}
 -- A mountain wood's glade (bio.site groups under this: most of its points are clearing) is
 -- grass, not the litter under crowns: a brown bald patch on Synevyr's slopes (16.12). A near
@@ -21607,7 +21609,7 @@ local function build(cells, i, j, options)
   -- where it is dry or rocky; 1 on flat land), and scrub, dwarf shrubs' share over the tree line
   -- (in the shelter of a slope, none on rock, about 1 on the mean).
   bio.siteO = {}
-  VEG.CLIFF.on = options.realStyle ~= false and options.site ~= false
+  VEG.CLIFF.on = options.cliff == true and options.realStyle ~= false and options.site ~= false
   bio.site = bio.on and VEG.SITE and options.site ~= false and options.realStyle ~= false
     and VEG.SITE.lattice(demAt, function(x, y)
       local p, o = bio.at(x, y), bio.siteO

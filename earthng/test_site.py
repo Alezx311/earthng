@@ -240,14 +240,19 @@ class SiteInTheGenerator(unittest.TestCase):
     def test_a_wall_of_bare_rock_is_the_cliffs_stone(self):
         climate(self.root, 29)
         lua, gen = self.generator()
-        on, _ = self.build(lua, gen, towers)
-        off, _ = self.build(lua, gen, towers, site=False)
-        toon, _ = self.build(lua, gen, towers, realStyle=False)
+        on, _ = self.build(lua, gen, towers, cliff=True)
+        off, _ = self.build(lua, gen, towers, cliff=True, site=False)
+        toon, _ = self.build(lua, gen, towers, cliff=True, realStyle=False)
+        plain, _ = self.build(lua, gen, towers)
         self.assertGreater(on['e2rf_cliff'], 0)
-        # the gentler rock round the walls stays bare_rock; switched off or another pack: no cliff
+        # the gentler rock round the walls stays bare_rock; switched off, another pack or not asked
+        # for (the default since the game's frames of 16.12): no cliff
         self.assertGreater(on['e2rf_bare_rock'], 0)
         self.assertEqual(off['e2rf_cliff'], 0)
         self.assertEqual(toon['e2rf_cliff'], 0)
+        self.assertEqual(plain['e2rf_cliff'], 0)
+        on['e2rf_bare_rock'] += on.pop('e2rf_cliff')
+        self.assertEqual(on, plain)
 
     def test_a_far_wood_is_its_crowns_not_its_litter(self):
         climate(self.root, 15)                               # Dfb: woods below the line
@@ -272,9 +277,6 @@ class SiteInTheGenerator(unittest.TestCase):
         meadow = {'id': 'm', 'kind': 'meadow', 'tags': {}, 'rings': [[[-250, -250], [750, -250], [750, 750], [-250, 750]]]}
         on, _ = self.build(lua, gen, towers, areas=[meadow])
         off, _ = self.build(lua, gen, towers, areas=[meadow], site=False)
-        # the same ground; only its walls of bare rock in the cliff's stone (VEG.CLIFF)
-        self.assertGreater(on['e2rf_cliff'], 0)
-        on['e2rf_bare_rock'] += on.pop('e2rf_cliff')
         self.assertEqual(on, off)
 
     def test_a_mountain_wood_climbs_the_gully_and_leaves_the_ridge(self):

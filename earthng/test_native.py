@@ -75,6 +75,18 @@ class NativeTests(unittest.TestCase):
         lua.globals().E2R_SITE = None
         self.assertIsNone(mod.siteWanted())
 
+    def test_the_cliffs_stone_is_off_unless_asked_for(self):
+        # generator VEG.CLIFF: off by default since the game's frames of 16.12
+        lua, mod, _ = self.make()
+        self.assertIsNone(mod.cliffWanted())
+        lua.globals().E2R_CLIFF = True
+        self.assertIs(mod.cliffWanted(), True)
+        lua.globals().E2R_CLIFF = None
+        mod.cliff = True
+        self.assertIs(mod.cliffWanted(), True)
+        mod.cliff = False
+        self.assertIsNone(mod.cliffWanted())
+
     def test_quality_invalidates_prepared_density_but_distance_keeps_ready_tiles(self):
         _, mod, cv = self.make()
         lat, lon = geographic(1750, 1750)

@@ -1611,6 +1611,14 @@ function M.siteWanted()
   return nil
 end
 
+-- The cliff's stone on walls of bare rock (generator.lua VEG.CLIFF): on only when asked. M.cliff:
+-- the player's switch (nil: the console's E2R_CLIFF).
+function M.cliffWanted()
+  local on = M.cliff
+  if on == nil then on = rawget(_G, 'E2R_CLIFF') end
+  return (on == true or on == 1) or nil
+end
+
 -- The local DEM patches mounted for a region (demfix.lua), or nil. M.demFix: the player's switch
 -- (nil: the console's E2R_DEMFIX, else on where a patch is mounted).
 function M.demFixFor(regionId)
@@ -1988,6 +1996,7 @@ local function buildTile(key, wanted)
       -- the place's ground (site.lua) for the land and the woods; M.site: the player's switch
       -- (nil: the console's E2R_SITE, else on)
       site = M.siteWanted(),
+      cliff = M.cliffWanted(),
       maxTrees = density('maxTrees'), maxFarTrees = tune.maxFarTrees, maxGrass = density('maxGrass'),
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),

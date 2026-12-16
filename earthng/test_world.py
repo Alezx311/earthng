@@ -177,6 +177,7 @@ def main():
     p.add_argument('--no-park', action='store_true', help="a worker builds a tile to its end, its grass at once, as until 24.11 (A/B)")
     p.add_argument('--no-site', action='store_true', help="the real pack's land and woods without the place's description (site.lua, A/B)")
     p.add_argument('--no-demfix', action='store_true', help='no local DEM patch even where one is mounted (demfix.lua, A/B)')
+    p.add_argument('--cliff', action='store_true', help="walls of bare rock in the cliff's stone (generator.lua VEG.CLIFF, off by default; A/B)")
     p.add_argument('--workers', help='JSON of workers.lua fields for an A/B, e.g. \'{"ADAPT": {"on": false}}\'')
     p.add_argument('--collision', help='JSON of collision.lua fields for an A/B, e.g. \'{"KEEP_RING": 2}\'')
     p.add_argument('--slices', help="the workers' ms a frame by need (far ring only, near owed, road due): 2,4,6 in the mod (A/B)")
@@ -445,6 +446,8 @@ def main():
         test['site'] = False
     if a.no_demfix:
         test['demFix'] = False
+    if a.cliff:
+        test['cliff'] = True
     if a.no_boost:
         test['boost'] = False
     if a.slices:
