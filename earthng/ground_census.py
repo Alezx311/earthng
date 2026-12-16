@@ -81,7 +81,8 @@ local plants = {}
 for _, manifest in ipairs({road, scene}) do
   for _, item in ipairs(manifest and manifest.items or {}) do
     if item.kind == 'static' and item.pos then
-      local name = (item.shape or item.name or '?'):match('([^/]+)$') or '?'
+      local shape = item.shape or item.name
+      local name = type(shape) == 'string' and shape:match('([^/]+)$') or '?'
       plants[name] = (plants[name] or 0) + 1
     end
   end

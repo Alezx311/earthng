@@ -5985,10 +5985,12 @@ ROADS.VERGE = {least = 1.2, most = 6, run = 4, step = .5, bank = .2, berm = .3, 
 -- of the Three Sisters car park at Glen Coe was 4 m, a strip the car's wheels hung over. A road
 -- under YARD.least m with no width tag is drawn that wide: a service way, a parking aisle, a
 -- one-way street, a living street, a country road of one lane. A driveway and an alley keep their
--- 3.5 m (they run between and up to walls), as do footways and tracks (two ruts, TRACK_WIDTH).
+-- 3.5 m (they run between and up to walls), a passage through a building its 5 m (YARD.narrow: the
+-- arch is cut to the road), as do footways and tracks (two ruts, TRACK_WIDTH).
 -- Its lanes are the new width's (a two-way aisle of 6 m is two), its painted lines the mapped
 -- width's (e2r:narrow on the copy's tags, ROADS.marks): a minor road made wider grows no edge lines.
-ROADS.YARD = {built = .08, houses = .5, width = {service = 6, driveway = 3.5, alley = 3.5}, least = 6,
+ROADS.YARD = {built = .08, houses = .5, width = {service = 5, driveway = 3.5, alley = 3.5}, least = 6,
+  narrow = {driveway = true, alley = true},
   kerbs = {service = true, living_street = true, residential = true, unclassified = true, road = true,
     tertiary = true, secondary = true, primary = true}}
 -- What a street's sidewalk is paved with. In a post-Soviet town (and a seated road's only): the
@@ -6037,7 +6039,9 @@ function ROADS.YARD.widen(roads)
       if tags.highway == 'service' and tags.lanes == nil and tags['e2r:lanes'] == nil then
         wide = Y.width[tags.service or 'service']
       end
-      if not wide and not (tags.service == 'driveway' or tags.service == 'alley') then wide = Y.least end
+      if not (Y.narrow[tags.service or ''] or tags.tunnel == 'building_passage' or tags.covered == 'yes') then
+        wide = math.max(wide or 0, Y.least)
+      end
     end
     if wide and road.width < wide then
       own = {}

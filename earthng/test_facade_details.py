@@ -289,8 +289,8 @@ class FacadeDetailTests(unittest.TestCase):
         red = self.tris(on, 'paint_red')
         self.assertTrue(red)
         pts = [p for t in red for p in t]
-        # beside the way (its right edge: y below 300 - 2), the boom upright
-        self.assertTrue(all(297 < p[1] < 298.2 for p in pts), sorted({round(p[1], 2) for p in pts}))
+        # beside the way (drawn 6 m wide, ROADS.YARD.least: its right edge at y = 300 - 3), the boom upright
+        self.assertTrue(all(296 < p[1] < 297.2 for p in pts), sorted({round(p[1], 2) for p in pts}))
         self.assertLess(max(p[0] for p in pts) - min(p[0] for p in pts), .1)
         self.assertGreater(max(p[2] for p in pts) - min(p[2] for p in pts), 2.5)
 
