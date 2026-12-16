@@ -49,6 +49,17 @@ def gully_ridge(x, y):
     return h
 
 
+def scarp(x, y):
+    """A basalt step the DEM smooths: 60 m over 100 m (some 31 deg) out of moor rising at 3 deg."""
+    h = SEA + 300 + math.tan(math.radians(3)) * y
+    return h + 60 / (1 + math.exp(-(y - 500) / 20))
+
+
+def even_side(x, y):
+    """A long even mountainside at 31 deg, 1 km of it."""
+    return SEA + 300 + math.tan(math.radians(31)) * y
+
+
 class SiteModule(unittest.TestCase):
     """site.lua alone."""
 
@@ -96,6 +107,21 @@ class SiteModule(unittest.TestCase):
         self.assertGreater(apron['debris'], plain['debris'] + .3, (apron, plain))
         self.assertEqual(top['rock'], 0)
         self.assertEqual(plain['rock'], 0)
+
+    def test_a_step_out_of_gentle_land_is_a_scarp_an_even_mountainside_is_not(self):
+        # (16.12) the Quiraing's basalt step, smoothed by the DEM to 30 deg, kept no stone under a
+        # humid sky: the step stands out of the land 500 m round, a mountainside of the same
+        # slope does not
+        step = self.at(scarp, 250, 500)
+        side = self.at(even_side, 250, 500)
+        moor = self.at(scarp, 250, 150)
+        self.assertGreater(step['slope'], 25)
+        self.assertAlmostEqual(side['slope'], 31, delta=1)
+        self.assertGreater(step['scarp'], .7, step)
+        self.assertLess(side['scarp'], .05, side)
+        self.assertEqual(moor['scarp'], 0)
+        self.assertLess(step['rslope'], step['slope'] - 15)
+        self.assertAlmostEqual(side['rslope'], side['slope'], delta=.5)
 
     def test_the_tree_line_climbs_a_gully_and_drops_on_a_ridge(self):
         y = 400

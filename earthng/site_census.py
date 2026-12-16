@@ -39,6 +39,12 @@ local function add(ci, cj)
       {ci * cellSize, cj * cellSize, (ci + 1) * cellSize, (cj + 1) * cellSize}, nil, {x0, y0, x0 + size, y0 + size})
   end
 end
+-- the tile's own cells first (native.lua buildTile): an area is clipped to each cell it lies in,
+-- 100 m past it, under the one id, and the generator keeps the first copy it reads (collect); a
+-- neighbour's copy first cut a tile's heath at the neighbour's edge (16.12)
+for ci = math.floor(x0 / cellSize), math.ceil((x0 + size) / cellSize) - 1 do
+  for cj = math.floor(y0 / cellSize), math.ceil((y0 + size) / cellSize) - 1 do add(ci, cj) end
+end
 for ci = math.floor((x0 - 40) / cellSize), math.ceil((x0 + size + 40) / cellSize) - 1 do
   for cj = math.floor((y0 - 40) / cellSize), math.ceil((y0 + size + 40) / cellSize) - 1 do add(ci, cj) end
 end

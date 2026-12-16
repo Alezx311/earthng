@@ -1030,10 +1030,16 @@ end)()
 -- read a few metres off (VEG.warpAt), so a border is a fringe of tongues and islands, not a line.
 -- {metres, noise metres} of two octaves; the height and its relief stay the point's own.
 -- `heathDry`: the level of a 38 m noise under which a heath's sward is straw (F.greenOf.heath's .28
--- was a meadow's green with flowers over a moor).
+-- was a meadow's green with flowers over a moor). `wide`: {metres, noise metres} the heath's own
+-- border is read off (VEG.warpWide): a mapped moor's straight edge was a line of green against
+-- straw 50-100 m from the road (Glen Coe, 16.12), now tongues of 20-40 m.
 VEG.RULE_TUNE = {dirtSteep = 25, stoneForms = {bench = true, rill = true, scale = .4}, hardForms = {bench = true},
   hardTexture = 'prairie', humidDry = .6, humidBare = .4, hardWorn = {36, .66}, warp = {4.5, 13, 1.5, 4.5},
-  heathDry = .62}
+  heathDry = .62, wide = {12, 45}}
+function VEG.warpWide(x, y)
+  local W, noise = VEG.RULE_TUNE.wide, VEG.terrain.valueNoise
+  return x + (noise(x, y, W[2], 5543) - .5) * 2 * W[1], y + (noise(x, y, W[2], 5547) - .5) * 2 * W[1]
+end
 function VEG.warpAt(x, y)
   local W, noise = VEG.RULE_TUNE.warp, VEG.terrain.valueNoise
   return x + (noise(x, y, W[2], 5531) - .5) * 2 * W[1] + (noise(x, y, W[4], 5533) - .5) * 2 * W[3],
@@ -14675,6 +14681,11 @@ function VEG.groundGridSample(o, R, x, y, k)
   end
   -- (the rule's heath: a moor's short sward and its straw, no lush hollow of a meadow: the land's
   -- hollows grew reed-mace and buttercups on Glen Coe's slopes, 16.12)
+  if flag and (ra == 'heath' or ra == 'meadow') then
+    local hx, hy = VEG.warpWide(x, y)
+    local hk = o.cover(hx, hy)
+    ra = (hk == 'heath' or hk == 'scrub') and 'heath' or ra == 'heath' and hk ~= nil and 'meadow' or ra
+  end
   if ra == 'heath' and flag == 16 then flag = 0 end
   if flag == 0 and ra == 'heath' and VEG.terrain.valueNoise(lx, ly, 38, 5527) <= VEG.RULE_TUNE.heathDry then flag = 32 end
   -- the seated verge (its surface from the paving's edge down to the ground) is the ground's shape
@@ -21823,8 +21834,9 @@ local function build(cells, i, j, options)
     i.climate = p and p.group or nil
     if bio.site then
       i.rock, i.debris, i.moist = bio.site(x, y, 'rock'), bio.site(x, y, 'debris'), bio.site(x, y, 'moist')
+      i.scarp = bio.site(x, y, 'scarp')
     else
-      i.rock, i.debris, i.moist = nil, nil, nil
+      i.rock, i.debris, i.moist, i.scarp = nil, nil, nil, nil
     end
     -- (the fray of bio.ground's own rock and scree: the surface and the block share their borders)
     i.fray = (bio.noise(x, y, 60, 67) - .5) * .3

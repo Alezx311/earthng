@@ -17,6 +17,7 @@
 --   i.rock, i.debris, i.moist, i.shelter   site.lua's numbers there (nil: no description)
 --   i.water    m to open water (nil: not known)
 --   i.fray     -.15 .. .15: the caller's smooth noise, so borders fray (a function of the place)
+--   i.scarp    0..1 site.lua's scarp: a band much steeper than the land 500 m round (nil: none)
 --   i.screeNoise  0..1: the caller's 17 m noise for scree among rocky ground without a site
 --   i.gx, i.gy the ground's gradient (rise over run east, north), for the direction downhill
 -- d:
@@ -45,6 +46,14 @@ M.STONE = {bare_rock = 'rock', scree = 'scree'}
 M.SLOPE = {rocky = {30, 40}, rock = {38, 47}, band = 4, crag = {1, 9}}
 -- site.lua's rock and debris (with the caller's fray): bare from, all bare at
 M.SITE = {rock = {.45, .65}, debris = {.25, .45}}
+-- site.lua's scarp (a band much steeper than the land round it): rock and rubble from, all at.
+-- Under a humid sky too: an escarpment the DEM smooths is a crag (the Quiraing lost its basalt
+-- step to the 40-47 deg of a humid slope, 16.12).
+-- `rib`: a 17 m noise (screeNoise) sharpened between rib[1] and rib[2], the step's share kept at its
+-- low and high (rib[3], rib[4]); `own`: the sample's own slope (deg) over which a step is all its
+-- own. Ribs of rock with grass ledges between, not a grey blot of 80 m (the DEM's smoothed scarp
+-- is wider than its cliff).
+M.SCARP = {rock = {.55, .85}, rocky = {.3, .55}, rib = {.35, .65, .35, 1.2}, own = {18, 34}}
 -- a desert's floor keeps a sparse dry sward only in its moist hollows (site.lua moist)
 M.HARDPAN = {moist = .62}
 -- Koeppen classes (biome.lua) and how humid their open slopes are: Af, Am; Cwb, Cwc; Cfb, Cfc
@@ -81,6 +90,13 @@ function M.stoneOf(i)
     source = 'site'
   elseif (i.screeNoise or 0) > .55 then
     scree, rocky = rocky, 0
+  end
+  if (i.scarp or 0) > 0 then
+    local C = M.SCARP
+    local rib = smooth(C.rib[1], C.rib[2], i.screeNoise or .5)
+    local s = i.scarp * (.55 + .45 * smooth(C.own[1], C.own[2], slope)) * (C.rib[3] + (C.rib[4] - C.rib[3]) * rib) + fray
+    rock = math.max(rock, smooth(C.rock[1], C.rock[2], s))
+    rocky = math.max(rocky, smooth(C.rocky[1], C.rocky[2], s))
   end
   -- the relief's share of stone: of the shares before each hides the next, so it only climbs
   local stone = clamp(math.max(rock, scree * .8, rocky * .6))

@@ -22,6 +22,8 @@
 --            bowl); an artistic hypothesis of the night, not measured
 --   basin    m the ground 500 m round stands over the place (the floor of a basin: over 0)
 --   slope    deg over 80 m (the biome's base); wall: the steepest slope over 40-160 m upslope
+--   rslope   deg over 500 m (the land's own); scarp: 0..1, a band much steeper than that land
+--            (M.SCARP; only the ground's rule reads it, groundrule.lua)
 --
 -- The numbers are not measured: they are the rule's own scales, written so a test can hold them.
 -- The callers (generator.lua bio.site) keep one answer per node of a world-anchored 16 m lattice
@@ -33,6 +35,12 @@ M.STEP = 16
 M.BASE, M.NEAR, M.FAR = 40, 40, 120
 -- the basin's ring: how far a place lies under the land round it (cold air gathers in a high basin)
 M.BASIN = 500
+-- the land's own slope round a place: over 2 x REGION m. A scarp: a band SCARP[1..2] deg steeper
+-- than that land, itself SCARP[3..4] deg (16.12): an escarpment the DEM smooths to 30 deg (the
+-- Quiraing's basalt step over gentle moor) is a crag all the same, a long even mountainside
+-- (Glen Coe's 35 deg slopes under 30 deg land) is not.
+M.REGION = 250
+M.SCARP = {8, 16, 22, 30}
 -- uphill samples for the wall over a place
 M.UP = {40, 80, 120, 160}
 -- thresholds (deg, m)
@@ -81,6 +89,15 @@ function M.at(ground, x, y, o)
     if h then basin, m = basin + h, m + 1 end
   end
   basin = m > 0 and basin / m - z or 0
+  -- the land's slope over 500 m (nil ends: the place's own)
+  local R = M.REGION
+  local re, rw, rn, rs = ground(x + R, y), ground(x - R, y), ground(x, y + R), ground(x, y - R)
+  local rslope = slope
+  if re and rw and rn and rs then
+    local rx, ry = (re - rw) / (2 * R), (rn - rs) / (2 * R)
+    rslope = math.deg(math.atan(math.sqrt(rx * rx + ry * ry)))
+  end
+  local scarp = smooth(M.SCARP[1], M.SCARP[2], slope - rslope) * smooth(M.SCARP[3], M.SCARP[4], slope)
   -- the wall over the place: the steepest of the stretches upslope
   local wall = slope
   if grade > 1e-3 then
@@ -133,7 +150,7 @@ function M.at(ground, x, y, o)
     + 150 * smooth(0, 250, basin)
   return {rock = rock, debris = debris, shelter = shelter, shade = shade, moist = moist, trees = clamp(trees),
     stature = clamp(stature), lift = lift, cool = cool, slope = slope, wall = wall, near = near, far = far,
-    basin = basin}
+    basin = basin, rslope = rslope, scarp = scarp}
 end
 
 -- A lattice of answers, one per node of a STEP m world grid, read bilinearly (numbers only).

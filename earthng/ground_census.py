@@ -66,6 +66,12 @@ local function add(ci, cj)
       {ci * cellSize, cj * cellSize, (ci + 1) * cellSize, (cj + 1) * cellSize}, nil, {x0, y0, x0 + size, y0 + size})
   end
 end
+-- the tile's own cells first (native.lua buildTile): an area is clipped to each cell it lies in,
+-- 100 m past it, under the one id, and the generator keeps the first copy it reads (collect); a
+-- neighbour's copy first cut a tile's heath at the neighbour's edge (16.12)
+for ci = math.floor(x0 / cellSize), math.ceil((x0 + size) / cellSize) - 1 do
+  for cj = math.floor(y0 / cellSize), math.ceil((y0 + size) / cellSize) - 1 do add(ci, cj) end
+end
 for ci = math.floor((x0 - 40) / cellSize), math.ceil((x0 + size + 40) / cellSize) - 1 do
   for cj = math.floor((y0 - 40) / cellSize), math.ceil((y0 + size + 40) / cellSize) - 1 do add(ci, cj) end
 end
@@ -117,8 +123,25 @@ return function(o, x, y, z, code, rel, at, R)
   end
   local asphalt = R.asphalt[at]
   local calm = o.fine and o.fine.calmForms and '1' or '0'
+  -- the place's description (site.lua) where the real pack reads one: its rock and debris
+  -- (a field an older generator's lattice lacks reads -1)
+  local site = o.bio and o.bio.site
+  local function sv(name)
+    if not site then return -1 end
+    local ok, v = pcall(site, x, y, name)
+    return ok and v or -1
+  end
+  local rock, debris, sslope, near, wall = sv('rock'), sv('debris'), sv('slope'), sv('near'), sv('scarp')
+  -- metres over the climate's tree line (nil line: -9999)
+  local over = -9999
+  if o.bio and o.bio.lineAt then
+    local ok, line = pcall(o.bio.lineAt, x, y)
+    if ok and line then over = z - (o.bio.sea or 0) - line end
+  end
   out[#out + 1] = table.concat({x, y, code, rel, kind or '', source, surface or '', group, other,
-    string.format('%.2f', share), string.format('%.1f', slope), string.format('%.1f', asphalt), calm}, '|')
+    string.format('%.2f', share), string.format('%.1f', slope), string.format('%.1f', asphalt), calm,
+    string.format('%.2f', rock), string.format('%.2f', debris), string.format('%.1f', sslope),
+    string.format('%.1f', near), string.format('%.1f', wall), string.format('%.0f', over)}, '|')
 end
 '''
 
@@ -264,7 +287,7 @@ def main():
             x0, y0 = float(grid.x0), float(grid.y0)
             x1, y1 = x0 + float(grid.size), y0 + float(grid.size)
             for rec in out.values():
-                sx, sy, code, rv, kind, source, surface, group, other, share, slope, asph, calm = rec.split('|')
+                sx, sy, code, rv, kind, source, surface, group, other, share, slope, asph, calm, srock, sdebris, sslope, snear, sscarp, sover = rec.split('|')
                 sx, sy = float(sx), float(sy)
                 if sx >= x1 or sy >= y1:
                     continue

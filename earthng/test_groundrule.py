@@ -50,6 +50,21 @@ class GroundRuleModule(unittest.TestCase):
         self.assertEqual(self.decide(cover='forest', slope=45)['layer'], 'keep')
         self.assertEqual(self.decide(cover='something_new', slope=5)['layer'], 'keep')
 
+    def test_a_scarp_is_stone_under_a_humid_sky_in_ribs(self):
+        # (16.12) a step much steeper than the land round it (site.lua scarp) is a crag: the
+        # Quiraing's escarpment was all sward under the humid sky's 40-47 deg
+        base = dict(cover='ground', climate='temperate', humid=1, slope=30)
+        plain = self.decide(**base)
+        self.assertEqual(plain['layer'], 'lawn')
+        layers = Counter(self.decide(**base, scarp=1, screeNoise=n / 20)['layer'] for n in range(21))
+        self.assertGreater(layers['rock'] + layers['rocky'], 10, layers)
+        # ribs: the noise's low end keeps grass ledges
+        self.assertGreater(layers['lawn'], 0, layers)
+        # a weak scarp on a gentle slope is no crag
+        self.assertEqual(self.decide(**dict(base, slope=14), scarp=.3, screeNoise=.5)['layer'], 'lawn')
+        # no scarp, nothing changes
+        self.assertEqual(self.decide(**base, scarp=0, screeNoise=.9)['layer'], plain['layer'])
+
     def test_a_humid_heath_keeps_its_sward_where_a_dry_one_is_rubble(self):
         humid = self.decide(cover='heath', mapped=True, climate='temperate', humid=1, slope=35)
         dry = self.decide(cover='heath', mapped=True, climate='steppe', humid=0, slope=35)
@@ -235,6 +250,30 @@ class GeneratorRule(unittest.TestCase):
         # a crag stays rock with the rule
         crag = self.shares(self.grid(300, 1.6, areas=[self.HEATH], groundForm=True))
         self.assertGreater(stone(crag), .8)
+
+    def test_a_heaths_mapped_edge_is_frayed_not_a_ruled_line(self):
+        # (16.12) a moor's straight edge against a meadow read as a line of green against straw:
+        # the heath's straw now reaches past its polygon and the meadow's green into it, in tongues
+        self.start(CFB)
+        half = {'id': 'h', 'kind': 'heath', 'rings': [[[-200, -200], [250, -200], [250, 700], [-200, 700]]]}
+        meadow = {'id': 'm', 'kind': 'grass', 'rings': [[[250, -200], [700, -200], [700, 700], [250, 700]]]}
+        sq = self.grid(200, .02, areas=[half, meadow], groundForm=True)
+        # the straw's share in 2 m strips across the edge: on the heath's side it falls off before
+        # the line, on the meadow's it reaches past it, and no strip is a cliff of 0 to all
+        strips = {}
+        for (x, y), v in sq.items():
+            if 200 <= x < 300:
+                strips.setdefault(int(x // 2), []).append(v[1] == DRY)
+        share = {k: sum(f) / len(f) for k, f in strips.items() if len(f) > 50}
+        deep_heath = [v for k, v in share.items() if k * 2 < 230]
+        deep_meadow = [v for k, v in share.items() if k * 2 >= 270]
+        self.assertGreater(min(deep_heath), .3)
+        self.assertLess(max(deep_meadow), .05)
+        # inside 6 m of the line on either side both kinds are found, and the shares between pass
+        # through middle values
+        self.assertGreater(share[(250 + 4) // 2], .01)
+        self.assertLess(share[(250 - 6) // 2], min(deep_heath) + .3)
+        self.assertTrue(any(.05 < v < max(deep_heath) - .05 for k, v in share.items() if 240 <= k * 2 < 262), share)
 
     def test_a_desert_floor_is_bare_ground_not_dry_grass(self):
         self.start(BWH)
