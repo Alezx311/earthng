@@ -7578,8 +7578,9 @@ function LIMIT.poolStart()
   if test and test.demFix == false then native.demFix = false end
   if test and test.cliff == true then native.cliff = true end
   if test and test.glade == true then native.glade = true end
-  if test and test.groundForm == true then native.groundForm = true end
-  if test and test.groundPlants == true then native.groundPlants = true end
+  -- (the shared decision of open ground is on by default: --no-ground-form / --no-ground-plants)
+  if test and test.groundForm ~= nil then native.groundForm = test.groundForm == true end
+  if test and test.groundPlants ~= nil then native.groundPlants = test.groundPlants == true end
   if (test and test.shell == false) or rawget(_G, 'E2R_SHELL') == false then
     native.shell = false
     collision.KEEP_RING = collision.WANT_RING

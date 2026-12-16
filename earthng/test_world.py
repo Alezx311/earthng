@@ -179,9 +179,11 @@ def main():
     p.add_argument('--no-demfix', action='store_true', help='no local DEM patch even where one is mounted (demfix.lua, A/B)')
     p.add_argument('--cliff', action='store_true', help="walls of bare rock in the cliff's stone (generator.lua VEG.CLIFF, off by default; A/B)")
     p.add_argument('--ground-form', action='store_true',
-                   help="the shared decision of open ground (groundrule.lua: relief, layer, surface; off by default; A/B)")
+                   help="the shared decision of open ground (groundrule.lua: relief, layer, surface); on by default, kept for old scripts")
     p.add_argument('--ground-plants', action='store_true',
-                   help="open ground's plants by the same decision (groundrule.lua plantsOf: fewer, never more; A/B)")
+                   help="open ground's plants by the same decision (groundrule.lua plantsOf); on by default, kept for old scripts")
+    p.add_argument('--no-ground-form', action='store_true', help='the shared decision of open ground off (A/B)')
+    p.add_argument('--no-ground-plants', action='store_true', help="open ground's plants as before the decision (A/B)")
     p.add_argument('--glade', action='store_true', help="a mountain wood's glades as grass (generator.lua VEG.GLADE, off by default; A/B)")
     p.add_argument('--workers', help='JSON of workers.lua fields for an A/B, e.g. \'{"ADAPT": {"on": false}}\'')
     p.add_argument('--collision', help='JSON of collision.lua fields for an A/B, e.g. \'{"KEEP_RING": 2}\'')
@@ -459,6 +461,10 @@ def main():
         test['groundForm'] = True
     if a.ground_plants:
         test['groundPlants'] = True
+    if a.no_ground_form:
+        test['groundForm'] = False
+    if a.no_ground_plants:
+        test['groundPlants'] = False
     if a.no_boost:
         test['boost'] = False
     if a.slices:

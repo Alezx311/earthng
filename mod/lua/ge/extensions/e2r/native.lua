@@ -1628,19 +1628,24 @@ function M.gladeWanted()
 end
 
 -- The shared decision of open ground (groundrule.lua; generator.lua bio.rule): one answer for the
--- fine relief, the block's layer and the far surface, the real pack's. On only when asked.
--- M.groundForm: the player's switch (nil: the console's E2R_GROUND_FORM).
+-- fine relief, the block's layer and the far surface, the real pack's. On by default since the
+-- ground's plan passed its held-out places, contact and cost (16.12, four freezes); false or 0
+-- turns it off for an A/B.
+-- M.groundForm: the player's switch (nil: the console's E2R_GROUND_FORM, nil there: on).
 function M.groundFormWanted()
   local on = M.groundForm
   if on == nil then on = rawget(_G, 'E2R_GROUND_FORM') end
+  if on == nil then return true end
   return (on == true or on == 1) or nil
 end
 
--- The plants of open ground by the same decision (groundrule.lua plantsOf: fewer, never more).
--- M.groundPlants: the player's switch (nil: the console's E2R_GROUND_PLANTS).
+-- The plants of open ground by the same decision (groundrule.lua plantsOf: fewer, never more), on
+-- by default with the form.
+-- M.groundPlants: the player's switch (nil: the console's E2R_GROUND_PLANTS, nil there: on).
 function M.groundPlantsWanted()
   local on = M.groundPlants
   if on == nil then on = rawget(_G, 'E2R_GROUND_PLANTS') end
+  if on == nil then return true end
   return (on == true or on == 1) or nil
 end
 
