@@ -54,6 +54,10 @@ M.SITE = {rock = {.45, .65}, debris = {.25, .45}}
 -- own. Ribs of rock with grass ledges between, not a grey blot of 80 m (the DEM's smoothed scarp
 -- is wider than its cliff).
 M.SCARP = {rock = {.55, .85}, rocky = {.3, .55}, rib = {.35, .65, .35, 1.2}, own = {18, 34}}
+-- A mapped rock (bare_rock): rock on its faces from `steep` deg; its gentler ground slabs, rubble
+-- and scree by the caller's 17 m noise (screeNoise over `slab` a slab, over `rubble` rubble). A
+-- jebel massif's polygon holds its wadis: all of it one grey was a blot (Wadi Rum, 16.12).
+M.MAPPED = {steep = {14, 24}, slab = .56, rubble = .38}
 -- a desert's floor keeps a sparse dry sward only in its moist hollows (site.lua moist)
 M.HARDPAN = {moist = .62}
 -- Koeppen classes (biome.lua) and how humid their open slopes are: Af, Am; Cwb, Cwc; Cfb, Cfc
@@ -138,6 +142,12 @@ function M.decide(i, d)
   if i.mapped and M.STONE[cover or ''] then
     d.a, d.layer, d.source, d.conf = cover, M.STONE[cover], 'cover', .8
     d.stone = cover == 'bare_rock' and 1 or .8
+    if cover == 'bare_rock' then
+      local P, n = M.MAPPED, i.screeNoise or 1
+      if smooth(P.steep[1], P.steep[2], (i.slope or 90) + (i.fray or 0) * 20) < .5 and n <= P.slab then
+        d.layer, d.stone = n > P.rubble and 'rocky' or 'scree', n > P.rubble and .6 or .8
+      end
+    end
     return d
   end
   if not (M.OPEN[cover or 'ground'] or M.OPEN[kind]) then

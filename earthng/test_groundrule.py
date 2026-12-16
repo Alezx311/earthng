@@ -50,6 +50,18 @@ class GroundRuleModule(unittest.TestCase):
         self.assertEqual(self.decide(cover='forest', slope=45)['layer'], 'keep')
         self.assertEqual(self.decide(cover='something_new', slope=5)['layer'], 'keep')
 
+    def test_a_mapped_rocks_gentle_ground_is_slabs_rubble_and_scree(self):
+        # (16.12) a jebel massif's bare_rock polygon was one grey over its wadis (Wadi Rum)
+        gentle = Counter(self.decide(cover='bare_rock', mapped=True, climate='desert', slope=6, screeNoise=n / 20)['layer']
+                         for n in range(21))
+        self.assertEqual(set(gentle), {'rock', 'rocky', 'scree'}, gentle)
+        self.assertLess(gentle['rock'], 15)
+        # its faces are rock whatever the noise
+        for n in range(21):
+            self.assertEqual(self.decide(cover='bare_rock', mapped=True, climate='desert', slope=35, screeNoise=n / 20)['layer'], 'rock')
+        # a mapped scree is scree
+        self.assertEqual(self.decide(cover='scree', mapped=True, slope=6, screeNoise=.9)['layer'], 'scree')
+
     def test_a_scarp_is_stone_under_a_humid_sky_in_ribs(self):
         # (16.12) a step much steeper than the land round it (site.lua scarp) is a crag: the
         # Quiraing's escarpment was all sward under the humid sky's 40-47 deg
