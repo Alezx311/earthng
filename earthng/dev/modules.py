@@ -103,6 +103,7 @@ MODULES = {
     'predict': _m(A),
     'quality': _m(A),
     'groundkit': _m(A, True, note='the generator keeps the table (VEG.KIT): a swap over it reaches the workers too'),
+    'groundrule': _m(A, True, note='the generator keeps the table (VEG.RULE): a swap over it reaches the workers too'),
     'roadside': _m(A, True, note='the generator keeps the table (ROADS.KIT): a swap over it reaches the workers too'),
     'routing': _m(A),
     's2': _m(B, carry=['enabled']),

@@ -321,10 +321,11 @@ M.bump = bump
 -- run down it; none without it).
 -- M.mark is left for the caller: 0, or what the point is on, for the layer that lies there
 -- (1 the top of a heap, 2 a heap's top of thrown-out soil, -1 the bed of a rill).
-function M.forms(x, y, z, slopeDeg, group, cover, fall)
+-- skip: forms to leave out ({bench = true, rill = true}; nil: all of the ground's own)
+function M.forms(x, y, z, slopeDeg, group, cover, fall, skip)
   local F, h = M.FORMS, 0
   M.mark = 0
-  local B = F.bench[group]
+  local B = not (skip and skip.bench) and F.bench[group]
   if B and z then
     local on = band(slopeDeg, B.slope[1], B.slope[2], B.slope[3], B.slope[4])
     -- (a hillside is benched here and plain there)
@@ -391,7 +392,7 @@ function M.forms(x, y, z, slopeDeg, group, cover, fall)
       end
     end
   end
-  spec = F.rill[group]
+  spec = not (skip and skip.rill) and F.rill[group]
   if spec and fall then
     local on = band(slopeDeg, spec.slope[1], spec.slope[2], spec.slope[3], spec.slope[4])
     local spacing = F.rill.spacing

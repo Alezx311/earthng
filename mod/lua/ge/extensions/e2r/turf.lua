@@ -1549,11 +1549,23 @@ end
 
 -- The quality's grass settings as the turf's own (quality.lua: Balanced is 100 m and 9000 tufts):
 -- how far it is drawn and how thick it stands.
+-- The player's amount of grass (16.12, the user: "off, little, medium, a lot", little for now: the
+-- grass had grown thick to hide a poor ground) over the quality's: M.AMOUNT[M.amount] times it.
+M.AMOUNT = {off = 0, low = .3, medium = .65, high = 1}
+M.amount = 'low'
 function M.factors(tune)
+  local share = M.AMOUNT[M.amount] or 1
   local reach, budget = tonumber(tune and tune.grassM), tonumber(tune and tune.grassBudget)
-  if not reach or not budget then return 1, 1 end
+  if share <= 0 then return 0, 0 end
+  if not reach or not budget then return share, 1 end
   if reach <= 0 or budget <= 0 then return 0, 0 end
-  return max(.3, min(1.5, budget / 9000)), max(.6, min(1.4, reach / 100))
+  return max(.3, min(1.5, budget / 9000)) * share, max(.6, min(1.4, reach / 100))
+end
+-- the amount in force from the next frame (M.step reads the quality's factors again)
+function M.setAmount(name)
+  if not M.AMOUNT[name] or name == M.amount then return false end
+  M.amount, M.tune = name, nil
+  return true
 end
 
 -- (3.12, the user: the grass is drawn again all the time while driving.) The block moved only once
@@ -1807,12 +1819,13 @@ function M.sinkForCollision()
 end
 
 -- density ('low', 'normal', 'high' or a factor) and distance: the objects are made again
+-- (after none, M.amount 'off': the covers come back over the block that stands, not at its next move)
 function M.set(density, distance)
   local d, r = tonumber(density) or M.density, tonumber(distance) or M.distance
-  if d == M.density and r == M.distance then return end
+  if d == M.density and r == M.distance and (#covers > 0 or not block) then return end
   M.density, M.distance = d, r
-  if #covers > 0 then
-    removeCovers()
+  if #covers > 0 or block then
+    if #covers > 0 then removeCovers() end
     if ensureCovers() and flushGroundCoverGrids then flushGroundCoverGrids(); note('flush:quality'); M.stale = false end
   end
 end

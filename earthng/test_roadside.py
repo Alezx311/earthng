@@ -141,8 +141,9 @@ class Build(unittest.TestCase):
         # 500 m of road, a piece every 4.04 m, two sides (the piece on the tile's east edge is the next tile's)
         self.assertEqual(len(kit), 2 * 124)
         self.assertTrue(all(0 <= it.pos[1] < 500 for it in kit))
-        # an untagged service way is 5 m wide: the origins 0.3 m past its edges, at the edge's height
-        self.assertEqual({round(abs(it.pos[2] - 250), 6) for it in kit}, {2.5 + OUT})
+        # an untagged service way is drawn 6 m wide (ROADS.YARD.least): the origins 0.3 m past its edges,
+        # at the edge's height
+        self.assertEqual({round(abs(it.pos[2] - 250), 6) for it in kit}, {3 + OUT})
         self.assertEqual({round(it.pos[3], 3) for it in kit}, {round(20 + test_road_seat.LIFT, 3)})
         self.assertTrue(all(it.prop and it.collision == 'Collision Mesh' and it.roll < 0 for it in kit))
         self.assertTrue(all(it.shape.startswith('/assets/meshes/props/nature/') for it in kit))
@@ -161,7 +162,7 @@ class Build(unittest.TestCase):
     def test_a_piece_takes_the_verges_place_and_the_ground_under_it_is_cut_away(self):
         def edge_quads(road):
             ground = self.h.triangles(road, test_road_seat.GROUND)
-            return [t for t in ground if any(abs(abs(p[1] - 250) - 2.5) < 1e-6 for p in t)]
+            return [t for t in ground if any(abs(abs(p[1] - 250) - 3) < 1e-6 for p in t)]
         plain = self.h.build([self.cell], maxTrees=0, maxRocks=0, groundBlock=True)[0]
         with_kit = self.h.build([self.cell], maxTrees=0, maxRocks=0, groundBlock=True, roadsideKit=True)[0]
         self.assertTrue(edge_quads(plain))

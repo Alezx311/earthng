@@ -1,0 +1,302 @@
+"""One decision of a point's open ground (mod/lua/ge/extensions/e2r/groundrule.lua, 16.12, the
+ground's plan): the relief, the engine block's layer and the far surface from the same inputs.
+
+The module alone: the fallback for nothing known, heath on a humid and on a dry slope, the site's
+rock and debris, a smooth passage of the stone share, a beach without dunes, the desert's bare
+floor, covers the rule leaves to their own rules. Then the generator with options.groundForm: a
+heath slope of a humid climate keeps its sward where the old block painted rock, and two tiles
+agree where the sward meets the stone.
+
+    .venv\\Scripts\\python.exe -m unittest discover -s earthng -p "test_groundrule.py"
+"""
+from collections import Counter
+import math
+import re
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+import numpy as np
+from lupa.luajit21 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+LUA = ROOT / 'mod/lua'
+
+
+class GroundRuleModule(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.lua = LuaRuntime(unpack_returned_tuples=True)
+        cls.lua.execute(f"package.path = '{LUA.as_posix()}/?.lua;' .. package.path")
+        cls.rule = cls.lua.eval('require')('ge/extensions/e2r/groundrule')
+
+    def decide(self, **i):
+        d = self.rule.decide(self.lua.table_from(i))
+        return {k: d[k] for k in ('a', 'b', 'share', 'layer', 'stone', 'calm', 'wet', 'open', 'dir', 'source', 'conf')}
+
+    def test_nothing_known_is_a_calm_meadow_with_low_confidence(self):
+        d = self.decide()
+        self.assertEqual(d['a'], 'meadow')
+        self.assertEqual(d['layer'], 'lawn')
+        self.assertEqual(d['stone'], 0)
+        self.assertEqual(d['source'], 'fallback')
+        self.assertLessEqual(d['conf'], .3)
+        # stone the map drew is stone, on any slope
+        self.assertEqual(self.decide(cover='scree', mapped=True, climate='temperate', humid=1, slope=12)['layer'], 'scree')
+        self.assertEqual(self.decide(cover='bare_rock', mapped=True, climate='temperate', slope=5)['layer'], 'rock')
+        # an unknown cover kind is not open ground: its own rule stands
+        self.assertEqual(self.decide(cover='farmland', slope=10)['layer'], 'keep')
+        self.assertEqual(self.decide(cover='forest', slope=45)['layer'], 'keep')
+        self.assertEqual(self.decide(cover='something_new', slope=5)['layer'], 'keep')
+
+    def test_a_humid_heath_keeps_its_sward_where_a_dry_one_is_rubble(self):
+        humid = self.decide(cover='heath', mapped=True, climate='temperate', humid=1, slope=35)
+        dry = self.decide(cover='heath', mapped=True, climate='steppe', humid=0, slope=35)
+        self.assertEqual(humid['layer'], 'lawn')
+        self.assertIn(dry['layer'], ('rocky', 'scree'))
+        self.assertEqual(humid['a'], 'heath')
+        # a crag is rock under any sky
+        for h in (0, 1):
+            self.assertEqual(self.decide(cover='heath', climate='temperate', humid=h, slope=60)['layer'], 'rock')
+
+    def test_the_site_puts_rock_on_a_brow_and_scree_in_a_fan(self):
+        brow = self.decide(cover='ground', climate='temperate', humid=1, slope=28, rock=.8, debris=0, moist=.3)
+        fan = self.decide(cover='ground', climate='temperate', humid=1, slope=25, rock=.05, debris=.6, moist=.5)
+        sward = self.decide(cover='ground', climate='temperate', humid=1, slope=38, rock=.1, debris=0, moist=.5)
+        self.assertEqual(brow['layer'], 'rock')
+        self.assertEqual(fan['layer'], 'scree')
+        self.assertEqual(sward['layer'], 'lawn')
+        self.assertEqual(brow['source'], 'site')
+        self.assertGreater(brow['conf'], sward['conf'] - .01)
+        # the relief takes the stone's share: the brow all, the fan most, the sward little
+        self.assertGreater(brow['stone'], .9)
+        self.assertGreater(fan['stone'], .5)
+        self.assertLess(sward['stone'], .2)
+        self.assertEqual(brow['b'], 'rock')
+        self.assertEqual(fan['b'], 'scree')
+
+    def test_the_stone_share_climbs_smoothly(self):
+        for humid in (0, .5, 1):
+            for site in (None, .3):
+                last = None
+                for tenth in range(150, 650):
+                    i = dict(cover='heath', climate='temperate', humid=humid, slope=tenth / 10)
+                    if site is not None:
+                        i.update(rock=site, debris=0)
+                    s = self.decide(**i)['stone']
+                    if last is not None:
+                        self.assertGreaterEqual(s, last - 1e-9)
+                        self.assertLessEqual(s - last, .06, (humid, site, tenth))
+                    last = s
+
+    def test_a_beach_is_a_strand_and_a_dune_a_dune(self):
+        beach = self.decide(cover='beach', mapped=True, climate='temperate', slope=3, water=20)
+        self.assertEqual((beach['a'], beach['layer'], beach['calm']), ('beach', 'sand', True))
+        dune = self.decide(cover='dune', mapped=True, climate='temperate', slope=8, water=300)
+        self.assertEqual((dune['a'], dune['calm']), ('dune', False))
+        desert_shore = self.decide(cover='beach', climate='desert', slope=4, water=200)
+        self.assertEqual(desert_shore['a'], 'dune')
+        self.assertGreater(beach['wet'], .5)
+
+    def test_a_desert_floor_is_bare_with_sward_only_in_moist_hollows(self):
+        flat = self.decide(cover='ground', surface='desert', climate='desert', slope=4, rock=0, debris=0, moist=.3)
+        hollow = self.decide(cover='ground', surface='desert', climate='desert', slope=4, rock=0, debris=0, moist=.7)
+        self.assertEqual((flat['a'], flat['layer']), ('hardpan', 'bare'))
+        self.assertEqual(hollow['layer'], 'dry')
+        # a mapped meadow in a desert is the mapper's, not the hardpan's
+        self.assertNotEqual(self.decide(cover='meadow', mapped=True, climate='desert', slope=4)['a'], 'hardpan')
+        # and a desert's rock face is rock
+        self.assertEqual(self.decide(cover='ground', surface='desert', climate='desert', slope=4, rock=.9)['layer'], 'rock')
+
+    def test_the_rule_has_no_place_in_it(self):
+        src = (LUA / 'ge/extensions/e2r/groundrule.lua').read_text(encoding='utf8')
+        code = '\n'.join(l.split('--')[0] for l in src.splitlines()).lower()
+        for word in ('lat', 'lon', 'latitude', 'longitude', 'country', 'region', 'pin', 'glen', 'atacama', 'quiraing'):
+            self.assertIsNone(re.search(rf'\b{word}\b', code), word)
+        # the same input, the same answer; the input is left as it was
+        i = self.lua.table_from(dict(cover='heath', slope=33, humid=.4, rock=.3, debris=.2, fray=.05))
+        a, b = self.rule.decide(i), self.rule.decide(i)
+        self.assertEqual((a.layer, a.stone), (b.layer, b.stone))
+        self.assertEqual(i.slope, 33)
+        # a table the caller keeps is filled anew: nothing of the last answer stays
+        keep = self.lua.table()
+        self.rule.decide(self.lua.table_from(dict(cover='heath', slope=60, humid=0)), keep)
+        self.rule.decide(self.lua.table_from(dict(cover='heath', slope=5, humid=0)), keep)
+        self.assertEqual((keep.layer, keep.stone, keep.b), ('lawn', 0, None))
+
+    def test_plants_never_grow_past_the_old_density(self):
+        plants = lambda **i: self.rule.plantsOf(self.rule.decide(self.lua.table_from(i)))
+        dry = plants(cover='ground', climate='desert', slope=3, rock=0, debris=0, moist=.3)
+        wash = plants(cover='ground', climate='desert', slope=3, rock=0, debris=0, moist=.8)
+        self.assertLess(dry, .05)
+        self.assertGreater(wash, .9)
+        self.assertEqual(plants(cover='heath', climate='temperate', humid=1, slope=70), 0)
+        self.assertEqual(plants(cover='meadow', climate='temperate', slope=5), 1)
+        self.assertEqual(plants(cover='forest', slope=5), 1)
+        for i in (dict(), dict(cover='beach', slope=2), dict(cover='scree', mapped=True, slope=20)):
+            self.assertLessEqual(plants(**i), 1)
+
+    def test_the_way_downhill(self):
+        d = self.decide(cover='meadow', slope=10, gx=.2, gy=0)      # rising east: downhill is west
+        self.assertAlmostEqual(abs(d['dir']), math.pi, places=6)
+        self.assertIsNone(self.decide(cover='meadow', slope=0, gx=0, gy=0)['dir'])
+
+
+# a region frame at 20.5 E, 45.5 N (test_meadow.py's); Koeppen classes (biome.lua GROUP)
+GEO = [0, 0, 20.5, 45.5, 1 / 78000, 0, 0, 1 / 111000]
+SEA = 20
+BWH, CFB = 4, 15
+GRASS, LUSH, DRY, BARE, ROCK, ROCKY, SAND, SCREE, WORN = 0, 16, 32, 4096, 8192, 16384, 32768, 131072, 262144
+STONE = (ROCK, ROCKY, SCREE)
+
+
+def climate(folder, cls, lon=20):
+    """A 10 degree block (40-50 N, from `lon` east), every cell of class cls."""
+    w = h = 600
+    (folder / f'{(lon + 180) // 10}_13.bin').write_bytes(b'EKG1' + struct.pack('<HH', w, h) + bytes([cls]) * (w * h))
+
+
+class GeneratorRule(unittest.TestCase):
+    """generator.lua with options.groundForm: the block's layers and heights of a tile."""
+
+    def start(self, cls):
+        self.dir = tempfile.TemporaryDirectory()
+        root = Path(self.dir.name)
+        climate(root, cls)
+        self.lua = lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(f"package.path = '{LUA.as_posix()}/?.lua;' .. package.path")
+        self.gen = lua.execute((LUA / 'ge/extensions/e2r/generator.lua').read_text(encoding='utf8'))
+        biome = lua.eval('require')('ge/extensions/e2r/biome')
+        biome.ROOT = root.as_posix() + '/'
+        biome.present = True
+        self.unpack = lua.eval("""function(g, name, w)
+          local s, t = g[name], {}
+          for i = 1, #s, w do
+            local v = 0
+            for b = w - 1, 0, -1 do v = v * 256 + s:byte(i + b) end
+            t[#t + 1] = v
+          end
+          return t
+        end""")
+
+    def tearDown(self):
+        if hasattr(self, 'dir'):
+            self.dir.cleanup()
+
+    def table(self, v):
+        if isinstance(v, dict):
+            return self.lua.table_from({k: self.table(x) for k, x in v.items()})
+        if isinstance(v, (list, tuple)):
+            return self.lua.table_from([self.table(x) for x in v])
+        return v
+
+    def grid(self, height, grade, areas=(), i=0, wide=False, j=0, **options):
+        n, step = (81, 25) if wide else (41, 25)
+        heights = [SEA + height + grade * (k % n) * step for k in range(n * n)]
+        rect = [-250, -250, 1750, 1750] if wide else [-250, -250, -250 + (n - 1) * step, 750]
+        cells = [dict(roads=[], junctions=[], buildings=[], areas=list(areas), lines=[], points=[],
+                      terrain=dict(rect=rect, nx=n, ny=n if wide else 41, heights=heights))]
+        opts = dict(tileSize=500, seaLevel=SEA, latitude=45.5, maxTrees=0, maxGrass=0, maxRocks=0, geo=GEO,
+                    groundBlock=True, relief=False, terrainDetail=True, reliefStrength=2, reliefForms=2, **options)
+        road = self.gen.build(self.table(cells), i, j, self.table(opts))[0]
+        g = road.ground
+        self.assertIsNotNone(g)
+        count = int(g.n)
+        h, l = list(self.unpack(g, 'heights', 2).values()), list(self.unpack(g, 'layers', 1).values())
+        r = list(self.unpack(g, 'relief8', 1).values())
+        codes = list(g.codes.values())
+        out = {}
+        for k in range(count * count):
+            if l[k] == g.hole:
+                continue
+            x, y = g.x0 + (k % count) * g.step, g.y0 + (k // count) * g.step
+            rel = (r[k] - 256 if r[k] > 127 else r[k]) * g.relief
+            out[(x, y)] = (g.base + h[k] * g.range / 65535, int(codes[l[k]]), rel)
+        return out
+
+    @staticmethod
+    def shares(squares):
+        flags = Counter(v[1] for v in squares.values())
+        return {k: v / len(squares) for k, v in flags.items()}
+
+    HEATH = {'id': 'h', 'kind': 'heath', 'rings': [[[-200, -200], [700, -200], [700, 700], [-200, 700]]]}
+
+    def test_a_humid_heath_slope_keeps_its_sward(self):
+        # 35 deg under an oceanic sky: the old block painted it rubble and scree from 30 deg
+        self.start(CFB)
+        old = self.shares(self.grid(300, .7, areas=[self.HEATH]))
+        new = self.shares(self.grid(300, .7, areas=[self.HEATH], groundForm=True))
+        stone = lambda s: sum(s.get(f, 0) for f in STONE)
+        sward = lambda s: sum(s.get(f, 0) for f in (GRASS, LUSH, DRY))
+        self.assertGreater(stone(old), .6)
+        self.assertGreater(sward(new), .8)
+        self.assertLess(stone(new), .1)
+        # a crag stays rock with the rule
+        crag = self.shares(self.grid(300, 1.6, areas=[self.HEATH], groundForm=True))
+        self.assertGreater(stone(crag), .8)
+
+    def test_a_desert_floor_is_bare_ground_not_dry_grass(self):
+        self.start(BWH)
+        old = self.shares(self.grid(600, .03, aridLawn=True))
+        new_sq = self.grid(600, .03, aridLawn=True, groundForm=True)
+        new = self.shares(new_sq)
+        self.assertGreater(old.get(DRY, 0), .8)
+        self.assertGreater(new.get(BARE, 0) + new.get(WORN, 0), .85)
+        self.assertLess(new.get(SAND, 0), .01)
+        # and its relief is a reg's, not a badland's cones
+        rel = np.array([v[2] for v in new_sq.values()])
+        self.assertLess(float(np.abs(rel).max()), 1.0)
+
+    def test_a_beach_has_no_dune_waves(self):
+        self.start(CFB)
+        beach = {'id': 'b', 'kind': 'beach', 'rings': [[[-200, -200], [700, -200], [700, 700], [-200, 700]]]}
+        rms = {}
+        for on in (False, True):
+            sq = self.grid(20, .02, areas=[beach], groundForm=on)
+            rel = np.array([v[2] for v in sq.values() if v[1] == SAND])
+            self.assertGreater(len(rel), 1000)
+            rms[on] = float(np.sqrt((rel ** 2).mean()))
+        self.assertLess(rms[True], rms[False] * .7)
+
+    def test_two_tiles_agree_through_the_passage_to_stone(self):
+        # a 42 deg heath across two tiles under an oceanic sky: sward, rubble and stone meet there
+        self.start(CFB)
+        def build(i):
+            return self.grid(300, .9, areas=[dict(self.HEATH, rings=[[[-250, -250], [1750, -250], [1750, 1750], [-250, 1750]]])],
+                             i=i, wide=True, groundForm=True)
+        left, right = build(0), build(1)
+        shared = [k for k in left if k in right]
+        self.assertGreater(len(shared), 200)
+        for k in shared:
+            self.assertAlmostEqual(left[k][0], right[k][0], delta=.011)
+            self.assertEqual(left[k][1], right[k][1])
+
+
+    def test_four_tiles_and_their_corner_agree_in_any_order_and_vm(self):
+        # 2 x 2 tiles of a 42 deg heath, each built in a VM of its own, in reverse order: every
+        # shared side and the corner all four share have one height and one layer
+        everywhere = dict(self.HEATH, rings=[[[-250, -250], [1750, -250], [1750, 1750], [-250, 1750]]])
+        tiles = {}
+        for i, j in ((1, 1), (0, 1), (1, 0), (0, 0)):
+            if hasattr(self, 'dir'):
+                self.dir.cleanup()
+            self.start(CFB)
+            tiles[(i, j)] = self.grid(300, .9, areas=[everywhere], i=i, j=j, wide=True, groundForm=True, groundPlants=True)
+        layers = Counter(v[1] for v in tiles[(0, 0)].values())
+        self.assertGreater(len(layers), 2)           # the passage is there: sward and stone
+        pairs = [((0, 0), (1, 0)), ((0, 0), (0, 1)), ((1, 0), (1, 1)), ((0, 1), (1, 1)), ((0, 0), (1, 1)), ((1, 0), (0, 1))]
+        corner = None
+        for a, b in pairs:
+            shared = [k for k in tiles[a] if k in tiles[b]]
+            self.assertGreater(len(shared), 0 if a[0] != b[0] and a[1] != b[1] else 200, (a, b))
+            for k in shared:
+                self.assertAlmostEqual(tiles[a][k][0], tiles[b][k][0], delta=.011, msg=(a, b, k))
+                self.assertEqual(tiles[a][k][1], tiles[b][k][1], (a, b, k))
+            if a == (0, 0) and b == (1, 1):
+                corner = shared
+        self.assertTrue(corner)
+
+
+if __name__ == '__main__':
+    unittest.main()

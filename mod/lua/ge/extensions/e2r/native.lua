@@ -1627,6 +1627,23 @@ function M.gladeWanted()
   return (on == true or on == 1) or nil
 end
 
+-- The shared decision of open ground (groundrule.lua; generator.lua bio.rule): one answer for the
+-- fine relief, the block's layer and the far surface, the real pack's. On only when asked.
+-- M.groundForm: the player's switch (nil: the console's E2R_GROUND_FORM).
+function M.groundFormWanted()
+  local on = M.groundForm
+  if on == nil then on = rawget(_G, 'E2R_GROUND_FORM') end
+  return (on == true or on == 1) or nil
+end
+
+-- The plants of open ground by the same decision (groundrule.lua plantsOf: fewer, never more).
+-- M.groundPlants: the player's switch (nil: the console's E2R_GROUND_PLANTS).
+function M.groundPlantsWanted()
+  local on = M.groundPlants
+  if on == nil then on = rawget(_G, 'E2R_GROUND_PLANTS') end
+  return (on == true or on == 1) or nil
+end
+
 -- The local DEM patches mounted for a region (demfix.lua), or nil. M.demFix: the player's switch
 -- (nil: the console's E2R_DEMFIX, else on where a patch is mounted).
 function M.demFixFor(regionId)
@@ -2005,6 +2022,9 @@ local function buildTile(key, wanted)
       -- (nil: the console's E2R_SITE, else on)
       site = M.siteWanted(),
       cliff = M.cliffWanted(), glade = M.gladeWanted(),
+      -- the shared decision of open ground (groundrule.lua), M.groundForm the player's switch
+      groundForm = realStyle ~= false and M.groundFormWanted() or nil,
+      groundPlants = realStyle ~= false and M.groundPlantsWanted() or nil,
       maxTrees = density('maxTrees'), maxFarTrees = tune.maxFarTrees, maxGrass = density('maxGrass'),
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),

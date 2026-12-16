@@ -320,6 +320,7 @@ class TurfTests(unittest.TestCase):
 
     def test_the_qualitys_grass_settings_scale_it(self):
         f = self.turf.factors
+        self.assertTrue(self.turf.setAmount('high'))
         self.assertEqual(f(self.lua.table_from({'grassM': 100, 'grassBudget': 9000})), (1, 1))
         density, distance = f(self.lua.table_from({'grassM': 45, 'grassBudget': 600}))
         self.assertAlmostEqual(density, .3)
@@ -329,6 +330,19 @@ class TurfTests(unittest.TestCase):
         self.assertAlmostEqual(distance, 1.4)
         # no grass asked for at all
         self.assertEqual(f(self.lua.table_from({'grassM': 0, 'grassBudget': 9000})), (0, 0))
+
+    def test_the_players_amount_of_grass_scales_the_qualitys(self):
+        # (16.12, the user: off, little, medium, a lot over the quality; little by default for now)
+        f, q = self.turf.factors, self.lua.table_from({'grassM': 100, 'grassBudget': 9000})
+        self.assertEqual(self.turf.amount, 'low')
+        self.assertAlmostEqual(f(q)[0], .3)
+        self.assertTrue(self.turf.setAmount('medium'))
+        self.assertAlmostEqual(f(q)[0], .65)
+        self.assertFalse(self.turf.setAmount('medium'))       # the same: nothing to make again
+        self.assertFalse(self.turf.setAmount('plenty'))       # not a name
+        self.assertTrue(self.turf.setAmount('off'))
+        self.assertEqual(f(q), (0, 0))
+        self.assertIsNone(self.turf.tune)                     # M.step reads the factors again
 
 
 if __name__ == '__main__':

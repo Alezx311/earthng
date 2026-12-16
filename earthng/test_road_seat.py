@@ -148,10 +148,10 @@ class RoadSeatTests(unittest.TestCase):
     def test_a_verge_is_as_wide_as_the_height_it_takes_up(self):
         # level land: a strip 1.2 m wide, where every verge was 3 m
         ground = self.triangles(self.build([self.cell(self.road('r', 250))])[0], GROUND)
-        # (an untagged service way is 5 m wide: its edge 2.5 m from the centre line)
-        edge = [t for t in ground if any(abs(abs(p[1] - 250) - 2.5) < 1e-6 for p in t)]
+        # (an untagged service way is drawn 6 m wide, ROADS.YARD.least: its edge 3 m from the centre line)
+        edge = [t for t in ground if any(abs(abs(p[1] - 250) - 3) < 1e-6 for p in t)]
         self.assertTrue(edge)
-        self.assertAlmostEqual(max(abs(p[1] - 250) for t in edge for p in t), 3.7, places=6)
+        self.assertAlmostEqual(max(abs(p[1] - 250) for t in edge for p in t), 4.2, places=6)
 
     def test_a_bank_is_a_berm_and_a_slope_or_a_cut_and_easy_ground(self):
         # ROADS.VERGE on a road along x at 10 m, its paving's edge 2 m from the centre line: the
@@ -249,15 +249,16 @@ class RoadSeatTests(unittest.TestCase):
         self.assertAlmostEqual(max(z for y, _, z in corners if abs(y - 250) < 1e-6), 20 + LIFT + .07, places=4)
 
     def test_an_unpaved_road_is_driven_into_ruts(self):
-        dirt = {'id': 'd', 'width': 3.5, 'points': line(-100, 250, 600, 250), 'tags': {'highway': 'residential', 'surface': 'dirt'}}
+        # (6 m: the least a road is drawn, ROADS.YARD.least)
+        dirt = {'id': 'd', 'width': 6, 'points': line(-100, 250, 600, 250), 'tags': {'highway': 'residential', 'surface': 'dirt'}}
         road = self.build([self.cell(dirt)], tune={'ruts': 1})[0]
         bed = self.triangles(road, ('e2rf_road_dirt',))
         self.assertTrue(bed)
         deep, humps = [], []
         for x in range(30, 480, 20):
             # (a dirt road's centre line rises and falls on its own: the bed's edge is the measure)
-            edge = self.surface(bed, x, 251.749)
-            self.assertAlmostEqual(self.surface(bed, x, 248.251), edge, delta=.004)       # level from edge to edge
+            edge = self.surface(bed, x, 252.999)
+            self.assertAlmostEqual(self.surface(bed, x, 247.001), edge, delta=.004)       # level from edge to edge
             ruts = [self.surface(bed, x, 250 + o) for o in (-.75, .75)]
             deep += [edge - z for z in ruts]
             humps.append(self.surface(bed, x, 250) - edge)
@@ -265,7 +266,8 @@ class RoadSeatTests(unittest.TestCase):
         self.assertGreater(min(deep), .05 * .4)
         self.assertLess(max(deep), .05 * 1.31)
         self.assertGreater(max(deep) - min(deep), .01)
-        self.assertTrue(all(.008 < h < .035 for h in humps), humps)
+        # (on a 6 m bed the hump between the paths is lower: 5-10 mm, 3.5 m had 8-35)
+        self.assertTrue(all(.004 < h < .035 for h in humps), humps)
         # the ground stays under the deepest rut
         ground = self.triangles(road, GROUND)
         for x in range(30, 480, 20):
@@ -380,10 +382,10 @@ class RoadSeatTests(unittest.TestCase):
         self.assertIn(round(20 + LIFT + KERB, 3), tops)
         # the stone on both sides, a quarter of a metre wide, and the lawn from its top
         ys = {round(abs(p[1] - 250), 3) for t in town for p in t}
-        self.assertEqual(ys, {2.5, 2.75})
+        self.assertEqual(ys, {3, 3.25})
         self.assertEqual({p[1] > 250 for t in town for p in t}, {True, False})
         ground = self.triangles(self.build([self.cell(drive, buildings=blocks())])[0], GROUND)
-        self.assertAlmostEqual(self.surface(ground, 250, 252.76), 20 + LIFT + KERB, delta=.01)
+        self.assertAlmostEqual(self.surface(ground, 250, 253.26), 20 + LIFT + KERB, delta=.01)
         # open country, a street of private houses, a parking aisle, another art pack: none
         self.assertFalse(kerbs())
         self.assertFalse(kerbs(buildings=blocks(levels=1, size=(12, 10), tag='house')))
@@ -396,12 +398,16 @@ class RoadSeatTests(unittest.TestCase):
             tris = self.triangles(self.build([self.cell(road)], **options)[0], ROADS)
             return 2 * max(abs(p[1] - 250) for t in tris for p in t)
         plain = self.road('d', 250)
-        self.assertAlmostEqual(width(plain), 5, places=6)
+        # (16.12, the user: a road at least three car bodies wide, ROADS.YARD.least; a parking aisle too.
+        # A yard's driveway, an alley, a footway and a track keep their own)
+        self.assertAlmostEqual(width(plain), 6, places=6)
+        self.assertAlmostEqual(width(dict(plain, width=4, tags={'highway': 'service', 'service': 'parking_aisle'})), 6, places=6)
         self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'service': 'driveway'})), 3.5, places=6)
-        # what the map says stays, and so does another art pack's road
+        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'service': 'alley'})), 3.5, places=6)
+        # a width the map measured stays, and so does another art pack's road; a lanes tag is no width
         self.assertAlmostEqual(width(dict(plain, tags={'highway': 'service', 'width': '4'})), 4, places=6)
-        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'lanes': '1'})), 3, places=6)
-        self.assertAlmostEqual(width(dict(plain, tags={'highway': 'service', 'service': 'parking_aisle'})), 4, places=6)
+        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'lanes': '1'})), 6, places=6)
+        self.assertAlmostEqual(width(dict(plain, width=4, tags={'highway': 'residential', 'oneway': 'yes'})), 6, places=6)
         self.assertAlmostEqual(width(plain, realStyle=False), 4, places=6)
         # the cell is every build's: its road is not the one made wider
         cell = self.table([self.cell(plain)])

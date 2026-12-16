@@ -7578,6 +7578,8 @@ function LIMIT.poolStart()
   if test and test.demFix == false then native.demFix = false end
   if test and test.cliff == true then native.cliff = true end
   if test and test.glade == true then native.glade = true end
+  if test and test.groundForm == true then native.groundForm = true end
+  if test and test.groundPlants == true then native.groundPlants = true end
   if (test and test.shell == false) or rawget(_G, 'E2R_SHELL') == false then
     native.shell = false
     collision.KEEP_RING = collision.WANT_RING
@@ -10058,6 +10060,16 @@ function M.optionsBind()
     read = function() return not detail.turf or detail.turf.enabled ~= false end,
     -- (a block taken away keeps its collision until a rebuild, as one moved: updateCollision)
     apply = function(v) if detail.turf then detail.turf.setEnabled(v); S.turfSync = true end end}
+  -- how much of the engine's grass stands (turf.lua M.AMOUNT, over the quality's): little by default
+  -- since 16.12 (the user: the grass had grown thick to hide a poor ground)
+  o.define{key = 'grassAmount', kind = 'enum', group = 'quality', default = 'low', path = {'grassAmount'},
+    label = {uk = 'Трава', en = 'Grass'},
+    hint = {uk = 'Скільки трави рушія стоїть на землі: вимкнено, мало, середньо, багато; діє одразу',
+      en = "How much of the engine's grass stands on the ground: off, little, medium, a lot; at once"},
+    values = {{value = 'off', label = {uk = 'Вимк.', en = 'Off'}}, {value = 'low', label = {uk = 'Мало', en = 'Low'}},
+      {value = 'medium', label = {uk = 'Середньо', en = 'Medium'}}, {value = 'high', label = {uk = 'Багато', en = 'High'}}},
+    read = function() return detail.turf and detail.turf.amount or 'low' end,
+    apply = function(v) if detail.turf and detail.turf.setAmount then detail.turf.setAmount(v) end end}
   -- interface and style
   o.define{key = 'mapPhoto', kind = 'bool', group = 'view', default = true, path = {'mapPhoto'},
     label = {uk = 'Фотопідкладка мапи', en = 'Map imagery'},

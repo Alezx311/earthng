@@ -92,6 +92,13 @@ class NativeTests(unittest.TestCase):
         self.assertIs(mod.gladeWanted(), True)
         lua.globals().E2R_GLADE = None
         self.assertIsNone(mod.gladeWanted())
+        # the shared decision of open ground (groundrule.lua): form and plants, each its own switch
+        for name, key in (('groundFormWanted', 'E2R_GROUND_FORM'), ('groundPlantsWanted', 'E2R_GROUND_PLANTS')):
+            self.assertIsNone(mod[name]())
+            lua.globals()[key] = True
+            self.assertIs(mod[name](), True)
+            lua.globals()[key] = None
+            self.assertIsNone(mod[name]())
 
     def test_quality_invalidates_prepared_density_but_distance_keeps_ready_tiles(self):
         _, mod, cv = self.make()
