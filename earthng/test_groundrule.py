@@ -287,6 +287,28 @@ class GeneratorRule(unittest.TestCase):
         self.assertLess(share[(250 - 6) // 2], min(deep_heath) + .3)
         self.assertTrue(any(.05 < v < max(deep_heath) - .05 for k, v in share.items() if 240 <= k * 2 < 262), share)
 
+    def test_a_heaths_straw_patches_have_no_ruled_edges(self):
+        # (16.12) the straw was a 38 m value noise cut at a level: its lattice's rows were green
+        # patches with straight edges along the map's axes in the driver's view (Glen Coe). The
+        # edges' directions, seen over 30 m, now spread round the compass: within 10 deg of an
+        # axis 22 % of them would be chance; the lattice's noise gave 33 %, the frayed one 19 %
+        self.start(CFB)
+        sq = self.grid(200, .02, areas=[self.HEATH], groundForm=True)
+        xs, ys = sorted({x for x, _ in sq}), sorted({y for _, y in sq})
+        ix, iy = {x: k for k, x in enumerate(xs)}, {y: k for k, y in enumerate(ys)}
+        straw = np.zeros((len(ys), len(xs)))
+        for (x, y), v in sq.items():
+            straw[iy[y], ix[x]] = v[1] == DRY
+        self.assertTrue(.5 < straw.mean() < .8, straw.mean())
+        ker = np.ones(15) / 15
+        a = np.apply_along_axis(lambda r: np.convolve(r, ker, 'same'), 0, straw)
+        a = np.apply_along_axis(lambda r: np.convolve(r, ker, 'same'), 1, a)[15:-15, 15:-15]
+        gy, gx = np.gradient(a)
+        edge = np.hypot(gx, gy) > .05
+        ang = np.degrees(np.arctan2(gy[edge], gx[edge])) % 90
+        self.assertGreater(int(edge.sum()), 5000)
+        self.assertLess(float(((ang < 10) | (ang > 80)).mean()), .26)
+
     def test_a_desert_floor_is_bare_ground_not_dry_grass(self):
         self.start(BWH)
         old = self.shares(self.grid(600, .03, aridLawn=True))

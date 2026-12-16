@@ -1030,15 +1030,25 @@ end)()
 -- read a few metres off (VEG.warpAt), so a border is a fringe of tongues and islands, not a line.
 -- {metres, noise metres} of two octaves; the height and its relief stay the point's own.
 -- `heathDry`: the level of a 38 m noise under which a heath's sward is straw (F.greenOf.heath's .28
--- was a meadow's green with flowers over a moor). `wide`: {metres, noise metres} the heath's own
+-- was a meadow's green with flowers over a moor); the noise is read off the wide warp, turned 37
+-- deg and with a 12 m octave (VEG.heathStraw): the lattice's own rows were green patches with
+-- straight, square edges in the driver's view (Glen Coe, 16.12). `wide`: {metres, noise metres} the heath's own
 -- border is read off (VEG.warpWide): a mapped moor's straight edge was a line of green against
 -- straw 50-100 m from the road (Glen Coe, 16.12), now tongues of 20-40 m.
 VEG.RULE_TUNE = {dirtSteep = 25, stoneForms = {bench = true, rill = true, scale = .4}, hardForms = {bench = true},
   hardTexture = 'prairie', humidDry = .6, humidBare = .4, hardWorn = {36, .66}, warp = {4.5, 13, 1.5, 4.5},
-  heathDry = .62, wide = {12, 45}}
+  heathDry = .58, wide = {12, 45}}
 function VEG.warpWide(x, y)
   local W, noise = VEG.RULE_TUNE.wide, VEG.terrain.valueNoise
   return x + (noise(x, y, W[2], 5543) - .5) * 2 * W[1], y + (noise(x, y, W[2], 5547) - .5) * 2 * W[1]
+end
+-- a heath's straw (under RULE_TUNE.heathDry) or its green, 0..1, about 2/3 straw: patches with
+-- frayed edges and tongues, no row of the noise's lattice
+function VEG.heathStraw(x, y)
+  local noise = VEG.terrain.valueNoise
+  local wx, wy = VEG.warpWide(x, y)
+  local u, v = .8 * wx - .6 * wy, .6 * wx + .8 * wy
+  return noise(u, v, 38, 5527) * .72 + noise(v, u, 12, 5531) * .28
 end
 function VEG.warpAt(x, y)
   local W, noise = VEG.RULE_TUNE.warp, VEG.terrain.valueNoise
@@ -14687,7 +14697,7 @@ function VEG.groundGridSample(o, R, x, y, k)
     ra = (hk == 'heath' or hk == 'scrub') and 'heath' or ra == 'heath' and hk ~= nil and 'meadow' or ra
   end
   if ra == 'heath' and flag == 16 then flag = 0 end
-  if flag == 0 and ra == 'heath' and VEG.terrain.valueNoise(lx, ly, 38, 5527) <= VEG.RULE_TUNE.heathDry then flag = 32 end
+  if flag == 0 and ra == 'heath' and VEG.heathStraw(lx, ly) <= VEG.RULE_TUNE.heathDry then flag = 32 end
   -- the seated verge (its surface from the paving's edge down to the ground) is the ground's shape
   -- by a road, under a lawn or bare ground alike: a bare sample there without it was a step
   local side, ex, ey, ez

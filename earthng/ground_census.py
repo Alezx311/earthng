@@ -292,7 +292,8 @@ def main():
                 if sx >= x1 or sy >= y1:
                     continue
                 if a.dump and a.dump[0] <= sx - x <= a.dump[2] and a.dump[1] <= sy - y <= a.dump[3]:
-                    dumped.append(f'{sx - x:.0f}|{sy - y:.0f}|' + rec + '|' + LAYERS[code_layer(lua, gen, codes[int(code)])][0][7:])
+                    name_ = 'hole' if int(code) == hole else LAYERS[code_layer(lua, gen, codes[int(code)])][0][7:]
+                    dumped.append(f'{sx - x:.0f}|{sy - y:.0f}|' + rec + '|' + name_)
                 code = int(code)
                 if code == hole:
                     continue
