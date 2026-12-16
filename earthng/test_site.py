@@ -60,6 +60,23 @@ def even_side(x, y):
     return SEA + 300 + math.tan(math.radians(31)) * y
 
 
+def escarpment(x, y):
+    """A face 160 m high (35 deg as a DEM gives it) under a moor that climbs on at 18 deg."""
+    h = SEA + 200 + math.tan(math.radians(18)) * y
+    return h + 160 / (1 + math.exp(-(y - 500) / 55))
+
+
+def ridge(x, y):
+    """A ridge's crest at y = 500 with 35 deg sides: past the top the land falls."""
+    return SEA + 600 - math.tan(math.radians(35)) * abs(y - 500)
+
+
+def pitch(x, y):
+    """A 35 deg pitch for 300 m under a mountainside that keeps on at 30."""
+    t = math.tan(math.radians(35)) if y < 500 else math.tan(math.radians(30))
+    return SEA + 200 + t * (y - 500)
+
+
 class SiteModule(unittest.TestCase):
     """site.lua alone."""
 
@@ -122,6 +139,24 @@ class SiteModule(unittest.TestCase):
         self.assertEqual(moor['scarp'], 0)
         self.assertLess(step['rslope'], step['slope'] - 15)
         self.assertAlmostEqual(side['rslope'], side['slope'], delta=.5)
+
+    def test_the_wall_under_a_moors_edge_is_a_brink_a_crest_and_a_mountainside_are_not(self):
+        # (16.12) the DEM smooths the Quiraing's face to 35 deg under a moor climbing at 20: the
+        # band under the edge is the crag, a ridge's sides and a long pitch are not
+        wall = self.at(escarpment, 250, 470)
+        foot = self.at(escarpment, 250, 260)
+        moor = self.at(escarpment, 250, 800)
+        side = self.at(ridge, 250, 400)
+        under = self.at(pitch, 250, 400)
+        self.assertGreater(wall['slope'], 30, wall)
+        self.assertGreater(wall['brink'], .7, wall)
+        self.assertGreater(wall['scarp'], .7, wall)
+        self.assertLess(foot['brink'], .05, foot)
+        self.assertEqual(moor['brink'], 0)
+        self.assertGreater(side['slope'], 30)
+        self.assertEqual(side['brink'], 0, side)
+        self.assertGreater(under['slope'], 30)
+        self.assertEqual(under['brink'], 0, under)
 
     def test_the_tree_line_climbs_a_gully_and_drops_on_a_ridge(self):
         y = 400

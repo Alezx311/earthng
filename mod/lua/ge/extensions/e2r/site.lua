@@ -23,7 +23,13 @@
 --   basin    m the ground 500 m round stands over the place (the floor of a basin: over 0)
 --   slope    deg over 80 m (the biome's base); wall: the steepest slope over 40-160 m upslope
 --   rslope   deg over 500 m (the land's own); scarp: 0..1, a band much steeper than that land
---            (M.SCARP; only the ground's rule reads it, groundrule.lua)
+--            (M.SCARP), or the wall under a plateau's brink (brink; only the ground's rule reads
+--            them, groundrule.lua)
+--   brink    0..1, a steep place under the edge of a plateau (M.BRINK): uphill it breaks into
+--            land much gentler than itself that keeps up, neither falling away (a ridge's crest)
+--            nor climbing on as steep (a long mountainside); the band under the edge is the crag
+--            (Quiraing's basalt under the Trotternish moor, 16.12: the DEM smooths its 100 m face
+--            to 35 deg under the moor's 20)
 --
 -- The numbers are not measured: they are the rule's own scales, written so a test can hold them.
 -- The callers (generator.lua bio.site) keep one answer per node of a world-anchored 16 m lattice
@@ -41,6 +47,11 @@ M.BASIN = 500
 -- (Glen Coe's 35 deg slopes under 30 deg land) is not.
 M.REGION = 250
 M.SCARP = {8, 16, 22, 30}
+-- the brink: walked uphill by `step` m up to `reach` m, the edge is where a step's slope falls `drop`
+-- deg under the place's own (or under `flat`); past it, over `run` m, the land neither falls more
+-- than `fall` m nor climbs as steep as the edge's step; the wall bares within band[1] m under the
+-- edge, fading out at band[2] m
+M.BRINK = {reach = 288, step = 32, drop = 12, flat = 12, run = 240, fall = 15, band = {100, 220}}
 -- uphill samples for the wall over a place
 M.UP = {40, 80, 120, 160}
 -- thresholds (deg, m)
@@ -98,6 +109,34 @@ function M.at(ground, x, y, o)
     rslope = math.deg(math.atan(math.sqrt(rx * rx + ry * ry)))
   end
   local scarp = smooth(M.SCARP[1], M.SCARP[2], slope - rslope) * smooth(M.SCARP[3], M.SCARP[4], slope)
+  -- the brink over a steep place: the plateau's edge within reach upslope
+  local brink = 0
+  local B = M.BRINK
+  if grade > 1e-3 and slope >= M.SCARP[3] then
+    local ux, uy = gx / grade, gy / grade
+    local last = z
+    local gentle = math.tan(math.rad(math.max(B.flat, slope - B.drop)))
+    for d = B.step, B.reach, B.step do
+      local h = ground(x + ux * d, y + uy * d)
+      if not h then break end
+      if h - last < B.step * gentle then
+        -- the edge, d - step m up: the land past it keeps up, neither falls nor climbs on as steep
+        local e = d - B.step
+        local far = ground(x + ux * (e + B.run), y + uy * (e + B.run))
+        local mid = ground(x + ux * (e + B.run / 2), y + uy * (e + B.run / 2))
+        if far and mid then
+          local low = math.min(far, mid) - last
+          local rise = math.max(far - last, (mid - last) * 2)
+          if low > -B.fall and rise < B.run * gentle then
+            brink = (1 - smooth(B.band[1], B.band[2], e)) * smooth(M.SCARP[3], M.SCARP[4], slope)
+          end
+        end
+        break
+      end
+      last = h
+    end
+  end
+  scarp = math.max(scarp, brink)
   -- the wall over the place: the steepest of the stretches upslope
   local wall = slope
   if grade > 1e-3 then
@@ -150,7 +189,7 @@ function M.at(ground, x, y, o)
     + 150 * smooth(0, 250, basin)
   return {rock = rock, debris = debris, shelter = shelter, shade = shade, moist = moist, trees = clamp(trees),
     stature = clamp(stature), lift = lift, cool = cool, slope = slope, wall = wall, near = near, far = far,
-    basin = basin, rslope = rslope, scarp = scarp}
+    basin = basin, rslope = rslope, scarp = scarp, brink = brink}
 end
 
 -- A lattice of answers, one per node of a STEP m world grid, read bilinearly (numbers only).
