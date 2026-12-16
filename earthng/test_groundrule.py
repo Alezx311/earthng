@@ -152,6 +152,24 @@ class GroundRuleModule(unittest.TestCase):
         self.rule.decide(self.lua.table_from(dict(cover='heath', slope=5, humid=0)), keep)
         self.assertEqual((keep.layer, keep.stone, keep.b), ('lawn', 0, None))
 
+    def test_keeps_says_what_decide_says_for_every_cover(self):
+        # the generator skips the place's description where the cover keeps its own rule (keeps):
+        # the same answer as the whole decision's, for each cover the rule knows and some it does not
+        covers = (set(self.rule.OPEN.keys()) | set(self.rule.SHORE.keys()) | set(self.rule.WET.keys())
+                  | set(self.rule.STONE.keys()) | {'forest', 'park', 'farmland', 'residential', 'orchard', None})
+        n = 0
+        for cover in covers:
+            for surface in (None, 'sand', 'mud', 'gravel', 'ground'):
+                for mapped in (False, True):
+                    for climate, slope in (('temperate', 5), ('desert', 40), ('boreal', 75)):
+                        i = dict(cover=cover, surface=surface, mapped=mapped, climate=climate, slope=slope,
+                                 humid=1, rock=.8, debris=.6, moist=.5, scarp=.9)
+                        i = {k: v for k, v in i.items() if v is not None}
+                        self.assertEqual(self.rule.keeps(cover, surface, mapped),
+                                         self.decide(**i)['layer'] == 'keep', (cover, surface, mapped, climate))
+                        n += 1
+        self.assertGreater(n, 400)
+
     def test_plants_never_grow_past_the_old_density(self):
         plants = lambda **i: self.rule.plantsOf(self.rule.decide(self.lua.table_from(i)))
         dry = plants(cover='ground', climate='desert', slope=3, rock=0, debris=0, moist=.3)

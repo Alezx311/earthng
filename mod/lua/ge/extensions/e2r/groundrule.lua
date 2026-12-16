@@ -111,6 +111,17 @@ function M.stoneOf(i)
 end
 
 -- d: a table to fill (a caller asking at every sample keeps one: no garbage a sample)
+-- Whether decide's answer for this cover is 'keep' whatever the rest of its inputs (a field, a
+-- park, a wood, a yard: their own rules stand). The caller can skip the place's description, the
+-- climate's humidity and the noise the decision would need: most of a town's and a farm's squares
+-- (the tile's worker time rose 15-20 % with the rule on, 16.12). The same order as decide's.
+function M.keeps(cover, surface, mapped)
+  local kind = surface or cover or 'ground'
+  if M.SHORE[cover or ''] or M.SHORE[kind] or M.WET[cover or ''] or M.WET[kind] then return false end
+  if mapped and M.STONE[cover or ''] then return false end
+  return not (M.OPEN[cover or 'ground'] or M.OPEN[kind])
+end
+
 function M.decide(i, d)
   i = i or {}
   local cover, surface = i.cover, i.surface

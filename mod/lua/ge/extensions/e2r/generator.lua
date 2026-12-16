@@ -14665,8 +14665,10 @@ function VEG.groundGridSample(o, R, x, y, k)
   local rl, ra
   if o.rule then
     local kind, where = o.cover(lx, ly)
-    local d = o.bio.ruleAt(lx, ly, math.deg(math.acos(math.min(1, nz))), kind, where ~= nil and kind ~= 'ground')
-    if d.layer ~= 'keep' then
+    local mapped = where ~= nil and kind ~= 'ground'
+    -- (a cover that keeps its own rule asks nothing more: groundrule.lua keeps)
+    local d = not VEG.RULE.keeps(kind, nil, mapped) and o.bio.ruleAt(lx, ly, math.deg(math.acos(math.min(1, nz))), kind, mapped)
+    if d and d.layer ~= 'keep' then
       rl, ra = d.layer, d.a
       o.fine.stone, o.fine.calmForms, o.fine.hardpan = d.stone, d.calm or nil, d.a == 'hardpan' or nil
     else
@@ -14964,14 +14966,19 @@ function VEG.groundGrid(o, rect, pause)
       if pause and iy % 32 == 31 then pause() end
     end
   end
-  -- coverAt and bio.at of the sample at hand, once: the lawn, the relief and the bare ground each ask
+  -- coverAt and bio.at of the sample at hand, once: the lawn, the relief and the bare ground each ask.
+  -- (the rule's layer point VEG.warpAt is a few metres off the sample: the lawn and the decision
+  -- both ask there, and coverAt's polygon walk was the larger part of the rule's cost in a town,
+  -- Krakow 16.12: the last point off the lattice is kept too)
   local here, hx, hy = 0, nil, nil
+  local mx, my, mk, mw = nil, nil, nil, nil
   o.cover = function(x, y)
     if x == hx and y == hy then
       local c = covers[cov[here]]
       return c[1], c[2]
     end
-    return o.coverAt(x, y)
+    if x ~= mx or y ~= my then mk, mw = o.coverAt(x, y); mx, my = x, y end
+    return mk, mw
   end
   local px, py, pp = nil, nil, nil
   o.place = function(x, y)
