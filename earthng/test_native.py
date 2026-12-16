@@ -86,6 +86,12 @@ class NativeTests(unittest.TestCase):
         self.assertIs(mod.cliffWanted(), True)
         mod.cliff = False
         self.assertIsNone(mod.cliffWanted())
+        # a mountain wood's glades as grass (generator VEG.GLADE): the same kind of switch
+        self.assertIsNone(mod.gladeWanted())
+        lua.globals().E2R_GLADE = True
+        self.assertIs(mod.gladeWanted(), True)
+        lua.globals().E2R_GLADE = None
+        self.assertIsNone(mod.gladeWanted())
 
     def test_quality_invalidates_prepared_density_but_distance_keeps_ready_tiles(self):
         _, mod, cv = self.make()

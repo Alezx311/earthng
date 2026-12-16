@@ -313,14 +313,17 @@ class SiteInTheGenerator(unittest.TestCase):
         shift = line - 400 + SEA - gully_ridge(250, 250)
         height = lambda x, y: gully_ridge(x, y) + shift
         wood = {'id': 'w', 'kind': 'forest', 'tags': {}, 'rings': [[[-250, -250], [750, -250], [750, 750], [-250, 750]]]}
-        on, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0)
-        off, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0, site=False)
+        on, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0, glade=True)
+        off, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0, glade=True, site=False)
         self.assertGreater(on['e2rf_meadow'], 0)
         self.assertEqual(off['e2rf_meadow'], 0)
         # most of the wood keeps its floor
         self.assertGreater(on['e2rf_forest'], 2 * on['e2rf_meadow'])
-        far, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0, far=True)
+        far, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0, glade=True, far=True)
         self.assertEqual(far['e2rf_meadow'], 0)
+        # not asked for (the default: no glade showed in the night's frames): the floor as before
+        plain, _ = self.build(lua, gen, height, areas=[wood], maxTrees=0)
+        self.assertEqual(plain['e2rf_meadow'], 0)
 
     def test_flat_land_builds_what_it_built_before(self):
         climate(self.root, 26)

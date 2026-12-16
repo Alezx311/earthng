@@ -1016,7 +1016,9 @@ end)()
 VEG.CLIFF = {on = false, nz = math.cos(math.rad(50))}
 -- A mountain wood's glade (bio.site groups under this: most of its points are clearing) is
 -- grass, not the litter under crowns: a brown bald patch on Synevyr's slopes (16.12). A near
--- tile's only: the far wood stays the shade of its crowns.
+-- tile's only: the far wood stays the shade of its crowns. Off unless asked (options.glade:
+-- E2R_GLADE): in the night's frames no glade showed (the clearing seen was a partial one, over
+-- the threshold), so it is not proven.
 VEG.GLADE = .45
 -- The wood's own layers under the canopy where the flora is in force (build(): FLORA.*). under:
 -- shrubs and young trees, a lattice of `step` m planted with `chance` (old stands open up, young
@@ -21623,6 +21625,7 @@ local function build(cells, i, j, options)
       r.groups = 1 - relief * .88 * (1 - S.smooth(.3, .4, n))
       r.scrub = (.25 + 1.5 * S.smooth(.4, .65, r.shelter + (bio.noise(x, y, 40, 91) - .5) * .35)) * (1 - r.rock)
     end) or nil
+  bio.glade = bio.site and options.glade == true and not distant or nil
   -- Smooth 0..1 noise with `size` m features (the decor's grove() is the same).
   function bio.noise(x, y, size, seed)
     local fx, fy = x / size, y / size
@@ -21820,7 +21823,7 @@ local function build(cells, i, j, options)
     end
     if kind == 'residential' then kind = 'ground' end
     if kind == 'yard' then kind = FIELD.yardAt(x, y, builtAt(x, y)) end
-    if kind == 'forest' and bio.site and not distant and (bio.site(x, y, 'groups') or 1) < VEG.GLADE then kind = 'meadow' end
+    if kind == 'forest' and bio.glade and (bio.site(x, y, 'groups') or 1) < VEG.GLADE then kind = 'meadow' end
     local p = bio.on and NATURAL_GROUND[kind] and bio.at(x, y)
     if p then
       local e = rawHeight(x, y) - bio.sea

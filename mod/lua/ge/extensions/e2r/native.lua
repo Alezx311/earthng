@@ -1619,6 +1619,14 @@ function M.cliffWanted()
   return (on == true or on == 1) or nil
 end
 
+-- A mountain wood's glades as grass (generator.lua VEG.GLADE): on only when asked. M.glade: the
+-- player's switch (nil: the console's E2R_GLADE).
+function M.gladeWanted()
+  local on = M.glade
+  if on == nil then on = rawget(_G, 'E2R_GLADE') end
+  return (on == true or on == 1) or nil
+end
+
 -- The local DEM patches mounted for a region (demfix.lua), or nil. M.demFix: the player's switch
 -- (nil: the console's E2R_DEMFIX, else on where a patch is mounted).
 function M.demFixFor(regionId)
@@ -1996,7 +2004,7 @@ local function buildTile(key, wanted)
       -- the place's ground (site.lua) for the land and the woods; M.site: the player's switch
       -- (nil: the console's E2R_SITE, else on)
       site = M.siteWanted(),
-      cliff = M.cliffWanted(),
+      cliff = M.cliffWanted(), glade = M.gladeWanted(),
       maxTrees = density('maxTrees'), maxFarTrees = tune.maxFarTrees, maxGrass = density('maxGrass'),
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),
