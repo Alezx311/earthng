@@ -191,7 +191,7 @@ class GroundRuleModule(unittest.TestCase):
 # a region frame at 20.5 E, 45.5 N (test_meadow.py's); Koeppen classes (biome.lua GROUP)
 GEO = [0, 0, 20.5, 45.5, 1 / 78000, 0, 0, 1 / 111000]
 SEA = 20
-BWH, CFB = 4, 15
+BWH, CFB, DFB = 4, 15, 26
 GRASS, LUSH, DRY, BARE, ROCK, ROCKY, SAND, SCREE, WORN = 0, 16, 32, 4096, 8192, 16384, 32768, 131072, 262144
 STONE = (ROCK, ROCKY, SCREE)
 
@@ -284,6 +284,8 @@ class GeneratorRule(unittest.TestCase):
     def test_a_heaths_mapped_edge_is_frayed_not_a_ruled_line(self):
         # (16.12) a moor's straight edge against a meadow read as a line of green against straw:
         # the heath's straw now reaches past its polygon and the meadow's green into it, in tongues
+        # (an oceanic sky: its meadow has no straw of its own; its heath's straw is a minority since
+        # 17.12, test_a_humid_heath_is_green_with_straw_in_mottles)
         self.start(CFB)
         half = {'id': 'h', 'kind': 'heath', 'rings': [[[-200, -200], [250, -200], [250, 700], [-200, 700]]]}
         meadow = {'id': 'm', 'kind': 'grass', 'rings': [[[250, -200], [700, -200], [700, 700], [250, 700]]]}
@@ -297,7 +299,7 @@ class GeneratorRule(unittest.TestCase):
         share = {k: sum(f) / len(f) for k, f in strips.items() if len(f) > 50}
         deep_heath = [v for k, v in share.items() if k * 2 < 230]
         deep_meadow = [v for k, v in share.items() if k * 2 >= 270]
-        self.assertGreater(min(deep_heath), .3)
+        self.assertGreater(min(deep_heath), .12)
         self.assertLess(max(deep_meadow), .05)
         # inside 6 m of the line on either side both kinds are found, and the shares between pass
         # through middle values
@@ -310,7 +312,8 @@ class GeneratorRule(unittest.TestCase):
         # patches with straight edges along the map's axes in the driver's view (Glen Coe). The
         # edges' directions, seen over 30 m, now spread round the compass: within 10 deg of an
         # axis 22 % of them would be chance; the lattice's noise gave 33 %, the frayed one 19 %
-        self.start(CFB)
+        # (a continental sky's moor, two thirds straw)
+        self.start(DFB)
         sq = self.grid(200, .02, areas=[self.HEATH], groundForm=True)
         xs, ys = sorted({x for x, _ in sq}), sorted({y for _, y in sq})
         ix, iy = {x: k for k, x in enumerate(xs)}, {y: k for k, y in enumerate(ys)}
@@ -326,6 +329,28 @@ class GeneratorRule(unittest.TestCase):
         ang = np.degrees(np.arctan2(gy[edge], gx[edge])) % 90
         self.assertGreater(int(edge.sum()), 5000)
         self.assertLess(float(((ang < 10) | (ang > 80)).mean()), .26)
+
+    def straw_map(self, cls):
+        self.start(cls)
+        sq = self.grid(200, .02, areas=[self.HEATH], groundForm=True)
+        xs, ys = sorted({x for x, _ in sq}), sorted({y for _, y in sq})
+        ix, iy = {x: k for k, x in enumerate(xs)}, {y: k for k, y in enumerate(ys)}
+        straw = np.zeros((len(ys), len(xs)))
+        for (x, y), v in sq.items():
+            straw[iy[y], ix[x]] = v[1] == DRY
+        return straw
+
+    def test_a_humid_heath_is_green_with_straw_in_mottles(self):
+        # (17.12, the recipe of photo 07) Glen Coe's moor in summer is green; the old rule laid two
+        # thirds of an oceanic heath as straw in blots of 40 m with hard edges, a camouflage of
+        # yellow and green seen from the road. Under a humid sky the straw is a minority and finer.
+        wet, dry = self.straw_map(CFB), self.straw_map(DFB)
+        self.assertTrue(.12 < wet.mean() < .4, wet.mean())
+        self.assertTrue(.5 < dry.mean() < .8, dry.mean())
+        # finer: more border per square of straw (a 2 m step's change between neighbours)
+        def border(m):
+            return (np.abs(np.diff(m, axis=0)).sum() + np.abs(np.diff(m, axis=1)).sum()) / max(1, min(m.sum(), (1 - m).sum()))
+        self.assertGreater(border(wet), 1.4 * border(dry))
 
     def test_a_desert_floor_is_bare_ground_not_dry_grass(self):
         self.start(BWH)

@@ -81,6 +81,21 @@ class PaletteLuaTests(unittest.TestCase):
         self.assertEqual(label, 'base')
         self.assertEqual(self.P.distance(pal, lib.base), 0)
 
+    def test_rock_under_a_humid_sky_is_dark_grey_not_the_soils_tan(self):
+        # (17.12, the recipe of photo 07) the palettes' rock is the bare soil Sentinel-2 measures:
+        # Glen Coe's faces were pale paint where the photo's are a grey of about 80
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        for pid, dark in (('gb-scotland', True), ('au-outback', False)):
+            place = by[pid]
+            pal, _ = self.P.at(place.lon, place.lat, self.lua.table_from({'class': place['class'], 'group': place.group}))
+            rock, soil = [pal.rock[k] for k in (1, 2, 3)], [pal.soil[k] for k in (1, 2, 3)]
+            if dark:
+                self.assertLess(sum(rock) / 3, .7 * sum(soil) / 3, (pid, rock, soil))
+                self.assertLess(max(rock) - min(rock), max(soil) - min(soil), (pid, rock, soil))
+            else:
+                self.assertEqual(rock, soil, pid)
+
     def test_the_base_has_unit_gains_and_the_layers_their_planet_colours(self):
         base = self.P.LIB.base
         for key in ('grass', 'crop', 'forest', 'sand'):

@@ -126,6 +126,28 @@ local function km(lon1, lat1, lon2, lat2)
 end
 M.km = km
 
+-- Rock under a humid sky (Koeppen classes as groundrule.lua M.HUMID: Af, Am; Cwb, Cwc; Cfb, Cfc):
+-- wet, with lichen and moss on it, darker and greyer than the bare soil Sentinel-2 measures, whose
+-- colour the palettes' `rock` is (Glen Coe's faces in photo 07 are a grey of about 80 sRGB, the
+-- palette's 137: the faces read as pale paint, 17.12). `dark`: the share of the colour a fully humid
+-- climate takes away, `grey`: how far it goes toward its own grey.
+M.HUMID_ROCK = {classes = {[1] = 1, [2] = 1, [12] = .6, [13] = .8, [15] = 1, [16] = 1}, dark = .38, grey = .5}
+-- Pure: pal with its rock as under the climate class `class` (a copy where it changes; pal itself
+-- where the class is not humid)
+function M.humidRock(pal, class)
+  local H = M.HUMID_ROCK
+  local h = class and H.classes[class] or 0
+  if h <= 0 or type(pal) ~= 'table' or type(pal.rock) ~= 'table' then return pal end
+  local out = {}
+  for k, v in pairs(pal) do out[k] = v end
+  local c = pal.rock
+  local g = (c[1] + c[2] + c[3]) / 3
+  local rock = {}
+  for k = 1, 3 do rock[k] = floor((c[k] + (g - c[k]) * H.grey * h) * (1 - H.dark * h) + .5) end
+  out.rock = rock
+  return out
+end
+
 -- Pure: the palette of a place: lon, lat and its climate (biome.lua's place: class, group).
 -- Reference places within REACH, weighted by 1 / (d² + NEAR²), times SAME_GROUP for another class
 -- of the place's group and OTHER_GROUP for another group (a climate border is then a turn of the
@@ -148,7 +170,7 @@ function M.at(lon, lat, place, lib)
   if #near > 0 then
     table.sort(near, function(a, b) return a[2] > b[2] end)
     for k = 1, min(3, #near) do label[#label + 1] = near[k][3] end
-    return M.blend(near), table.concat(label, '+')
+    return M.humidRock(M.blend(near), class), table.concat(label, '+')
   end
   for _, field in ipairs({'class', 'group'}) do
     local want = field == 'class' and class or group
@@ -157,10 +179,10 @@ function M.at(lon, lat, place, lib)
       for _, p in ipairs(places) do
         if p[field] == want then same[#same + 1] = {p.colours, 1, p.id} end
       end
-      if #same > 0 then return M.blend(same), field .. ':' .. tostring(want) end
+      if #same > 0 then return M.humidRock(M.blend(same), class), field .. ':' .. tostring(want) end
     end
   end
-  return lib.base, 'base'
+  return M.humidRock(lib.base, class), 'base'
 end
 
 -- --- the game ------------------------------------------------------------------------------------

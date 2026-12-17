@@ -1022,7 +1022,9 @@ end)()
 -- floor's, and `hardTexture` the ground whose texture that floor takes: terrain_lib's `dirt` is a
 -- badland's (1.5 m at 5 deg; the Atacama's floor was a field of cones), a reg is a prairie's.
 -- `humidDry`, `humidBare`: the share of the land's dryness and bareness (VEG.land) a humid
--- climate (groundrule.lua M.HUMID) takes away; its wet hollows stay as they were.
+-- climate (groundrule.lua M.HUMID) takes away; its wet hollows stay as they were. (17.12, the
+-- recipe of photo 07: .6 left a humid slope's sunny side straw in tongues of 100 m by the road;
+-- the photo's slopes are green up to the crags.)
 -- `hardWorn`: a desert floor's worn patches, a noise's metres and the level over which it is worn:
 -- at a meadow's 14 m and half (F.wornBare) the floor was a camouflage of two browns (Atacama, 16.12).
 -- `warp`: where two grounds meet they interleave (16.12, the user in game: "the layers should weave
@@ -1035,20 +1037,32 @@ end)()
 -- straight, square edges in the driver's view (Glen Coe, 16.12). `wide`: {metres, noise metres} the heath's own
 -- border is read off (VEG.warpWide): a mapped moor's straight edge was a line of green against
 -- straw 50-100 m from the road (Glen Coe, 16.12), now tongues of 20-40 m.
+-- `heathWet`: the same level under a humid sky (groundrule.lua M.HUMID, bio.humidAt 1), whose noise
+-- is finer (16 and 5 m): a summer moor of the Highlands is green with straw in mottles of a few
+-- metres, not two thirds straw in blots of 40 m with hard edges (17.12, recipe of photo 07: the
+-- user saw a camouflage of yellow and green on Glen Coe's slopes; the photo's slopes are green).
 VEG.RULE_TUNE = {dirtSteep = 25, stoneForms = {bench = true, rill = true, scale = .4}, hardForms = {bench = true},
-  hardTexture = 'prairie', humidDry = .6, humidBare = .4, hardWorn = {36, .66}, warp = {4.5, 13, 1.5, 4.5},
-  heathDry = .58, wide = {12, 45}}
+  hardTexture = 'prairie', humidDry = .85, humidBare = .4, hardWorn = {36, .66}, warp = {4.5, 13, 1.5, 4.5},
+  heathDry = .58, heathWet = .4, wide = {12, 45}}
 function VEG.warpWide(x, y)
   local W, noise = VEG.RULE_TUNE.wide, VEG.terrain.valueNoise
   return x + (noise(x, y, W[2], 5543) - .5) * 2 * W[1], y + (noise(x, y, W[2], 5547) - .5) * 2 * W[1]
 end
 -- a heath's straw (under RULE_TUNE.heathDry) or its green, 0..1, about 2/3 straw: patches with
 -- frayed edges and tongues, no row of the noise's lattice
-function VEG.heathStraw(x, y)
+function VEG.heathStraw(x, y, humid)
   local noise = VEG.terrain.valueNoise
   local wx, wy = VEG.warpWide(x, y)
   local u, v = .8 * wx - .6 * wy, .6 * wx + .8 * wy
-  return noise(u, v, 38, 5527) * .72 + noise(v, u, 12, 5531) * .28
+  local wide = noise(u, v, 38, 5527) * .72 + noise(v, u, 12, 5531) * .28
+  if not humid or humid <= 0 then return wide end
+  local fine = noise(u, v, 16, 5529) * .5 + noise(v, u, 5, 5533) * .5
+  return wide + (fine - wide) * math.min(1, humid)
+end
+-- the level a heath's straw noise is straw under: a dry sky's .. a humid one's
+function VEG.heathStrawLevel(humid)
+  local T = VEG.RULE_TUNE
+  return T.heathDry + (T.heathWet - T.heathDry) * math.max(0, math.min(1, humid or 0))
 end
 function VEG.warpAt(x, y)
   local W, noise = VEG.RULE_TUNE.warp, VEG.terrain.valueNoise
@@ -14699,7 +14713,10 @@ function VEG.groundGridSample(o, R, x, y, k)
     ra = (hk == 'heath' or hk == 'scrub') and 'heath' or ra == 'heath' and hk ~= nil and 'meadow' or ra
   end
   if ra == 'heath' and flag == 16 then flag = 0 end
-  if flag == 0 and ra == 'heath' and VEG.heathStraw(lx, ly) <= VEG.RULE_TUNE.heathDry then flag = 32 end
+  if flag == 0 and ra == 'heath' then
+    local humid = o.bio.humidAt and o.bio.humidAt(lx, ly) or 0
+    if VEG.heathStraw(lx, ly, humid) <= VEG.heathStrawLevel(humid) then flag = 32 end
+  end
   -- the seated verge (its surface from the paving's edge down to the ground) is the ground's shape
   -- by a road, under a lawn or bare ground alike: a bare sample there without it was a step
   local side, ex, ey, ez
