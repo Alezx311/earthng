@@ -45,6 +45,62 @@ class LevelFilesTests(unittest.TestCase):
         self.assertIn('levels/e2r_world/art/terrains/turf_b.png', files)
 
 
+def _game_levels():
+    try:
+        import fast_art
+        root = fast_art.game_dir()
+    except Exception:
+        return None
+    levels = root and root / 'content' / 'levels'
+    return levels if levels and levels.is_dir() else None
+
+
+@unittest.skipIf(LuaRuntime is None, 'needs lupa.luajit21')
+@unittest.skipIf(_game_levels() is None, 'needs the game: its levels hold the stock covers')
+class StockReachTests(unittest.TestCase):
+    """What the stock definitions say, read from the game's own level files."""
+
+    def setUp(self):
+        import zipfile
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.turf = self.lua.execute((LUA / 'turf.lua').read_text(encoding='utf8'))
+        self.zips = {p.stem.lower(): p for p in _game_levels().glob('*.zip')}
+        self.zipfile, self.cache = zipfile, {}
+
+    def stock(self, source, src):
+        items = self.turf.SOURCES[source]['items'].strip('/')
+        if items not in self.cache:
+            with self.zipfile.ZipFile(self.zips[items.split('/')[1].lower()]) as z:
+                name = next(n for n in z.namelist() if n.lower() == items.lower())
+                defs = {}
+                for line in z.read(name).decode('utf-8', 'replace').splitlines():
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if d.get('class') == 'GroundCover':
+                        defs[d.get('name')] = d
+            self.cache[items] = defs
+        return self.cache[items].get(src)
+
+    def test_every_open_layers_grass_reaches_past_the_close_covers(self):
+        # (17.12, the user from a summit: the patch the grass grows on had a clear edge. The close
+        # covers end at 50-60 m, and the dry moor had nothing past them.)
+        reach = self.turf.FAR_REACH
+        self.assertGreaterEqual(reach, 90)
+        for name, defs in self.turf.SETS.items():
+            for layer in ('e2rTurfGrass', 'e2rTurfLush', 'e2rTurfDry'):
+                radii = []
+                for d in defs.values():
+                    if d.layer != layer or d.still:
+                        continue
+                    stock = self.stock(d.source, d.src)
+                    self.assertIsNotNone(stock, (name, d.source, d.src))
+                    radii.append((d.fields and d.fields.radius) or stock.get('radius') or 0)
+                if radii:
+                    self.assertGreaterEqual(max(radii), reach, (name, layer, radii))
+
+
 @unittest.skipIf(LuaRuntime is None, 'needs lupa.luajit21')
 class TurfTests(unittest.TestCase):
     def setUp(self):
@@ -581,6 +637,22 @@ class LandFamilyTests(unittest.TestCase):
         # without the game the planet is the old one
         plain = json.loads(turf_art.level_files('e2r_world')['levels/e2r_world/art/terrains/main.materials.json'])
         self.assertFalse([k for k in plain if k.startswith('e2rLand')])
+
+    def test_the_grass_layers_are_a_meadows_floor_not_a_picture_of_grass(self):
+        # (17.12, the user: no green that saturated in life; the grass grows on the ground, the
+        # ground need not be drawn as grass)
+        import colorsys
+        for name in ('Grass', 'Lush', 'Verge'):
+            source, colour = turf_art.LAND[name]
+            self.assertLessEqual(colorsys.rgb_to_hsv(*[c / 255 for c in colour])[1], .35, name)
+            self.assertNotIn(source, ('Grass', 'Grass2', 'Grass3', 'Grass4'), name)
+        stock = turf_art.stock_materials()
+        if stock is None:
+            self.skipTest('needs the game')
+        for name in ('Grass', 'Lush', 'Verge'):
+            detail = stock['materials'][turf_art.LAND[name][0]]['baseColorDetailTex']
+            self.assertTrue(detail.startswith('/assets/'), detail)
+            self.assertFalse(any(w in detail for w in ('t_grass_0', 'buttercup')), detail)
 
     @unittest.skipUnless(LuaRuntime, 'lupa is not installed')
     def test_the_land_is_written_in_the_drawn_names_and_the_hidden_block_in_the_flat_ones(self):

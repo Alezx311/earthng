@@ -44,12 +44,22 @@ MAPS = {'b': (96, 104, 70), 'nm': (128, 128, 255), 'r': (236, 236, 236), 'ao': (
 # A wood's floor is darker than its litter is in the sun: from above it is seen in its crowns'
 # shade, which the block does not have (5.12: 76 66 48 and 90 72 50 read as bright ochre through
 # a wood's gaps at Holosiiv; now a shaded litter with the herbs' green in it).
+# (17.12, the user: "such saturated greens do not exist"; "a grass texture over the ground, what
+# for? The ground itself will have relief, and grass grows on it anyway.") The grass layers are the
+# soil under the engine's grass: West Coast USA's earth with litter, stems and small leaves
+# (t_dirt_vegetation), the verge its trodden dry grass (t_dirt_dry_grass), not East Coast's
+# pictures of blades. Their colours are a meadow's floor, olive at a saturation of a third: the
+# lush layer had 0.5 and drew Glen Coe's hollows acid green (64 87 42 in Scotland's palette).
+# Through Scotland's gain the grass layer is the far ring's ground (87 82 56), so the two meet.
+# A source is the East Coast's material by name, or another level's as 'level:name'.
 LAND_SET = 'e2rLandTextureSet'
 LAND_LEVEL = 'east_coast_usa'
 LAND = {
-    'None': ('Dirt', (104, 90, 70)), 'Grass': ('Grass', (82, 96, 54)), 'Lush': ('Grass2', (66, 92, 46)),
+    'None': ('Dirt', (104, 90, 70)), 'Grass': ('west_coast_usa:Forest', (90, 92, 62)),
+    'Lush': ('west_coast_usa:Forest', (76, 84, 56)),
     'Dry': ('dirt_grass', (114, 112, 70)), 'Crop': ('dirt_grass', (148, 132, 84)),
-    'Forest': ('forest_floor', (58, 54, 38)), 'Pine': ('forest_floor', (68, 58, 42)), 'Verge': ('Grass', (92, 98, 60)),
+    'Forest': ('forest_floor', (58, 54, 38)), 'Pine': ('forest_floor', (68, 58, 42)),
+    'Verge': ('west_coast_usa:grass', (96, 96, 66)),
     'Rock': ('ROCK', (120, 118, 114)), 'Rocky': ('RockyDirt', (112, 100, 84)), 'Sand': ('Dirt', (192, 174, 134)),
     'Mud': ('Mud', (78, 66, 52)), 'Scree': ('rocks_large', (128, 124, 116)), 'Worn': ('dirt_grass', (118, 104, 74)),
 }
@@ -105,10 +115,21 @@ def stock_materials(game=None):
     game = find_game(game)
     if not game:
         return None
-    with zipfile.ZipFile(game / 'content' / 'levels' / f'{LAND_LEVEL}.zip') as archive:
-        defs = json.loads(archive.read(f'levels/{LAND_LEVEL}/art/terrains/main.materials.json'))
+    def read(level):
+        with zipfile.ZipFile(game / 'content' / 'levels' / f'{level}.zip') as archive:
+            return json.loads(archive.read(f'levels/{level}/art/terrains/main.materials.json'))
+    defs = read(LAND_LEVEL)
     materials = {v.get('internalName'): v for v in defs.values() if isinstance(v, dict) and v.get('class') == 'TerrainMaterial'}
     sets = [v for v in defs.values() if isinstance(v, dict) and v.get('class') == 'TerrainMaterialTextureSet']
+    # another level's material: 'level:name'
+    for level in sorted({source.split(':')[0] for source, _ in LAND.values() if ':' in source}):
+        try:
+            other = read(level)
+        except (OSError, KeyError, ValueError):
+            return None
+        for v in other.values():
+            if isinstance(v, dict) and v.get('class') == 'TerrainMaterial':
+                materials[f"{level}:{v.get('internalName')}"] = v
     if not sets or any(source not in materials for source, _ in LAND.values()):
         return None
     return {'materials': materials, 'set': sets[0]}

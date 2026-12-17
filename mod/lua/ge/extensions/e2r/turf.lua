@@ -201,6 +201,10 @@ M.SOURCES = {
 -- square metre on bare land. At these a slope is a meadow to 80 m and the frame is the same
 -- (Vytachiv, Balanced, 1280 x 720: 6.5 ms with and without, a block move 20 ms; hyperreal probe-01).
 M.LONG = {radius = 90, dissolveRadius = 60}
+-- Every open layer (grass, lush, dry) of every set has a moving cover that reaches this far, m,
+-- at distance factor 1 (test_turf.py reads the stock radii). The close covers end at 50-60 m: on
+-- a moor with none past them the grass stopped in a ring the user saw from a summit (17.12).
+M.FAR_REACH = 90
 M.DEFS = {
   -- the common lawn: short grass, long grass over it
   {source = 'hirochi', src = 'small_grass_close', layer = 'e2rTurfGrass', share = 1.8},
@@ -211,6 +215,8 @@ M.DEFS = {
   -- dry ground: dry grass with some green in it; ripe wheat: the dry grass, dense
   {source = 'hirochi', src = 'small_grass_close', name = 'small_grass_close_dry', layer = 'e2rTurfDry', share = .75},
   {source = 'wcusa', src = 'grass_dry_1', layer = 'e2rTurfDry', share = 1.8},
+  -- and its long dry grass to 120 m: the close covers end at 50-60 m (M.FAR_REACH)
+  {source = 'italy2', src = 'long_dry_grass_distant', layer = 'e2rTurfDry', share = .6},
   {source = 'wcusa', src = 'grass_dry_1', name = 'grass_dry_1_crop', layer = 'e2rTurfCrop', share = 3},
   -- a broadleaf wood's floor: ferns in clumps and the low herbs between them
   {source = 'floor', src = 'fern1', layer = 'e2rTurfForest', share = 1.3},
@@ -272,6 +278,7 @@ M.SETS = {
     D('hirochi', 'small_grass_close', LU, 1.3, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 2, LONG('long_grass_distant_lush')),
     D('hirochi', 'small_grass_close', DR, 1.6, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, .3),
+    D('hirochi', 'long_grass_distant', DR, .6, LONG('long_grass_distant_dry')),
     CROP,
     D('floor', 'fern1', FO, 1.7), D('floor', 'Forest_weed', FO, 1.2),
     D('floor', 'Forest_weed', PI, .9, N('Forest_weed_pine')), D('floor', 'fern1', PI, .7, N('fern1_pine')),
@@ -291,6 +298,7 @@ M.SETS = {
     D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 2.2, LONG('long_grass_distant_lush')),
     D('hirochi', 'small_grass_close', DR, .75, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, 1.8),
+    D('italy2', 'long_dry_grass_distant', DR, .5),
     CROP,
     D('floor', 'fern1', FO, 1.6), D('floor', 'Forest_weed', FO, 1),
     D('floor', 'Forest_weed', PI, .8, N('Forest_weed_pine')), D('wcusa', 'forest_grass', PI, 6),
@@ -308,6 +316,7 @@ M.SETS = {
     D('hirochi', 'small_grass_close', LU, 1.1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 1.5, LONG('long_grass_distant_lush')),
     D('hirochi', 'small_grass_close', DR, .6, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, 1.2),
+    D('cliff', 'grass_dry_7', DR, .3, N('grass_dry_7_dry')),
     CROP,
     D('floor', 'Forest_weed', FO, 1.5), D('floor', 'fern1', FO, 1),
     D('floor', 'Forest_weed', PI, 1.1, N('Forest_weed_pine')), D('floor', 'fern1', PI, .6, N('fern1_pine')),
@@ -322,6 +331,7 @@ M.SETS = {
   -- The steppe: feather grass and dry bunches with a few flowers; green only where it is watered.
   steppe = {
     D('hirochi', 'small_grass_close', G, 1.2), D('italy', 'small_grass_dry_close', G, 3),
+    D('italy2', 'long_dry_grass_distant', G, .4, N('long_dry_grass_distant_grass')),
     D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 1.3, LONG('long_grass_distant_lush')),
     D('italy2', 'long_dry_grass_distant', DR, .9), D('italy3', 'small_grass_dry_close_02', DR, .6),
@@ -341,6 +351,7 @@ M.SETS = {
   -- steppe's red poppies, 5.12); green only where it is watered.
   basin = {
     D('hirochi', 'small_grass_close', G, 1.2), D('italy', 'small_grass_dry_close', G, 3),
+    D('italy2', 'long_dry_grass_distant', G, .4, N('long_dry_grass_distant_grass')),
     D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 1.3, LONG('long_grass_distant_lush')),
     D('wcusa', 'grass_dry_1', DR, .7), D('utah', 'Dry_grass_clump', DR, .3), D('utah', 'grey_bush', DR, .3),
@@ -391,6 +402,7 @@ M.SETS = {
   -- is watered.
   desert = {
     D('italy', 'small_grass_dry_close', G, 3), D('hirochi', 'small_grass_close', G, .6),
+    D('italy2', 'long_dry_grass_distant', G, .3, N('long_dry_grass_distant_grass')),
     D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, .8, LONG('long_grass_distant_lush')),
     D('valley', 'dirt_grass_dry', DR, .12), D('utah', 'Dry_grass_clump', DR, .12),
@@ -424,6 +436,7 @@ M.SETS = {
     D('jungle', 'long_grass_distant', G, .8, LONG()),
     D('jungle', 'long_grass_distant', LU, 1.2, LONG('long_grass_distant_lush')), D('jungle', 'Tall_grasses', LU, .15),
     D('hirochi', 'small_grass_close', DR, .75, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, 1.2),
+    D('jungle', 'small_grass_distant', DR, .5, N('small_grass_distant_dry')),
     CROP,
     D('jungle', 'forest_plants', FO, .35), D('jungle', 'Forest_bushes', FO, .3),
     D('jungle', 'forest_plants', PI, .2, N('forest_plants_pine')), D('floor', 'Forest_weed', PI, .6, N('Forest_weed_pine')),
