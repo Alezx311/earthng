@@ -184,6 +184,9 @@ def main():
                    help="open ground's plants by the same decision (groundrule.lua plantsOf); on by default, kept for old scripts")
     p.add_argument('--no-ground-form', action='store_true', help='the shared decision of open ground off (A/B)')
     p.add_argument('--no-ground-plants', action='store_true', help="open ground's plants as before the decision (A/B)")
+    p.add_argument('--ground-brink', action='store_true',
+                   help="site.lua's brink: the wall under a plateau's edge (off by default: its cost, options.groundBrink)")
+    p.add_argument('--no-ground-brink', action='store_true', help="the land without site.lua's brink (A/B)")
     p.add_argument('--ground-kit', action='store_true',
                    help="the game's own stones, boulders and rock sheets laid over the land (groundkit.lua, off by default; A/B)")
     p.add_argument('--glade', action='store_true', help="a mountain wood's glades as grass (generator.lua VEG.GLADE, off by default; A/B)")
@@ -459,6 +462,10 @@ def main():
         test['cliff'] = True
     if a.glade:
         test['glade'] = True
+    if a.ground_brink:
+        test['groundBrink'] = True
+    if a.no_ground_brink:
+        test['groundBrink'] = False
     if a.ground_kit:
         test['groundKit'] = True
     if a.ground_form:

@@ -352,6 +352,23 @@ class GeneratorRule(unittest.TestCase):
             return (np.abs(np.diff(m, axis=0)).sum() + np.abs(np.diff(m, axis=1)).sum()) / max(1, min(m.sum(), (1 - m).sum()))
         self.assertGreater(border(wet), 1.4 * border(dry))
 
+    def test_an_oceanic_upland_of_the_old_world_is_open_moor(self):
+        # (17.12, photos 07 and 08) the Quiraing's bare slip stood under broadleaf woods: the
+        # lattice of unmapped land knew no moor. Cfb and Cfc poleward of 50 deg, in the Old World,
+        # over a line that goes from 300 m at 50 deg down to the shore by 57.5 deg.
+        self.start(CFB)
+        moor = self.lua.eval('function(g, class, lat, west, e) return g.moorOf({class = class, lat = lat, west = west}, e) end')
+        f = lambda cls, lat, e, west=False: moor(self.gen, cls, lat, west, e)
+        self.assertEqual(f(16, 57.6, 300), 1)          # the Quiraing
+        self.assertEqual(f(15, 56.6, 150), 1)          # Glen Coe's floor
+        self.assertEqual(f(15, 50.6, 450), 1)          # Dartmoor's top
+        self.assertEqual(f(15, 50.6, 100), 0)          # Devon's lowland pasture and its woods
+        self.assertTrue(0 < f(15, 53, 200) < 1)        # the Pennines' fringe
+        self.assertEqual(f(15, 48.5, 900), 0)          # the Black Forest: south of 50 deg
+        self.assertEqual(f(26, 60, 300), 0)            # a boreal hill (Dfb)
+        self.assertEqual(f(16, 57, 300, True), 0)      # Alaska's panhandle: the New World's rainforest
+        self.assertEqual(f(15, -55, 300), 1)           # (the south by the same latitude)
+
     def test_a_desert_floor_is_bare_ground_not_dry_grass(self):
         self.start(BWH)
         old = self.shares(self.grid(600, .03, aridLawn=True))

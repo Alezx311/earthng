@@ -7580,6 +7580,8 @@ function LIMIT.poolStart()
   if test and test.glade == true then native.glade = true end
   -- test_world.py --ground-kit: the game's own stones over the land (groundkit.lua, off by default)
   if test and test.groundKit == true then native.groundKit = true end
+  -- test_world.py --ground-brink / --no-ground-brink: site.lua's brink over a wall (on by default)
+  if test and test.groundBrink ~= nil then native.groundBrink = test.groundBrink == true end
   -- (the shared decision of open ground is on by default: --no-ground-form / --no-ground-plants)
   if test and test.groundForm ~= nil then native.groundForm = test.groundForm == true end
   if test and test.groundPlants ~= nil then native.groundPlants = test.groundPlants == true end

@@ -263,13 +263,15 @@ local CROP = D('wcusa', 'grass_dry_1', CR, 3, N('grass_dry_1_crop'))
 M.SETS = {
   temperate = M.DEFS,
   -- The oceanic west (Britain, the Low Countries, New Zealand): a short green sward with daisies
-  -- and buttercups in it at any speed, bluebells under the trees.
+  -- and buttercups in it at any speed, bluebells under the trees. Its dry ground is a moor's acid
+  -- grass, green in summer (17.12, the recipe of photo 07): at grass_dry_1 .9 and seeded heads .6
+  -- Glen Coe's slope stood in sheaves of straw and white heads the photo does not have.
   atlantic = {
     D('hirochi', 'small_grass_close', G, 2.1), D('hirochi', 'long_grass_distant', G, .7, LONG()),
     D('eca2', 'buttercups_distant', G, .3),
     D('hirochi', 'small_grass_close', LU, 1.3, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 2, LONG('long_grass_distant_lush')),
-    D('hirochi', 'small_grass_close', DR, 1.1, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, .9),
+    D('hirochi', 'small_grass_close', DR, 1.6, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, .3),
     CROP,
     D('floor', 'fern1', FO, 1.7), D('floor', 'Forest_weed', FO, 1.2),
     D('floor', 'Forest_weed', PI, .9, N('Forest_weed_pine')), D('floor', 'fern1', PI, .7, N('fern1_pine')),
@@ -277,7 +279,7 @@ M.SETS = {
     D('eca', 'long_grass_clump_close_03', G, .5, STILL), D('hirochi', 'medium_grass_close', G, 1, STILL),
     D('wet', 'wet_weed_01', LU, .2, STILL), D('eca2', 'buttercups_close', LU, 1.8, S('buttercups_lush')),
     D('hirochi', 'medium_grass_close', LU, 2, S('medium_grass_lush')),
-    D('eca', 'long_grass_clump_close_03', DR, .6, S('seeded_dry')),
+    D('eca', 'long_grass_clump_close_03', DR, .2, S('seeded_dry')),
     D('floor', 'Purple_flowers', FO, 1.4, STILL), D('nettles', 'Nettles_01', FO, .25, STILL), D('forest', 'Weed2', FO, .5, STILL),
     D('forest', 'Weed2', PI, .6, S('Weed2_pine')), D('floor', 'Purple_flowers', PI, .5, S('Purple_flowers_pine')),
   },

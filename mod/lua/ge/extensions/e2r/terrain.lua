@@ -182,6 +182,8 @@ end
 -- own height and slope there), so two tiles agree on it.
 --   bench    a slope is stepped along its contours: treads and risers, the risers `run` m apart
 --            on the map (a function of the height itself, so a step follows the contour)
+--            (`ledge` {from, width}: the share of a period either side of a tread's middle that is
+--            its ledge, M.tread)
 --   dune     sand in transverse dunes across the wind: a long windward side, a short lee
 --   lands    a tilled field's ridge and furrow, each field (a `field` m cell) its own way
 --   mound    a wood's pit and mound (a fallen tree's root plate and its hole)
@@ -203,6 +205,7 @@ end
 M.FORMS = {
   bench = {grass = {slope = {14, 22, 40, 48}, strength = .22}, rock = {slope = {16, 24, 55, 65}, strength = .5},
     dirt = {slope = {14, 22, 45, 55}, strength = .3}, rises = {1.5, 3, 6}, run = {4.5, 9}, riser = .3, patch = 70,
+    ledge = {.13, .06},
     alp = {slope = {7, 12, 30, 38}, strength = .45, rises = {.7, 1.4, 2.8}, run = {4.5, 12}, warp = {13, 2.6}, patch = 55},
     upland = {slope = {9, 15, 32, 40}, strength = .35, rises = {.9, 1.8, 3.6}, run = {4.5, 12}, warp = {17, 2.2}},
     medit = {slope = {12, 18, 38, 46}, strength = .3, rises = {.8, 1.6, 3.2}},
@@ -322,10 +325,16 @@ M.bump = bump
 -- M.mark is left for the caller: 0, or what the point is on, for the layer that lies there
 -- (1 the top of a heap, 2 a heap's top of thrown-out soil, -1 the bed of a rill).
 -- skip: forms to leave out ({bench = true, rill = true}; nil: all of the ground's own)
-function M.forms(x, y, z, slopeDeg, group, cover, fall, skip)
+-- M.tread is left too: 0..1, how near the point is to the middle of a bench's tread (the ledge a
+-- humid crag keeps its sward on, generator.lua VEG.fine.stoneOf), 0 off the benches.
+-- The bench term of M.forms alone (its tread in M.tread): the steps of a hillside of this kind
+-- of ground, 0 where it has none. M.forms adds it unless `skip.bench`; a caller that has the
+-- other forms already adds it by itself (generator.lua VEG.fine.stoneOf: a crag's steps by the
+-- humidity, 17.12, where a second whole M.forms cost Glen Coe's tiles 9 %).
+function M.bench(x, y, z, slopeDeg, group)
   local F, h = M.FORMS, 0
-  M.mark = 0
-  local B = not (skip and skip.bench) and F.bench[group]
+  M.tread = 0
+  local B = F.bench[group]
   if B and z then
     local on = band(slopeDeg, B.slope[1], B.slope[2], B.slope[3], B.slope[4])
     -- (a hillside is benched here and plain there)
@@ -334,17 +343,29 @@ function M.forms(x, y, z, slopeDeg, group, cover, fall, skip)
       local grade = math.tan(math.rad(math.max(slopeDeg, 1)))
       local run = B.run or F.bench.run
       local warp = B.warp and valueNoise(x, y, B.warp[1], M.SEED + 805) * B.warp[2] or valueNoise(x, y, 37, M.SEED + 803) * 1.6
-      local total, weights, r = 0, 0, F.bench.riser
+      local total, weights, r, tread = 0, 0, F.bench.riser, 0
       for _, rise in ipairs(B.rises or F.bench.rises) do
         local w = band(rise / grade, run[1] * .6, run[1], run[2], run[2] * 1.7)
         if w > 0 then
           local p = (z / rise + warp) % 1
           total, weights = total + w * rise * (smooth((p - (1 - r) / 2) / r) - p), weights + w
+          -- (the tread's middle is p 0 and 1, the riser's .5)
+          tread = tread + w * (1 - smooth((math.min(p, 1 - p) - F.bench.ledge[1]) / F.bench.ledge[2]))
         end
       end
-      if weights > 0 then h = h + on * B.strength * total / math.max(weights, 1) end
+      if weights > 0 then
+        h = on * B.strength * total / math.max(weights, 1)
+        M.tread = on * tread / math.max(weights, 1)
+      end
     end
   end
+  return h
+end
+
+function M.forms(x, y, z, slopeDeg, group, cover, fall, skip)
+  local F, h = M.FORMS, 0
+  M.mark, M.tread = 0, 0
+  if not (skip and skip.bench) then h = M.bench(x, y, z, slopeDeg, group) end
   if group == 'sand' then
     local D = F.dune
     local on = 1 - smooth((slopeDeg - D.slope[1]) / (D.slope[2] - D.slope[1]))

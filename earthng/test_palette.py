@@ -96,6 +96,28 @@ class PaletteLuaTests(unittest.TestCase):
             else:
                 self.assertEqual(rock, soil, pid)
 
+    def test_dry_grass_under_a_humid_sky_is_olive_between_straw_and_green(self):
+        # (17.12, the recipe of photo 07) the dry layer's straw lay in blots on Glen Coe's green;
+        # in the photo the moor is green with olive tints. Under a humid sky the dry layer's colour
+        # goes most of the way to the grass layer's; a dry climate's stays its own.
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        def layers(pid, humid):
+            place = by[pid]
+            cls = place['class'] if humid else None
+            pal, _ = self.P.at(place.lon, place.lat, self.lua.table_from({'class': cls, 'group': place.group}))
+            g = self.lua.eval('function(P, pal) local g = {} for _, k in ipairs(P.KEYS) do g[k] = P.gainOf(pal, k) end return P.layerColours(g) end')(self.P, pal)
+            return [g.e2rLandDry[k] for k in (1, 2, 3)], [g.e2rLandGrass[k] for k in (1, 2, 3)]
+        dry0, grass0 = layers('gb-scotland', False)
+        dry1, grass1 = layers('gb-scotland', True)
+        self.assertEqual(grass0, grass1)
+        gap0 = sum(abs(a - b) for a, b in zip(dry0, grass0))
+        gap1 = sum(abs(a - b) for a, b in zip(dry1, grass1))
+        self.assertLess(gap1, .35 * gap0, (dry0, dry1, grass1))
+        self.assertGreater(gap1, .1 * gap0, (dry0, dry1, grass1))
+        # a dry climate keeps its straw
+        self.assertEqual(layers('au-outback', False), layers('au-outback', True))
+
     def test_the_base_has_unit_gains_and_the_layers_their_planet_colours(self):
         base = self.P.LIB.base
         for key in ('grass', 'crop', 'forest', 'sand'):

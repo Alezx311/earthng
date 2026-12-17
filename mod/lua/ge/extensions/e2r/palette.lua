@@ -148,6 +148,39 @@ function M.humidRock(pal, class)
   return out
 end
 
+-- A humid summer's dry grass is olive, not straw (17.12, the recipe of photo 07): the planet's dry
+-- layer is a yellow a third lighter than its grass, so a moor's mottles of the dry layer read as
+-- blots of straw on green where Glen Coe's slopes are green with olive and yellowish tints (its
+-- texture is lighter than the grass's too: at halfway the patches still rendered straw, K9). Under
+-- a humid sky (M.HUMID_ROCK.classes) the dry key goes `toward` its way to the colour the grass
+-- layer has, in linear light: the layer then lies between its own colour and the grass's.
+M.HUMID_DRY = {toward = .8}
+-- Pure: pal with its dry key moved so (a copy where it changes)
+function M.humidDry(pal, class, lib)
+  lib = lib or LIB
+  local h = class and M.HUMID_ROCK.classes[class] or 0
+  local L, base = lib.layers, lib.base
+  if h <= 0 or type(pal) ~= 'table' or not (L and L.e2rLandDry and L.e2rLandGrass and base) then return pal end
+  local dry, grass, bd, bg = M.colour(pal, 'dry'), M.colour(pal, 'grass'), M.colour(base, 'dry'), M.colour(base, 'grass')
+  if not (dry and grass and bd and bg) then return pal end
+  local out, t = {}, M.HUMID_DRY.toward * h
+  for k, v in pairs(pal) do out[k] = v end
+  local c = {}
+  for i = 1, 3 do
+    -- the layers' colours now (linear): the planet's times the key's gain
+    local ld = lin(L.e2rLandDry[i]) * lin(dry[i]) / max(lin(bd[i]), 1e-4)
+    local lg = lin(L.e2rLandGrass[i]) * lin(grass[i]) / max(lin(bg[i]), 1e-4)
+    local want = ld + (lg - ld) * t
+    c[i] = min(255, floor(enc(want / max(lin(L.e2rLandDry[i]), 1e-4) * lin(bd[i])) * 255 + .5))
+  end
+  out.dry = c
+  return out
+end
+-- Pure: what a humid sky does to a palette (M.humidRock, M.humidDry)
+function M.humid(pal, class, lib)
+  return M.humidDry(M.humidRock(pal, class), class, lib)
+end
+
 -- Pure: the palette of a place: lon, lat and its climate (biome.lua's place: class, group).
 -- Reference places within REACH, weighted by 1 / (d² + NEAR²), times SAME_GROUP for another class
 -- of the place's group and OTHER_GROUP for another group (a climate border is then a turn of the
@@ -170,7 +203,7 @@ function M.at(lon, lat, place, lib)
   if #near > 0 then
     table.sort(near, function(a, b) return a[2] > b[2] end)
     for k = 1, min(3, #near) do label[#label + 1] = near[k][3] end
-    return M.humidRock(M.blend(near), class), table.concat(label, '+')
+    return M.humid(M.blend(near), class, lib), table.concat(label, '+')
   end
   for _, field in ipairs({'class', 'group'}) do
     local want = field == 'class' and class or group
@@ -179,10 +212,10 @@ function M.at(lon, lat, place, lib)
       for _, p in ipairs(places) do
         if p[field] == want then same[#same + 1] = {p.colours, 1, p.id} end
       end
-      if #same > 0 then return M.humidRock(M.blend(same), class), field .. ':' .. tostring(want) end
+      if #same > 0 then return M.humid(M.blend(same), class, lib), field .. ':' .. tostring(want) end
     end
   end
-  return M.humidRock(lib.base, class), 'base'
+  return M.humid(lib.base, class, lib), 'base'
 end
 
 -- --- the game ------------------------------------------------------------------------------------

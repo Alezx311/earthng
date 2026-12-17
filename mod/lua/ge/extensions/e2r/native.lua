@@ -2030,6 +2030,10 @@ local function buildTile(key, wanted)
       -- the shared decision of open ground (groundrule.lua), M.groundForm the player's switch
       groundForm = realStyle ~= false and M.groundFormWanted() or nil,
       groundPlants = realStyle ~= false and M.groundPlantsWanted() or nil,
+      -- site.lua's brink over a wall: only where asked (M.groundBrink true; test_world.py
+      -- --ground-brink). Its look passed round 6, its cost did not: Glen Coe's tiles +4-7 % p50
+      -- with it, +2 % without (out/ground-world-20261216/cost, 17.12)
+      groundBrink = realStyle ~= false and M.groundBrink == true or nil,
       maxTrees = density('maxTrees'), maxFarTrees = tune.maxFarTrees, maxGrass = density('maxGrass'),
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),

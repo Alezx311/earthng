@@ -29,8 +29,13 @@
 --            land much gentler than itself that keeps up, neither falling away (a ridge's crest)
 --            nor climbing on as steep (a long mountainside); the band under the edge is the crag
 --            (Quiraing's basalt under the Trotternish moor, 16.12: the DEM smooths its 100 m face
---            to 35 deg under the moor's 20). Only with o.brink: its held-out round failed (Mu Cang
---            Chai's hills, the negative control, gained 1.2 points of stone, the limit was 1)
+--            to 35 deg under the moor's 20). Only with o.brink (options.groundBrink). Its round 5
+--            failed (Mu Cang Chai's hills, the negative control, gained 1.2 points of stone, the
+--            limit 1: off by default, 6c478eb); round 6 (17.12, out/ground-world-20261216/
+--            brink6-expect.md) passed: Mu Cang Chai's layers unchanged to the eye in game, Madeira
+--            +0.13 points of stone, the Transfagarasan +0.39 on its cirque walls alone. Its cost
+--            did not: Glen Coe's tiles (much steep land, every node walks up to 9 samples uphill)
+--            took 4-7 % more at p50 with it, over the plan's 5 %. Off unless asked.
 --
 -- The numbers are not measured: they are the rule's own scales, written so a test can hold them.
 -- The callers (generator.lua bio.site) keep one answer per node of a world-anchored 16 m lattice
