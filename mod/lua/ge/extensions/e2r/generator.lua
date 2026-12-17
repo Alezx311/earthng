@@ -643,6 +643,18 @@ VEG.deep = {thin = 2 / 3, road = 20, share = 1}
 VEG.land = {fine = 12.5, kinds = {ground = true, meadow = true}, levels = 6, under = 5,
   moist = {.16, .25, .34, .43, .52, .61, .7}, bare = {.15, .26, .37, .48, .59, .7, .8}, reach = 45,
   solid = {dry = 'grass_dry', lush = 'grass_lush', earth = 'earth'}, dither = .8}
+-- The alpine belt's turf under a humid sky is the common ground in the far ring, from this
+-- humidity on (bio.humidAt). The near block draws that turf in its lawn layers (VEG.fine.grassy:
+-- dry grass with green patches), green under a humid sky (palette.lua M.humid); the far ring drew
+-- it in the alpine sheet, a grey-brown gravel with tufts and no key of the palette: Glen Coe's
+-- ridges over the green near tiles were a grey-brown wall with a repeat (17.12, the recipe of
+-- photo 07; the photo's slopes are green to the crags). One solid material, not the lands' pairs:
+-- those took a dozen materials and twice the triangles a far tile, and its build 9-40 % longer.
+-- A mapped heath likewise: the block draws it in the lawn's layers (VEG.fine.greenOf), the far ring
+-- in the heath's straw tint over the grass sheet, whose 24 m repeat read from a kilometre as grey-
+-- brown tufts: the face over the A82 east of the photo's camera (a ray through the frame, 1.2-1.5
+-- km off, 350-550 m up, under the tree line).
+VEG.land.humidKinds = {alpine = {.5, 'ground'}, heath = {.5, 'ground'}}
 -- The lawn on open land (lawnCarpet) from the land's raw field: none from bareness `none`,
 -- thin (dry tufts) from `thin` or moisture under -`dry`, tall from moisture `lush` where
 -- bareness is under `bare`. lawnDither: the spread of each sample's shift of them.
@@ -23607,7 +23619,13 @@ local function build(cells, i, j, options)
     local p = bio.on and bio.at(x, y)
     if p and p.south then sun = -sun end
     -- (a mountain grassland's sward holds where a plain's bank is loam: VEG.land.mountain)
-    local K, hold = VEG.land.mountain, p and VEG.land.hold(p, c - bio.sea - (bio.rule and bio.lineAt(x, y, p) or bio.treeline(p))) or 0
+    local line, humid = nil, 0
+    if bio.rule then line, humid = bio.lineAt(x, y, p) end
+    local K, hold = VEG.land.mountain, p and VEG.land.hold(p, c - bio.sea - (line or bio.treeline(p))) or 0
+    -- (options.groundForm) and under a humid sky as much: a monsoon's 35 deg slope is sward and
+    -- terraces, not a ravine's loam (17.12, the recipe of photo 28: Mu Cang Chai lies 2-3 km under
+    -- its tree line, no upland, and its slopes were bare; Glen Coe's are upland already)
+    if humid > hold then hold = humid end
     local steep = math.max(0, math.min(1, (slope - (K.steep[1] + (K.steep[3] - K.steep[1]) * hold))
       / (K.steep[2] + (K.steep[4] - K.steep[2]) * hold)))
     steep = steep * steep * (3 - 2 * steep)
@@ -23623,7 +23641,6 @@ local function build(cells, i, j, options)
     -- (options.groundForm: an oceanic sky keeps a steep slope's sward wet and whole: Glen Coe's
     -- heath was straw from the road to the crags, 16.12; groundrule.lua M.HUMID, read smoothly)
     if bio.rule then
-      local _, humid = bio.lineAt(x, y, p)
       if moist < 0 then moist = moist * (1 - humid * VEG.RULE_TUNE.humidDry) end
       bare = bare * (1 - humid * VEG.RULE_TUNE.humidBare)
     end
@@ -24416,7 +24433,12 @@ local function build(cells, i, j, options)
   -- was one land whole from the level at its centre: the far ring switched whole 100 m
   -- triangles where the near tiles beside it showed a mix.
   function bio.landFarTri(kind, a, b, c)
-    if bio.landOff or not VEG.land.kinds[kind] then return scene.triangle(kind, a, b, c, true) end
+    if bio.landOff then return scene.triangle(kind, a, b, c, true) end
+    if not VEG.land.kinds[kind] then
+      local wet = VEG.land.humidKinds[kind]
+      if wet and VEG.RULE and bio.humidAt((a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3) >= wet[1] then kind = wet[2] end
+      return scene.triangle(kind, a, b, c, true)
+    end
     local m, s = 0, 0
     for k = 1, 3 do
       local wa, wb, wc = k == 1 and 2 or 1, k == 2 and 2 or 1, k == 3 and 2 or 1

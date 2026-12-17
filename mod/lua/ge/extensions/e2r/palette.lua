@@ -26,11 +26,11 @@ if not okLib or type(LIB) ~= 'table' then LIB = {base = {}, places = {}} end
 M.LIB = LIB
 
 M.KEYS = {'grass', 'lush', 'dry', 'crop', 'soil', 'floor', 'needles', 'forest', 'meadow', 'park', 'orchard', 'scrub',
-  'wetland', 'sand', 'rock', 'blades', 'farmap'}
+  'wetland', 'sand', 'rock', 'blades', 'farmap', 'stony'}
 -- a key a palette does not name takes another's gain
 M.FALLBACK = {lush = 'grass', meadow = 'grass', park = 'meadow', orchard = 'meadow', scrub = 'meadow', wetland = 'meadow',
   floor = 'soil', needles = 'floor', dry = 'grass', crop = 'grass', blades = 'grass', farmap = 'grass', forest = 'grass',
-  sand = 'soil', rock = 'soil'}
+  sand = 'soil', rock = 'soil', stony = 'soil'}
 -- how far a reference place's palette reaches (km): past it only places of the same climate class
 -- count, by their class's mean
 M.REACH = 700
@@ -131,7 +131,7 @@ M.km = km
 -- colour the palettes' `rock` is (Glen Coe's faces in photo 07 are a grey of about 80 sRGB, the
 -- palette's 137: the faces read as pale paint, 17.12). `dark`: the share of the colour a fully humid
 -- climate takes away, `grey`: how far it goes toward its own grey.
-M.HUMID_ROCK = {classes = {[1] = 1, [2] = 1, [12] = .6, [13] = .8, [15] = 1, [16] = 1}, dark = .38, grey = .5}
+M.HUMID_ROCK = {classes = {[1] = 1, [2] = 1, [11] = .8, [12] = .6, [13] = .8, [15] = 1, [16] = 1}, dark = .38, grey = .5}
 -- Pure: pal with its rock as under the climate class `class` (a copy where it changes; pal itself
 -- where the class is not humid)
 function M.humidRock(pal, class)
@@ -155,30 +155,51 @@ end
 -- a humid sky (M.HUMID_ROCK.classes) the dry key goes `toward` its way to the colour the grass
 -- layer has, in linear light: the layer then lies between its own colour and the grass's.
 M.HUMID_DRY = {toward = .8}
--- Pure: pal with its dry key moved so (a copy where it changes)
-function M.humidDry(pal, class, lib)
-  lib = lib or LIB
-  local h = class and M.HUMID_ROCK.classes[class] or 0
+-- Pure: the colour of key `key` (sRGB) that puts the layer `layer` (of that key) `t` of its way to
+-- the colour the layer `to` (of key `toKey`) has, in linear light; nil when one is not known
+local function layerToward(pal, lib, layer, key, to, toKey, t)
   local L, base = lib.layers, lib.base
-  if h <= 0 or type(pal) ~= 'table' or not (L and L.e2rLandDry and L.e2rLandGrass and base) then return pal end
-  local dry, grass, bd, bg = M.colour(pal, 'dry'), M.colour(pal, 'grass'), M.colour(base, 'dry'), M.colour(base, 'grass')
-  if not (dry and grass and bd and bg) then return pal end
-  local out, t = {}, M.HUMID_DRY.toward * h
-  for k, v in pairs(pal) do out[k] = v end
+  if not (L and L[layer] and L[to] and base) then return nil end
+  local a, b, ba, bb = M.colour(pal, key), M.colour(pal, toKey), M.colour(base, key), M.colour(base, toKey)
+  if not (a and b and ba and bb) then return nil end
   local c = {}
   for i = 1, 3 do
     -- the layers' colours now (linear): the planet's times the key's gain
-    local ld = lin(L.e2rLandDry[i]) * lin(dry[i]) / max(lin(bd[i]), 1e-4)
-    local lg = lin(L.e2rLandGrass[i]) * lin(grass[i]) / max(lin(bg[i]), 1e-4)
-    local want = ld + (lg - ld) * t
-    c[i] = min(255, floor(enc(want / max(lin(L.e2rLandDry[i]), 1e-4) * lin(bd[i])) * 255 + .5))
+    local la = lin(L[layer][i]) * lin(a[i]) / max(lin(ba[i]), 1e-4)
+    local lb = lin(L[to][i]) * lin(b[i]) / max(lin(bb[i]), 1e-4)
+    c[i] = min(255, floor(enc((la + (lb - la) * t) / max(lin(L[layer][i]), 1e-4) * lin(ba[i])) * 255 + .5))
   end
+  return c
+end
+local function humidShare(pal, class) return type(pal) == 'table' and class and M.HUMID_ROCK.classes[class] or 0 end
+-- Pure: pal with its dry key moved so (a copy where it changes)
+function M.humidDry(pal, class, lib)
+  local h = humidShare(pal, class)
+  local c = h > 0 and layerToward(pal, lib or LIB, 'e2rLandDry', 'dry', 'e2rLandGrass', 'grass', M.HUMID_DRY.toward * h)
+  if not c then return pal end
+  local out = {}
+  for k, v in pairs(pal) do out[k] = v end
   out.dry = c
   return out
 end
--- Pure: what a humid sky does to a palette (M.humidRock, M.humidDry)
+-- Stony ground under a humid sky is stone, not soil (17.12, Glen Coe): the rocky layer (scree and
+-- stony heath round a crag) had the soil's colour, a light brown, and lay as a tan rim round the
+-- dark grey faces, where photo 07 has grey scree and green between. Under a humid sky its key
+-- `stony` (the soil's elsewhere) goes `toward` its way to the colour the rock layer has (after
+-- M.humidRock), in linear light.
+M.HUMID_STONY = {toward = .7}
+function M.humidStony(pal, class, lib)
+  local h = humidShare(pal, class)
+  local c = h > 0 and layerToward(pal, lib or LIB, 'e2rLandRocky', 'stony', 'e2rLandRock', 'rock', M.HUMID_STONY.toward * h)
+  if not c then return pal end
+  local out = {}
+  for k, v in pairs(pal) do out[k] = v end
+  out.stony = c
+  return out
+end
+-- Pure: what a humid sky does to a palette (M.humidRock, then M.humidDry, M.humidStony)
 function M.humid(pal, class, lib)
-  return M.humidDry(M.humidRock(pal, class), class, lib)
+  return M.humidStony(M.humidDry(M.humidRock(pal, class), class, lib), class, lib)
 end
 
 -- Pure: the palette of a place: lon, lat and its climate (biome.lua's place: class, group).
@@ -248,7 +269,7 @@ M.MESH = {
 -- the drawn ground's layers (turf.lua M.LAYERS order) -> key
 M.LAYER_KEY = {e2rLandNone = 'soil', e2rLandGrass = 'grass', e2rLandLush = 'lush', e2rLandDry = 'dry',
   e2rLandCrop = 'crop', e2rLandForest = 'floor', e2rLandPine = 'needles', e2rLandVerge = 'grass',
-  e2rLandRock = 'rock', e2rLandRocky = 'soil', e2rLandSand = 'sand', e2rLandMud = 'soil', e2rLandScree = 'rock',
+  e2rLandRock = 'rock', e2rLandRocky = 'stony', e2rLandSand = 'sand', e2rLandMud = 'soil', e2rLandScree = 'rock',
   e2rLandWorn = 'soil'}
 
 function M.keyOf(name)

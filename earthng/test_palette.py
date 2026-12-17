@@ -118,6 +118,32 @@ class PaletteLuaTests(unittest.TestCase):
         # a dry climate keeps its straw
         self.assertEqual(layers('au-outback', False), layers('au-outback', True))
 
+    def test_stony_ground_under_a_humid_sky_is_grey_like_its_rock(self):
+        # (17.12, Glen Coe) the rocky layer had the soil's light brown and lay as a tan rim round
+        # the crag's dark grey; under a humid sky it goes most of the way to the rock layer's
+        # colour, the bare soil stays brown, and a dry climate keeps its stony ground as it was.
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        def layers(pid, humid):
+            place = by[pid]
+            cls = place['class'] if humid else None
+            pal, _ = self.P.at(place.lon, place.lat, self.lua.table_from({'class': cls, 'group': place.group}))
+            g = self.lua.eval('function(P, pal) local g = {} for _, k in ipairs(P.KEYS) do g[k] = P.gainOf(pal, k) end return P.layerColours(g) end')(self.P, pal)
+            return {n: [g[n][k] for k in (1, 2, 3)] for n in ('e2rLandRocky', 'e2rLandRock', 'e2rLandNone')}
+        dry, wet = layers('gb-scotland', False), layers('gb-scotland', True)
+        # the gap to the humid rock: of the soil-coloured layer, of the stony one
+        gap = lambda c: sum(abs(a - b) for a, b in zip(c, wet['e2rLandRock']))
+        self.assertLess(gap(wet['e2rLandRocky']), .45 * gap(dry['e2rLandRocky']), (dry, wet))
+        self.assertGreater(gap(wet['e2rLandRocky']), .1 * gap(dry['e2rLandRocky']), (dry, wet))
+        # grey: its channels close together, closer than the soil's
+        spread = lambda c: max(c) - min(c)
+        self.assertLess(spread(wet['e2rLandRocky']), .6 * spread(dry['e2rLandRocky']), wet)
+        self.assertEqual(dry['e2rLandNone'], wet['e2rLandNone'])
+        self.assertEqual(layers('au-outback', False), layers('au-outback', True))
+        # where nothing is humid the stony key is the soil's: the layer as before (its own key)
+        base = lib.base
+        self.assertEqual([round(self.P.gainOf(base, 'stony', base)[i], 6) for i in (1, 2, 3)], [1, 1, 1])
+
     def test_the_base_has_unit_gains_and_the_layers_their_planet_colours(self):
         base = self.P.LIB.base
         for key in ('grass', 'crop', 'forest', 'sand'):

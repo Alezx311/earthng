@@ -369,6 +369,67 @@ class GeneratorRule(unittest.TestCase):
         self.assertEqual(f(16, 57, 300, True), 0)      # Alaska's panhandle: the New World's rainforest
         self.assertEqual(f(15, -55, 300), 1)           # (the south by the same latitude)
 
+    def test_a_monsoon_slope_keeps_its_sward(self):
+        # (17.12, photo 28) Mu Cang Chai's slopes of 30-40 deg are sward and terraces in the game's
+        # summer, its monsoon; under the dry rule they were rubble, loam and straw (21 % stone, 19 %
+        # bare, 25 % straw). Cwa is humid now, and a humid sky holds a steep slope as a mountain
+        # grassland does. A dry summer (Csa) keeps its rubble, and Cfa, not judged by a photo of its
+        # own, its old rule.
+        def ground(cls, grade):
+            self.start(cls)
+            sh = self.shares(self.grid(300, grade, groundForm=True))
+            self.tearDown()
+            return (sum(sh.get(k, 0) for k in STONE), sh.get(BARE, 0) + sh.get(WORN, 0), sh.get(GRASS, 0) + sh.get(LUSH, 0))
+        CWA, CSA, CFA = 11, 8, 14
+        for grade in (.35, .7):
+            stone, bare, green = ground(CWA, grade)
+            self.assertEqual((stone, bare), (0, 0), grade)
+            self.assertGreater(green, .7, grade)
+        self.assertGreater(ground(CSA, .7)[0], .9)
+        self.assertGreater(ground(CFA, .7)[0], .9)
+        self.assertEqual(self.lua.eval('require')('ge/extensions/e2r/groundrule').humidOf(CWA), .8)
+
+    def far_materials(self, cls, height, areas=()):
+        # triangles by material, each mesh of an item on its own (an item may hold several)
+        self.start(cls)
+        n = 41
+        heights = [SEA + height + .02 * (k % n) * 25 for k in range(n * n)]
+        cells = [dict(roads=[], junctions=[], buildings=[], areas=list(areas), lines=[], points=[],
+                      terrain=dict(rect=[-250, -250, 750, 750], nx=n, ny=n, heights=heights))]
+        opts = dict(tileSize=500, seaLevel=SEA, latitude=45.5, maxTrees=0, maxGrass=0, maxRocks=0, geo=GEO,
+                    groundBlock=True, relief=False, terrainDetail=True, reliefStrength=2, reliefForms=2, far=True)
+        out = Counter()
+        for m in self.gen.build(self.table(cells), 0, 0, self.table(opts)):
+            for item in (m['items'].values() if m is not None and m['items'] is not None else ()):
+                for k, mesh in (item.meshes.items() if item.kind == 'proc' and item.meshes else ()):
+                    out[mesh.material or item.mats[k]] += len(mesh.faces) // 3
+        return out
+
+    def test_a_humid_alpine_belt_is_green_ground_in_the_far_ring(self):
+        # (17.12, photo 07) the near block draws the belt's turf in its lawn layers, green under a
+        # humid sky; the far ring drew it in the alpine gravel sheet, and Glen Coe's ridges were a
+        # grey-brown wall over green near tiles. Under a humid sky the far belt is the common ground
+        # (one material, as cheap as the sheet); a continental belt keeps its alpine turf.
+        # (the scree of the belts over it, bio.ground, lies lower under an oceanic sky: half the
+        # tile at 2400 m, an eighth under a continental one)
+        wet, dry = self.far_materials(CFB, 2400), self.far_materials(DFB, 2400)
+        self.assertEqual(set(wet), {'e2rf_ground', 'e2rf_scree'}, wet)
+        self.assertEqual(set(dry), {'e2rf_alpine', 'e2rf_scree'}, dry)
+        self.assertGreater(dry['e2rf_alpine'], .8 * sum(dry.values()), dry)
+        self.assertEqual(sum(wet.values()), sum(dry.values()))
+        # under the tree line both are the open land's own pairs, as before
+        self.assertEqual(self.far_materials(CFB, 1500), self.far_materials(DFB, 1500))
+
+    def test_a_humid_heath_is_green_ground_in_the_far_ring(self):
+        # (17.12, photo 07) a mapped heath: the block draws it in the lawn's layers, the far ring
+        # drew it in the heath's straw tint over the grass sheet, a grey-brown face with a 24 m
+        # repeat 1-2 km off (two thirds of the far tiles on Aonach Eagach were heath, a third alpine)
+        heath = dict(self.HEATH, rings=[[[-250, -250], [750, -250], [750, 750], [-250, 750]]])
+        wet, dry = self.far_materials(CFB, 300, [heath]), self.far_materials(DFB, 300, [heath])
+        self.assertNotIn('e2rf_heath', wet)
+        self.assertGreater(wet['e2rf_ground'], .9 * sum(wet.values()), wet)
+        self.assertGreater(dry['e2rf_heath'], .9 * sum(dry.values()), dry)
+
     def test_a_desert_floor_is_bare_ground_not_dry_grass(self):
         self.start(BWH)
         old = self.shares(self.grid(600, .03, aridLawn=True))

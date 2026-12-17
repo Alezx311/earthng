@@ -60,8 +60,12 @@ M.SCARP = {rock = {.55, .85}, rocky = {.3, .55}, rib = {.35, .65, .35, 1.2}, own
 M.MAPPED = {steep = {14, 24}, slab = .56, rubble = .38}
 -- a desert's floor keeps a sparse dry sward only in its moist hollows (site.lua moist)
 M.HARDPAN = {moist = .62}
--- Koeppen classes (biome.lua) and how humid their open slopes are: Af, Am; Cwb, Cwc; Cfb, Cfc
-M.HUMID = {[1] = 1, [2] = 1, [12] = .6, [13] = .8, [15] = 1, [16] = 1}
+-- Koeppen classes (biome.lua) and how humid their open slopes are: Af, Am; Cwa, Cwb, Cwc; Cfb, Cfc.
+-- Cwa (17.12, the recipe of photo 28, Mu Cang Chai): the game's summer is its monsoon, and its
+-- steep slopes are sward and terraces, not the rubble and straw of the dry rule (21 % stone, 19 %
+-- bare, 25 % straw of the photo's 16 tiles); a dry winter keeps it under the oceanic ones. Cfa is
+-- not here: no photo of its own has judged it yet.
+M.HUMID = {[1] = 1, [2] = 1, [11] = .8, [12] = .6, [13] = .8, [15] = 1, [16] = 1}
 
 local function clamp(v) return v < 0 and 0 or (v > 1 and 1 or v) end
 local function smooth(a, b, v)
