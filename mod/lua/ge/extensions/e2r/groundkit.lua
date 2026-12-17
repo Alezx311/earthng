@@ -67,19 +67,23 @@ M.SHAPE = {
 -- What a piece is. `lie`: it is laid on the land as the land lies, its origin at the ground (the
 -- makers modelled these with their foot under the origin); the others stand in it, `sink` of
 -- their height under the ground, tipped any way by up to `tilt` deg. `still`: nothing to drive
--- into, so no collision (a sheet of rubble is 0.4 m of pebbles).
+-- into, so no collision (a sheet of rubble is 0.4 m of pebbles). (17.12) The small stones and the
+-- rock sheets too: every tile's arrival rebuilds the static collision of all the near world, and
+-- with the kit those rebuilds led 73 of the A82 drive's frames over 33 ms, none without it (three
+-- replay pairs, frames over 33 ms 38 -> 69). Of a Glen Coe tile's 500 solid pieces 290 were stones
+-- of 0.3-0.5 m and 18 sheets lying on a crag's face, where no car drives.
 M.PIECE = {
   rubble = {shapes = {'s_rocks_desert_low_tiny'}, lie = true, still = true},
   field = {shapes = {'s_rocks_desert_low_small'}, lie = true},
   slab = {shapes = {'s_rocks_desert_low_flat_01', 's_rocks_desert_low_flat_02'}, lie = true},
-  sheet = {shapes = {'s_rocks_desert_huge_sheet_1', 's_rocks_desert_huge_sheet_2', 's_rocks_desert_huge_sheet_3'}, lie = true},
+  sheet = {shapes = {'s_rocks_desert_huge_sheet_1', 's_rocks_desert_huge_sheet_2', 's_rocks_desert_huge_sheet_3'}, lie = true, still = true},
   heap = {shapes = {'s_rocks_desert_collection_01', 's_rocks_desert_collection_02', 's_rocks_desert_collection_03'}, lie = true},
   block = {shapes = {'s_rocks_desert_large_02', 's_rocks_desert_large_03', 's_rocks_desert_large_04',
     's_rocks_desert_large_05', 's_rocks_desert_large_06', 's_rocks_desert_large_07'}, sink = .4, tilt = 20},
   boulder = {shapes = {'s_rocks_desert_medium_01', 's_rocks_desert_medium_02', 's_rocks_desert_medium_03',
     's_rocks_desert_medium_04', 's_rocks_desert_medium_05'}, sink = .35, tilt = 35},
   stone = {shapes = {'s_rocks_desert_small_01', 's_rocks_desert_small_02', 's_rocks_desert_small_03',
-    's_rocks_desert_small_04', 's_rocks_desert_small_05', 's_rocks_desert_small_06'}, sink = .3, tilt = 50},
+    's_rocks_desert_small_04', 's_rocks_desert_small_05', 's_rocks_desert_small_06'}, sink = .3, tilt = 50, still = true},
 }
 -- Where the pieces lie: a kind of ground -> its layers, the large first (a tile's count is capped,
 -- and what is left out is the small). A layer is a lattice of `cell` m over the world, a piece in

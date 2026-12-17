@@ -95,9 +95,15 @@ class Lay(unittest.TestCase):
         self.assertEqual(set(on_slope), set(on_flat))
         self.assertTrue(all(on_slope[k] > on_flat[k] > 0 for k in on_slope))
 
-    def test_only_rubble_is_a_piece_a_car_drives_through(self):
+    def test_a_car_drives_through_rubble_stones_and_sheets_only(self):
+        # (17.12) the small stones and the sheets on a crag are not in the static collision: every
+        # tile's arrival rebuilds it, and with them it led the drive's frames over 33 ms
         rows, _ = self.pieces([0, 0, 500, 500], **{'class': 'scree'})
-        self.assertEqual({p[9] for p in rows if p[8]}, {'rubble'})
+        self.assertEqual({p[9] for p in rows if p[8]}, {'rubble', 'stone'})
+        self.assertTrue({'block', 'boulder'} <= {p[9] for p in rows if not p[8]})
+        rock, _ = self.pieces([0, 0, 500, 500], ax=1, **{'class': 'rock'})
+        self.assertIn('sheet', {p[9] for p in rock if p[8]})
+        self.assertTrue({'block', 'slab'} <= {p[9] for p in rock if not p[8]})
 
     def test_a_family_the_game_or_the_shape_lacks_is_the_plain_one(self):
         dirs = lambda rows: {p[3].rsplit('/', 1)[0] + '/' for p in rows}
