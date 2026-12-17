@@ -48,7 +48,8 @@ function M.load(path)
       or not finite(d.nx) or not finite(d.ny) or type(d.cells) ~= 'table' or type(d.data) ~= 'string' then
     return nil
   end
-  local dir = path:match('^(.*/)') or ''
+  -- the folder of a VFS path, or of a Windows one an offline census hands in (17.12)
+  local dir = path:match('^(.*[/\\])') or ''
   local bytes = M.readBytes(dir .. d.data)
   local n = d.nx * d.ny
   if type(bytes) ~= 'string' or #bytes ~= 2 * n then return nil end

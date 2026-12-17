@@ -130,6 +130,15 @@ class PatchTests(Lua):
         self.assertLess(np.abs(got - delta).max(), .051)
         self.assertLess(got.min(), -250)      # the negative half survives int16
 
+    def test_a_windows_path_finds_its_data_beside_it(self):
+        # (17.12) site_census handed str(Path) with backslashes: the folder was never found and the
+        # patch read as nil, so an offline census ran without it while the game had it
+        cells = [cell(0)]
+        path, delta = patch(cells, [0, 0, 1000, 1000], lambda x, y: 10.0, self.folder)
+        p = self.fix.load(str(Path(path)).replace('/', '\\'))
+        self.assertIsNotNone(p)
+        self.assertEqual(int(p.nx) * int(p.ny), delta.size)
+
     def test_where_the_delta_is_zero_the_surface_is_the_packs_own(self):
         cells = [cell(0)]
         # a delta only in the north-east corner: the rest of the cell keeps the pack's surface

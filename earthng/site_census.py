@@ -152,7 +152,7 @@ def main():
                 if site is False:
                     opts['site'] = False
                 if a.demfix:
-                    opts['demFix'] = [str(p) for p in a.demfix]
+                    opts['demFix'] = [p.resolve().as_posix() for p in a.demfix]
                 out = build(gen, cellformat, data_, slots_, i, j, size, cell, table(opts))
                 if out is None:
                     continue

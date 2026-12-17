@@ -181,6 +181,8 @@ def main():
     p.add_argument('--lua', type=Path, default=LUA, help='the mod/lua folder (a fixed copy for an A/B)')
     p.add_argument('--set', action='append', default=[], metavar='KEY=VALUE', help='an option (JSON value)')
     p.add_argument('--every', type=int, default=2, help='probe every n-th sample each way')
+    p.add_argument('--demfix', type=Path, nargs='*', default=[],
+                   help='local DEM patches (demfix.lua: earthng/demfix/<name>.json beside its .bin), as the game mounts them')
     p.add_argument('--label', default='')
     p.add_argument('--out', type=Path)
     p.add_argument('--map', type=Path, help='a PNG of the layers (1 px a square, the point marked)')
@@ -209,6 +211,12 @@ def main():
     lua.execute("jit.opt.start('minstitch=10000000', 'maxtrace=2000', 'maxmcode=4000')")
     lua.execute(f"package.path = '{lua_root.as_posix()}/?.lua;' .. package.path")
     lua.globals().jsonReadFile = lambda path: None
+    if a.demfix:
+        # the patch's header as the game's jsonReadFile gives it (its .bin is read by demfix.lua)
+        def read_json(path):
+            q = Path(path)
+            return table(json.loads(q.read_text(encoding='utf8'))) if q.is_file() else None
+        lua.globals().jsonReadFile = read_json
     biome = lua.eval('require')('ge/extensions/e2r/biome')
     biome.ROOT = climate.as_posix() + '/'
     biome.present = None
@@ -258,6 +266,8 @@ def main():
                     'reliefStrength': 2, 'reliefForms': 2, 'gridProbe': probe}
             for key in ('maxTrees', 'maxFarTrees', 'maxGrass', 'maxRocks', 'forestSpacing', 'groundSpacing', 'groundTrees'):
                 opts[key] = preset[key]
+            if a.demfix:
+                opts['demFix'] = [p.resolve().as_posix() for p in a.demfix]
             opts.update(extra)
             res = build(gen, cellformat, data_, slots_, i, j, size, cell, table(opts))
             if res is None:
@@ -315,6 +325,8 @@ def main():
     result = {
         'label': a.label, 'pack': a.pack.name, 'at': a.at, 'region': region.id, 'tiles': tiles, 'squares': squares,
         'holes': holes, 'lua': str(a.lua), 'options': extra,
+        'demfix': ({k: int(v) for k, v in lua.eval('require')('ge/extensions/e2r/demfix').stats.items()}
+                   if a.demfix else None),
         'layers': {LAYERS[k][0]: round(v / total, 4) for k, v in layers.most_common()},
         'physics': physics_shares(layers, total),
         'sources': {f'{k}|{s}': round(v / probed, 4) for (k, s), v in sources.most_common(14)},
