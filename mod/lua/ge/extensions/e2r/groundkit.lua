@@ -32,12 +32,14 @@ M.MATERIALS = {file = '/levels/snowy_mountain/art/shapes/rocks/main.materials.js
   names = {'rocks_desert_ca_moss', 'rocks_desert_ca_snow'}}
 
 -- A shape: how far it reaches under and over its origin (m, measured from the files), and how far
--- round it. `own`: the plain family alone has it.
+-- round it. `own`: the plain family alone has it, or alone is used: the flat outcrops and the low
+-- heap of the moss and snow families carry a billboard their plain ones do not, so no shipped imposter can be
+-- laid for them (M.seedImposters) and the engine rendered theirs at the landing (17.12).
 M.SHAPE = {
   s_rocks_desert_low_tiny = {low = -.1, high = .4, reach = 4},
-  s_rocks_desert_low_small = {low = -1.5, high = .6, reach = 6.5},
-  s_rocks_desert_low_flat_01 = {low = -1.5, high = .5, reach = 2.8},
-  s_rocks_desert_low_flat_02 = {low = -3.4, high = .5, reach = 4.5},
+  s_rocks_desert_low_small = {low = -1.5, high = .6, reach = 6.5, own = true},
+  s_rocks_desert_low_flat_01 = {low = -1.5, high = .5, reach = 2.8, own = true},
+  s_rocks_desert_low_flat_02 = {low = -3.4, high = .5, reach = 4.5, own = true},
   s_rocks_desert_huge_sheet_1 = {low = -2.3, high = 1.3, reach = 5.5, own = true},
   s_rocks_desert_huge_sheet_2 = {low = -2.9, high = 2.6, reach = 5.5, own = true},
   s_rocks_desert_huge_sheet_3 = {low = -3.1, high = 1.2, reach = 4.5, own = true},
@@ -270,6 +272,46 @@ function M.toneEnsure(io)
   return n
 end
 
+-- The pieces' imposters, laid ready (17.12). A shape's last level of detail is a billboard
+-- (`bb_autobillboard10`) the engine renders into the profile's temp folder the first time a copy is
+-- drawn and whenever its file is newer than that picture. Johnson Valley ships them beside its
+-- shapes; for the toned copies and the moss and snow families (the same meshes) there are none, so
+-- every first landing with the kit rendered 44 of them while the tiles streamed in, and two runs of
+-- about fifteen lost the GPU seconds after it (D3D12 TDR, Vulkan invalid memory). The shipped
+-- pictures are copied to where the engine looks for those shapes' own ones (`cache` .. the shape's
+-- path .. suffix), after the copies, so they are newer than them; at that size a moss or a toned
+-- stone is its grey granite.
+M.IMPOSTER = {cache = '/temp', suffixes = {'.dae.imposter.dds', '.dae.imposter_normals.dds'}}
+-- Once a session, after M.toneEnsure. io: {exists(path), read(path), write(path, bytes), mkdir(dir)};
+-- families: {name = true} (M.present's). Returns the number of files written.
+function M.seedImposters(io, families)
+  if M.seeded then return 0 end
+  M.seeded = true
+  local I, n = M.IMPOSTER, 0
+  for fname in pairs(families or {}) do
+    local family = M.FAMILY[fname]
+    if family and fname ~= 'plain' then
+      local made = false
+      for name, shape in pairs(M.SHAPE) do
+        if fname == 'tone' or not shape.own then
+          for _, suffix in ipairs(I.suffixes) do
+            local from = JV .. name .. suffix
+            if io.exists(from) then
+              local bytes = io.read(from)
+              if bytes then
+                if not made then io.mkdir(I.cache .. family.dir); made = true end
+                io.write(I.cache .. family.dir .. name .. suffix, bytes)
+                n = n + 1
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return n
+end
+
 -- The families this game has ({moss = true, snow = true}; the plain one is in every game that has
 -- Johnson Valley), or nil without the plain one. Asked in the game's main Lua (no files in a worker).
 function M.present()
@@ -315,7 +357,16 @@ function M.wanted(switch)
       M.toneWhy = tostring(why)
     end
   end
-  return M.present() or false
+  local families = M.present()
+  if families and not M.seeded then
+    pcall(function()
+      local fs = FS
+      M.seededFiles = M.seedImposters({
+        exists = function(path) return fs:fileExists(path) end,
+        read = readFile, write = writeFile, mkdir = function(dir) fs:directoryCreate(dir) end}, families)
+    end)
+  end
+  return families or false
 end
 
 return M

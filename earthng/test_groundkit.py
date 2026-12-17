@@ -193,6 +193,38 @@ class Tone(unittest.TestCase):
         files[JV + 's_rocks_desert_medium_03.cdae'] = 'a longer mesh rocks_desert_ca end'
         self.assertEqual(self.ensure(files)[:3], (1, None, 1))
 
+    def test_the_shipped_imposters_are_laid_where_the_engine_looks(self):
+        # (17.12) without them the engine rendered 44 imposters at a landing with the kit, and the GPU
+        # was lost seconds after in two runs of fifteen
+        files = {}
+        for name in self.kit.SHAPE:
+            for suffix in ('.dae.imposter.dds', '.dae.imposter_normals.dds'):
+                files[JV + name + suffix] = 'dds ' + name + suffix
+        files = self.lua.table_from(files)
+        run = self.lua.eval('''function(kit, files, families)
+          local made = {}
+          local n = kit.seedImposters({
+            exists = function(path) return files[path] ~= nil end,
+            read = function(path) return files[path] end,
+            write = function(path, bytes) files[path] = bytes end,
+            mkdir = function(dir) made[#made + 1] = dir end}, families)
+          return n, #made
+        end''')
+        fam = self.lua.table_from({'plain': True, 'tone': True, 'moss': True})
+        n, dirs = run(self.kit, files, fam)
+        shapes = list(self.kit.SHAPE)
+        own = [k for k in shapes if self.kit.SHAPE[k].own]
+        self.assertEqual(n, 2 * len(shapes) + 2 * (len(shapes) - len(own)))
+        self.assertEqual(dirs, 2)
+        tone = '/temp' + TONE + 's_rocks_desert_medium_03.dae.imposter.dds'
+        self.assertEqual(files[tone], 'dds s_rocks_desert_medium_03.dae.imposter.dds')
+        moss = '/temp/assets/meshes/rocks/snowy_mountain/s_rocks_desert_moss/s_rocks_desert_small_02.dae.imposter_normals.dds'
+        self.assertEqual(files[moss], 'dds s_rocks_desert_small_02.dae.imposter_normals.dds')
+        # the plain family keeps its own, and a sheet is the plain family's alone
+        self.assertIsNone(files['/temp' + JV + 's_rocks_desert_medium_03.dae.imposter.dds'])
+        self.assertIsNone(files['/temp/assets/meshes/rocks/snowy_mountain/s_rocks_desert_moss/s_rocks_desert_huge_sheet_1.dae.imposter.dds'])
+        self.assertEqual(run(self.kit, files, fam)[0], 0)      # once a session
+
     def test_no_tone_from_a_mesh_of_another_layout(self):
         files = self.stock()
         files[JV + 's_rocks_desert_medium_03.cdae'] = 'no material name'
