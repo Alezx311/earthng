@@ -389,7 +389,7 @@ class GeneratorRule(unittest.TestCase):
         self.assertGreater(ground(CFA, .7)[0], .9)
         self.assertEqual(self.lua.eval('require')('ge/extensions/e2r/groundrule').humidOf(CWA), .8)
 
-    def far_materials(self, cls, height, areas=()):
+    def far_materials(self, cls, height, areas=(), **more):
         # triangles by material, each mesh of an item on its own (an item may hold several)
         self.start(cls)
         n = 41
@@ -398,6 +398,7 @@ class GeneratorRule(unittest.TestCase):
                       terrain=dict(rect=[-250, -250, 750, 750], nx=n, ny=n, heights=heights))]
         opts = dict(tileSize=500, seaLevel=SEA, latitude=45.5, maxTrees=0, maxGrass=0, maxRocks=0, geo=GEO,
                     groundBlock=True, relief=False, terrainDetail=True, reliefStrength=2, reliefForms=2, far=True)
+        opts.update(more)
         out = Counter()
         for m in self.gen.build(self.table(cells), 0, 0, self.table(opts)):
             for item in (m['items'].values() if m is not None and m['items'] is not None else ()):
@@ -429,6 +430,16 @@ class GeneratorRule(unittest.TestCase):
         self.assertNotIn('e2rf_heath', wet)
         self.assertGreater(wet['e2rf_ground'], .9 * sum(wet.values()), wet)
         self.assertGreater(dry['e2rf_heath'], .9 * sum(dry.values()), dry)
+
+    def test_the_humid_far_ring_of_another_style_is_as_in_1_3_0(self):
+        # (release 1.3.4) the swap of VEG.land.humidKinds is the real pack's: since 11d40bb the far
+        # ring of every style drew a humid alpine belt and a mapped heath as the common ground
+        heath = dict(self.HEATH, rings=[[[-250, -250], [750, -250], [750, 750], [-250, 750]]])
+        for args in ((CFB, 2400), (CFB, 300, [heath])):
+            other = self.far_materials(*args, realStyle=False)
+            self.assertNotIn('e2rf_ground', other, (args[1], other))
+            self.assertTrue({'e2rf_alpine', 'e2rf_heath'} & set(other), other)
+            self.assertIn('e2rf_ground', self.far_materials(*args), args[1])
 
     def test_a_desert_floor_is_bare_ground_not_dry_grass(self):
         self.start(BWH)

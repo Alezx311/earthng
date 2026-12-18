@@ -22059,6 +22059,9 @@ local function build(cells, i, j, options)
   -- moves the line 300-400 m, so the sward's thresholds jumped at every bin's edge (Glen Coe's
   -- lush squares in 100 m rectangles, 16.12).
   bio.rule = VEG.RULE and options.groundForm == true and options.realStyle ~= false and bio.on and VEG.RULE or nil
+  -- the humid upland's alpine and heath as the common ground (VEG.land.humidKinds): the real pack's
+  -- (release 1.3.4: since 11d40bb the far ring of every style took it, toon's and the seasons' too)
+  bio.humidSwap = VEG.RULE and options.realStyle ~= false and VEG.land.humidKinds or nil
   bio.lines, bio.ruleIn, bio.ruleOut = {}, {}, {}
   function bio.lineAt(x, y, p)
     if not bio.rule then
@@ -24618,8 +24621,8 @@ local function build(cells, i, j, options)
   function bio.landFarTri(kind, a, b, c)
     if bio.landOff then return scene.triangle(kind, a, b, c, true) end
     if not VEG.land.kinds[kind] then
-      local wet = VEG.land.humidKinds[kind]
-      if wet and VEG.RULE and bio.humidAt((a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3) >= wet[1] then kind = wet[2] end
+      local wet = bio.humidSwap and bio.humidSwap[kind]
+      if wet and bio.humidAt((a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3) >= wet[1] then kind = wet[2] end
       return scene.triangle(kind, a, b, c, true)
     end
     local m, s = 0, 0
