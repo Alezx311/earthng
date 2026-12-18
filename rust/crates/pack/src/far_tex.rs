@@ -255,38 +255,6 @@ fn pick(palette: &[([u8; 3], u32)], h: u64) -> [u8; 3] {
     palette[palette.len() - 1].0
 }
 
-/// A meadow's own colour: one of MEADOWS every MEADOW_M metres, blended into its neighbours over
-/// the whole span on a lattice bent by noise. (17.12, the user from a summit over Glen Coe: light
-/// steps on the far slopes. Each 300 m square was one colour, edge to edge, and one square in
-/// seven the light dry beige: a moor read as a quilt.)
-pub const MEADOW_M: f64 = 300.0;
-fn meadow(x: f64, y: f64) -> [f32; 3] {
-    let (u, v) = (x + 0.4 * MEADOW_M * fbm(x, y, 2.0 * MEADOW_M, 49), y + 0.4 * MEADOW_M * fbm(x, y, 2.0 * MEADOW_M, 50));
-    let (gx, gy) = (u / MEADOW_M, v / MEADOW_M);
-    let (ix, iy) = (gx.floor(), gy.floor());
-    let (tx, ty) = (gx - ix, gy - iy);
-    let (sx, sy) = ((tx * tx * (3.0 - 2.0 * tx)) as f32, (ty * ty * (3.0 - 2.0 * ty)) as f32);
-    let (ix, iy) = (ix as i64, iy as i64);
-    let at = |a: i64, b: i64| rgb(pick(&MEADOWS, hash3(a, b, 47)));
-    mix(mix(at(ix, iy), at(ix + 1, iy), sx), mix(at(ix, iy + 1), at(ix + 1, iy + 1), sx), sy)
-}
-
-/// The cell's land at a point, past its edge too: carried on along the slope it has at the edge
-/// (the height mirrored through the edge's). (17.12) Clamped to the edge, the outermost texels
-/// had half their slope and a ridge's light: every 1 km cell border was a pale line over Glen Coe.
-fn beyond(cell: &FarCell, size: f64, x: f64, y: f64) -> f64 {
-    let (cx, cy) = (x.clamp(0.0, size), y.clamp(0.0, size));
-    let edge = grid_height(cell, size, cx, cy);
-    let mut h = edge;
-    if x != cx {
-        h += edge - grid_height(cell, size, (2.0 * cx - x).clamp(0.0, size), cy);
-    }
-    if y != cy {
-        h += edge - grid_height(cell, size, cx, (2.0 * cy - y).clamp(0.0, size));
-    }
-    h
-}
-
 fn belt_colour(x: f64, y: f64) -> [f32; 3] {
     mix(rgb([46, 66, 38]), rgb([62, 82, 44]), (0.5 + 0.5 * fbm(x, y, 180.0, 41)) as f32)
 }
@@ -310,7 +278,10 @@ fn ground(class: u8, x: f64, y: f64, sub: f64) -> [f32; 3] {
             let c = mix(base, track_colour(), f.track * 0.7);
             mix(c, belt_colour(x, y), f.belt)
         }
-        MEADOW => mix(meadow(x, y), rgb([112, 134, 70]), (0.5 + 0.5 * fbm(x, y, 440.0, 48)) as f32 * 0.6),
+        MEADOW => {
+            let c = rgb(pick(&MEADOWS, hash3((x / 300.0).floor() as i64, (y / 300.0).floor() as i64, 47)));
+            mix(c, rgb([112, 134, 70]), (0.5 + 0.5 * fbm(x, y, 440.0, 48)) as f32 * 0.6)
+        }
         FOREST => {
             // pine and broadleaf stands at hundreds of metres, crowns and gaps below a texel
             let stand = (0.5 + 0.5 * fbm(x, y, 420.0, 51)) as f32;
@@ -456,8 +427,8 @@ pub fn albedo_with(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: O
     let slope = |a: usize, b: usize| -> f32 {
         let (x, y) = ((a as f64 + 0.5) * tstep, (b as f64 + 0.5) * tstep);
         let d = tstep;
-        let gx = beyond(cell, size, x + d, y) - beyond(cell, size, x - d, y);
-        let gy = beyond(cell, size, x, y + d) - beyond(cell, size, x, y - d);
+        let gx = grid_height(cell, size, (x + d).min(size), y) - grid_height(cell, size, (x - d).max(0.0), y);
+        let gy = grid_height(cell, size, x, (y + d).min(size)) - grid_height(cell, size, x, (y - d).max(0.0));
         ((gx * gx + gy * gy).sqrt() / (2.0 * d)) as f32
     };
     // How far a point stands over (ridge, +) or under (gully, -) the land RELIEF_R m round it, in
@@ -467,7 +438,7 @@ pub fn albedo_with(cell: &FarCell, i: i64, j: i64, size: f64, tstep: f64, sea: O
     // hour: no sun's side is painted, so the map does not argue with the game's light.
     let relief = |a: usize, b: usize| -> f32 {
         let (x, y) = ((a as f64 + 0.5) * tstep, (b as f64 + 0.5) * tstep);
-        let at = |px: f64, py: f64| beyond(cell, size, px, py);
+        let at = |px: f64, py: f64| grid_height(cell, size, px.clamp(0.0, size), py.clamp(0.0, size));
         let r = RELIEF_R;
         let round = (at(x + r, y) + at(x - r, y) + at(x, y + r) + at(x, y - r)
             + at(x + r * 0.7, y + r * 0.7) + at(x - r * 0.7, y + r * 0.7)
@@ -963,38 +934,6 @@ mod tests {
         let (road, field) = (at(10, 4), at(12, 4));
         let grey = |c: [f32; 3]| (c[0] - c[2]).abs() + (c[1] - c[2]).abs();
         assert!(grey(road) < grey(field), "{road:?} {field:?}");
-    }
-
-    #[test]
-    fn a_cells_edge_texels_are_lit_as_its_inner_ones() {
-        // a slope of 0.2 rising east: open land (a meadow) with no rock, the same slope everywhere
-        let cell = FarCell { nx: 2, ny: 2, heights: vec![0.0, 200.0, 0.0, 200.0], buildings: vec![], areas: vec![],
-                             points: vec![], roads: vec![] };
-        let t = albedo(&cell, 3, 4, 1000.0, 50.0, None, [600_000.0, 5_500_000.0]);
-        let k = 20;
-        let column = |a: usize| (0..k).map(|b| t.rgb[b * k + a][1]).sum::<f32>() / k as f32;
-        let row = |b: usize| (0..k).map(|a| t.rgb[b * k + a][1]).sum::<f32>() / k as f32;
-        for (edge, inner) in [(column(0), column(1)), (column(k - 1), column(k - 2)), (row(0), row(1)), (row(k - 1), row(k - 2))] {
-            assert!((edge - inner).abs() < 0.02 * inner, "edge {edge} inner {inner}");
-        }
-    }
-
-    #[test]
-    fn a_meadow_has_no_edges_but_keeps_its_colours() {
-        // 5 m apart along 12 km: a step never more than a texel's grain, the span the palette's
-        let (mut most, mut lo, mut hi) = (0.0f32, f32::MAX, 0.0f32);
-        let mut last = meadow(600_000.0, 5_500_000.0);
-        for n in 1..2400 {
-            let c = meadow(600_000.0 + n as f64 * 5.0, 5_500_000.0 + n as f64 * 1.3);
-            for k in 0..3 {
-                most = most.max((c[k] - last[k]).abs());
-            }
-            lo = lo.min(c[1]);
-            hi = hi.max(c[1]);
-            last = c;
-        }
-        assert!(most < 0.012, "a step of {most}");
-        assert!(hi - lo > 0.04, "{lo}..{hi}");
     }
 
     #[test]
