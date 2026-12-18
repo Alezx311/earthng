@@ -314,6 +314,19 @@ class TurfTests(unittest.TestCase):
         self.assertNotIn(('name', 0), got)
         self.assertNotIn(('position', 0), got)
 
+    def test_a_mown_lawn_grows_its_short_types_alone_and_smaller(self):
+        null = object()
+        types = [self.lua.table_from({'layer': 'Grass', 'sizeMin': .15, 'sizeMax': .3}),
+                 self.lua.table_from({'layer': 'Grass2', 'sizeMin': .6, 'sizeMax': 1.2})]
+        stock = self.lua.table_from({'name': 'small_grass_close', 'class': 'GroundCover', 'maxElements': 1000,
+                                     'Types': self.lua.table_from(types)})
+        got = {(c[1], c[2]): c[3] for c in self.turf.fieldsFor(stock, 'e2rTurfTown', 1, 1, null, .6, .35).values()}
+        self.assertEqual((got[('layer', 0)], got[('layer', 1)]), ('e2rTurfTown', ''))
+        self.assertAlmostEqual(float(got[('sizeMax', 0)]), .18)
+        town = [d for d in self.turf.TOWN.values() if d.layer == 'e2rTurfTown' and d.name == 'small_grass_town'][0]
+        self.assertEqual(town.short, .35)
+        self.assertEqual(self.turf.SIZE[town.name], .6)
+
     def test_a_sparse_herbs_billboards_are_drawn_smaller(self):
         null = object()
         types = [self.lua.table_from({'layer': 'forest_floor', 'sizeMin': .3, 'sizeMax': .5}) for _ in range(2)]

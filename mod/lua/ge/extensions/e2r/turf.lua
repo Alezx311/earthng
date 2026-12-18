@@ -475,7 +475,8 @@ end
 -- a daisy here and there; no flowers in drifts, no long clumps. Its trodden earth (e2rTurfTrod): a
 -- broken blade or two, to a standing car (it is a bare layer). The same in every climate: a lawn in
 -- a town is watered or it is not one.
-M.TOWN = {D('hirochi', 'small_grass_close', 'e2rTurfTown', 5, N('small_grass_town')),
+-- (the stock's 0.6-1.2 m type stood in rows of tall clumps over the mown lawn, eyeI 19.12)
+M.TOWN = {D('hirochi', 'small_grass_close', 'e2rTurfTown', 5, {name = 'small_grass_town', short = .35}),
   D('hirochi', 'medium_grass_close', 'e2rTurfTown', .15, N('medium_grass_town')),
   D('eca', 'Daisies', 'e2rTurfTown', .2, S('Daisies_town')),
   D('hirochi', 'small_grass_close', 'e2rTurfTrod', .12, S('small_grass_trod'))}
@@ -1194,7 +1195,8 @@ M.SIZE = {Forest_weed = .55, small_grass_town = .6}
 
 -- Pure: the setField calls {field, index, value} that make a stock definition on `layer`, its
 -- element count times `share`, its radii times `dist`.
-function M.fieldsFor(def, layer, share, dist, null, size)
+-- short: the tallest type (sizeMax, m) that grows; a taller one grows nowhere (a mown lawn's)
+function M.fieldsFor(def, layer, share, dist, null, size, short)
   local calls = {}
   size = size or M.SIZE[def.name]
   for k, v in pairs(def) do
@@ -1208,7 +1210,7 @@ function M.fieldsFor(def, layer, share, dist, null, size)
     for k, v in pairs(t) do
       if v ~= nil and v ~= null then
         -- every type the stock definition grows somewhere grows on our layer
-        if k == 'layer' then v = (v ~= '' and layer or '') end
+        if k == 'layer' then v = (v ~= '' and not (short and (tonumber(t.sizeMax) or 0) > short) and layer or '') end
         if size and (k == 'sizeMin' or k == 'sizeMax') and tonumber(v) then v = tonumber(v) * size end
         calls[#calls + 1] = {k, i - 1, fieldValue(v)}
       end
@@ -1298,7 +1300,7 @@ local function makeCover(d, name)
   local gc = createObject('GroundCover')
   local dist = M.distance
   for _, c in ipairs(M.fieldsFor(def, M.layerName(d.layer), d.share * M.density * dist * dist, dist, jsonNull,
-      d.name and M.SIZE[d.name] or nil)) do
+      d.name and M.SIZE[d.name] or nil, d.short)) do
     gc:setField(c[1], c[2], c[3])
   end
   for k, v in pairs(d.fields or {}) do
