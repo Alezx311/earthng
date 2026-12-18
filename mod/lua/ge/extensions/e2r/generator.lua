@@ -13092,6 +13092,170 @@ function VEG.pathSegments(lines, rect, reach)
   return out
 end
 VEG.PATH_ROAD = {track = true}
+-- A town's lawn (18.12, Pryluzhna's photos 03, 12, 19: the yards between blocks of flats are a
+-- mown sward with trodden earth where people cut across, not the meadow of tall grass and flowers
+-- the common lawn is). On the ground block's lawn where `from` of the ground round it is under
+-- buildings (builtAt), up to `full`:
+--   the common lawn is mown (the verge's short trodden layer), all but where a `wild`[1] m noise is
+--     over the built share's `mown` part (a yard left long);
+--   people's lines are trodden earth (the worn layer): from a mapped entrance to the nearest
+--     edge of a road or path more than `door.gap` m off, `door.width` wide, and `door.apron` m round
+--     the door; across a path's corner where it turns (two legs only, an angle between them of
+--     `corner.turn` to `corner.most` deg, each leg `corner.leg` m or more), from `corner.back` m back
+--     along each leg. Not at a crossing of paths: a diamond of cuts round every one of them drew a
+--     net of earth over Pryluzhna's yards that no photo has;
+--   a yard is trodden in patches (a 7 m noise over `patch`[1] where a 40 m one is over 1 less the
+--     built share's `patch`[2] part: more of them the more people live round), and a playground
+--     mapped in it is trodden earth whole;
+--   the foot of a fence, `fence` m either side, is left unmown (the lush layer: tall grass, weeds).
+-- (Not the trodden edge of a path: half a metre is under the block's 2 m samples, and it was a
+-- dashed line along every footway.)
+-- A strip's edge is ragged by a 3 m noise of `ragged` m (the strips are 2 m: the block's samples are
+-- 2 m apart, and a narrower one was a dotted line). All in world metres, and a door's road or path
+-- is sought among the pack's own lines, not the tile's segments (they end a few tens of metres past
+-- it): two tiles agree.
+VEG.townGround = {from = .04, full = .1, mown = .85, wild = 30, ragged = .35, fence = 1.2, patch = {.74, .55},
+  door = {reach = 35, gap = 1, width = 2, apron = 2.4}, corner = {back = 9, share = .6, turn = 60, most = 120, leg = 8, width = 2},
+  reach = 40}
+-- The trodden lines of a tile's town (VEG.townGround), as segments {a, b, dx, dy, len2, hw} (a
+-- point: len2 0), the fences' lines {a, b, dx, dy, len2, hw} and the playgrounds' rings
+-- {rings, bounds}. built: builtAt.
+function VEG.townWear(lists, rect, built)
+  local T, out, fences, plays = VEG.townGround, {}, {}, {}
+  local x0, y0, x1, y1 = rect[1] - T.reach, rect[2] - T.reach, rect[3] + T.reach, rect[4] + T.reach
+  local function add(list, a, b, hw)
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    list[#list + 1] = {a = a, b = b, dx = dx, dy = dy, len2 = dx * dx + dy * dy, hw = hw}
+  end
+  local function inBounds(p) return p[1] >= x0 and p[1] <= x1 and p[2] >= y0 and p[2] <= y1 end
+  for _, area in ipairs(lists.areas or NONE) do
+    if area.kind == 'playground' and area.rings and area.rings[1] then
+      local b = ringBounds(area.rings)
+      if b[3] >= x0 and b[1] <= x1 and b[4] >= y0 and b[2] <= y1 and built((b[1] + b[3]) / 2, (b[2] + b[4]) / 2) >= T.from then
+        plays[#plays + 1] = {area.rings, b}
+      end
+    end
+  end
+  -- the doors: to the nearest edge of a road or path at grade
+  local D = T.door
+  local edges = VEG.pathSegments(lists.lines, rect, T.reach + D.reach)
+  for _, road in ipairs(lists.roads or NONE) do
+    local tags, ps = road.tags or NONE, road.points or NONE
+    if not road.track and not ROADS.bridge(tags) and not ROADS.tunnel(tags) then
+      local width = math.max(.5, math.min(80, road.width or 7))
+      for k = 1, #ps - 1 do
+        local a, b = ps[k], ps[k + 1]
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        if (dx ~= 0 or dy ~= 0) and math.max(a[1], b[1]) >= x0 - D.reach and math.min(a[1], b[1]) <= x1 + D.reach
+            and math.max(a[2], b[2]) >= y0 - D.reach and math.min(a[2], b[2]) <= y1 + D.reach then
+          edges[#edges + 1] = {a = a, b = b, dx = dx, dy = dy, len2 = dx * dx + dy * dy, width = width}
+        end
+      end
+    end
+  end
+  for _, p in ipairs(lists.points or NONE) do
+    local at = p.pos
+    if at and (p.kind == 'entrance' or p.kind == 'door') and inBounds(at) and built(at[1], at[2]) >= T.from then
+      local best, bx, by = D.reach, nil, nil
+      for _, s in ipairs(edges) do
+        local a, b = s.a, s.b
+        if at[1] > math.min(a[1], b[1]) - D.reach and at[1] < math.max(a[1], b[1]) + D.reach
+            and at[2] > math.min(a[2], b[2]) - D.reach and at[2] < math.max(a[2], b[2]) + D.reach then
+          local t = math.max(0, math.min(1, ((at[1] - a[1]) * s.dx + (at[2] - a[2]) * s.dy) / s.len2))
+          local qx, qy = a[1] + t * s.dx, a[2] + t * s.dy
+          local d = math.sqrt((at[1] - qx) ^ 2 + (at[2] - qy) ^ 2)
+          local e = d - s.width / 2
+          if e < best then
+            local k = d > EPS and (s.width / 2) / d or 0
+            best, bx, by = e, qx + (at[1] - qx) * k, qy + (at[2] - qy) * k
+          end
+        end
+      end
+      add(out, at, at, D.apron)
+      if bx and best > D.gap then add(out, at, {bx, by}, D.width / 2) end
+    end
+  end
+  -- the corners of the paths: every leg of each node (a bend inside a way, ways that meet at a node)
+  local C, legs, keys = T.corner, {}, {}
+  local function leg(node, other)
+    local dx, dy = other[1] - node[1], other[2] - node[2]
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < 1 then return end
+    local key = string.format('%.1f_%.1f', node[1], node[2])
+    local list = legs[key]
+    if not list then list = {node = node}; legs[key] = list; keys[#keys + 1] = key end
+    list[#list + 1] = {dx / len, dy / len, len}
+  end
+  for _, line in ipairs(lists.lines or NONE) do
+    local points, tags = line.points or NONE, line.tags or NONE
+    if line.kind == 'path' and tags.area ~= 'yes' and #points > 1 then
+      for k = 1, #points do
+        local node = points[k]
+        if inBounds(node) then
+          if k > 1 then leg(node, points[k - 1]) end
+          if k < #points then leg(node, points[k + 1]) end
+        end
+      end
+    elseif line.kind == 'fence' and #points > 1 then
+      for k = 1, #points - 1 do
+        if inBounds(points[k]) or inBounds(points[k + 1]) then add(fences, points[k], points[k + 1], T.fence) end
+      end
+    end
+  end
+  local lo, hi = math.cos(math.rad(C.most)), math.cos(math.rad(C.turn))
+  for _, key in ipairs(keys) do
+    local list = legs[key]
+    local node = list.node
+    if #list == 2 and built(node[1], node[2]) >= T.from then
+      local u, v = list[1], list[2]
+      -- the angle between the two legs: a straight way (180) has no corner to cut
+      local cos = u[1] * v[1] + u[2] * v[2]
+      if cos >= lo and cos <= hi and u[3] >= C.leg and v[3] >= C.leg then
+        local du, dv = math.min(C.back, u[3] * C.share), math.min(C.back, v[3] * C.share)
+        add(out, {node[1] + u[1] * du, node[2] + u[2] * du}, {node[1] + v[1] * dv, node[2] + v[2] * dv}, C.width / 2)
+      end
+    end
+  end
+  return out, fences, plays
+end
+-- Smooth 0..1 noise of `cell` m for the town's lawn. RELIEF.noise's ihash is affine in the
+-- lattice's x and y, and its patches stood as rows of bars along x; this mixes the hash as
+-- terrain.lua's nhash does (that module is the engine's, and not where the generator runs alone).
+function VEG.townNoise(x, y, cell, seed)
+  local fx, fy = x / cell, y / cell
+  local gx, gy = floor(fx), floor(fy)
+  local tx, ty = fx - gx, fy - gy
+  tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+  local function v(a, b)
+    local h = ihash(seed, a, b)
+    local lo = h % 32768
+    local hi = (h - lo) / 32768
+    h = (lo * lo * 7 + hi * 40503 + lo * hi + 12345) % HMOD
+    return (h * 48271 + 11) % HMOD % 1000 / 1000
+  end
+  local v00, v10, v01, v11 = v(gx, gy), v(gx + 1, gy), v(gx, gy + 1), v(gx + 1, gy + 1)
+  local a, b = v00 + (v10 - v00) * tx, v01 + (v11 - v01) * tx
+  return a + (b - a) * ty
+end
+-- A town lawn's layer at a sample (VEG.townGround): flag the lawn's (0, 16 or 32), k the sample's
+-- index in the rasters R (R.wear, R.fence: m past the trodden lines and the fences' feet).
+function VEG.townLawn(o, R, k, x, y, flag)
+  local T = VEG.townGround
+  local b = o.built(x, y)
+  if b < T.from then return flag end
+  local noise = VEG.townNoise
+  local rag = (noise(x, y, 3, 5551) - .5) * 2 * T.ragged
+  if R.wear and R.wear[k] + rag < 0 then return VEG.fine.flags.worn end
+  if R.fence and R.fence[k] + rag < 0 then return 16 end
+  if noise(x, y, 7, 5557) > T.patch[1]
+      and noise(x, y, 40, 5559) > 1 - smooth01((b - T.from) / (T.full - T.from)) * T.patch[2] then
+    return VEG.fine.flags.worn
+  end
+  if flag ~= 32 and noise(x, y, T.wild, 5555) < smooth01((b - T.from) / (T.full - T.from)) * T.mown then
+    return VEG.verge.flag
+  end
+  return flag
+end
 local function pathCrossing(tags)
   return tags.footway == 'crossing' or tags.cycleway == 'crossing' or tags.path == 'crossing'
     or tags.footway == 'traffic_island' or (tags.crossing ~= nil and tags.crossing ~= 'no')
@@ -14994,6 +15158,8 @@ function VEG.groundGridSample(o, R, x, y, k)
     local sunk = ROADS.KIT.sinkAt(o.kit, x, y)
     if sunk > 0 then return z - sunk, GR.index[G.flag], 0 end
   end
+  -- (VEG.townGround) a town's lawn: mown, trodden where people go, long at a fence's foot
+  if flag and o.built and not side and flag <= 32 then flag = VEG.townLawn(o, R, k, x, y, flag) end
   if flag and o.fine and flag == 0 and not side and asphalt > 3
       and F.wornAt(x, y, o.rule and math.min(road, R.track[k]) or nil) then flag = nil end
   -- (the rule: its stone, sand, mud and a desert's bare floor take the square from the sward; its
@@ -15189,6 +15355,52 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
       end
     end
     if pause and index % 64 == 0 then pause() end
+  end
+  -- (VEG.townGround) m past the town's trodden lines and the fences' feet, each stamped on the
+  -- samples of its box: a segment's hw is its half width, a point's (len2 0) its radius
+  for _, set in ipairs({{o.wear, 'wear'}, {o.fences, 'fence'}}) do
+    local list = set[1]
+    if list and #list > 0 then
+      local raster = new('float[?]', GR.far)
+      R[set[2]] = raster
+      for index, s in ipairs(list) do
+        local a, hw = s.a, s.hw
+        local reach = hw + 1
+        local bx0, bx1 = math.min(a[1], s.b[1]) - reach, math.max(a[1], s.b[1]) + reach
+        local by0, by1 = math.min(a[2], s.b[2]) - reach, math.max(a[2], s.b[2]) + reach
+        if bx1 >= xa and bx0 <= xb and by1 >= ya and by0 <= yb then
+          local c0, c1 = math.max(0, math.ceil((bx0 - xa) / step)), math.min(w - 1, floor((bx1 - xa) / step))
+          local r0, r1 = math.max(0, math.ceil((by0 - ya) / step)), math.min(w - 1, floor((by1 - ya) / step))
+          for r = r0, r1 do
+            local y = ya + r * step
+            for c = c0, c1 do
+              local x = xa + c * step
+              local t = s.len2 > 0 and math.max(0, math.min(1, ((x - a[1]) * s.dx + (y - a[2]) * s.dy) / s.len2)) or 0
+              local px, py = x - a[1] - t * s.dx, y - a[2] - t * s.dy
+              local k = r * w + c
+              raster[k] = math.min(raster[k], math.sqrt(px * px + py * py) - hw)
+            end
+          end
+        end
+        if pause and index % 64 == 0 then pause() end
+      end
+    end
+  end
+  -- (and a playground's samples: on its trodden earth whole)
+  if o.plays and #o.plays > 0 then
+    R.wear = R.wear or new('float[?]', GR.far)
+    for _, play in ipairs(o.plays) do
+      local rings, b = play[1], play[2]
+      local c0, c1 = math.max(0, math.ceil((b[1] - xa) / step)), math.min(w - 1, floor((b[3] - xa) / step))
+      local r0, r1 = math.max(0, math.ceil((b[2] - ya) / step)), math.min(w - 1, floor((b[4] - ya) / step))
+      for r = r0, r1 do
+        local y = ya + r * step
+        for c = c0, c1 do
+          if inside(rings, xa + c * step, y) then R.wear[r * w + c] = -1 end
+        end
+      end
+      if pause then pause() end
+    end
   end
   return R
 end
@@ -25086,13 +25298,18 @@ local function build(cells, i, j, options)
   -- out before the scene's turn). A build without the road early has it in the road (finishRoad).
   -- Kept in `tune`: build() is at LuaJIT's 200 locals.
   if not distant and options.groundBlock then
-    tune.grid = VEG.groundGrid({ground = ground, height = heightAt, heightIsGround = true, raw = rawHeight, step = step,
+    tune.gridO = {ground = ground, height = heightAt, heightIsGround = true, raw = rawHeight, step = step,
       coverAt = coverAt,
       bio = bio, options = options, surfaceKind = surfaceKind, natural = NATURAL_GROUND, tube = ROADS.tubeAt,
       onAsphalt = function(x, y) return ROADS.onAsphaltIn(asphaltBins, x, y) end, asphaltPieces = asphalt, segments = segments,
-      paths = VEG.pathSegments(lists.lines, rect, VEG.GRID.trackReach + 4),
+      paths = VEG.pathSegments(lists.lines, rect, VEG.GRID.trackReach + 4), built = options.townGround ~= false and builtAt or nil,
       edges = options.turf and VEG.roadEdges(strips, rect, tune, pause) or nil, fine = tune.fine, seat = tune.seat ~= 0,
-      kit = tune.kitBins, sea = sea, rule = bio.rule and tune.fine and true or nil}, rect, pause)
+      kit = tune.kitBins, sea = sea, rule = bio.rule and tune.fine and true or nil}
+    -- (VEG.townGround: people's lines and the fences' feet in a town)
+    if tune.gridO.built then
+      tune.gridO.wear, tune.gridO.fences, tune.gridO.plays = VEG.townWear(lists, rect, builtAt)
+    end
+    tune.grid, tune.gridO = VEG.groundGrid(tune.gridO, rect, pause), nil
     mark('groundgrid')
   end
   if options.roadReady and options.groundReady and not distant then options.groundReady(tune.grid) end
