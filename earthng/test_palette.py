@@ -177,13 +177,20 @@ class PaletteLuaTests(unittest.TestCase):
         red = self.lua.table_from({1: 156, 2: 119, 3: 93, 'conf': 1})
         pal, label2 = self.P.at(-110.1, 36.98, where, None, red)
         self.assertEqual(label2, label + '+bare')
-        self.assertLessEqual(max(abs(pal.sand[k] - red[k]) for k in (1, 2, 3)), 1)
-        self.assertLessEqual(max(abs(pal.soil[k] - red[k]) for k in (1, 2, 3)), 1)
+        # (18.12) in the far map's saturation: the floor's colour as the game draws its picture
+        seen = self.P.saturated(red, 1.45)
+        self.assertLessEqual(max(abs(pal.sand[k] - seen[k]) for k in (1, 2, 3)), 1)
+        self.assertLessEqual(max(abs(pal.soil[k] - seen[k]) for k in (1, 2, 3)), 1)
         for key in ('rock', 'crag', 'stony'):
             c = [pal[key][k] for k in (1, 2, 3)]
             self.assertGreater(c[0] - c[2], 40, key)          # red over blue, not grey
             self.assertGreater(c[0] - c[2], plain.rock[1] - plain.rock[3], key)
         self.assertIsNone(plain.crag)                          # no measure: the planet's own
+        # a grey bare land (a grey massif, Atacama's ash) keeps its rock grey: no red wall from nothing
+        grey = self.P.at(-110.1, 36.98, where, None, self.lua.table_from({1: 128, 2: 126, 3: 122, 'conf': 1}))[0]
+        for key in ('rock', 'crag', 'stony', 'sand'):
+            c = [grey[key][k] for k in (1, 2, 3)]
+            self.assertLess(c[0] - c[2], plain.rock[1] - plain.rock[3] + 4, key)
         # half sure: halfway
         half = self.P.at(-110.1, 36.98, where, None, self.lua.table_from({1: 156, 2: 119, 3: 93, 'conf': .5}))[0]
         self.assertTrue(plain.sand[3] > half.sand[3] > pal.sand[3])
@@ -209,11 +216,51 @@ class PaletteLuaTests(unittest.TestCase):
             return [out.e2rLandDry[k] for k in (1, 2, 3)], [out.e2rLandNone[k] for k in (1, 2, 3)], pal
         self.assertEqual([layers(.4)[2].dry[k] for k in (1, 2, 3)], [plain.dry[k] for k in (1, 2, 3)])
         dry, soil, _ = layers(.95)
-        for a, b in zip(dry, soil):
-            self.assertLessEqual(abs(a - b), 2)          # the bare grassland is drawn as its soil
+        # the bare grassland is drawn as its soil (the floor's colour, its own lightness to the .25)
+        lum = lambda c: sum(w * ((v / 255) ** 2.2) for w, v in zip((.2126, .7152, .0722), c))
+        self.assertLess(abs(dry[0] / dry[1] - soil[0] / soil[1]), .05)
+        self.assertLess(abs(lum(dry) / lum(soil) - 1), .15)
         mid = layers(.7)[0]
         green = layers(.4)[0]
         self.assertTrue(green[1] > mid[1] > dry[1])   # halfway between straw and the red soil
+
+    def test_a_bare_floor_is_its_measured_colour_not_cream_blots_on_brown(self):
+        # (red rocks 18.12) Monument Valley's floor: the sand (188,139,91) and the grass layer
+        # (134,115,85, the patches between the tufts) beside the soil's (102,70,45) were cream blots
+        # on red-brown (B6, B10). Past half bare the floor's layers go to the measured colour
+        # saturated as the far map draws it, the sand a little lighter; the measure unsaturated
+        # (B8) washed it to beige.
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        place = by['us-az-flagstaff']
+        where = self.lua.table_from({'class': place['class'], 'group': place.group})
+        keys = ('soil', 'dry', 'grass', 'lush', 'crop', 'floor', 'needles', 'rock', 'stony', 'sand')
+        floor = ('e2rLandSand', 'e2rLandNone', 'e2rLandDry', 'e2rLandGrass')
+        def palette(share, conf=1):
+            b = self.lua.table_from({1: 156, 2: 121, 3: 94, 'conf': conf, 'share': share})
+            return self.P.at(-110.1, 36.98, where, None, b)[0]
+        def layers(share, conf=1):
+            pal = palette(share, conf)
+            out = self.P.layerColours(self.lua.table_from({k: self.P.gainOf(pal, k) for k in keys}))
+            return {n: [out[n][k] for k in (1, 2, 3)] for n in floor}
+        lum = lambda c: sum(w * ((v / 255) ** 2.2) for w, v in zip((.2126, .7152, .0722), c))
+        hue = lambda c: c[0] / c[1]
+        sat = self.P.saturated(self.lua.table_from({1: 156, 2: 121, 3: 94}), 1.45)
+        sat = [sat[k] for k in (1, 2, 3)]
+        self.assertGreater(sat[0] - sat[2], 156 - 94 + 20)                     # redder than the measure
+        bare, half = layers(.95), layers(.4)
+        for a, b in zip(bare['e2rLandNone'], sat):
+            self.assertLessEqual(abs(a - b), 2)                                  # the soil is the far map's floor
+        for n in floor:
+            self.assertLess(abs(hue(bare[n]) - hue(sat)), .1, n)                # one red floor
+            self.assertLess(lum(bare[n]) / lum(bare['e2rLandNone']), 1.6, n)
+        self.assertGreater(lum(bare['e2rLandSand']) / lum(bare['e2rLandNone']), 1.05)  # the sand a little lighter
+        self.assertGreater(lum(half['e2rLandSand']) / lum(half['e2rLandNone']), 2.5)   # a steppe keeps its own
+        self.assertEqual(layers(.95, 0), layers(.4, 0))                                  # unsure: nothing
+        # what takes the grass's colour keeps it: the engine's blades, the far map, the woods
+        for key in ('blades', 'farmap', 'forest', 'meadow', 'crop'):
+            g1, g2 = self.P.gainOf(palette(.95), key), self.P.gainOf(palette(.4), key)
+            self.assertEqual([round(g1[k], 6) for k in (1, 2, 3)], [round(g2[k], 6) for k in (1, 2, 3)], key)
 
     def test_the_meshes_rock_and_desert_keep_their_colour_without_a_measure(self):
         key = self.P.keyOf

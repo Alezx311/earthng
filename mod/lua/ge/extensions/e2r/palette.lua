@@ -213,16 +213,63 @@ end
 -- times the sand's local gain to `power` (palette.py's DERIVED: soil and rock followed the far sand
 -- softly; here the bare land is this place's own, so the floor takes it whole, the rock most of it).
 -- The layers keep their own base colours (a rock layer darker than the sand), so sand, scree and
--- wall are kindred, not one paint.
+-- wall are kindred, not one paint. The measure is taken in the far map's saturation (M.FLOOR.sat):
+-- its own was taken back for the reference places' terms, and the game draws the same picture with
+-- it far off. Unsaturated, Monument Valley's crag was grey-brown on red sand: the game's grey stone
+-- (t_rock_cliff_01 sRGB 115) times its gain came to (106,88,75), the plinth a grey wedge (red rocks
+-- 18.12, B10; the look lab's rock 1.12/.94/.86 warmer was the photo's red-brown, this gain is about it).
 M.BARE = {sand = 1, soil = 1, desert = 1, stony = .85, rock = .8, crag = .8}
 -- The dry grass layer (key dry) is a steppe's or a desert's grassland: from space mostly its ground
--- where the land is bare. Its drawn layer goes to the soil's drawn layer (e2rLandNone's colour with
--- the soil's gain) by the bare share of the land past DRY_SHARE[1] (none) to [2] (whole), times the
+-- where the land is bare. Its drawn layer goes with the floor's others (M.FLOOR) to the measured
+-- floor's colour by the bare share of the land past DRY_SHARE[1] (none) to [2] (whole), times the
 -- confidence: Monument Valley's "grassland" (bare .95) was straw yellow over red sand (red rocks
 -- 18.12, the trio camera's foreground 87 % e2rTurfDry). The dry layer's own tone times the soil's
 -- gain was olive (B2: rendered (170,132,64) for the photo's (195,122,80)): its straw green stayed.
 -- A green or a golden steppe (bare under .5) keeps its straw.
 M.DRY_SHARE = {.5, .9}
+-- The floor's sand on such land (the same share past DRY_SHARE, times the confidence) is the
+-- soil's colour, keeping the `q` power of its own lightness against the soil layer's (linear).
+-- Each key's gain on the base had kept the planet's ratios: on Monument Valley's floor the sand
+-- layer (the bare patches between the tufts, VEG.measuredPatch) came out (188,139,91) beside the
+-- soil's (102,70,45), cream blots on red-brown (B6, the trio camera; the photo's floor is one red
+-- sand, rendered (192,120,80) where B7's soil patches rendered (147,98,58) and its sand (191,164,127)).
+-- The measured colour itself as the floor's (B8) washed it all out to beige (185,141,109), and the
+-- sand to the soil's colour (B10) left the cream: the patches between the tufts are the grass
+-- layer (e2rTurfGrass 32 % of the near floor, the steppe's ground where VEG.measuredPatch keeps no
+-- plant), (134,115,85), rendered (191,164,127). The measure is in the palette's terms, its
+-- saturation taken back (bare_colour.py UNSATURATE); the far map draws the same picture with
+-- s2_colour.SATURATION (the Sentinel-2 floor ~(170,120,74)). So the floor's layers go to the
+-- measured colour saturated as the far map's, the near floor the far one's colour, each keeping
+-- the `q` power of its own lightness against the `ref` layer's (linear): the sand a little lighter
+-- than the soil. Pairs: {layer, key}. The keys that take another's colour (FALLBACK: the engine's
+-- grass blades, the far map, the woods take the grass's) keep the one they had.
+M.FLOOR = {q = .25, sat = 1.45, ref = 'e2rLandNone',
+  layers = {{'e2rLandNone', 'soil'}, {'e2rLandDry', 'dry'}, {'e2rLandGrass', 'grass'}, {'e2rLandSand', 'sand'}}}
+-- Pure: an sRGB colour with its distance from its grey (the same luminance, linear) times `sat`
+function M.saturated(c, sat)
+  local a = {lin(c[1]), lin(c[2]), lin(c[3])}
+  local y = .2126 * a[1] + .7152 * a[2] + .0722 * a[3]
+  local out = {}
+  for i = 1, 3 do out[i] = min(255, floor(enc(max(0, y + (a[i] - y) * sat)) * 255 + .5)) end
+  return out
+end
+-- Pure: the colour of key `key` that puts layer `layer` `t` of its way to `colour` (sRGB) times the
+-- layer's lightness against `ref`'s to the q power, in linear light; nil when one is not known
+local function layerTo(pal, lib, layer, key, colour, ref, q, t)
+  local L, base = lib.layers, lib.base
+  if not (L and L[layer] and L[ref] and base) then return nil end
+  local a, ba = M.colour(pal, key), M.colour(base, key)
+  if not (a and ba) then return nil end
+  local function lum(c) return .2126 * lin(c[1]) + .7152 * lin(c[2]) + .0722 * lin(c[3]) end
+  local k = (lum(L[layer]) / max(lum(L[ref]), 1e-4)) ^ q
+  local c = {}
+  for i = 1, 3 do
+    local la = lin(L[layer][i]) * lin(a[i]) / max(lin(ba[i]), 1e-4)
+    local lt = lin(colour[i]) * k
+    c[i] = min(255, floor(enc((la + (lt - la) * t) / max(lin(L[layer][i]), 1e-4) * lin(ba[i])) * 255 + .5))
+  end
+  return c
+end
 function M.bareOf(pal, bare, lib)
   local conf = type(bare) == 'table' and tonumber(bare.conf) or 0
   if type(pal) ~= 'table' or conf <= 0 then return pal end
@@ -231,9 +278,9 @@ function M.bareOf(pal, bare, lib)
   local base = lib.base or {}
   local sand = M.colour(base, 'sand')
   if not sand then return pal end
-  local g = {}
+  local g, seen = {}, M.saturated(bare, M.FLOOR.sat)
   for i = 1, 3 do
-    g[i] = min(M.GAIN_MAX, max(M.GAIN_MIN, lin(bare[i]) / max(lin(sand[i]), 1e-4)))
+    g[i] = min(M.GAIN_MAX, max(M.GAIN_MIN, lin(seen[i]) / max(lin(sand[i]), 1e-4)))
   end
   local out = {}
   for k, v in pairs(pal) do out[k] = v end
@@ -249,8 +296,16 @@ function M.bareOf(pal, bare, lib)
   end
   local s = tonumber(bare.share)
   local t = s and min(1, max(0, (s - M.DRY_SHARE[1]) / (M.DRY_SHARE[2] - M.DRY_SHARE[1]))) * conf or 0
-  local c = t > 0 and layerToward(out, lib, 'e2rLandDry', 'dry', 'e2rLandNone', 'soil', t)
-  if c then out.dry = c end
+  if t > 0 and lib.layers then
+    for _, key in ipairs(M.KEYS) do
+      if out[key] == nil then out[key] = M.colour(out, key) end
+    end
+    local floorColour, moved = M.saturated(bare, M.FLOOR.sat), {}
+    for _, pair in ipairs(M.FLOOR.layers) do
+      moved[pair[2]] = layerTo(out, lib, pair[1], pair[2], floorColour, M.FLOOR.ref, M.FLOOR.q, t)
+    end
+    for key, c in pairs(moved) do out[key] = c end
+  end
   return out
 end
 
