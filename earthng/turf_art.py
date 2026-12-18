@@ -68,7 +68,7 @@ LAND = {
     # (p03, p11: green over red 1.4, blue under half of it) at the grass layers' value; the trodden
     # earth of its lines grey-brown, not the meadow's sandy worn ground. Their detail maps are their
     # own (town_art.py, data/textures/own_town), where they are there.
-    'Town': ('west_coast_usa:grass', (82, 98, 50)), 'Trod': ('dirt_grass', (104, 95, 84)),
+    'Town': ('west_coast_usa:grass', (96, 98, 36)), 'Trod': ('dirt_grass', (104, 95, 84)),
 }
 # the layers whose detail maps are town_art.py's, and how strong: colour grain, height, normal, roughness
 OWN_DETAIL = {'Town': (.55, .5, .9, .6), 'Trod': (.7, .8, 1.0, .7)}
