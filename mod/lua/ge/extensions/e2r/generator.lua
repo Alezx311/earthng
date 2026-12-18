@@ -1328,6 +1328,22 @@ local function hash(value)
   return h
 end
 
+-- A mapped tree (natural=tree): one of the town's small trees by its id, a pine where OSM says
+-- needleleaved, a palm or a Mediterranean tree where the climate says so, none above the tree
+-- line. OSM's height (or a canopy model's e2r:height) scales the crown about the small
+-- variants' 10 m. Until 18.12 every mapped tree was the same small oak (VEG.tree) at one size.
+function VEG.mapped(point, climate, aboveTreeline)
+  local tags = point.tags or {}
+  if aboveTreeline or (climate and (climate.group == 'ice' or climate.group == 'tundra')) then return nil end
+  local set = VEG.have('town')
+  if tags.leaf_type == 'needleleaved' then set = VEG.have('pine')
+  elseif climate and (climate.group == 'desert' or climate.group == 'savanna' or climate.group == 'rainforest') then set = VEG.use('palmFan')
+  elseif climate and climate.group == 'mediterranean' then set = VEG.use('med') end
+  local h = hash(tostring(point.id))
+  local metres = tonumber(tags['e2r:height'] or tags.height)
+  return set[h % #set + 1], metres and math.max(.6, math.min(1.6, metres / 10)) or .85 + (h % 31) / 100
+end
+
 -- Numeric twin of hash() for scatter lattices: a tile walks tens of thousands of lattice
 -- points, and building a string per point made garbage and most of the scatter time.
 local HMOD = 2147483647
@@ -8524,20 +8540,30 @@ function BLD.smallFront(scene, a, b, length, base, height, plan, h)
 end
 
 -- The expanded lists of a look's block, or NONE.
+-- look.palette (looks.canonical_palette): a place's own lists in the same words, read off photos
+-- of it, over its block's. Kept by its words: a worker's tile gets a copy of the look each time.
+BLD.PALETTE = {'panel', 'loggia', 'brick', 'plaster', 'new', 'houses', 'roofs', 'fences', 'share'}
 function BLD.region(look)
   local block = type(look) == 'table' and look.block or BLD.packBlock
   local spec = block and BLD.spec[block]
   if not spec or not BLD.drawnArt() then return NONE end
+  local palette = type(look) == 'table' and type(look.palette) == 'table' and look.palette or nil
   BLD.regions = BLD.regions or {}
-  local r = BLD.regions[block]
+  local key = block
+  if palette then
+    for _, family in ipairs(BLD.PALETTE) do key = key .. '|' .. tostring(palette[family] or '') end
+  end
+  local r = BLD.regions[key]
   if not r then
     r = {}
-    for _, key in ipairs({'panel', 'brick', 'plaster', 'new', 'roofs', 'fences'}) do
-      if spec[key] then r[key] = BLD.words(spec[key]) end
+    for _, family in ipairs({'panel', 'loggia', 'brick', 'plaster', 'new', 'roofs', 'fences', 'share'}) do
+      local words = palette and type(palette[family]) == 'string' and palette[family] or spec[family]
+      if words then r[family] = BLD.words(words) end
     end
-    r.houses = spec.houses and BLD.bounds(BLD.ownArt() and spec.housesOwn or spec.houses)
+    local houses = palette and type(palette.houses) == 'string' and palette.houses or BLD.ownArt() and spec.housesOwn or spec.houses
+    r.houses = houses and BLD.bounds(houses)
     r.byHeight = spec.byHeight
-    BLD.regions[block] = r
+    BLD.regions[key] = r
   end
   return r
 end
@@ -8919,16 +8945,23 @@ local function wallMaterial(building, look, height, footprint)
     return 'wall_' .. family[h % #family + 1]
   end
   local panel = region.panel or {'pnl_grey', 'pnl_beige', 'pnl_pink', 'pnl_blue', 'pnl_white'}
-  local loggia = {'lgg_cream', 'lgg_grey', 'lgg_pink'}
+  local loggia = region.loggia or {'lgg_cream', 'lgg_grey', 'lgg_pink'}
   local brick = region.brick or {'brk_red', 'brk_white'}
   local plaster = region.plaster or {'pls_yellow', 'pls_cream', 'pls_peach', 'pls_green', 'pls_blue', 'pls_grey'}
   local family
   -- a tower of this century, unless its tags say what it is built of
-  if region.new and not material and height >= 26 and h % 4 == 0 then family = region.new
+  if region.new and not region.share and not material and height >= 26 and h % 4 == 0 then family = region.new
   elseif material == 'brick' then family = brick
   elseif material == 'panel' or material == 'concrete' or material == 'reinforced_concrete' then family = height >= 26 and h % 3 ~= 0 and loggia or panel
   elseif material == 'plaster' or material == 'stucco' then family = plaster
   elseif height < 8 then family = h % 5 < 3 and plaster or brick   -- a house is not a panel block
+  elseif region.share and height >= 8 then
+    -- the place's own shares of panel, loggia, brick and render blocks (look.palette.share, read
+    -- off its street photos): a loggia or a new tower only where it is tall enough for one
+    local pick = region.share[math.floor(h / 3) % #region.share + 1]
+    if (pick == 'loggia' or pick == 'new') and height < 26 then pick = 'panel' end
+    family = pick == 'loggia' and loggia or pick == 'brick' and brick or pick == 'plaster' and plaster
+      or pick == 'new' and region.new or panel
   elseif look.buildings == 'panel' and not region.byHeight then family = height >= 26 and (h % 3 ~= 0 and loggia or panel) or panel
   elseif look.buildings == 'brick' then family = brick
   elseif look.buildings == 'plaster' then family = plaster
@@ -26218,8 +26251,14 @@ local function build(cells, i, j, options)
         p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
       BLD.liftGate(scene, p, lists.roads, ground)
     elseif p and p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
-      local shape = point.kind == 'tree' and VEG.tree or (point.kind == 'lamp' and wantLamps) and LAMP or
-        point.kind == 'bench' and BENCH[1] or point.kind == 'waste_basket' and ROUND_BIN[1]
+      local shape, scale
+      if point.kind == 'tree' then
+        local climate = bio.at(p[1], p[2])
+        shape, scale = VEG.mapped(point, climate, climate and rawHeight(p[1], p[2]) - bio.sea > bio.treeline(climate))
+      else
+        shape = (point.kind == 'lamp' and wantLamps) and LAMP or
+          point.kind == 'bench' and BENCH[1] or point.kind == 'waste_basket' and ROUND_BIN[1]
+      end
       local x, y, z
       if shape then x, y, z = OFFROAD.offCarriageway(point, p) end
       if x and point.kind == 'lamp' and ROADS.lampUnderDeck(segmentBins, x, y, z, lift, tune.sidewalk) then x = nil end
@@ -26242,7 +26281,7 @@ local function build(cells, i, j, options)
           end
           if fx then yaw = math.atan2(fx - x, fy - y) + BENCH.turn end
         end
-        static('point_' .. tostring(point.id):gsub('[^%w_]', '_'), shape, x, y, z, yaw)
+        static('point_' .. tostring(point.id):gsub('[^%w_]', '_'), shape, x, y, z, yaw, scale)
         local it = scene.items[#scene.items]
         it.prop, it.streetKind, it.collision = true, point.kind, 'Collision Mesh'
       end

@@ -2723,6 +2723,23 @@ class GeneratorTests(unittest.TestCase):
         for item, _mesh in self.meshes(horizon):
             self.assertLessEqual(len(item.meshes), 4)
 
+    def test_a_look_palette_read_off_photos_picks_the_walls_of_blocks(self):
+        # research/pryluzhna: the place's own mix of panel and loggia walls rides in the pack's look
+        blocks = [{'id': f'b{k}', 'height': 30 + k, 'tags': {'building': 'apartments'},
+                   'rings': [[[60 * k, 100], [60 * k + 40, 100], [60 * k + 40, 112], [60 * k, 112]]]} for k in range(6)]
+        look = {'block': 'postsoviet', 'buildings': 'panel', 'palette': {'panel': 'pnl_blue 1', 'loggia': 'lgg_pink 1', 'new': 'lgg_pink 1'}}
+        scene = self.build([{'buildings': blocks}], terrainStep=100, look=look)[1]
+        walls = {mesh.material for _, mesh in self.meshes(scene) if str(mesh.material).startswith('e2rf_wall_')}
+        self.assertTrue(walls)
+        self.assertLessEqual({w.removesuffix('_end') for w in walls}, {'e2rf_wall_pnl_blue', 'e2rf_wall_lgg_pink'}, walls)
+        # its shares of families: blocks the old mix made panel are brick when the photos showed brick
+        bricks = dict(look, palette={'share': 'brick 1', 'brick': 'brk_white 1'})
+        scene = self.build([{'buildings': blocks}], terrainStep=100, look=bricks)[1]
+        walls_b = {mesh.material for _, mesh in self.meshes(scene) if str(mesh.material).startswith('e2rf_wall_')}
+        self.assertEqual({w.removesuffix('_end') for w in walls_b}, {'e2rf_wall_brk_white'}, walls_b)
+        plain = self.build([{'buildings': blocks}], terrainStep=100, look=dict(look, palette=None))[1]
+        self.assertNotEqual(walls, {mesh.material for _, mesh in self.meshes(plain) if str(mesh.material).startswith('e2rf_wall_')})
+
     def test_photo_loggia_facades_use_33_metre_uv_repeat(self):
         source = [{'buildings': [{'id': 'a', 'height': 33, 'tags': {'building:material': 'concrete'},
                                   'rings': [[[100, 100], [140, 100], [140, 140], [100, 140]]]}]}]

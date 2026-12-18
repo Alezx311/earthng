@@ -244,13 +244,70 @@ end
 M.oldcity = {tall = words('stalin 6 brick 2 modern 2'), mid = words('stalin 4 oldtown 3 brick 2 modern 1'),
   low = words('oldtown 6 low 3 stalin 1')}
 
-function M.styleOf(tags, height, h, block, rings)
+-- A pack's palette read off photos of the place (looks.py palette; research/pryluzhna): the share
+-- of its blocks by family and, per family, the generator's walls ('pnl_grey 8 pnl_beige 8 ...').
+-- The kit follows it as the generator's own walls do (generator.lua wallMaterial): the style by
+-- the share, the wall among the style's own by the family's list (M.far names a kit wall's
+-- generator facade; M.near lends a kit wall to a facade no kit wall is drawn after). Nil: none.
+M.SHARE = {panel = 'panel', loggia = 'panel', brick = 'brick', plaster = 'stalin', new = 'modern'}
+M.FAMILY = {panel = 'panel', brick = 'brick', stalin = 'plaster', oldtown = 'plaster', low = 'plaster', modern = 'new'}
+M.near = {brk_d_sil = 'brick_silicate', brk_d_red = 'brick_red', brk_d_new = 'brick_brown', brk_d_old = 'brick_old',
+  pls_d_new = 'fibre_panel_white', pls_d_aged = 'plaster_aged_grey', pls_d_flake = 'plaster_aged_grey',
+  pls_d_stalin = 'plaster_smooth_cream', pls_d_stalin_red = 'plaster_smooth_peach', pls_blue = 'fibre_panel_grey',
+  pls_grey = 'fibre_panel_grey'}
+local palettes = setmetatable({}, {__mode = 'k'})
+function M.paletteOf(options)
+  local look = options and options.look
+  local p = type(look) == 'table' and type(look.palette) == 'table' and look.palette or nil
+  if not p then return nil end
+  local out = palettes[p]
+  if not out then
+    out = {}
+    for name, spec in pairs(p) do if type(spec) == 'string' then out[name] = words(spec) end end
+    if out.share and #out.share == 0 then out.share = nil end
+    palettes[p] = out
+  end
+  return out
+end
+-- The style's wall by the palette: the style's walls weighted by how often the palette's list of
+-- its family names their facade. Nil: the palette has no word for any of them.
+function M.paletteWall(name, S, palette, h)
+  local list = palette and palette[M.FAMILY[name] or '']
+  if not list or #list == 0 then return nil end
+  local weight, total = {}, 0
+  for _, w in ipairs(list) do
+    for _, wall in ipairs(S.walls) do
+      if (M.far[wall] == w or M.near[w] == wall) and weight[wall] == nil then weight[wall] = 0 end
+    end
+    for wall in pairs(weight) do
+      if M.far[wall] == w or M.near[w] == wall then weight[wall] = weight[wall] + 1; total = total + 1 end
+    end
+  end
+  if total == 0 then return nil end
+  local n, names = ih(h, 1) % total, {}
+  for wall in pairs(weight) do names[#names + 1] = wall end
+  table.sort(names)
+  for _, wall in ipairs(names) do
+    n = n - weight[wall]
+    if n < 0 then return wall end
+  end
+end
+
+function M.styleOf(tags, height, h, block, rings, palette)
   local region = M.regions[block or ''] or M.regions.general
   local use, material = tags.building, tags['building:material']
   local year = tonumber(tostring(tags.start_date or ''):match('%d%d%d%d'))
   if (block == 'postsoviet' or block == 'central') and height < 42 and M.irregular(rings) then region = M.oldcity end
   local list = height >= 24 and (height < 34 and region.high or region.tall) or height >= 11 and region.mid or region.low
   local style = pick(list, ih(h, 11))
+  -- the palette's share: a block of flats is of the families seen in the place, a tower of glass
+  -- and render (new) only as tall as one; a mapped year or material below still says more
+  if palette and palette.share and height >= 11 then
+    local from = M.SHARE[pick(palette.share, ih(h, 11))]
+    if from == 'modern' and height < 26 then from = 'panel' end
+    if from == 'stalin' and height > 30 then from = 'panel' end
+    style = from or style
+  end
   if block == 'postsoviet' then
     -- a mapped year or material says more than the hash
     if year then
@@ -314,8 +371,10 @@ function M.farKind(tags, height, footprint, h, block, options, rings)
   end
   if not M.uses[tags.building or ''] or tags.e2r_part or height < M.MIN.height or (footprint or 0) < M.MIN.area then return nil end
   if options.detail and options.detail < M.MIN.detail then return nil end
-  local S = M.styles[M.styleOf(tags, height, h, block, rings)]
-  local kind = S and M.far[pick(S.walls, ih(h, 1))]
+  local palette = M.paletteOf(options)
+  local name = M.styleOf(tags, height, h, block, rings, palette)
+  local S = M.styles[name]
+  local kind = S and M.far[M.paletteWall(name, S, palette, h) or pick(S.walls, ih(h, 1))]
   return kind and 'wall_' .. kind or nil
 end
 
@@ -330,7 +389,7 @@ function M.plan(ctx)
   local h = ctx.h
   -- options.kitStyle, options.kitWall: one style or one wall for every building of the tile (lab.lua)
   local name = options.kitStyle and M.styles[options.kitStyle] and options.kitStyle
-    or M.styleOf(tags, height, h, ctx.block, ctx.rings)
+    or M.styleOf(tags, height, h, ctx.block, ctx.rings, M.paletteOf(options))
   local S = M.styles[name]
   if not S then return nil end
   local usable = height - S.plinth - S.attic
@@ -338,7 +397,8 @@ function M.plan(ctx)
   n = n and floor(n + .5) or nil
   if not n or n < 1 or usable / n < 2.45 or usable / n > 4.6 then n = max(1, floor(usable / S.floor + .5)) end
   if usable / n < 2.3 then return nil end
-  local wall = options.kitWall and DATA.walls[options.kitWall] and options.kitWall or pick(S.walls, ih(h, 1))
+  local wall = options.kitWall and DATA.walls[options.kitWall] and options.kitWall
+    or M.paletteWall(name, S, M.paletteOf(options), h) or pick(S.walls, ih(h, 1))
   local detail = options.detail or 65
   local plan = {style = S, name = name, h = h, rect = ctx.rect, floors = n, fh = usable / n, plinth = S.plinth,
     wall = wall, wallM = DATA.walls[wall] or 3, ground = ctx.ground, shop = ctx.shop,
