@@ -10,8 +10,10 @@
 -- does. A colour enters only where the picture is sure of it: many bare pixels, a good share of the
 -- land, one colour among them (a narrow spread of red minus blue).
 --
--- Pure apart from M.readJson: M.at(lon, lat) -> {r, g, b (sRGB 0-255), conf (0..1), share (0..1)}
--- or nil. share: how much of the land is bare (the cells' share, weighted alike).
+-- Pure apart from M.readJson: M.at(lon, lat) -> {r, g, b (sRGB 0-255), conf (0..1), share (0..1),
+-- wall} or nil. share: how much of the land is bare (the cells' share, weighted alike). wall: where
+-- the layer has the walls' own colour (bare_colour.py --walls: bare pixels on slopes past 35 deg),
+-- {r, g, b, conf}, conf by how many wall pixels there are, whatever the floor's share; nil without.
 local M = {}
 
 M.SCHEMA = 'earthng-bare-colour-v1'
@@ -19,6 +21,8 @@ M.DIR = '/earthng/groundcolour/'
 -- confidence: from [1] to [2] bare pixels in a cell's window, of the land's share [1]..[2], a
 -- spread of red minus blue (sRGB) under [1] (sure) to [2] (none: two grounds side by side)
 M.CONF = {bare = {60, 400}, share = {.04, .2}, rb = {28, 60}}
+-- a wall colour's confidence: from [1] to [2] bare wall pixels in a cell's window
+M.WALL = {6, 60}
 
 local tiles = {}   -- tile name -> its table, or false (none)
 
@@ -73,8 +77,15 @@ local function cellAt(gi, gj, n)
   return type(c) == 'table' and c or nil
 end
 
+-- A cell's wall colour's confidence (0..1): {..., wallR, wallG, wallB, wall} past the floor's seven
+function M.wallConfOf(c)
+  if type(c) ~= 'table' or type(c[8]) ~= 'number' or type(c[11]) ~= 'number' then return 0 end
+  return smooth(M.WALL[1], M.WALL[2], c[11])
+end
+
 -- The bare land's colour at (lon, lat): bilinear between the four nearest cells' centres, each
--- weighted by its confidence; conf the weights' bilinear sum. nil where no cell has one.
+-- weighted by its confidence; conf the weights' bilinear sum. The walls' the same way by theirs. nil
+-- where no cell has either (a wall with no sure floor: the wall's colour, conf 0, share 0).
 function M.at(lon, lat, n)
   if type(lon) ~= 'number' or type(lat) ~= 'number' then return nil end
   if n == nil then
@@ -86,6 +97,7 @@ function M.at(lon, lat, n)
   local i0, j0 = floor(fx), floor(fy)
   local tx, ty = fx - i0, fy - j0
   local acc, wsum, conf, share = {0, 0, 0}, 0, 0, 0
+  local wacc, wwsum = {0, 0, 0}, 0
   for dj = 0, 1 do
     for di = 0, 1 do
       local w = (di == 0 and 1 - tx or tx) * (dj == 0 and 1 - ty or ty)
@@ -96,10 +108,18 @@ function M.at(lon, lat, n)
         share = share + (tonumber(c[5]) or 0) * w * k
         wsum, conf = wsum + w * k, conf + w * k
       end
+      local kw = c and M.wallConfOf(c) or 0
+      if kw > 0 then
+        for i = 1, 3 do wacc[i] = wacc[i] + c[7 + i] * w * kw end
+        wwsum = wwsum + w * kw
+      end
     end
   end
-  if wsum <= 0 then return nil end
-  return {acc[1] / wsum, acc[2] / wsum, acc[3] / wsum, conf = conf, share = clamp(share / wsum)}
+  local wall = wwsum > 0 and {wacc[1] / wwsum, wacc[2] / wwsum, wacc[3] / wwsum, conf = clamp(wwsum)} or nil
+  if wsum <= 0 then
+    return wall and {wall[1], wall[2], wall[3], conf = 0, share = 0, wall = wall} or nil
+  end
+  return {acc[1] / wsum, acc[2] / wsum, acc[3] / wsum, conf = conf, share = clamp(share / wsum), wall = wall}
 end
 
 return M

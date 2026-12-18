@@ -76,6 +76,66 @@ class BareColourTests(unittest.TestCase):
         self.assertEqual(bare_colour.tiles_round(36.5, -110.5, 10), ['N36W111'])
 
 
+class WallColourTests(unittest.TestCase):
+    """(C1, release 1.3.4) The walls' colour stands apart from the floor's: one window of a 10 x 10
+    grass field (cells=1, window=1) with n bare red sand pixels on a 45 degree slope."""
+    RED_SAND, GRASS = BareColourTests.RED_SAND, BareColourTests.GRASS
+
+    def cells(self, n, slope=45.0, red=None):
+        refl = field(10, 10, self.GRASS)
+        steep = np.zeros((10, 10), np.float32)
+        for k in range(n):
+            refl[k // 10, k % 10] = red or self.RED_SAND
+            steep[k // 10, k % 10] = slope
+        return bare_colour.cells_of(refl, cells=1, window=1, slope=steep)[0]
+
+    def test_the_walls_thresholds(self):
+        self.assertEqual(bare_colour.MIN_WALL, 6)
+        self.assertEqual(bare_colour.MIN_BARE, 40)
+        self.assertIsNone(self.cells(0))
+        self.assertIsNone(self.cells(5))                   # under MIN_WALL: nothing
+        for n in (6, 7, 39):                               # a wall colour, no floor colour
+            c = self.cells(n)
+            self.assertEqual(c[:3], [None, None, None], n)
+            self.assertEqual(c[5:7], [None, None], n)
+            self.assertEqual((c[3], c[4]), (n, n / 100), n)
+            self.assertEqual(c[10], n)
+            self.assertGreater(c[7] - c[9], 40, c)        # red sand: red walls
+        for n in (40, 60):                                 # the floor's colour and the walls'
+            c = self.cells(n)
+            self.assertEqual(c[3], n)
+            self.assertEqual(c[10], n)
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(c[:3], c[7:10])), 1)
+
+    def test_bare_floor_without_walls_is_as_before(self):
+        # flat bare land: no wall pixels; a floor under MIN_BARE stays nothing, as without --walls
+        self.assertIsNone(self.cells(39, slope=0))
+        c = self.cells(40, slope=0)
+        self.assertEqual(c[7:], [None, None, None, 0])
+        refl = field(10, 10, self.GRASS)
+        refl[:4] = self.RED_SAND
+        self.assertEqual(bare_colour.cells_of(refl, cells=1, window=1)[0], c[:7])
+
+    def test_a_walls_shadow_and_too_little_lit_wall(self):
+        # 10 wall pixels, 5 of them deep in shade: 5 lit ones are under MIN_WALL
+        refl = field(10, 10, self.GRASS)
+        steep = np.zeros((10, 10), np.float32)
+        for k in range(10):
+            refl[0, k] = np.array(self.RED_SAND, np.float32) * (.2 if k < 5 else 1)
+            steep[0, k] = 60
+        c = bare_colour.cells_of(refl, cells=1, window=1, slope=steep)[0]
+        self.assertIsNone(c)
+
+    def test_the_layer_names_its_wall_fields(self):
+        refl = field(10, 10, self.GRASS)
+        d = bare_colour.layer('N34W112', refl, np.zeros((10, 10), np.float32))
+        self.assertEqual(d['fields'][7:], ['wallR', 'wallG', 'wallB', 'wall'])
+        self.assertEqual(d['wallSlope'], bare_colour.WALL_SLOPE)
+        old = bare_colour.layer('N34W112', refl)
+        self.assertEqual(len(old['fields']), 7)
+        self.assertNotIn('wallSlope', old)
+
+
 @unittest.skipIf(LuaRuntime is None, 'needs lupa')
 class GroundColourLuaTests(unittest.TestCase):
     def setUp(self):
@@ -111,6 +171,79 @@ class GroundColourLuaTests(unittest.TestCase):
         c = self.G.at(-110.0, 36.5)
         self.assertAlmostEqual(c[1], 160, places=6)
         self.assertAlmostEqual(c.share, .9, places=6)
+
+    def test_the_walls_own_colour_whatever_the_floors_share(self):
+        # (red rocks 18.12, C1) Bell Rock: 7 % bare, the floor unsure; its walls measured on the walls
+        self.tile('N34W112', [146, 122, 106, 154, .07, 17, .07, 155, 129, 106, 60])
+        c = self.G.at(-111.76, 34.8)
+        self.assertLess(c.conf, .2)
+        self.assertAlmostEqual(c.wall[1], 155, places=6)
+        self.assertAlmostEqual(c.wall.conf, 1, places=6)
+        # a wall with no sure floor at all: still the wall's
+        self.files.clear(); self.G.reset()
+        self.tile('N34W112', [146, 122, 106, 154, .01, 17, .07, 155, 129, 106, 33])
+        c = self.G.at(-111.76, 34.8)
+        self.assertEqual(c.conf, 0)
+        self.assertGreater(c.wall.conf, .4)
+        # too few wall pixels, or a layer without walls: no wall
+        for cell in ([156, 119, 93, 1500, .9, 6, .03, None, None, None, 3], [156, 119, 93, 1500, .9, 6, .03]):
+            self.files.clear(); self.G.reset()
+            self.tile('N36W111', cell)
+            self.assertIsNone(self.G.at(-110.5, 36.5).wall)
+
+    def test_wall_pixels_are_steep_bare_ones(self):
+        n = bare_colour.CELLS
+        refl = field(n * 8, n * 8, BareColourTests.RED_SAND)
+        slope = np.zeros((n * 8, n * 8), np.float32)
+        cells = bare_colour.cells_of(refl, slope=slope)
+        self.assertEqual(cells[0][7:], [None, None, None, 0])
+        slope[:, : n * 4] = 60                # half the degree a wall
+        mid = bare_colour.cells_of(refl, slope=slope)[(n // 2) * n + n // 2]
+        self.assertGreaterEqual(mid[10], bare_colour.MIN_WALL)
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(mid[:3], mid[7:10])), 1)
+
+    def test_a_walls_confidence_by_its_pixels(self):
+        # (C1, release 1.3.4) M.WALL = {6, 60}: none at 6 wall pixels, a little at 7, all at 60
+        def conf(count):
+            return self.G.wallConfOf(self.lua.table_from([None, None, None, 30, .3, None, None, 160, 110, 80, count]))
+        self.assertEqual(conf(6), 0)
+        self.assertGreater(conf(7), 0)
+        self.assertLess(conf(7), .01)
+        self.assertLess(conf(39), conf(40))
+        self.assertGreater(conf(39), .3)
+        self.assertAlmostEqual(conf(60), 1)
+        self.assertAlmostEqual(conf(400), 1)
+        # no wall colour (under MIN_WALL), a layer of 17.12 without walls, no cell
+        self.assertEqual(self.G.wallConfOf(self.lua.table_from([156, 119, 93, 1500, .9, 6, .03, None, None, None, 5])), 0)
+        self.assertEqual(self.G.wallConfOf(self.lua.table_from([156, 119, 93, 1500, .9, 6, .03])), 0)
+        self.assertEqual(self.G.wallConfOf(None), 0)
+
+    def test_a_wall_without_a_floor_colour_is_the_walls_alone(self):
+        # bare_colour.cells_of's entry for a window with walls and too little bare floor
+        self.tile('N34W112', [None, None, None, 30, .03, None, None, 165, 120, 90, 39])
+        c = self.G.at(-111.76, 34.8)
+        self.assertEqual(c.conf, 0)
+        self.assertEqual(c.share, 0)
+        self.assertAlmostEqual(c.wall[1], 165, places=6)
+        self.assertAlmostEqual(c.wall.conf, self.G.wallConfOf(self.lua.table_from([0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 39])), places=6)
+        # a little sure wall: there, a little sure
+        self.files.clear(); self.G.reset()
+        self.tile('N34W112', [None, None, None, 30, .03, None, None, 165, 120, 90, 7])
+        c = self.G.at(-111.76, 34.8)
+        self.assertGreater(c.wall.conf, 0)
+        self.assertLess(c.wall.conf, .01)
+        # 6 pixels: nothing at all
+        self.files.clear(); self.G.reset()
+        self.tile('N34W112', [None, None, None, 30, .03, None, None, 165, 120, 90, 6])
+        self.assertIsNone(self.G.at(-111.76, 34.8))
+
+    def test_no_file_or_another_schema_is_nothing(self):
+        self.assertIsNone(self.G.at(-111.76, 34.8))
+        self.files['/earthng/groundcolour/N34W112.json'] = self.lua.table_from({
+            'schema': 'earthng-bare-colour-v0', 'cells': 4,
+            'data': self.lua.table_from([self.lua.table_from([165, 120, 90, 1500, .9, 6, .03, 165, 120, 90, 60])] * 16)})
+        self.G.reset()
+        self.assertIsNone(self.G.at(-111.76, 34.8))
 
     def test_no_layer_or_no_sure_cell_is_nothing(self):
         self.assertIsNone(self.G.at(-110.5, 36.5))

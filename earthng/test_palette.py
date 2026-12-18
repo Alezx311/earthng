@@ -301,6 +301,99 @@ class PaletteLuaTests(unittest.TestCase):
         grey = drawn(palette(.95, (128, 126, 122)), own, 'crag')
         self.assertLess(grey[0] - grey[2], 12)
 
+    def test_the_rock_takes_the_walls_hue_where_the_floor_is_green(self):
+        # (red rocks 18.12, C1) Bell Rock: the floor 7 % bare (no floor rule), the walls measured red
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        place = by['us-az-flagstaff']
+        where = self.lua.table_from({'class': place['class'], 'group': place.group})
+        def palette(wall, wconf=1, conf=.08, share=.07):
+            t = {1: 146, 2: 122, 3: 106, 'conf': conf, 'share': share}
+            if wall:
+                t['wall'] = self.lua.table_from({1: wall[0], 2: wall[1], 3: wall[2], 'conf': wconf})
+            return self.P.at(-111.76, 34.8, where, None, self.lua.table_from(t))[0]
+        lin = lambda v: ((v / 255 + .055) / 1.055) ** 2.4 if v / 255 > .04045 else v / 255 / 12.92
+        enc = lambda v: 255 * (1.055 * max(0, v) ** (1 / 2.4) - .055 if v > .0031308 else 12.92 * v)
+        own = [self.P.ROCK.drawn.crag[k] for k in (1, 2, 3)]
+        def drawn(pal):
+            g = self.P.gainOf(pal, 'crag')
+            return [enc(lin(own[k - 1]) * g[k]) for k in (1, 2, 3)]
+        none, red, grey = drawn(palette(None)), drawn(palette((165, 120, 90))), drawn(palette((150, 148, 144)))
+        self.assertGreater(red[0] - red[2], none[0] - none[2] + 25)     # red walls: red rock
+        self.assertLess(abs(grey[0] - grey[2]), 15)                     # grey walls: grey rock
+        half = drawn(palette((165, 120, 90), wconf=.5))
+        self.assertLess(half[0] - half[2], red[0] - red[2])            # half sure: part of the way
+        # the floor's layers are not moved by a wall
+        keys = ('soil', 'dry', 'grass', 'lush', 'crop', 'floor', 'needles', 'rock', 'stony', 'sand')
+        lay = lambda pal: self.P.layerColours(self.lua.table_from({k: self.P.gainOf(pal, k) for k in keys}))
+        a, b = lay(palette(None)), lay(palette((165, 120, 90)))
+        self.assertEqual([a.e2rLandNone[k] for k in (1, 2, 3)], [b.e2rLandNone[k] for k in (1, 2, 3)])
+
+    def test_a_walls_say_grows_with_its_confidence_over_a_sure_floor(self):
+        # (C1, release 1.3.4) a sure grey floor (Flagstaff's grey, past DRY_SHARE) with red walls: a
+        # wall barely seen (conf .001) was the walls' full red, the same as a sure one. Now the rock
+        # goes from the floor's grey (conf 0: exactly as without a wall) to the walls' red (conf 1).
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        place = by['us-az-flagstaff']
+        where = self.lua.table_from({'class': place['class'], 'group': place.group})
+        def palette(wconf=None, wall=(165, 120, 90)):
+            t = {1: 150, 2: 148, 3: 144, 'conf': 1, 'share': .95}
+            if wconf is not None:
+                t['wall'] = self.lua.table_from({1: wall[0], 2: wall[1], 3: wall[2], 'conf': wconf})
+            return self.P.at(-111.76, 34.8, where, None, self.lua.table_from(t))[0]
+        def colour(pal, key):
+            c = self.P.colour(pal, key)
+            return [c[k] for k in (1, 2, 3)]
+        def red(pal, key='crag'):
+            c = colour(pal, key)
+            return c[0] - c[2]
+        none = palette()
+        for key in ('crag', 'rock'):
+            self.assertEqual(colour(palette(0), key), colour(none, key))            # conf 0: no wall
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(colour(palette(.001), key), colour(none, key))), 1)
+            reds = [red(palette(c), key) for c in (.001, .01, .25, .5, .75, 1)]
+            self.assertEqual(reds, sorted(reds), key)                               # more sure, redder
+            self.assertGreater(reds[-1], red(none, key) + 40, key)                  # sure: the walls' red
+            self.assertLess(reds[0], red(none, key) + 2, key)
+        # the whole palette with conf 0 is the one without a wall
+        self.assertEqual(self.P.distance(palette(0), none), 0)
+        # grey walls over the grey floor change nothing much at any confidence
+        self.assertLessEqual(abs(red(palette(1, (150, 148, 144))) - red(none)), 3)
+        # the floor's layers are the floor's alone
+        keys = ('soil', 'dry', 'grass', 'lush', 'crop', 'floor', 'needles', 'rock', 'stony', 'sand')
+        lay = lambda pal: self.P.layerColours(self.lua.table_from({k: self.P.gainOf(pal, k) for k in keys}))
+        a, b = lay(none), lay(palette(1))
+        for name in ('e2rLandNone', 'e2rLandDry', 'e2rLandGrass', 'e2rLandSand'):
+            self.assertEqual([a[name][k] for k in (1, 2, 3)], [b[name][k] for k in (1, 2, 3)], name)
+
+    def test_a_wall_alone_moves_the_rock_by_its_confidence(self):
+        # no floor colour at all (groundcolour.at: conf 0, share 0, the wall's colour): the rock goes
+        # the walls' confidence of its way; the floor's keys are untouched
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        place = by['us-az-flagstaff']
+        where = self.lua.table_from({'class': place['class'], 'group': place.group})
+        def palette(wconf):
+            t = {1: 165, 2: 120, 3: 90, 'conf': 0, 'share': 0}
+            if wconf is not None:
+                t['wall'] = self.lua.table_from({1: 165, 2: 120, 3: 90, 'conf': wconf})
+            return self.P.at(-111.76, 34.8, where, None, self.lua.table_from(t))[0]
+        none = palette(None)
+        self.assertEqual(self.P.distance(palette(0), none), 0)
+        lin = lambda v: ((v / 255 + .055) / 1.055) ** 2.4 if v / 255 > .04045 else v / 255 / 12.92
+        enc = lambda v: 255 * (1.055 * max(0, v) ** (1 / 2.4) - .055 if v > .0031308 else 12.92 * v)
+        own = [self.P.ROCK.drawn.crag[k] for k in (1, 2, 3)]
+        def crag(pal):
+            g = self.P.gainOf(pal, 'crag')
+            c = [enc(lin(own[k - 1]) * g[k]) for k in (1, 2, 3)]
+            return c[0] - c[2]
+        reds = [crag(palette(c)) for c in (0, .1, .5, 1)]
+        self.assertEqual(reds, sorted(reds))
+        self.assertGreater(reds[-1], reds[0] + 25)
+        for key in ('soil', 'sand', 'dry', 'grass'):
+            self.assertEqual(list(self.P.gainOf(palette(1), key).values()), list(self.P.gainOf(none, key).values()), key)
+
     def test_the_meshes_rock_and_desert_keep_their_colour_without_a_measure(self):
         key = self.P.keyOf
         self.assertEqual(key('e2rf_bare_rock'), 'crag')

@@ -21,6 +21,13 @@ bare the cell is empty: the place keeps the palette it has (no new colour from n
 
 A layer is a mod of its own (earthng/groundcolour/<tile>.json): nothing is read from the network in
 the game. The data are the place's, not a pack's: any pack over the same degree reads the same file.
+
+Walls (--walls, red rocks 18.12): the colour of the bare land measured on the walls themselves. A
+pixel holds a wall where the steepest slope of the Terrarium z12 DEM (~38 m) inside it passes
+WALL_SLOPE; a cell's wall colour is that of the bare wall pixels round it (its window, shadows left out
+as for the floor), with how many there are. The floor's colour stood for the rock only where the floor
+is bare: Bell Rock's red sandstone stands in a juniper wood (7 % bare), Zion's walls over a green
+valley, and the rule had nothing to say there.
 """
 import argparse
 import json
@@ -45,6 +52,9 @@ WATER_NDWI = .05            # NDWI (green - nir) over which a pixel is water
 SNOW = (.45, .02)           # albedo lightness over [0] with blue over red by [1]: snow or ice
 SHADOW = .55                # a pixel darker than this share of its window's median bare lightness: shadow
 MIN_BARE = 40               # bare pixels a window needs for a colour
+WALL_SLOPE = 35             # degrees: the steepest DEM slope in a pixel over which it holds a wall
+MIN_WALL = 6                # bare wall pixels a window needs for a wall colour
+DEM_CACHE = HERE.parent / 'out' / 'world' / 'cache'
 UNSATURATE = 1 / s2_colour.SATURATION
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
@@ -95,11 +105,59 @@ def classify(refl):
     return land, bare, colour, lum
 
 
-def cells_of(refl, cells=CELLS, window=WINDOW):
+def degree_slope(name, per, cache=DEM_CACHE, jobs=8):
+    """The steepest slope (degrees) of the Terrarium z12 DEM inside each of a degree's per x per pixels
+    (row 0 north), its tiles fetched into cache/terrain/12 where missing."""
+    from concurrent.futures import ThreadPoolExecutor
+    from PIL import Image
+    import fast_dem
+    la, lo = tile_of(name)
+    n = 2 ** 12
+    def tx(lon): return (lon + 180) / 360 * n
+    def ty(lat): return (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+    x0, x1 = int(math.floor(tx(lo))), int(math.floor(tx(lo + 1) - 1e-9))
+    y0, y1 = int(math.floor(ty(la + 1))), int(math.floor(ty(la) - 1e-9))
+    tiles = [(x, y, Path(cache) / 'terrain/12' / str(x) / f'{y}.png') for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+    def get(t):
+        for attempt in range(4):
+            try:
+                return fast_dem.fetch(t[2])
+            except Exception:
+                if attempt == 3: raise
+    with ThreadPoolExecutor(jobs) as ex:
+        list(ex.map(get, tiles))
+    z = np.zeros(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256), np.float32)
+    for x, y, path in tiles:
+        with Image.open(path) as image:
+            z[(y - y0) * 256:(y - y0 + 1) * 256, (x - x0) * 256:(x - x0 + 1) * 256] = \
+                fast_dem.terrarium_heights(np.asarray(image.convert('RGB')))
+    gy = (np.arange(z.shape[0]) + y0 * 256 + .5) / (256 * n)
+    lat = np.degrees(np.arctan(np.sinh(math.pi * (1 - 2 * gy))))
+    lon = (np.arange(z.shape[1]) + x0 * 256 + .5) / (256 * n) * 360 - 180
+    metres = 2 * math.pi * 6378137 / (256 * n) * np.cos(np.radians(lat))
+    dy, dx = np.gradient(z)
+    slope = np.degrees(np.arctan(np.hypot(dx, dy) / metres[:, None]))
+    r = np.floor((la + 1 - lat) * per).astype(int)
+    c = np.floor((lon - lo) * per).astype(int)
+    kr, kc = (r >= 0) & (r < per), (c >= 0) & (c < per)
+    slope, r, c = slope[kr][:, kc], r[kr], c[kc]
+    sr = np.r_[0, np.flatnonzero(np.diff(r)) + 1]
+    sc = np.r_[0, np.flatnonzero(np.diff(c)) + 1]
+    pooled = np.maximum.reduceat(np.maximum.reduceat(slope, sr, axis=0), sc, axis=1)
+    out = np.zeros((per, per), np.float32)
+    out[np.ix_(r[sr], c[sc])] = pooled
+    return out
+
+
+def cells_of(refl, cells=CELLS, window=WINDOW, slope=None):
     """The layer's numbers of one degree's pixels (row 0 north): a list of CELLS x CELLS entries, row 0
-    south, each [r, g, b, bare, share, rb_iqr, lum_iqr] or None."""
+    south, each [r, g, b, bare, share, rb_iqr, lum_iqr] or None; with slope (degree_slope, the same
+    pixels) four more: the bare walls' [r, g, b, count] ([None, None, None, count] under MIN_WALL).
+    A window with a wall colour and no floor colour (under MIN_BARE bare pixels) is
+    [None, None, None, bare, share, None, None, r, g, b, count]."""
     h, w = refl.shape[:2]
     land, bare, colour, lum = classify(refl)
+    wall = bare & (slope >= WALL_SLOPE) if slope is not None else None
     srgb = s2_colour._srgb(colour) * 255
     rb = srgb[..., 0] - srgb[..., 2]
     out = []
@@ -113,25 +171,57 @@ def cells_of(refl, cells=CELLS, window=WINDOW):
             b = bare[y0:y1, x0:x1]
             lnd = int(land[y0:y1, x0:x1].sum())
             nb = int(b.sum())
-            if nb < MIN_BARE or lnd == 0:
+            if lnd == 0:
                 out.append(None)
                 continue
-            L = lum[y0:y1, x0:x1][b]
-            # a cliff's shadow is not the rock's colour
-            keep = L >= SHADOW * np.median(L)
-            c = colour[y0:y1, x0:x1][b][keep]
-            L = L[keep]
-            r = rb[y0:y1, x0:x1][b][keep]
-            if len(c) < MIN_BARE:
-                out.append(None)
-                continue
-            lo, hi = np.percentile(L, (25, 75))
-            mid = np.median(c[(L >= lo) & (L <= hi)], axis=0)
-            s = (s2_colour._srgb(mid) * 255).round().astype(int).tolist()
-            rq = np.percentile(r, (25, 75))
-            out.append([s[0], s[1], s[2], int(len(c)), round(nb / lnd, 3), round(float(rq[1] - rq[0]), 1),
-                        round(float(hi - lo), 4)])
+            # the walls' colour stands apart from the floor's (C1, release 1.3.4): a window with too
+            # few bare pixels for a floor (MIN_BARE) still has its walls' (MIN_WALL), Bell Rock's
+            walls = wall_of(colour[y0:y1, x0:x1], lum[y0:y1, x0:x1], wall[y0:y1, x0:x1]) if wall is not None else None
+            entry, kept = None, 0
+            if nb >= MIN_BARE:
+                L = lum[y0:y1, x0:x1][b]
+                # a cliff's shadow is not the rock's colour
+                keep = L >= SHADOW * np.median(L)
+                c = colour[y0:y1, x0:x1][b][keep]
+                L = L[keep]
+                r = rb[y0:y1, x0:x1][b][keep]
+                kept = int(len(c))
+                if kept >= MIN_BARE:
+                    lo, hi = np.percentile(L, (25, 75))
+                    mid = np.median(c[(L >= lo) & (L <= hi)], axis=0)
+                    s = (s2_colour._srgb(mid) * 255).round().astype(int).tolist()
+                    rq = np.percentile(r, (25, 75))
+                    entry = [s[0], s[1], s[2], kept, round(nb / lnd, 3), round(float(rq[1] - rq[0]), 1),
+                             round(float(hi - lo), 4)]
+            elif nb:
+                L = lum[y0:y1, x0:x1][b]
+                kept = int((L >= SHADOW * np.median(L)).sum())
+            if entry is None:
+                if walls is None or walls[0] is None:
+                    out.append(None)
+                    continue
+                # no floor colour: its count and share as they are (groundcolour.lua: confidence 0)
+                entry = [None, None, None, kept, round(nb / lnd, 3), None, None]
+            if walls is not None:
+                entry += walls
+            out.append(entry)
     return out
+
+
+def wall_of(colour, lum, wall):
+    """[r, g, b, count] of a window's bare wall pixels (sRGB 0-255; shadows left out as on the floor),
+    [None, None, None, count] under MIN_WALL."""
+    L = lum[wall]
+    if len(L) == 0:
+        return [None, None, None, 0]
+    keep = L >= SHADOW * np.median(L)
+    c, L = colour[wall][keep], L[keep]
+    if len(c) < MIN_WALL:
+        return [None, None, None, int(len(c))]
+    lo, hi = np.percentile(L, (25, 75))
+    mid = np.median(c[(L >= lo) & (L <= hi)], axis=0)
+    s = (s2_colour._srgb(mid) * 255).round().astype(int).tolist()
+    return [s[0], s[1], s[2], int(len(c))]
 
 
 def read_degree(source, name):
@@ -152,14 +242,19 @@ def read_degree(source, name):
     return None if px is None else px.astype(np.float32) / 10000
 
 
-def layer(name, refl):
+def layer(name, refl, slope=None):
     la, lo = tile_of(name)
-    return {'schema': SCHEMA, 'tile': name, 'lat': la, 'lon': lo, 'cells': CELLS, 'window': WINDOW,
-            'level': LEVEL, 'bareNdvi': BARE_NDVI,
-            'source': s2_colour.ATTRIBUTION, 'license': s2_colour.LICENSE,
-            # [r, g, b (sRGB 0-255), bare pixels, bare share of the land, red-blue IQR, lightness IQR]
-            'fields': ['r', 'g', 'b', 'bare', 'share', 'rbIqr', 'lumIqr'],
-            'data': cells_of(refl)}
+    d = {'schema': SCHEMA, 'tile': name, 'lat': la, 'lon': lo, 'cells': CELLS, 'window': WINDOW,
+         'level': LEVEL, 'bareNdvi': BARE_NDVI,
+         'source': s2_colour.ATTRIBUTION, 'license': s2_colour.LICENSE,
+         # [r, g, b (sRGB 0-255), bare pixels, bare share of the land, red-blue IQR, lightness IQR]
+         'fields': ['r', 'g', 'b', 'bare', 'share', 'rbIqr', 'lumIqr'],
+         'data': cells_of(refl, slope=slope)}
+    if slope is not None:
+        d['fields'] += ['wallR', 'wallG', 'wallB', 'wall']
+        d['wallSlope'] = WALL_SLOPE
+        d['dem'] = 'Terrarium z12 (Mapzen / AWS Terrain Tiles)'
+    return d
 
 
 def main():
@@ -169,6 +264,7 @@ def main():
     p.add_argument('--tiles', nargs='*', default=[])
     p.add_argument('--cache', type=Path, default=HERE.parent / 'data' / 's2')
     p.add_argument('--out', type=Path, required=True, help='a ZIP (a mod) or a folder')
+    p.add_argument('--walls', action='store_true', help='the colour of the bare walls too (the DEM\'s slope)')
     a = p.parse_args()
     names = list(a.tiles)
     if a.at:
@@ -180,9 +276,11 @@ def main():
         if refl is None:
             print(name, 'no data')
             continue
-        d = layer(name, refl)
+        slope = degree_slope(name, refl.shape[0]) if a.walls else None
+        d = layer(name, refl, slope)
         full = sum(1 for c in d['data'] if c)
-        print(name, f'{full} of {CELLS * CELLS} cells with a colour')
+        walls = sum(1 for c in d['data'] if c and len(c) > 7 and c[7] is not None)
+        print(name, f'{full} of {CELLS * CELLS} cells with a colour' + (f', {walls} with a wall colour' if a.walls else ''))
         files[f'earthng/groundcolour/{name}.json'] = json.dumps(d, separators=(',', ':')).encode()
     if a.out.suffix == '.zip':
         a.out.parent.mkdir(parents=True, exist_ok=True)

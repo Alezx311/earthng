@@ -260,6 +260,12 @@ M.FLOOR = {q = .25, sat = 1.45, ref = 'e2rLandNone',
 -- the bare rock's (t_macro_rocky, the walls); the cliff (t_rock_cliff_01, 100,97,90) and the scree
 -- (t_dirt_rocky, 110,111,97) keep their own lightness against it.
 M.ROCK = {layer = 'e2rLandRock', drawn = {crag = {113, 118, 108}}}
+-- (red rocks 18.12, C1) Where the layer has the walls' own colour (groundcolour.lua: bare pixels on
+-- slopes past 35 deg, times how many there are) the rock takes the walls' hue at its own lightness,
+-- the floor's share or not: Bell Rock's red sandstone stands in a juniper wood (7 % bare) and Zion's
+-- walls over a green valley, where the floor's rule above had nothing to say (B19's held-out Bell
+-- Rock: grey cones). Both weigh by their confidence: the floor's share past DRY_SHARE times its own,
+-- the walls' by their pixels (groundcolour.lua M.WALL); with no wall colour the floor's rule alone.
 -- Pure: an sRGB colour with its distance from its grey (the same luminance, linear) times `sat`
 function M.saturated(c, sat)
   local a = {lin(c[1]), lin(c[2]), lin(c[3])}
@@ -310,8 +316,10 @@ end
 
 function M.bareOf(pal, bare, lib)
   local conf = type(bare) == 'table' and tonumber(bare.conf) or 0
-  if type(pal) ~= 'table' or conf <= 0 then return pal end
-  conf = min(1, conf)
+  local wall = type(bare) == 'table' and type(bare.wall) == 'table' and bare.wall or nil
+  local tw = wall and min(1, max(0, tonumber(wall.conf) or 0)) or 0
+  if type(pal) ~= 'table' or (conf <= 0 and tw <= 0) then return pal end
+  conf = min(1, max(0, conf))
   lib = lib or LIB
   local base = lib.base or {}
   local sand = M.colour(base, 'sand')
@@ -334,16 +342,29 @@ function M.bareOf(pal, bare, lib)
   end
   local s = tonumber(bare.share)
   local t = s and min(1, max(0, (s - M.DRY_SHARE[1]) / (M.DRY_SHARE[2] - M.DRY_SHARE[1]))) * conf or 0
-  if t > 0 and lib.layers then
+  -- (C1) the walls weigh by how sure their colour is: the rock goes tr of its way, to a hue between
+  -- the floor's and the walls' by what each is sure of (u, the walls' part, in linear light). No
+  -- wall colour (tw 0): the floor's rule as it was (B19); a wall barely seen over a sure grey floor
+  -- stays near the floor's grey (a step to the walls' full red at any tw > 0 was C1's first cut).
+  local tr = t + (1 - t) * tw
+  if tr > 0 and lib.layers then
     for _, key in ipairs(M.KEYS) do
       if out[key] == nil then out[key] = M.colour(out, key) end
     end
     local floorColour, moved = M.saturated(bare, M.FLOOR.sat), {}
-    for _, pair in ipairs(M.FLOOR.layers) do
-      moved[pair[2]] = layerTo(out, lib, pair[1], pair[2], floorColour, M.FLOOR.ref, M.FLOOR.q, t)
+    if t > 0 then
+      for _, pair in ipairs(M.FLOOR.layers) do
+        moved[pair[2]] = layerTo(out, lib, pair[1], pair[2], floorColour, M.FLOOR.ref, M.FLOOR.q, t)
+      end
     end
-    moved.rock = drawnTo(out, lib, 'rock', lib.layers[M.ROCK.layer], floorColour, t)
-    for key, own in pairs(M.ROCK.drawn) do moved[key] = drawnTo(out, lib, key, own, floorColour, t) end
+    local hue = floorColour
+    if tw > 0 then
+      local u, w = tw / (tw + t * (1 - tw)), M.saturated(wall, M.FLOOR.sat)
+      hue = {}
+      for i = 1, 3 do hue[i] = enc(lin(floorColour[i]) * (1 - u) + lin(w[i]) * u) * 255 end
+    end
+    moved.rock = drawnTo(out, lib, 'rock', lib.layers[M.ROCK.layer], hue, tr)
+    for key, own in pairs(M.ROCK.drawn) do moved[key] = drawnTo(out, lib, key, own, hue, tr) end
     for key, c in pairs(moved) do out[key] = c end
   end
   return out
