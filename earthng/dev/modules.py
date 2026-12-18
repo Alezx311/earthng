@@ -102,6 +102,8 @@ MODULES = {
     'poiindex': _m(C, note='worldmap.lua attaches the catalogue at load'),
     'predict': _m(A),
     'quality': _m(A),
+    'groundcolour': _m(A, True, note='the generator keeps the table (VEG.GROUNDCOLOUR) and world.lua M.groundcolour: a swap '
+                                     'over it reaches the workers too; its layers are read again (the cache is a local)'),
     'groundkit': _m(A, True, note='the generator keeps the table (VEG.KIT): a swap over it reaches the workers too'),
     'groundrule': _m(A, True, note='the generator keeps the table (VEG.RULE): a swap over it reaches the workers too'),
     'roadside': _m(A, True, note='the generator keeps the table (ROADS.KIT): a swap over it reaches the workers too'),
