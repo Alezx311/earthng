@@ -183,11 +183,13 @@ def main():
     p.add_argument('--every', type=int, default=2, help='probe every n-th sample each way')
     p.add_argument('--demfix', type=Path, nargs='*', default=[],
                    help='local DEM patches (demfix.lua: earthng/demfix/<name>.json beside its .bin), as the game mounts them')
+    p.add_argument('--groundcolour', type=Path, help='a measured ground colour mod (earthng/bare_colour.py zip)')
     p.add_argument('--label', default='')
     p.add_argument('--out', type=Path)
     p.add_argument('--map', type=Path, help='a PNG of the layers (1 px a square, the point marked)')
     p.add_argument('--dump', type=float, nargs=4, metavar=('X0', 'Y0', 'X1', 'Y1'),
                    help='write the probe records in this window (m east/north of the point) to --out + .dump')
+    p.add_argument('--heights', type=Path, help='an .npz of each tile\'s block heights (z, x0, y0, step) and the point')
     p.add_argument('--spots', action='store_true',
                    help="the nearest square of each layer and of each lawn/stone edge, as lat/lon (camera, probe)")
     a = p.parse_args()
@@ -211,16 +213,27 @@ def main():
     lua.execute("jit.opt.start('minstitch=10000000', 'maxtrace=2000', 'maxmcode=4000')")
     lua.execute(f"package.path = '{lua_root.as_posix()}/?.lua;' .. package.path")
     lua.globals().jsonReadFile = lambda path: None
-    if a.demfix:
-        # the patch's header as the game's jsonReadFile gives it (its .bin is read by demfix.lua)
+    if a.demfix or a.groundcolour:
+        # the patch's header as the game's jsonReadFile gives it (its .bin is read by demfix.lua),
+        # the measured ground colour's degrees (groundcolour.lua)
         def read_json(path):
             q = Path(path)
             return table(json.loads(q.read_text(encoding='utf8'))) if q.is_file() else None
         lua.globals().jsonReadFile = read_json
+    gdir = None
+    if a.groundcolour:
+        gdir = Path(tmp.name) / 'groundcolour'
+        gdir.mkdir()
+        with zipfile.ZipFile(a.groundcolour) as z:
+            for n in z.namelist():
+                if n.startswith('earthng/groundcolour/') and n.endswith('.json'):
+                    (gdir / Path(n).name).write_bytes(z.read(n))
     biome = lua.eval('require')('ge/extensions/e2r/biome')
     biome.ROOT = climate.as_posix() + '/'
     biome.present = None
     gen = lua.eval('dofile')((lua_root / 'ge/extensions/e2r/generator.lua').as_posix())
+    if gdir:
+        lua.eval('require')('ge/extensions/e2r/groundcolour').DIR = gdir.as_posix() + '/'
     cellformat = lua.eval('require')('ge/extensions/e2r/cellformat')
     preset = lua.eval('dofile')((lua_root / 'ge/extensions/e2r/quality.lua').as_posix()).preset(a.quality)
     build = lua.eval('function(src) return assert(load(src, "@ground_census")) end')(BUILD)
@@ -256,6 +269,7 @@ def main():
     dumped = []
     tiles = 0
     mosaic, origins = {}, {}
+    heights = {'point': np.array([x, y])}
     for i in range(i0, i0 + a.tiles):
         for j in range(j0, j0 + a.tiles):
             out = lua.table()
@@ -287,6 +301,9 @@ def main():
             for idx in np.unique(sq):
                 names[sq == idx] = -1 if int(idx) == hole else code_layer(lua, gen, codes[int(idx)])
             mosaic[(i, j)] = names
+            if a.heights:
+                heights[f'z_{i}_{j}'], heights[f'r_{i}_{j}'] = z, rel
+                heights[f'o_{i}_{j}'] = np.array([float(grid.x0), float(grid.y0), float(grid.step)])
             origins[(i, j)] = (float(grid.x0), float(grid.y0))
             holes += int(hole_mask.sum())
             for idx, cnt in zip(*np.unique(sq[~hole_mask], return_counts=True)):
@@ -346,6 +363,8 @@ def main():
     if a.spots and mosaic:
         result['spots'] = spots_of(mosaic, origins, x, y, region)
     print(json.dumps(result, ensure_ascii=False, indent=1))
+    if a.heights:
+        np.savez_compressed(a.heights, **heights)
     if a.map and mosaic:
         draw_map(a.map, mosaic, i0, j0, a.tiles, (x - i0 * size) / 2, (y - j0 * size) / 2)
     if a.dump and a.out:

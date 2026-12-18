@@ -11,6 +11,8 @@
 -- neutral = {prefix = 'e2r', grey = .5}: every Material whose name starts so is flat grey clay (no
 -- colour map, no detail colour): the shape and the light alone (red rocks 18.12, a silhouette apart
 -- from its colour). tod = t: the time of day for the variant (0 noon, .25 dusk), put back after.
+-- paint = {{pattern, r, g, b}, ...}: every Material whose name matches a Lua pattern flat in that
+-- colour, the first pattern that matches (which material draws what: a butte's wall).
 -- land = {field = value}: on every drawn layer of the engine's ground block (e2rLand*, turf.lua
 -- LAYERS order), the block told of each (e.g. baseColorDetailStrength = '0 0': the near ground
 -- without its stock detail's colour).
@@ -90,6 +92,28 @@ local function neutral(spec, restore)
     end
   end
   return n
+end
+
+local function paint(spec, restore)
+  if not spec then return end
+  for _, name in ipairs(scenetree.findClassObjects('Material') or {}) do
+    for _, rule in ipairs(spec) do
+      if name:find(rule[1]) then
+        local obj = scenetree.findObject(name)
+        if obj then
+          local fields = {baseColorFactor = string.format('%.3f %.3f %.3f 1', rule[2], rule[3], rule[4]),
+            baseColorMap = '', detailBaseColorMapStrength = '0', baseColorDetailMap = ''}
+          restore[name] = restore[name] or {}
+          for field, value in pairs(fields) do
+            if restore[name][field] == nil then restore[name][field] = obj:getField(field, 0) end
+            obj:setField(field, 0, value)
+          end
+          if obj.reload then obj:reload() end
+        end
+        break
+      end
+    end
+  end
 end
 
 -- the ground block's drawn layers in the block's order (palette.lua swapLayers: index k - 1)
@@ -221,6 +245,7 @@ return P.task(function()
     apply(k.mats, restore)
     scale(k.mul, restore)
     neutral(k.neutral, restore)
+    paint(k.paint, restore)
     land(k.land, restore)
     tod(k.tod)
     phase, at = 'settle', now

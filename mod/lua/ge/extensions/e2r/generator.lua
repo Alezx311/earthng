@@ -2360,7 +2360,9 @@ end
 -- the picture says. Without it every cell is grass, as before.
 ROADS.FEEL = {snow = 'col_snow', snow_edge = 'col_snow', glacier = 'col_snow', dune = 'col_sand', beach = 'col_sand',
   mud = 'col_mud', desert = 'col_dirt'}
-function ROADS.collisionGround(roads, rect, step, heightAt, pause, kindAt)
+-- flipAt(gx, gy): true where the cell of node (gx, gy) is split north-west to south-east (generator
+-- build's tune.flip, VEG.farSplit), as it is drawn
+function ROADS.collisionGround(roads, rect, step, heightAt, pause, kindAt, flipAt)
   if not roads or not heightAt or not step or step <= 0 then return end
   -- Walk the very same global lattice as the drawn mesh. Restarting a 25 m grid at
   -- each 128 m bucket both shifted its diagonals and left 3 m gaps between buckets.
@@ -2376,8 +2378,13 @@ function ROADS.collisionGround(roads, rect, step, heightAt, pause, kindAt)
       if h00 and h10 and h11 and h01 then
         roads.hooks.cell = {math.floor((x + step * .5) / cell), math.floor((y + step * .5) / cell), cell}
         local proxy = kindAt and ROADS.FEEL[kindAt(x + step * .5, y + step * .5)] or 'col_ground'
-        roads.polygon(proxy, {{x, y, h00}, {x + step, y, h10}, {x + step, y + step, h11}}, true)
-        roads.polygon(proxy, {{x, y, h00}, {x + step, y + step, h11}, {x, y + step, h01}}, true)
+        if flipAt and flipAt(gx, gy) then
+          roads.polygon(proxy, {{x + step, y, h10}, {x + step, y + step, h11}, {x, y + step, h01}}, true)
+          roads.polygon(proxy, {{x + step, y, h10}, {x, y + step, h01}, {x, y, h00}}, true)
+        else
+          roads.polygon(proxy, {{x, y, h00}, {x + step, y, h10}, {x + step, y + step, h11}}, true)
+          roads.polygon(proxy, {{x, y, h00}, {x + step, y + step, h11}, {x, y + step, h01}}, true)
+        end
       end
     end
     if pause then pause() end
@@ -14378,6 +14385,98 @@ VEG.KIT = (function()
   local ok, module = pcall(require, 'ge/extensions/e2r/groundkit')
   return ok and type(module) == 'table' and module.lay and module or nil
 end)()
+-- The measured colour and share of a place's bare land (groundcolour.lua, earthng/bare_colour.py):
+-- a layer of its own, read where it is mounted (VEG.BARE_MEASURED).
+VEG.GROUNDCOLOUR = (function()
+  local ok, module = pcall(require, 'ge/extensions/e2r/groundcolour')
+  return ok and type(module) == 'table' and module.at and module or nil
+end)()
+-- (red rocks 18.12) The land as bare as the picture sees it. Monument Valley's floor is 95 % bare
+-- from space (the Sentinel-2 composite's ~2 km cells); the climate's rule gave it a steppe's
+-- plants, ~18 000 tufts, sage and shrubs on four tiles, blue-grey dots to the horizon where the
+-- photo has red sand and a shrub here and there. Past `share` of bare land the plants of open
+-- ground keep the green share's part of a land `share` bare (to `floor`), and the land's own
+-- bareness (bio.landAt) rises to `bare` at the whole, times the measure's confidence. A green or
+-- a half-bare land (under `share`) keeps the rule's own.
+VEG.BARE_MEASURED = {share = .6, floor = .1, bare = .75}
+-- Pure: (keep, bare) for a measured bare share and its confidence: the part of the open ground's
+-- plants kept, the bareness the land rises to; (1, 0) where nothing is measured or the land is green.
+function VEG.measuredOf(share, conf)
+  local T = VEG.BARE_MEASURED
+  share, conf = tonumber(share), math.min(1, tonumber(conf) or 0)
+  if not share or conf <= 0 or share <= T.share then return 1, 0 end
+  local keep = math.max(T.floor, (1 - math.min(1, share)) / (1 - T.share))
+  return 1 - conf * (1 - keep), conf * math.min(1, (share - T.share) / (1 - T.share)) * T.bare
+end
+-- The dry lands' own cover (the turf's dry layer, lawnCarpet and VEG.groundLawn) on such land: kept
+-- in patches of `cell` m whose share of the ground is the plants' `keep`, the rest bare ground.
+-- (B4: the steppe's grey bushes and bunches stood on 87 % of Monument Valley's near floor, every
+-- 2 m square of mapped ground a dry one.) `q`: the deciles of bio.noise (a smooth 0..1 noise is
+-- not uniform: a keep of .2 compared with it straight kept 6 %).
+VEG.BARE_MEASURED.patch = {cell = 7, seed = 9323, q = {0, .21, .3, .372, .437, .5, .563, .628, .701, .79, 1}}
+-- Pure but for bio's own measure and noise: whether the dry cover at (x, y) stays.
+function VEG.measuredPatch(bio, x, y)
+  if not (bio and bio.measured) then return true end
+  local keep = bio.measuredAt(x, y)
+  if keep >= 1 then return true end
+  local P = VEG.BARE_MEASURED.patch
+  local f = math.max(0, keep) * 10
+  local i = math.min(9, math.floor(f))
+  return bio.noise(x, y, P.cell, P.seed) < P.q[i + 1] + (P.q[i + 2] - P.q[i + 1]) * (f - i)
+end
+-- (red rocks 18.12) A far tile's square of the lattice is two triangles split along the diagonal
+-- whose midpoint lies nearer the smooth surface through its 4 x 4 nodes (Catmull-Rom at its centre):
+-- a mesa's cap and a ridge keep their crest, a gully its floor. Always south-west to north-east, a
+-- narrow cap folded down across every square its edge crossed the other way: West Mitten's top was a
+-- comb of notches from the road (the trio camera's outline 5.99 -> 4.81 px from the photo's,
+-- out/red-rocks-20261217-235231/mesa.py). Squares whose corners lie within `flat` m of each other
+-- keep the old split (no lookups on a plain).
+VEG.farSplit = {flat = 2, w = {-1 / 16, 9 / 16, 9 / 16, -1 / 16}}
+-- Pure but for heightAt(x, y) -> z or nil: true for the south-west to north-east diagonal
+function VEG.farSplit.swne(heightAt, ax, ay, bx, by)
+  local a, b, c, d = heightAt(ax, ay), heightAt(bx, ay), heightAt(ax, by), heightAt(bx, by)
+  if not (a and b and c and d) then return true end
+  if math.max(a, b, c, d) - math.min(a, b, c, d) <= VEG.farSplit.flat then return true end
+  local w, dx, dy, s = VEG.farSplit.w, bx - ax, by - ay, 0
+  for j = 0, 3 do
+    for i = 0, 3 do
+      local z
+      if j >= 1 and j <= 2 and i >= 1 and i <= 2 then
+        z = j == 1 and (i == 1 and a or b) or (i == 1 and c or d)
+      else
+        z = heightAt(ax + (i - 1) * dx, ay + (j - 1) * dy)
+      end
+      if not z then return true end
+      s = s + w[i + 1] * w[j + 1] * z
+    end
+  end
+  -- (as near: the higher, a convex corner of a cap kept whole)
+  local ea, eb = math.abs((a + d) / 2 - s), math.abs((b + c) / 2 - s)
+  if math.abs(ea - eb) < 1e-6 then return a + d >= b + c end
+  return ea < eb
+end
+-- The same for a near tile's nodes (build's `nodes`: the node east of key k is k + 4096, the one
+-- north k + 1): true where the cell whose south-west node is k is split south-west to north-east.
+function VEG.farSplit.swneAt(nodes, k)
+  local a, b, c, d = nodes[k], nodes[k + 4096], nodes[k + 1], nodes[k + 4097]
+  if not (a and b and c and d) then return true end
+  if math.max(a, b, c, d) - math.min(a, b, c, d) <= VEG.farSplit.flat then return true end
+  local w, s = VEG.farSplit.w, 0
+  for j = 0, 3 do
+    for i = 0, 3 do
+      local z = nodes[k + (i - 1) * 4096 + (j - 1)]
+      if not z then return true end
+      s = s + w[i + 1] * w[j + 1] * z
+    end
+  end
+  local ea, eb = math.abs((a + d) / 2 - s), math.abs((b + c) / 2 - s)
+  if math.abs(ea - eb) < 1e-6 then return a + d >= b + c end
+  return ea < eb
+end
+-- Whether a build splits its cells by the rule: the real pack's (its look), unless options.cellSplit is false.
+function VEG.farSplit.on(options)
+  return options.realStyle ~= false and options.cellSplit ~= false
+end
 -- A local finer DEM over a pack region (demfix.lua, earthng/dem_patch.py): the cells' grids a
 -- mounted patch reaches, resampled with its delta before anything reads a height (build).
 ROADS.DEMFIX = (function()
@@ -14741,6 +14840,7 @@ function VEG.groundLawn(o, x, y)
     elseif kind ~= 'park' and not (kind == 'residential' and g == 'mediterranean') then
       local surface = options.aridLawn and o.surfaceKind(x, y, kind)
       wild = surface and not VEG.GRID.bare[surface] and surface ~= 'dune' and 32 or false
+      if wild == 32 and not VEG.measuredPatch(bio, x, y) then wild = false end
     end
   end
   return wild, true
@@ -21636,6 +21736,11 @@ local function build(cells, i, j, options)
   -- nodes.near: each node's distance to the nearest road edge, for the RELIEF pass
   local nodes, lower = {near = {}}, {}
   local function nodeKey(gx, gy) return (gx - n0x) * 4096 + (gy - n0y) end
+  -- (red rocks 18.12) each cell's diagonal by its south-west node's key: 1 where it is split north-west
+  -- to south-east (VEG.farSplit), set once the nodes are final (after RELIEF, before anything reads
+  -- them), else 0 (a number at every node, as lower[]: no trace exits on nil); ground(), press(), the
+  -- covers' pieces and claims, the lands' pieces and the collision follow it
+  tune.flip, tune.flips = {}, 0
   -- (4.12) lower[] holds a 0 for every node from the start: a node nobody pressed was nil, and
   -- ground() reads four of them, each nil or a number. Every trace ground() was inlined into
   -- exited on each mix of the four, and ground() started more side traces than any function
@@ -21646,6 +21751,7 @@ local function build(cells, i, j, options)
       if z == nil then nodes[nodeKey(gx, gy)] = nil else nodes[nodeKey(gx, gy)] = z - tune.groundDrop end
       nodes.near[nodeKey(gx, gy)] = near
       lower[nodeKey(gx, gy)] = 0
+      tune.flip[nodeKey(gx, gy)] = 0
     end
     pause()
   end
@@ -21670,7 +21776,10 @@ local function build(cells, i, j, options)
     local k, u, v = lattice(x, y)
     if not k then return end
     local ka, kb, kc, wa, wb, wc
-    if u >= v then ka, kb, kc, wa, wb, wc = k, k + 4096, k + 4097, 1 - u, u - v, v
+    if tune.flip[k] == 1 then
+      if u + v <= 1 then ka, kb, kc, wa, wb, wc = k, k + 4096, k + 1, 1 - u - v, u, v
+      else ka, kb, kc, wa, wb, wc = k + 4097, k + 1, k + 4096, u + v - 1, 1 - u, 1 - v end
+    elseif u >= v then ka, kb, kc, wa, wb, wc = k, k + 4096, k + 4097, 1 - u, u - v, v
     else ka, kb, kc, wa, wb, wc = k, k + 4097, k + 1, 1 - v, u, v - u end
     local excess
     do
@@ -21708,8 +21817,12 @@ local function build(cells, i, j, options)
       if a ~= nil and b ~= nil and c ~= nil and d ~= nil then
         local z00, z10 = a - (lower[k] or 0), b - (lower[k + 4096] or 0)
         local z01, z11 = c - (lower[k + 1] or 0), d - (lower[k + 4097] or 0)
-        if u >= v then return z00 + (z10 - z00) * u + (z11 - z10) * v end
-        return z00 + (z11 - z01) * u + (z01 - z00) * v
+        -- both splits as one expression, no branch: the plane of the south-west corner and its two
+        -- neighbours, and the cell's twist along the fold, min(u, v) for the south-west to north-east
+        -- diagonal, max(0, u + v - 1) for the other
+        local f = tune.flip[k]
+        return z00 + (z10 - z00) * u + (z01 - z00) * v
+          + (z00 + z11 - z10 - z01) * ((1 - f) * math.min(u, v) + f * math.max(0, u + v - 1))
       end
     end
     local z = pulled(x, y)
@@ -21994,6 +22107,32 @@ local function build(cells, i, j, options)
   end
   -- (options.groundPlants: the plants of open ground by the same answer, groundrule.lua plantsOf)
   bio.plantsRule = VEG.RULE and options.groundPlants == true and options.realStyle ~= false and bio.on and VEG.RULE or nil
+  -- The measured bare share (VEG.BARE_MEASURED), the real pack's where the layer is mounted
+  -- (options.groundColour == false: none): per 100 m bin, {keep, bare}: the part of the open
+  -- ground's plants kept and the bareness the land rises to (1 and 0 where nothing is measured).
+  bio.measured = VEG.GROUNDCOLOUR and options.groundColour ~= false and options.realStyle ~= false
+    and bio.on and type(options.geo) == 'table' and {} or nil
+  function bio.measuredAt(x, y)
+    local cache = bio.measured
+    if not cache then return 1, 0 end
+    local bx, by = floor(x / 100), floor(y / 100)
+    local k = (bx + 32768) * 65536 + by + 32768
+    local v = cache[k]
+    if not v then
+      local lon, lat = BLD.lonlat(options.geo, (bx + .5) * 100, (by + .5) * 100)
+      local ok, c = pcall(VEG.GROUNDCOLOUR.at, lon, lat)
+      local keep, bare = VEG.measuredOf(ok and c and c.share, ok and c and c.conf)
+      v = {keep, bare}
+      cache[k] = v
+    end
+    return v[1], v[2]
+  end
+  -- whether a plant of open ground at (x, y) stays (by its own hash, so neighbouring tiles agree)
+  function bio.measuredKeeps(x, y)
+    if not bio.measured then return true end
+    local keep = bio.measuredAt(x, y)
+    return keep >= 1 or ihash(9311, floor(x * 10), floor(y * 10)) % 1000 / 1000 < keep
+  end
   -- Smooth 0..1 noise with `size` m features (the decor's grove() is the same).
   function bio.noise(x, y, size, seed)
     local fx, fy = x / size, y / size
@@ -22359,6 +22498,14 @@ local function build(cells, i, j, options)
     end
   end
   nodes.near = nil
+  if VEG.farSplit.on(options) and not distant then
+    for gy = n0y - 1, n0y + count + 2 do
+      for gx = n0x - 1, n0x + count + 2 do
+        if not VEG.farSplit.swneAt(nodes, nodeKey(gx, gy)) then tune.flip[nodeKey(gx, gy)], tune.flips = 1, tune.flips + 1 end
+      end
+      pause()
+    end
+  end
   if bio.shore then
     bio.shore.press, bio.shore.ground = press, ground
     mark('relief')
@@ -23644,6 +23791,11 @@ local function build(cells, i, j, options)
       if moist < 0 then moist = moist * (1 - humid * VEG.RULE_TUNE.humidDry) end
       bare = bare * (1 - humid * VEG.RULE_TUNE.humidBare)
     end
+    -- the land as bare as the picture sees it (VEG.BARE_MEASURED)
+    if bio.measured then
+      local _, lift = bio.measuredAt(x, y)
+      if lift > bare then bare = lift + (n3 - .5) * .1 end
+    end
     return math.max(-1, math.min(1, moist)) * (1 - town), math.max(0, math.min(1, bare)) * (1 - town)
   end
   -- landAt on the VEG.land.fine lattice, bilinear between its nodes: the ground pieces and the
@@ -23957,7 +24109,9 @@ local function build(cells, i, j, options)
         local cx, cy = gx * step, gy * step
         local piece = clip(poly, {cx, cy, cx + step, cy + step})
         if #piece >= 3 and math.abs(area2(piece)) > 2e-4 then
-          local upper, lower2 = split(piece, cx, cy, cx + step, cy + step, true)
+          local upper, lower2
+          if tune.flip[nodeKey(gx, gy)] == 1 then upper, lower2 = split(piece, cx + step, cy, cx, cy + step, true)
+          else upper, lower2 = split(piece, cx, cy, cx + step, cy + step, true) end
           for _, half in ipairs({upper, lower2}) do
             if #half >= 3 and math.abs(area2(half)) > 2e-4 then
               local out = {}
@@ -24004,12 +24158,16 @@ local function build(cells, i, j, options)
         else
         local piece = cleanRing(clip(band, {cx, cy, cx + step, cy + step}))
         if #piece >= 3 and math.abs(area2(piece)) > 2e-4 then
-          for _, half in ipairs({split(piece, cx, cy, cx + step, cy + step, true)}) do
+          local flip = tune.flip[nodeKey(gx, gy)] == 1
+          for _, half in ipairs({split(piece, flip and cx + step or cx, cy, flip and cx or cx + step, cy + step, true)}) do
             local twice = math.abs(area2(half))
             if #half >= 3 and twice > 2e-4 then
               local sx, sy = 0, 0
               for _, q in ipairs(half) do sx, sy = sx + q[1], sy + q[2] end
-              local key = ((gx + 32768) * 65536 + gy + 32768) * 2 + ((sx - cx * #half) >= (sy - cy * #half) and 0 or 1)
+              -- (key + 0: the south-east half; of a cell split the other way, its north-east one)
+              local m = #half
+              local key = ((gx + 32768) * 65536 + gy + 32768) * 2
+                + ((flip and (sx - cx * m) + (sy - cy * m) >= step * m or not flip and (sx - cx * m) >= (sy - cy * m)) and 0 or 1)
               local list = pieces[key]
               if not list then list = {}; pieces[key], filled[key], order[#order + 1] = list, 0, key end
               list[#list + 1], filled[key] = half, filled[key] + twice
@@ -24477,6 +24635,9 @@ local function build(cells, i, j, options)
     if bio.landOff or not (L.kinds[kindA] or L.kinds[kindB]) then return kindA, kindB end
     local n = math.max(1, floor((x1 - x0) / L.fine + .5))
     local w = (x1 - x0) / n
+    -- (a cell split north-west to south-east comes with its corners from the south-east one, a ~= (x0, y0):
+    -- its pieces split that way too, half 1 the north-east one, centre (2/3, 2/3), half 2 (1/3, 1/3))
+    local flip = a[1] > x0 + 1e-6
     local unders, overs, levels, same, pair = {}, {}, {}, true, true
     for sy = 0, n - 1 do
       for sx = 0, n - 1 do
@@ -24484,6 +24645,7 @@ local function build(cells, i, j, options)
           -- half 1: the triangle (p00, p10, p11), centre (2/3, 1/3) of the piece; half 2 (1/3, 2/3)
           local k = (sy * n + sx) * 2 + half
           local fx, fy = half == 1 and 2 / 3 or 1 / 3, half == 1 and 1 / 3 or 2 / 3
+          if flip then fy = fx end
           unders[k], overs[k], levels[k] = bio.landPair(x0 + (sx + fx) * w, y0 + (sy + fy) * w)
           if overs[k] or unders[k] ~= unders[1] then same = false end
           if unders[k] ~= unders[1] or overs[k] ~= overs[1] or levels[k] ~= levels[1] then pair = false end
@@ -24514,8 +24676,13 @@ local function build(cells, i, j, options)
         local v = sy * (n + 1) + sx + 1
         local p00, p10, p01, p11 = P[v], P[v + 1], P[v + n + 1], P[v + n + 2]
         -- split along the cell's own diagonal: each half lies in one of the cell's triangles
-        bio.landPiece(sx >= sy and kindA or kindB, unders[k + 1], overs[k + 1], levels[k + 1], {p00, p10, p11})
-        bio.landPiece(sx > sy and kindA or kindB, unders[k + 2], overs[k + 2], levels[k + 2], {p00, p11, p01})
+        if flip then
+          bio.landPiece(sx + sy >= n - 1 and kindA or kindB, unders[k + 1], overs[k + 1], levels[k + 1], {p10, p11, p01})
+          bio.landPiece(sx + sy > n - 1 and kindA or kindB, unders[k + 2], overs[k + 2], levels[k + 2], {p10, p01, p00})
+        else
+          bio.landPiece(sx >= sy and kindA or kindB, unders[k + 1], overs[k + 1], levels[k + 1], {p00, p10, p11})
+          bio.landPiece(sx > sy and kindA or kindB, unders[k + 2], overs[k + 2], levels[k + 2], {p00, p11, p01})
+        end
       end
     end
     return true
@@ -24532,16 +24699,19 @@ local function build(cells, i, j, options)
       local x1, y1 = x0 + step, y0 + step
       local a, b = vertex(x0, y0, ground(x0, y0)), vertex(x1, y0, ground(x1, y0))
       local c, d = vertex(x1, y1, ground(x1, y1)), vertex(x0, y1, ground(x0, y1))
+      -- (a cell split north-west to south-east, tune.flip: its corners from the south-east one, its
+      -- triangle A the north-east half and B the south-west one, as drapeRings keys their claims)
+      if tune.flip[nodeKey(cx, cy)] == 1 then a, b, c, d = b, c, d, a end
       local gkey = ((cx + 32768) * 65536 + cy + 32768) * 2
-      local tx, ty = (x0+x1+x1)/3, (y0+y0+y1)/3
+      local tx, ty = (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3
       local kindA = surfaceKind(tx, ty, claims[gkey] or backgroundKind(tx, ty))
-      tx, ty = (x0+x1+x0)/3, (y0+y1+y1)/3
+      tx, ty = (a[1] + c[1] + d[1]) / 3, (a[2] + c[2] + d[2]) / 3
       local kindB = surfaceKind(tx, ty, claims[gkey + 1] or backgroundKind(tx, ty))
       -- claimed water: the WaterBlock is the surface; the lattice is only the bed under it
       if kindA == 'water' then kindA = WATER.bed end
       if kindB == 'water' then kindB = WATER.bed end
-      local realA = bio.s2 and VEG.real.kindOf(bio.s2, kindA, builtAt((x0+x1+x1)/3, (y0+y0+y1)/3))
-      local realB = bio.s2 and VEG.real.kindOf(bio.s2, kindB, builtAt((x0+x1+x0)/3, (y0+y1+y1)/3))
+      local realA = bio.s2 and VEG.real.kindOf(bio.s2, kindA, builtAt((a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3))
+      local realB = bio.s2 and VEG.real.kindOf(bio.s2, kindB, builtAt(tx, ty))
       if realA or realB then
         -- real colour: the sheet's material, no lands by relief
         if x1 > rect[1] and x0 < rect[3] and y1 > rect[2] and y0 < rect[4] then
@@ -24610,7 +24780,7 @@ local function build(cells, i, j, options)
       local kind = surfaceKind(x, y)
       if type(options.swap) == 'function' then kind = options.swap(kind) or kind end
       return kind
-    end or nil)
+    end or nil, tune.flips > 0 and function(gx, gy) return tune.flip[nodeKey(gx, gy)] == 1 end or nil)
   end
   local function manifest(collector, layer)
     local mats, total = {}, 0
@@ -24863,8 +25033,13 @@ local function build(cells, i, j, options)
         for gx = 1, #xs - 1 do
           local ax, ay = xs[gx], ys[gy]
           local bx, by = xs[gx + 1], ys[gy + 1]
-          emitTri(at(ax, ay), at(bx, ay), at(bx, by))
-          emitTri(at(ax, ay), at(bx, by), at(ax, by))
+          if not VEG.farSplit.on(options) or VEG.farSplit.swne(heightAt, ax, ay, bx, by) then
+            emitTri(at(ax, ay), at(bx, ay), at(bx, by))
+            emitTri(at(ax, ay), at(bx, by), at(ax, by))
+          else
+            emitTri(at(ax, ay), at(bx, ay), at(ax, by))
+            emitTri(at(bx, ay), at(bx, by), at(ax, by))
+          end
         end
         pause()
       end
@@ -26534,6 +26709,13 @@ local function build(cells, i, j, options)
       end
       return 0, kind, false
     end
+    -- (VEG.BARE_MEASURED) and as many as the green share the picture sees allows
+    bio.openRule = bio.open
+    function bio.open(p, x, y, chance, kind, e)
+      local c, k, shrub = bio.openRule(p, x, y, chance, kind, e)
+      if bio.measured and c > 0 and kind ~= 'town' and kind ~= 'garden' then c = c * bio.measuredAt(x, y) end
+      return c, k, shrub
+    end
     -- Species of a crown or shrub at a place: (set, scale), or nil for the temperate choice.
     function bio.species(p, candidate, e, needle, settled, u, h)
       local g, kind, treeline = p.group, candidate.kind, bio.treeline(p)
@@ -26737,6 +26919,8 @@ local function build(cells, i, j, options)
       local g = p.group
       if e > p.snowline - 350 and prefix ~= 'rock' then return false end
       local open = kind == 'ground' or kind == 'meadow' or kind == 'heath' or kind == 'forest' or kind == 'scrub'
+      -- (VEG.BARE_MEASURED) the plants of open ground at the green share the picture sees
+      if open and x and prefix ~= 'rock' and kind ~= 'forest' and not bio.measuredKeeps(x, y) then return false end
       -- nothing green on scree, rock, snow or desert; the alpine turf keeps a third of its tufts
       local mild = (g == 'temperate' or g == 'boreal' or g == 'rainforest') and e < bio.treeline(p) - 150
       if open and x and not mild and prefix ~= 'rock' and prefix ~= 'bush' then
@@ -26833,6 +27017,8 @@ local function build(cells, i, j, options)
                   local _, _, nz = groundNormal(x, y)
                   chance = chance * VEG.RULE.plantsOf(bio.ruleAt(x, y, math.deg(math.acos(math.min(1, nz))), kind, kind ~= 'ground'))
                 end
+                -- (VEG.BARE_MEASURED) the green share the picture sees
+                if bio.measured and prefix == 'grass' and chance > 0 then chance = chance * bio.measuredAt(x, y) end
                 if keyHash(seed + 100, key) % 1000 / 1000 < chance then
                   list[#list + 1] = {x = x, y = y, hash = h, key = key, p = p}
                 end
@@ -27481,6 +27667,7 @@ local function build(cells, i, j, options)
                   elseif kind ~= 'park' and not (kind == 'residential' and climateGroup == 'mediterranean') then
                     local surface = options.aridLawn and surfaceKind(x, y, kind)
                     wild = surface and not bio.bare[surface] and surface ~= 'dune' and 32 or false
+                    if wild == 32 and not VEG.measuredPatch(bio, x, y) then wild = false end
                   end
                 end
                 if wild then
@@ -27959,6 +28146,8 @@ M.GROUND_GRID = VEG.GRID
 M.FINE, M.GROUND_BLOCK = VEG.fine, VEG.groundBlock
 -- the open moor of an oceanic upland (earthng/test_groundrule.py)
 M.MOOR, M.moorOf = VEG.MOOR, VEG.moorOf
+M.BARE_MEASURED, M.measuredOf, M.measuredPatch = VEG.BARE_MEASURED, VEG.measuredOf, VEG.measuredPatch
+M.FAR_SPLIT = VEG.farSplit
 M.STREET_PROPS = VEG.props
 -- the stock material files a shape needs (world.lua M.forestWarmStep)
 M.stockFor = VEG.stockFor

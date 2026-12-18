@@ -120,5 +120,65 @@ class GroundColourLuaTests(unittest.TestCase):
         self.assertEqual(self.G.name(-23, -66), 'S23W066')
 
 
+@unittest.skipIf(LuaRuntime is None, 'lupa')
+class MeasuredLandTests(unittest.TestCase):
+    """generator.lua VEG.measuredOf: the open ground's plants and bareness by the measured share."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lua = LuaRuntime(unpack_returned_tuples=True, encoding='latin-1')
+        cls.lua.execute(f"package.path = '{MOD.as_posix()}/?.lua;' .. package.path")
+        cls.lua.globals().jsonReadFile = lambda path: None
+        cls.G = cls.lua.eval('dofile')((MOD / 'ge/extensions/e2r/generator.lua').as_posix())
+
+    def test_a_green_or_half_bare_land_keeps_its_plants(self):
+        for share in (None, .1, .5, .6):
+            self.assertEqual(self.G.measuredOf(share, 1), (1, 0))
+        self.assertEqual(self.G.measuredOf(.95, 0), (1, 0))      # not sure of it: nothing
+
+    def test_a_bare_land_keeps_its_green_share_and_is_bare(self):
+        keep, bare = self.G.measuredOf(.925, 1)                    # Monument Valley's floor
+        self.assertAlmostEqual(keep, .075 / .4, places=6)
+        self.assertGreater(bare, .55)                             # past the lawn's none: no tufts
+        keep, _ = self.G.measuredOf(1, 1)
+        self.assertAlmostEqual(keep, self.G.BARE_MEASURED.floor, places=9)   # a shrub now and then stays
+        keep, bare = self.G.measuredOf(.925, .5)                  # half sure: halfway
+        self.assertAlmostEqual(keep, 1 - .5 * (1 - .075 / .4), places=6)
+        self.assertLess(bare, .4)
+
+    def test_the_dry_cover_stays_on_its_keep_share_in_patches(self):
+        # a stub of bio: its measure (keep .2 everywhere) and the build's own noise (bio.noise)
+        self.lua.execute('''
+          stubBio = {measured = {}}
+          function stubBio.measuredAt() return stubKeep, 0 end
+          local function h(seed, a, b) local v = (seed * 73856093 + a * 19349663 + b * 83492791) % 2147483647
+            v = (v * 48271) % 2147483647; return (v * 48271) % 2147483647 end
+          function stubBio.noise(x, y, size, seed)
+            local fx, fy = x / size, y / size
+            local gx, gy = math.floor(fx), math.floor(fy)
+            local tx, ty = fx - gx, fy - gy
+            tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+            local v00, v10 = h(seed, gx, gy) % 1000 / 1000, h(seed, gx + 1, gy) % 1000 / 1000
+            local v01, v11 = h(seed, gx, gy + 1) % 1000 / 1000, h(seed, gx + 1, gy + 1) % 1000 / 1000
+            local a, b = v00 + (v10 - v00) * tx, v01 + (v11 - v01) * tx
+            return a + (b - a) * ty
+          end''')
+        share = self.lua.eval('''function(keep)
+          stubKeep = keep
+          local n, kept, runs, last = 0, 0, 0, nil
+          for y = 1, 2000, 2 do for x = 1, 2000, 2 do
+            local k = M_patch(stubBio, x, y)
+            n = n + 1; if k then kept = kept + 1 end
+            if x > 1 and k ~= last then runs = runs + 1 end; last = k
+          end end
+          return kept / n, runs / n end''')
+        self.lua.globals().M_patch = self.G.measuredPatch
+        for keep in (.1, .2, .5, .8):
+            got, runs = share(keep)
+            self.assertAlmostEqual(got, keep, delta=.04)
+            self.assertLess(runs, .5 * 2 * keep * (1 - keep))      # patches: under half a speckle's changes
+        self.assertTrue(self.G.measuredPatch(self.lua.eval('{}'), 3, 4))   # nothing measured: kept
+
+
 if __name__ == '__main__':
     unittest.main()
