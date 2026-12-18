@@ -102,8 +102,9 @@ class TownGroundTests(unittest.TestCase):
         town = self.grid(BLOCKS)
         mown, _ = self.share(town, MOWN)
         self.assertGreater(mown, .45)
-        # with some long grass left: not every yard is mown
-        self.assertGreater(self.share(town, GRASS)[0] + self.share(town, LUSH)[0], .05)
+        # with some long grass left: not every yard is mown (a few hundredths: Pryluzhna's yards and
+        # the strips along its streets are cut in May, 19.12)
+        self.assertGreater(self.share(town, GRASS)[0] + self.share(town, LUSH)[0], .015)
         # and trodden patches, a few hundredths of it
         worn, _ = self.share(town, WORN)
         self.assertTrue(.01 < worn < .12, worn)

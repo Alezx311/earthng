@@ -971,6 +971,17 @@ end
 local quality = require('ge/extensions/e2r/quality')
 local pendingTune = quality.preset(50)
 local realStyle = true
+-- The parked cars' shapes (traffic_art.py parked_files): the fal models in a street's paints, as
+-- Forest copies along the kerbs (generator.lua ROADS.parkedStatic); nil without the cooked models
+local parkedShapes
+local function parkedShapesOf()
+  if parkedShapes == nil then
+    local path = '/levels/e2r_world/art/traffic_models.json'
+    local ok, data = pcall(function() return FS:fileExists(path) and jsonReadFile(path) or nil end)
+    parkedShapes = ok and type(data) == 'table' and type(data.parked) == 'table' and #data.parked > 0 and data.parked or false
+  end
+  return parkedShapes or nil
+end
 local unload
 
 -- whether the land is drawn in the real pack's style (the other packs keep their own colours)
@@ -2041,6 +2052,7 @@ local function buildTile(key, wanted)
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),
       groundTrees = tune.groundTrees, parkedCars = tune.parkedCars, propSpacing = density('propSpacing'),
+      parkedShapes = realStyle ~= false and knob.parkedStatic ~= false and parkedShapesOf() or nil,
       detail = houseDetail, roadReady = roadReady or nil, sceneReady = sceneReady or nil,
       -- the land for the engine's block after the road (generator.lua VEG.groundGrid; a worker has its own)
       groundReady = roadReady and function(grid) REMOTE.ground(key, grid) end or nil,

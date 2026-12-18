@@ -209,8 +209,11 @@ class TrafficArtTests(unittest.TestCase):
                 out = ta.cooked()
                 (out / ta.FLOW_DIR).mkdir(parents=True)
                 (out / ta.PEOPLE_DIR).mkdir(parents=True)
-                for name in ('car_x.dae', 'car_x.color.png', 'car_x.color.dds', 'car_x_pal.color.png'):
+                for name in ('car_x.dae', 'car_x.color.dds'):
                     (out / ta.FLOW_DIR / name).write_bytes(b'c')
+                (out / ta.FLOW_DIR / 'car_x.dae').write_text('<material id="e2r_flowm_car_x-fx" name="e2r_flowm_car_x"/>')
+                Image.new('RGB', (8, 8), (200, 200, 200)).save(out / ta.FLOW_DIR / 'car_x.color.png')
+                Image.new('RGB', (8, 8), (255, 0, 0)).save(out / ta.FLOW_DIR / 'car_x_pal.color.png')
                 shapes = {key: f'ped_y_{key}.dae' for key in ['stand', 'sit', 'far'] + [f'walk{k}' for k in range(ta.POSES)]}
                 for name in list(shapes.values()) + ['ped_y.color.png']:
                     (out / ta.PEOPLE_DIR / name).write_bytes(b'p')
@@ -237,6 +240,15 @@ class TrafficArtTests(unittest.TestCase):
         self.assertEqual(stage['baseColorMap'], '/levels/e2r_world/art/flow/car_x.color.png')
         self.assertIn('levels/e2r_world/art/flow/car_x.color.dds', files)
         self.assertNotIn('levels/e2r_world/art/flow/car_x.color.png', files)
+        # the parked copies: a shape a paint, its material the paint baked into the map
+        self.assertEqual(len(models['parked']), 3)
+        shape = models['parked'][0]
+        self.assertIn(shape[1:], files)
+        self.assertIn(b'e2r_parkm_car_x_white-fx', files[shape[1:]])
+        self.assertNotIn(b'e2r_flowm_', files[shape[1:]])
+        parked = json.loads(files['levels/e2r_world/art/parked/parked.materials.json'])
+        self.assertNotIn('instanceDiffuse', parked['e2r_parkm_car_x_black']['Stages'][0])
+        self.assertIn('levels/e2r_world/art/parked/car_x_black.color.dds', files)
         people = json.loads(files['levels/e2r_world/art/people/fal.materials.json'])
         self.assertEqual(people['e2r_pedm_ped_y']['Stages'][0]['baseColorMap'], '/levels/e2r_world/art/people/ped_y.color.png')
 

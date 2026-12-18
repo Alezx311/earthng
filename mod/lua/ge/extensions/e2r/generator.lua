@@ -7553,7 +7553,16 @@ end
 ROADS.PARK = {parks = {lane = 'lane', street_side = 'side', shoulder = 'side', on_kerb = 'kerb', half_on_kerb = 'half',
     yes = 'lane', parallel = 'lane', diagonal = 'lane', perpendicular = 'lane', marked = 'lane', inline = 'lane'},
   orient = {parallel = {1.9, 6}, diagonal = {4.4, 3.2}, perpendicular = {5.0, 2.7}},
-  mouth = 6, crossing = 6, stop = 15, lane = 3, ends = 3, turns = 40}
+  mouth = 6, crossing = 6, stop = 15, lane = 3, ends = 3, turns = 40,
+  -- the streets OSM gives no parking (env.builtAt): among blocks of flats cars stand along them
+  -- anyway, in runs with gaps (Pryluzhna's photos 08, 11, 16, 19.12: six of 7000 ways carry the
+  -- tags). Both kerbs of a residential street, one of a yard's drive (its side by the way's hash);
+  -- a main street's kerb lane only where its width spares it. share: of `run` metres
+  implied = {built = .08, both = {residential = true, living_street = true, unclassified = true, tertiary = true,
+    secondary = 'lane'}, one = {service = true}, run = 28, share = .6},
+  -- of the bays: the share (%) a Forest copy of a fal model takes (options.parkedShapes); the rest
+  -- stay free for the game's own parked cars (parking.lua)
+  static = 70}
 
 -- the parking on one side (1 left, -1 right of the point order): placement and orientation, or nil
 function ROADS.parkingSide(tags, side)
@@ -7577,6 +7586,34 @@ function ROADS.parkingSide(tags, side)
   return where, orient
 end
 
+-- The sides an untagged street parks on (ROADS.PARK.implied), as ROADS.parkingSide's
+-- {side, where, orient}, or nil: by its class and the built-up share at its middle
+function ROADS.impliedParking(road, env)
+  local I, tags = ROADS.PARK.implied, road.tags or NONE
+  if not env.builtAt or not I then return nil end
+  local hw = tags.highway
+  local both, one = I.both[hw], I.one[hw] and (tags.service == nil or tags.service == 'alley')
+  if not both and not one then return nil end
+  if tags.area == 'yes' or tags.access == 'no' or tags.junction == 'roundabout' then return nil end
+  local points = road.points
+  local mid = points[math.max(1, math.floor((#points + 1) / 2))]
+  if (env.builtAt(mid[1], mid[2]) or 0) < I.built then return nil end
+  if one then
+    local side = hash(tostring(road.id) .. ':kerb') % 2 == 0 and 1 or -1
+    return {{side = side, where = 'half', orient = 'parallel', implied = true}}
+  end
+  local oneway = ROADS.oneway(tags)
+  local laneOnly = both == 'lane' or nil
+  -- a one-way carriageway of a main street: its right-hand kerb (the left where traffic keeps left)
+  if oneway and laneOnly then
+    local _, flip = ROADS.oneway(tags)
+    local right = ((ROADS.leftHand or false) ~= (flip or false)) and 1 or -1
+    return {{side = right, where = 'lane', orient = 'parallel', laneOnly = true}}
+  end
+  return {{side = 1, where = 'lane', orient = 'parallel', laneOnly = laneOnly},
+    {side = -1, where = 'lane', orient = 'parallel', laneOnly = laneOnly}}
+end
+
 -- Bays {x, y, yaw (the car's heading, math angle), key} along the roads that have them.
 -- env: rect, cutsOf, points (crossings, stops), nearestOn(x, y, z, bridges, except), clear(x, y,
 -- yaw, length, width) (no building there), walkAt(road, x, y, side), ground, pause.
@@ -7590,8 +7627,10 @@ function ROADS.streetParking(roads, env)
   for index, road in ipairs(roads) do
     if index % 64 == 0 then env.pause() end
     local tags, points = road.tags or NONE, road.points or NONE
-    if #points >= 2 and (tags['parking:left'] or tags['parking:right'] or tags['parking:both']
-        or tags['parking:lane:left'] or tags['parking:lane:right'] or tags['parking:lane:both'])
+    local tagged = tags['parking:left'] or tags['parking:right'] or tags['parking:both']
+      or tags['parking:lane:left'] or tags['parking:lane:right'] or tags['parking:lane:both']
+    local implied = not tagged and #points >= 2 and ROADS.impliedParking(road, env)
+    if #points >= 2 and (tagged or implied)
         and not ROADS.bridge(tags) and not ROADS.tunnel(tags) and BOX.touch(rect, points, 30) then
       local dist = {0}
       for k = 2, #points do
@@ -7602,8 +7641,8 @@ function ROADS.streetParking(roads, env)
       local hw = width / 2
       local oneway, flip = ROADS.oneway(tags)
       local cuts = env.cutsOf[road] or NONE
-      local sides = {}
-      for _, side in ipairs({1, -1}) do
+      local sides = implied or {}
+      for _, side in ipairs(implied and NONE or {1, -1}) do
         local where, orient = ROADS.parkingSide(tags, side)
         if where then sides[#sides + 1] = {side = side, where = where, orient = orient} end
       end
@@ -7619,7 +7658,7 @@ function ROADS.streetParking(roads, env)
         local off
         -- a 'lane' the drawn width cannot spare (a width guessed from the class, mostly): the
         -- cars astride the curb, as Kyiv's side streets park, or none when they stand across
-        if s.where == 'lane' and not roomy then s.where = s.orient == 'parallel' and 'half' or 'none' end
+        if s.where == 'lane' and not roomy then s.where = s.orient == 'parallel' and not s.laneOnly and 'half' or 'none' end
         if s.where == 'lane' then off = hw - depth / 2 - .1
         elseif s.where == 'half' then off = hw + .05
         elseif s.where == 'none' then off = nil
@@ -7639,6 +7678,11 @@ function ROADS.streetParking(roads, env)
             local nx, ny = -ty * s.side, tx * s.side          -- towards this side
             local x, y = c[1] + nx * off, c[2] + ny * off
             local free = x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4]
+            -- an implied kerb parks in runs: a run's share of the street, the rest of it empty
+            if free and implied then
+              local I = P.implied
+              free = hash(tostring(road.id) .. ':' .. s.side .. ':' .. math.floor(at / I.run)) % 100 < I.share * 100
+            end
             for _, point in ipairs(avoid) do
               local q = point.pos
               local r = point.kind == 'stop' and P.stop or P.crossing
@@ -12926,6 +12970,19 @@ local CAR_GLASS = {{-1.72, .84}, {1.02, .82}, {.22, 1.38}, {-1.22, 1.41}}
 -- ~100 triangles were 42 % of the scene's solid triangles in a drive through Kyiv's yards (out/perf
 -- p12 solidTris: 318k of 759k, every collision rebuild carrying them).
 local CAR_BOX = {-2.2, -.86, 0, 2.2, .86, 1.35}
+-- the box of a parked car in the collision alone (a Forest copy of a fal model draws the car:
+-- ROADS.PARK.static)
+function ROADS.parkedProxy(mesh, x, y, z, yaw)
+  local hooks = mesh.hooks
+  if not hooks or hooks.drawn then return end
+  local wasQuiet = hooks.quiet
+  local T = SOLID.frame(x, y, z, yaw)
+  hooks.cell = {floor(x / 64), floor(y / 64), 64}
+  local b = CAR_BOX
+  SOLID.box(mesh, 'col_bldg', 0, T, b[1], b[2], b[3], b[4], b[5], b[6])
+  hooks.cell, hooks.quiet = nil, wasQuiet
+end
+
 local function parkedCar(mesh, x, y, z, yaw, colour)
   local T = SOLID.frame(x, y, z, yaw)
   local hooks = mesh.hooks
@@ -13122,7 +13179,7 @@ VEG.PATH_ROAD = {track = true}
 -- 2 m apart, and a narrower one was a dotted line). All in world metres, and a door's road or path
 -- is sought among the pack's own lines, not the tile's segments (they end a few tens of metres past
 -- it): two tiles agree.
-VEG.townGround = {from = .025, full = .08, mown = .9, wild = 30, ragged = .35, fence = 1.2, patch = {.8, .45},
+VEG.townGround = {from = .012, full = .06, mown = .9, wild = 30, ragged = .35, fence = 1.2, patch = {.8, .45},
   door = {reach = 35, gap = 1, width = 2, apron = 2.4}, corner = {back = 9, share = .6, turn = 60, most = 120, leg = 8, width = 2},
   reach = 40, crown = {r = 3, share = .6, cell = 3, bare = .38, most = 9},
   -- the sample's flags: turf.lua's town layers (e2rTurfTown, e2rTurfTrod); on a planet without
@@ -13268,7 +13325,8 @@ function VEG.townLawn(o, R, k, x, y, flag)
       and noise(x, y, 40, 5559) > 1 - smooth01((b - T.from) / (T.full - T.from)) * T.patch[2] then
     return T.flags.trod
   end
-  if flag ~= 32 and noise(x, y, T.wild, 5555) < smooth01((b - T.from) / (T.full - T.from)) * T.mown then
+  -- (a dry square too: Pryluzhna's sand under the lawns is mown green in May, photos 03, 11)
+  if noise(x, y, T.wild, 5555) < smooth01((b - T.from) / (T.full - T.from)) * T.mown then
     return T.flags.mown
   end
   return flag
@@ -15176,8 +15234,9 @@ function VEG.groundGridSample(o, R, x, y, k)
     local sunk = ROADS.KIT.sinkAt(o.kit, x, y)
     if sunk > 0 then return z - sunk, GR.index[G.flag], 0 end
   end
-  -- (VEG.townGround) a town's lawn: mown, trodden where people go, long at a fence's foot
-  if flag and o.built and not side and flag <= 32 then flag = VEG.townLawn(o, R, k, x, y, flag) end
+  -- (VEG.townGround) a town's lawn: mown, trodden where people go, long at a fence's foot; past
+  -- the verge's own strip too (a road's 12 m reach stayed a straw meadow along every street, 19.12)
+  if flag and o.built and (not side or side >= VEG.verge.band) and flag <= 32 then flag = VEG.townLawn(o, R, k, x, y, flag) end
   if flag and o.fine and flag == 0 and not side and asphalt > 3
       and F.wornAt(x, y, o.rule and math.min(road, R.track[k]) or nil) then flag = nil end
   -- (the rule: its stone, sand, mud and a desert's bare floor take the square from the sward; its
@@ -26214,6 +26273,20 @@ local function build(cells, i, j, options)
       shape = shape, decor = true, layer = 'scene', collision = 'None', materials = materials}
   end
   mark('lines')
+  -- a parked car as a Forest copy of a fal model (options.parkedShapes, ROADS.PARK.static of the
+  -- bays) and its box in the collision; false: the bay stays free for the game's own cars
+  tune.parkedN = 0
+  tune.parkedStatic = function(x, y, z, yaw, h)
+    local shapes = options.parkedShapes
+    if not shapes or #shapes == 0 or h % 100 >= ROADS.PARK.static then return false end
+    tune.parkedN = tune.parkedN + 1
+    -- (an item's yaw turns the other way round from the frame's angle, as the rails')
+    static('pk_' .. tune.parkedN, shapes[math.floor(h / 100) % #shapes + 1], x, y, z, -yaw)
+    local it = scene.items[#scene.items]
+    it.prop, it.still, it.streetKind = true, true, 'car'
+    ROADS.parkedProxy(sceneDecor, x, y, z, yaw)
+    return true
+  end
   -- a guard rail's sections (ROADS.guardRail, breakaway.lua): props knock.lua knocks down
   for n, s in ipairs(scene.railSections or NONE) do
     -- (an item's yaw turns the other way round from the frame's angle: SOLID.frame(x, y, z, -yaw))
@@ -26279,10 +26352,11 @@ local function build(cells, i, j, options)
                     end
                   end
                   if fits then
-                    -- every free bay is a spot for the game's parked cars (parking.lua).
+                    -- every free bay is a spot for the game's parked cars (parking.lua), but
+                    -- those a fal model's copy takes (tune.parkedStatic).
                     -- A missing option retains legacy box cars for offline callers only.
-                    parking[#parking + 1] = {x, y, ground(x, y), yaw}
-                    if options.parkedCars == nil and not realCars and h % 100 < 66 then
+                    if not tune.parkedStatic(x, y, ground(x, y) + .02, yaw, h) then parking[#parking + 1] = {x, y, ground(x, y), yaw} end
+                    if options.parkedCars == nil and not realCars and not options.parkedShapes and h % 100 < 66 then
                       parkedCar(sceneDecor, x, y, ground(x, y) + .02, yaw, math.floor(h / 100) % 8)
                     end
                     cars = cars + 1
@@ -26522,7 +26596,7 @@ local function build(cells, i, j, options)
     if OFFROAD.nearestOn(x, y, z, false, hit.road) or OFFROAD.nearestOn(x, y, z, true, hit.road) then return nil end
     return x, y, z
   end
-  if options.experimentalDetail and not distant then
+  if (options.experimentalDetail or options.hyper) and not distant then
     local maxCars = math.max(0, math.min(300, options.maxCars or 300))
     local realCars = (options.parkedCars or 0) > 0
     local homes = {}
@@ -26533,6 +26607,7 @@ local function build(cells, i, j, options)
     end
     local bays = ROADS.streetParking(lists.roads, {rect = rect, cutsOf = cutsOf, points = lists.points,
       nearestOn = OFFROAD.nearestOn, walkAt = OFFROAD.walkAt, ground = ground, pause = pause, cross = tune.cross,
+      builtAt = options.hyper and options.townParking ~= false and builtAt or nil,
       clear = function(x, y, yaw)
         for _, corner in ipairs({{-2.2, -.9}, {2.2, -.9}, {2.2, .9}, {-2.2, .9}}) do
           local cx = x + corner[1] * math.cos(yaw) - corner[2] * math.sin(yaw)
@@ -26547,9 +26622,9 @@ local function build(cells, i, j, options)
     local report = type(options.detailReport) == 'table' and options.detailReport or nil
     for _, b in ipairs(bays) do
       if #parking >= maxCars then break end
-      parking[#parking + 1] = {b[1], b[2], b.z, b[3]}
       local h = hash(b[4])
-      if options.parkedCars == nil and not realCars and h % 100 < 66 then parkedCar(sceneDecor, b[1], b[2], b.z + .02, b[3], math.floor(h / 100) % 8) end
+      if not tune.parkedStatic(b[1], b[2], b.z + .02, b[3], h) then parking[#parking + 1] = {b[1], b[2], b.z, b[3]} end
+      if options.parkedCars == nil and not realCars and not options.parkedShapes and h % 100 < 66 then parkedCar(sceneDecor, b[1], b[2], b.z + .02, b[3], math.floor(h / 100) % 8) end
       if report then report[#report + 1] = {kind = 'bay_' .. b.where, x = b[1], y = b[2], z = 0,
         nx = math.cos(b[3]), ny = math.sin(b[3])} end
     end

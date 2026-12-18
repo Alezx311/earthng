@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 import colorsys
 import json
 import math
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -714,6 +715,61 @@ def materials(manifest):
     return {FLOW_DIR: cars, PEOPLE_DIR: peds}
 
 
+# Parked cars (generator.lua ROADS.parkedStatic): each model in three paints of a street's own,
+# the paint baked into its map (a Forest copy has no colour of its own), its shape a copy that names
+# that material. Kyiv's kerbs, 19.12 (Pryluzhna's photos 08, 11, 16): white, silver, grey and black
+# most, a few dark blue, wine, beige and green.
+PARKED_DIR, PARKED_MAT, PARKED_PX = 'art/parked', 'e2r_parkm_', 512
+PAINTS = {'white': (.97, .97, .96), 'silver': (.70, .71, .73), 'grey': (.42, .43, .45), 'black': (.07, .07, .08),
+          'blue': (.10, .16, .32), 'wine': (.38, .07, .09), 'beige': (.66, .58, .45), 'green': (.14, .24, .17)}
+PARKED_PAINTS = [('white', 'black', 'silver'), ('silver', 'grey', 'blue'), ('white', 'wine', 'grey'),
+                 ('black', 'silver', 'beige'), ('white', 'grey', 'black'), ('silver', 'black', 'green'),
+                 ('white', 'silver', 'grey'), ('grey', 'white', 'blue')]
+
+
+def parked_variants(manifest):
+    """[(name, car, paint)] of the parked copies, in the order generator.lua picks them by."""
+    return [(f"{car['name']}_{paint}", car, paint)
+            for car, paints in zip(manifest['cars'], PARKED_PAINTS) for paint in paints]
+
+
+def bake_paint(base, palette, paint):
+    """The map with its paint in: the shade times the colour where the mask is."""
+    rgb = np.asarray(base.convert('RGB'), dtype=np.float32) / 255
+    m = np.asarray(palette.convert('RGB'), dtype=np.float32)[..., :1] / 255
+    out = rgb * (1 - m + m * np.array(PAINTS[paint], np.float32))
+    return Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8))
+
+
+def parked_files(level, manifest, out):
+    """The parked copies for the planet: {path: bytes} and the shapes' list (traffic_models.json)."""
+    files, mats, shapes = {}, {}, []
+    root = f'levels/{level}/{PARKED_DIR}/'
+    cache = out / PARKED_DIR
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, car, paint in parked_variants(manifest):
+        label = PARKED_MAT + name
+        dds = cache / f'{name}.color.dds'
+        if not dds.is_file():
+            base = Image.open(out / FLOW_DIR / f"{car['name']}.color.png")
+            palette = Image.open(out / FLOW_DIR / f"{car['name']}_pal.color.png")
+            image = bake_paint(base, palette, paint).resize((PARKED_PX, PARKED_PX), Image.LANCZOS)
+            fast_dds.save(image, dds)
+        files[root + dds.name] = dds.read_bytes()
+        dae = (out / FLOW_DIR / car['shape']).read_text(encoding='utf8')
+        flow = car['material']
+        # the label and its effect's id; a longer label that starts with this one is not this one
+        dae = re.sub(re.escape(flow) + r'(?=[-"<\s])', label, dae)
+        files[root + f'{name}.dae'] = dae.encode('utf8')
+        mats[label] = {'name': label, 'mapTo': label, 'class': 'Material', 'version': 1.5,
+                       'Stages': [{'baseColorMap': '/' + root + f'{name}.color.png', 'roughnessFactor': .34,
+                                   'metallicFactor': .3, 'clearCoatFactor': .4, 'clearCoatRoughnessFactor': .2},
+                                  {}, {}, {}]}
+        shapes.append('/' + root + f'{name}.dae')
+    files[root + 'parked.materials.json'] = json.dumps(mats, indent=1)
+    return files, shapes
+
+
 def cooked():
     return OUT / VERSION
 
@@ -765,8 +821,12 @@ def level_files(level):
     for ped in manifest['peds']:
         for file in ped['shapes'].values():
             files[f'levels/{level}/{PEOPLE_DIR}/{file}'] = (out / PEOPLE_DIR / file).read_bytes()
-    # what the Lua side reads (world.lua M.trafficModels): the shapes by body, the people and their looks
+    parked, parkedShapes = parked_files(level, manifest, out)
+    files.update(parked)
+    # what the Lua side reads (world.lua M.trafficModels): the shapes by body, the people and their
+    # looks, the parked copies (native.lua passes them to the generator)
     files[f'levels/{level}/art/traffic_models.json'] = json.dumps({
+        'parked': parkedShapes,
         'cars': [{'name': c['name'], 'body': c['body'], 'shape': f'/levels/{level}/{FLOW_DIR}/{c["shape"]}'} for c in manifest['cars']],
         'peds': [{'name': q['name'], 'look': q['look'],
                   # its physical body (ped_body.figure_files): the vehicle, and where its ref node stands
