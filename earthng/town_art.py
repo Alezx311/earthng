@@ -51,8 +51,10 @@ def maps(source):
     img = Image.open(source).convert('RGB').resize((SIZE, SIZE), Image.LANCZOS)
     a = seamless(np.asarray(img).astype(np.float64))
     mean = a.reshape(-1, 3).mean(0)
-    b = np.clip(127.5 + (a - mean) * .9, 0, 255)
     lum = a @ np.array([.299, .587, .114])
+    # grey: the picture's light and dark alone, the colour the layer's base (its own channels each
+    # off the mean drew magenta and blue specks over a lawn in the game, eyeH 19.12)
+    b = np.repeat(np.clip(127.5 + (lum - lum.mean()) * .7, 0, 255)[..., None], 3, axis=2)
     # (the broad shading: a wrapped blur, so the map still tiles)
     pad = np.pad(lum, 72, mode='wrap')
     broad = np.asarray(Image.fromarray(np.clip(pad, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(24)))

@@ -475,7 +475,7 @@ end
 -- a daisy here and there; no flowers in drifts, no long clumps. Its trodden earth (e2rTurfTrod): a
 -- broken blade or two, to a standing car (it is a bare layer). The same in every climate: a lawn in
 -- a town is watered or it is not one.
-M.TOWN = {D('hirochi', 'small_grass_close', 'e2rTurfTown', 3.4, N('small_grass_town')),
+M.TOWN = {D('hirochi', 'small_grass_close', 'e2rTurfTown', 5, N('small_grass_town')),
   D('hirochi', 'medium_grass_close', 'e2rTurfTown', .15, N('medium_grass_town')),
   D('eca', 'Daisies', 'e2rTurfTown', .2, S('Daisies_town')),
   D('hirochi', 'small_grass_close', 'e2rTurfTrod', .12, S('small_grass_trod'))}
@@ -1188,13 +1188,15 @@ local RADIUS = {radius = true, dissolveRadius = true, shapeCullRadius = true}
 -- herb of a wood on a dark square (Holosiiv, 5.12; on Hirochi's dark floor it hardly shows).
 -- At Weed2's size (0.15-0.3) it is the shade at a herb's foot. Shadows are not it: it stays
 -- with them off and goes with the SSAO.
-M.SIZE = {Forest_weed = .55}
+-- A town's lawn is mown: its blades at 0.6 of the stock's, more of them (in rows of clumps at the
+-- stock's size, eyeH 19.12)
+M.SIZE = {Forest_weed = .55, small_grass_town = .6}
 
 -- Pure: the setField calls {field, index, value} that make a stock definition on `layer`, its
 -- element count times `share`, its radii times `dist`.
-function M.fieldsFor(def, layer, share, dist, null)
+function M.fieldsFor(def, layer, share, dist, null, size)
   local calls = {}
-  local size = M.SIZE[def.name]
+  size = size or M.SIZE[def.name]
   for k, v in pairs(def) do
     if not SKIP[k] and v ~= null then
       if k == 'maxElements' then v = max(1, floor((tonumber(v) or 0) * share + .5)) end
@@ -1295,7 +1297,8 @@ local function makeCover(d, name)
   if old then old:delete() end
   local gc = createObject('GroundCover')
   local dist = M.distance
-  for _, c in ipairs(M.fieldsFor(def, M.layerName(d.layer), d.share * M.density * dist * dist, dist, jsonNull)) do
+  for _, c in ipairs(M.fieldsFor(def, M.layerName(d.layer), d.share * M.density * dist * dist, dist, jsonNull,
+      d.name and M.SIZE[d.name] or nil)) do
     gc:setField(c[1], c[2], c[3])
   end
   for k, v in pairs(d.fields or {}) do
