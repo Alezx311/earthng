@@ -30,7 +30,9 @@ LAYERS = (('e2rTurfNone', 'DIRT'), ('e2rTurfGrass', 'GRASS'), ('e2rTurfLush', 'G
           # bare slopes of the block that is the land itself (generator.lua VEG.fine)
           ('e2rTurfRock', 'ROCK'), ('e2rTurfRocky', 'ROCKYDIRT'),
           # and its other bare grounds: sand, mud, scree, the worn patches of a meadow
-          ('e2rTurfSand', 'SAND'), ('e2rTurfMud', 'MUD'), ('e2rTurfScree', 'GRAVEL'), ('e2rTurfWorn', 'DIRT'))
+          ('e2rTurfSand', 'SAND'), ('e2rTurfMud', 'MUD'), ('e2rTurfScree', 'GRAVEL'), ('e2rTurfWorn', 'DIRT'),
+          # a town's mown lawn and its trodden earth (generator.lua VEG.townGround)
+          ('e2rTurfTown', 'GRASS'), ('e2rTurfTrod', 'DIRT'))
 MAPS = {'b': (96, 104, 70), 'nm': (128, 128, 255), 'r': (236, 236, 236), 'ao': (255, 255, 255), 'h': (128, 128, 128)}
 # The block as the drawn land (turf.lua M.GROUND, the player's 'groundBlock' option): a second
 # family of the same layers, e2rLand<...>, that can be looked at, with a texture set of its own.
@@ -62,7 +64,14 @@ LAND = {
     'Verge': ('west_coast_usa:grass', (96, 96, 66)),
     'Rock': ('ROCK', (120, 118, 114)), 'Rocky': ('RockyDirt', (112, 100, 84)), 'Sand': ('Dirt', (192, 174, 134)),
     'Mud': ('Mud', (78, 66, 52)), 'Scree': ('rocks_large', (128, 124, 116)), 'Worn': ('dirt_grass', (118, 104, 74)),
+    # (19.12, Pryluzhna's photos) a courtyard's mown lawn: the hue of the photos' lawns in the sun
+    # (p03, p11: green over red 1.4, blue under half of it) at the grass layers' value; the trodden
+    # earth of its lines grey-brown, not the meadow's sandy worn ground. Their detail maps are their
+    # own (town_art.py, data/textures/own_town), where they are there.
+    'Town': ('west_coast_usa:grass', (82, 98, 50)), 'Trod': ('dirt_grass', (124, 115, 106)),
 }
+# the layers whose detail maps are town_art.py's, and how strong: colour grain, height, normal, roughness
+OWN_DETAIL = {'Town': (.55, .5, .9, .6), 'Trod': (.7, .8, 1.0, .7)}
 GAME_CANDIDATES = (
     r'C:\Program Files (x86)\Steam\steamapps\common\BeamNG.drive',
     r'D:\SteamLibrary\steamapps\common\BeamNG.drive',
@@ -135,8 +144,9 @@ def stock_materials(game=None):
     return {'materials': materials, 'set': sets[0]}
 
 
-def land_files(root, stock):
-    """(definitions, {path: bytes}) of the drawn family for a level, from stock_materials()."""
+def land_files(root, stock, town=None):
+    """(definitions, {path: bytes}) of the drawn family for a level, from stock_materials(). town:
+    town_art.files(), the detail maps of the layers that have their own (OWN_DETAIL)."""
     defs, files = {}, {}
     for name, ground in LAYERS:
         suffix = name[len('e2rTurf'):]
@@ -149,6 +159,18 @@ def land_files(root, stock):
             if key in m or key == 'annotation' or 'Base' in key:
                 continue
             m[key] = value
+        own_maps = town.get(suffix) if town else None
+        if own_maps:
+            metres, maps = own_maps
+            sb, sh, sn, sr = OWN_DETAIL[suffix]
+            for slot, short, strength in (('baseColor', 'b', sb), ('height', 'h', sh), ('normal', 'nm', sn),
+                                          ('roughness', 'r', sr)):
+                path = f'{root}/art/terrains/town_{suffix.lower()}_{short}.png'
+                files[path] = maps[short]
+                m[f'{slot}DetailTex'], m[f'{slot}DetailTexSize'] = '/' + path, metres
+                m[f'{slot}DetailStrength'] = [strength, 0]
+            m['aoDetailTex'], m['aoDetailTexSize'] = f'/{root}/art/terrains/turf_ao.png', metres
+            m['detailDistances'] = [0, 0, 40, 80]
         base = f'{root}/art/terrains/land_b_{suffix.lower()}.png'
         files[base] = _png(colour)
         m['baseColorBaseTex'], m['baseColorBaseTexSize'] = '/' + base, SIZE
@@ -161,7 +183,7 @@ def land_files(root, stock):
     return defs, files
 
 
-def level_files(level, stock=None):
+def level_files(level, stock=None, own=None):
     """{path in the planet ZIP: bytes or text} of the turf's terrain assets for a level. stock
     (stock_materials()): with it the planet also has the drawn family of the layers (LAND)."""
     root = f'levels/{level}'
@@ -170,7 +192,7 @@ def level_files(level, stock=None):
                          'baseTexSize': [SIZE, SIZE], 'detailTexSize': [SIZE, SIZE], 'macroTexSize': [SIZE, SIZE]}
     files = {}
     if stock:
-        land, files = land_files(root, stock)
+        land, files = land_files(root, stock, own)
         defs.update(land)
     files[f'{root}/art/terrains/main.materials.json'] = json.dumps(defs, indent=1)
     for suffix, rgb in MAPS.items():

@@ -13107,7 +13107,10 @@ VEG.PATH_ROAD = {track = true}
 --   a yard is trodden in patches (a 7 m noise over `patch`[1] where a 40 m one is over 1 less the
 --     built share's `patch`[2] part: more of them the more people live round), and a playground
 --     mapped in it is trodden earth whole;
---   the foot of a fence, `fence` m either side, is left unmown (the lush layer: tall grass, weeds).
+--   the foot of a fence, `fence` m either side, is left unmown (the lush layer: tall grass, weeds);
+--   under a mapped tree's crown (its diameter_crown, else `crown.r` m) the grass is thin: within
+--     `crown.share` of its radius trodden earth where a `crown.cell` m noise is over `crown.bare`
+--     (photos 01, 12: soil and last year's leaves under the yard's limes and poplars).
 -- (Not the trodden edge of a path: half a metre is under the block's 2 m samples, and it was a
 -- dashed line along every footway.)
 -- A strip's edge is ragged by a 3 m noise of `ragged` m (the strips are 2 m: the block's samples are
@@ -13116,12 +13119,15 @@ VEG.PATH_ROAD = {track = true}
 -- it): two tiles agree.
 VEG.townGround = {from = .04, full = .1, mown = .85, wild = 30, ragged = .35, fence = 1.2, patch = {.74, .55},
   door = {reach = 35, gap = 1, width = 2, apron = 2.4}, corner = {back = 9, share = .6, turn = 60, most = 120, leg = 8, width = 2},
-  reach = 40}
+  reach = 40, crown = {r = 3, share = .6, cell = 3, bare = .38, most = 9},
+  -- the sample's flags: turf.lua's town layers (e2rTurfTown, e2rTurfTrod); on a planet without
+  -- them the roadside's short grass and the worn ground (turf.layerOf)
+  flags = {mown = 524288, trod = 1048576}}
 -- The trodden lines of a tile's town (VEG.townGround), as segments {a, b, dx, dy, len2, hw} (a
--- point: len2 0), the fences' lines {a, b, dx, dy, len2, hw} and the playgrounds' rings
--- {rings, bounds}. built: builtAt.
+-- point: len2 0), the fences' lines {a, b, dx, dy, len2, hw}, the playgrounds' rings
+-- {rings, bounds} and the mapped trees' crowns (points, hw their bare reach). built: builtAt.
 function VEG.townWear(lists, rect, built)
-  local T, out, fences, plays = VEG.townGround, {}, {}, {}
+  local T, out, fences, plays, crowns = VEG.townGround, {}, {}, {}, {}
   local x0, y0, x1, y1 = rect[1] - T.reach, rect[2] - T.reach, rect[3] + T.reach, rect[4] + T.reach
   local function add(list, a, b, hw)
     local dx, dy = b[1] - a[1], b[2] - a[2]
@@ -13155,6 +13161,11 @@ function VEG.townWear(lists, rect, built)
   end
   for _, p in ipairs(lists.points or NONE) do
     local at = p.pos
+    if at and p.kind == 'tree' and inBounds(at) and built(at[1], at[2]) >= T.from then
+      local d = tonumber((p.tags or NONE).diameter_crown)
+      local r = math.min(T.crown.most, d and d / 2 or T.crown.r)
+      add(crowns, at, at, r * T.crown.share)
+    end
     if at and (p.kind == 'entrance' or p.kind == 'door') and inBounds(at) and built(at[1], at[2]) >= T.from then
       local best, bx, by = D.reach, nil, nil
       for _, s in ipairs(edges) do
@@ -13216,7 +13227,7 @@ function VEG.townWear(lists, rect, built)
       end
     end
   end
-  return out, fences, plays
+  return out, fences, plays, crowns
 end
 -- Smooth 0..1 noise of `cell` m for the town's lawn. RELIEF.noise's ihash is affine in the
 -- lattice's x and y, and its patches stood as rows of bars along x; this mixes the hash as
@@ -13245,14 +13256,15 @@ function VEG.townLawn(o, R, k, x, y, flag)
   if b < T.from then return flag end
   local noise = VEG.townNoise
   local rag = (noise(x, y, 3, 5551) - .5) * 2 * T.ragged
-  if R.wear and R.wear[k] + rag < 0 then return VEG.fine.flags.worn end
+  if R.wear and R.wear[k] + rag < 0 then return T.flags.trod end
   if R.fence and R.fence[k] + rag < 0 then return 16 end
+  if R.crown and R.crown[k] + rag * 2 < 0 and noise(x, y, T.crown.cell, 5561) > T.crown.bare then return T.flags.trod end
   if noise(x, y, 7, 5557) > T.patch[1]
       and noise(x, y, 40, 5559) > 1 - smooth01((b - T.from) / (T.full - T.from)) * T.patch[2] then
-    return VEG.fine.flags.worn
+    return T.flags.trod
   end
   if flag ~= 32 and noise(x, y, T.wild, 5555) < smooth01((b - T.from) / (T.full - T.from)) * T.mown then
-    return VEG.verge.flag
+    return T.flags.mown
   end
   return flag
 end
@@ -14918,6 +14930,7 @@ function VEG.fine.wornHere(grid, rule, x, y)
     if ix >= 0 and iy >= 0 and ix < grid.n and iy < grid.n then
       local code, GR = grid.layers:byte(iy * grid.n + ix + 1), VEG.GRID
       return code == GR.index[VEG.groundBlock.flag] or code == GR.index[VEG.fine.flags.worn]
+        or code == GR.index[VEG.townGround.flags.trod]
     end
   end
   return VEG.fine.wornAt(x, y)
@@ -15009,7 +15022,7 @@ end
 -- their distance transforms and the samples were ~120 ms of a near tile's job in the workers (the
 -- stage after 'banks', out/night t6-landing). GRID.ffi = the ffi library takes the arrays back.
 VEG.GRID = {step = 2, hole = 255, relief = .02, margin = 6, far = 1e9, ffi = false,
-  codes = {0, 16, 32, 64, 128, 384, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144},
+  codes = {0, 16, 32, 64, 128, 384, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576},
   -- lawnCarpet's: the kinds that are a lawn, a field's crop that stands, the bare grounds of the dry lands
   lawn = {ground = true, park = true, meadow = true, residential = true},
   crop = {farmland_wheat = 64, farmland_wheat_y = 64, farmland_rows = 128, farmland_rows_y = 384},
@@ -15358,7 +15371,7 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
   end
   -- (VEG.townGround) m past the town's trodden lines and the fences' feet, each stamped on the
   -- samples of its box: a segment's hw is its half width, a point's (len2 0) its radius
-  for _, set in ipairs({{o.wear, 'wear'}, {o.fences, 'fence'}}) do
+  for _, set in ipairs({{o.wear, 'wear'}, {o.fences, 'fence'}, {o.crowns, 'crown'}}) do
     local list = set[1]
     if list and #list > 0 then
       local raster = new('float[?]', GR.far)
@@ -25307,7 +25320,7 @@ local function build(cells, i, j, options)
       kit = tune.kitBins, sea = sea, rule = bio.rule and tune.fine and true or nil}
     -- (VEG.townGround: people's lines and the fences' feet in a town)
     if tune.gridO.built then
-      tune.gridO.wear, tune.gridO.fences, tune.gridO.plays = VEG.townWear(lists, rect, builtAt)
+      tune.gridO.wear, tune.gridO.fences, tune.gridO.plays, tune.gridO.crowns = VEG.townWear(lists, rect, builtAt)
     end
     tune.grid, tune.gridO = VEG.groundGrid(tune.gridO, rect, pause), nil
     mark('groundgrid')

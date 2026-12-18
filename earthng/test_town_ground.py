@@ -18,7 +18,7 @@ LUA = ROOT / 'mod/lua'
 GEO = [0, 0, 30.5, 50.5, 1 / 71000, 0, 0, 1 / 111000]
 SEA = 20
 TEMPERATE = 26
-GRASS, LUSH, DRY, MOWN, WORN = 0, 16, 32, 2048, 262144
+GRASS, LUSH, DRY, MOWN, WORN = 0, 16, 32, 524288, 1048576
 
 
 def climate(folder, cls):
@@ -157,6 +157,21 @@ class TownGroundTests(unittest.TestCase):
         self.assertGreater(count, 50)
         self.assertGreater(long, .9)
         self.assertLess(self.share(self.grid(BLOCKS), LUSH, foot)[0], .3)
+
+    def test_the_ground_under_a_mapped_trees_crown_is_partly_bare(self):
+        tree = {'id': 'lime', 'kind': 'tree', 'tags': {'natural': 'tree', 'diameter_crown': '12'}, 'pos': [300, 400]}
+
+        def under(x, y):
+            return (x - 300) ** 2 + (y - 400) ** 2 <= 3.2 ** 2
+        bare, count = self.share(self.grid(BLOCKS, points=[tree]), WORN, under)
+        self.assertGreater(count, 5)
+        self.assertGreater(bare, .25)
+        self.assertLess(self.share(self.grid(BLOCKS), WORN, under)[0], .2)
+        # far past the crown nothing changes
+        def past(x, y):
+            return 12 ** 2 <= (x - 300) ** 2 + (y - 400) ** 2 <= 20 ** 2
+        self.assertEqual({k: v for k, v in self.grid(BLOCKS, points=[tree]).items() if past(*k)},
+                         {k: v for k, v in self.grid(BLOCKS).items() if past(*k)})
 
     def test_two_tiles_agree_on_their_edge(self):
         # a door's line across the tiles' edge at x = 500

@@ -109,11 +109,13 @@ M.GRID_MATERIALS = false
 -- generator.lua VEG.fine)
 -- (and four more kinds of bare ground: sand, mud, scree and the worn patches of a meadow)
 M.LAYERS = {'e2rTurfNone', 'e2rTurfGrass', 'e2rTurfLush', 'e2rTurfDry', 'e2rTurfCrop', 'e2rTurfForest', 'e2rTurfPine',
-  'e2rTurfVerge', 'e2rTurfRock', 'e2rTurfRocky', 'e2rTurfSand', 'e2rTurfMud', 'e2rTurfScree', 'e2rTurfWorn'}
+  'e2rTurfVerge', 'e2rTurfRock', 'e2rTurfRocky', 'e2rTurfSand', 'e2rTurfMud', 'e2rTurfScree', 'e2rTurfWorn',
+  -- (19.12) a town's mown lawn and its trodden earth (generator.lua VEG.townGround)
+  'e2rTurfTown', 'e2rTurfTrod'}
 -- the layers nothing grows on: no set has a plant for them (stones lie on four of them with the
 -- land's ready-made pieces on, M.STONES)
 M.BARE = {e2rTurfNone = true, e2rTurfRock = true, e2rTurfRocky = true, e2rTurfSand = true, e2rTurfMud = true,
-  e2rTurfScree = true, e2rTurfWorn = true}
+  e2rTurfScree = true, e2rTurfWorn = true, e2rTurfTrod = true}
 -- (1.12, the user: the grass and the plants are drawn again all the time, and it shows. The full
 -- layers came under 50 km/h and went over 60, so a town's pace made and dropped half the plants at
 -- every touch of the pedal; and a still definition never grows in the cells the car comes to, so
@@ -469,6 +471,17 @@ M.VERGE = {
 for name, defs in pairs(M.SETS) do
   for _, d in ipairs(M.VERGE.drySets[name] and M.VERGE.dry or M.VERGE.green) do defs[#defs + 1] = d end
 end
+-- A town's mown lawn (e2rTurfTown, 19.12, Pryluzhna's courtyards): short dense grass at any speed,
+-- a daisy here and there; no flowers in drifts, no long clumps. Its trodden earth (e2rTurfTrod): a
+-- broken blade or two, to a standing car (it is a bare layer). The same in every climate: a lawn in
+-- a town is watered or it is not one.
+M.TOWN = {D('hirochi', 'small_grass_close', 'e2rTurfTown', 3.4, N('small_grass_town')),
+  D('hirochi', 'medium_grass_close', 'e2rTurfTown', .15, N('medium_grass_town')),
+  D('eca', 'Daisies', 'e2rTurfTown', .2, S('Daisies_town')),
+  D('hirochi', 'small_grass_close', 'e2rTurfTrod', .12, S('small_grass_trod'))}
+for _, defs in pairs(M.SETS) do
+  for _, d in ipairs(M.TOWN) do defs[#defs + 1] = d end
+end
 -- Stones on the bare layers (15.12, the small end of groundkit.lua's pieces). A level's rocky
 -- ground is not a picture of stones: Johnson Valley, the Cliff and Snowy Mountain lay the same five
 -- definitions of `Ground_cover_rocks` over theirs, pebbles to fist-sized stones of 0.1-0.5 m, up
@@ -483,6 +496,7 @@ M.STONES = {
   D('stones', 'rockydirt', 'e2rTurfRocky', 1, {name = 'stones_rocky', stones = true}),
   D('stones', 'dirt_loose_dusty', 'e2rTurfRock', 1, {name = 'stones_rock', stones = true}),
   D('stones', 'Dirt', 'e2rTurfWorn', 1, {name = 'stones_worn', stones = true}),
+  D('stones', 'Dirt', 'e2rTurfTrod', .6, {name = 'stones_trod', stones = true}),
 }
 for _, defs in pairs(M.SETS) do
   for _, d in ipairs(M.STONES) do defs[#defs + 1] = d end
@@ -522,7 +536,7 @@ end
 -- green, more red and blue. Flowers, ferns and the dry grass keep their materials.
 M.TINT = {1.18, .96, 1.3}
 M.TINTED = {m_grass_green_short_01 = true, m_grass_green_long_01 = true}
-M.TINT_LAYERS = {e2rTurfGrass = true, e2rTurfLush = true, e2rTurfVerge = true}
+M.TINT_LAYERS = {e2rTurfGrass = true, e2rTurfLush = true, e2rTurfVerge = true, e2rTurfTown = true}
 
 -- Pure: the copy of a stock material definition `m` under `name` with its colour factor tinted.
 function M.tinted(m, name, tint)
@@ -597,6 +611,13 @@ function M.dbgBlock() return block end
 -- the layer (0-based index into M.LAYERS) of a lawn sample's flags (generator.lua lawnCarpet:
 -- 16 a lush hollow, 32 thin on dry ground, 64 ripe wheat, 128 a field's rows)
 function M.layerOf(flags)
+  -- a town's grounds (generator.lua VEG.townGround: 524288 its mown lawn, 1048576 its trodden
+  -- earth; a planet without these layers: the roadside's short grass and the worn ground)
+  if flags >= 524288 then
+    if M.townLayers ~= false then return flags >= 1048576 and 15 or 14 end
+    if flags >= 1048576 then return M.bareLayers == false and 0 or 13 end
+    return M.vergeLayer == false and 1 or 7
+  end
   -- bare ground by its kind (generator.lua VEG.fine.flags): worn, scree, mud, sand (a planet
   -- without these layers: scree is rocky ground, the rest the plain bare ground)
   if flags >= 32768 then
@@ -1140,6 +1161,7 @@ function M.ready()
     M.vergeLayer = M.readyState and scenetree.findObject(M.LAYERS[8]) ~= nil
     M.rockLayers = M.readyState and scenetree.findObject(M.LAYERS[10]) ~= nil
     M.bareLayers = M.readyState and scenetree.findObject(M.LAYERS[14]) ~= nil
+    M.townLayers = M.readyState and scenetree.findObject(M.LAYERS[16]) ~= nil
   end
   return M.readyState
 end
@@ -1224,6 +1246,7 @@ function M.wanted(d)
   if d.stones then
     if M.rockLayers == false and (d.layer == M.LAYERS[9] or d.layer == M.LAYERS[10]) then return false end
     if M.bareLayers == false and (d.layer == M.LAYERS[13] or d.layer == M.LAYERS[14]) then return false end
+    if M.townLayers == false and (d.layer == M.LAYERS[15] or d.layer == M.LAYERS[16]) then return false end
     return M.stonesOn()
   end
   return true
@@ -1972,11 +1995,11 @@ function M.setGround(on, set)
     -- (the drawn family has every layer: an older planet's missing ones do not matter to it)
     M.ready()
     if M.landReady() then
-      G.was.layers = {M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers}
-      M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers = true, true, true, true
+      G.was.layers = {M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers, M.townLayers}
+      M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers, M.townLayers = true, true, true, true, true
     end
   elseif G.was then
-    if G.was.layers then M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers = unpack(G.was.layers) end
+    if G.was.layers then M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers, M.townLayers = unpack(G.was.layers) end
     M.N, M.SINK, M.EDGE, M.BUDGET, M.PATCH_MAX = G.was.n, G.was.sink, G.was.edge, G.was.budget, G.was.patchMax
     M.PHYSICS_FREE = G.was.free
   end
