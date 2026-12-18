@@ -4,6 +4,110 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.3.4 candidate on branch release/1.3.4 (2026-12-18): not tagged, not published
+
+Branch `release/1.3.4`, code at c85ccee (planet and EarthNG.exe built from it). Players' base for
+every comparison: v1.3.0 (9c7e4dd). Composition: the roadside-kit series (38 commits to 75c5a63)
+merged with master's 1.3.0 record (02e9ec8, "base"), then:
+
+- 91a2f6a farBend is real's alone: the far ground's lattice refinement keeps a far mountain's
+  shape in real; the other styles keep 1.3.0's midpoint rule (probe: real 346 triangles, centre
+  60.04 m; other styles 63 triangles, 19.75 m, as v1.3.0).
+- dd6edea C1: a wall's colour is chosen apart from the floor's (a window with walls >= 6 bare
+  pixels and < 40 floor pixels keeps its walls) and blended by its confidence (the rock moves
+  from the floor's hue at conf 0 to the wall's at 1: [163,146,139] -> [219,131,70]). Inert without
+  a groundcolour layer; no layer ships with the planet.
+- 9b4d9a7 version 1.3.4 (build_mod.py, app Cargo.toml, Cargo.lock).
+- aa10453, a80ef1b, 4c341e5 style isolation: the humid upland's far ring, the near tiles past the
+  engine's block (the Glen Coe diamonds), the humid sky's palette, the mountain grassland's hold
+  and the spruce down to a bank are real's alone; switching real -> another style resets the
+  palette.
+- 4fee213 d216fc7 reverted on this branch: the far colour map (far_tex.rs) is shared by every
+  style, so its meadow blend waits for a map of real's own. `rust/` differs from v1.3.0 by the
+  version alone.
+- c85ccee groundcolour.lua classified in earthng/dev/modules.py (the one failure of the full run).
+
+Kept off by default and checked in code: groundKit, roadsideKit, groundBrink, cliff, glade. On
+for real only: groundForm, groundPlants (the open ground's rule, since 19a852d). 951b9d2 (S52
+seam) changes roads for every style: a defect fix, allowed.
+
+- Tests on 4fee213: `cargo build --release --locked` (2 m 06 s) and `cargo test --release
+  --locked`: 47 tests OK. `unittest discover -s earthng`: 2578 tests, 1 failure (test_dev_modules:
+  groundcolour unclassified, fixed in c85ccee, test_dev_modules OK after), 1 skipped
+  (test_routing BuiltRegionTests: no out/routing file). The native tests ran (exe and dll built),
+  test_rules_fingerprint and the byte comparisons of cut, cells (with the sea), index, scenes,
+  routing and DEM included. `git diff --check` and `git diff --check v1.3.0 HEAD` clean.
+- EARTHNG_NATIVE=0 on Liechtenstein (a fresh root each, no shared caches, the same PBF
+  fd7042f1…): the Python build runs every stage and stops at the far view, which only the native
+  Map Builder builds (as designed: test_player_builds_refuse_a_missing_or_incomplete_far_view).
+  The same job without the far requirement against the native pack: every name and every x/y
+  equal; 118 of 432 cells in 7 blocks differ in road and junction heights (z): 1-5 cm mostly,
+  2.25 m at most, over 707 460 points. map/index.json differs by the PBF's stamp, photos by the
+  imagery downloads. Not new in 1.3.4: the builder (earthng/ outside tests and censuses, rust/) is
+  unchanged since v1.3.0. Players get the native path.
+- Planet 1.3.4 from a clean LF `git archive c85ccee mod` with `build_mod.build(…, 'en')`:
+  547 921 964 bytes, sha256 50b96242…, 22 032 entries, CRC clean, no Lua file with CRLF. Against
+  a planet rebuilt from v1.3.0 with the same data: 11 Lua files and the manifest differ, 6 Lua
+  modules are new (demfix, groundcolour, groundkit, groundrule, roadside, site); no art differs.
+  Its entries equal the planet the game runs used (rc, built from 4fee213) CRC for CRC.
+- EarthNG.exe 1.3.4 from `prepare_release.py --ref c85ccee`: 692 558 621 bytes, sha256
+  31653211…; the runtime trailer's digest holds, BUILD_INFO 1.3.4 / planet 1.3.4 / source
+  c85ccee, the bundled planet equals the built one byte for byte. EarthNG.json sha256 68b0574f….
+- The swap in a temporary `LOCALAPPDATA` (the 1.3.0 exe is no longer on disk; `update.rs` is
+  unchanged since 1.3.0): the window's code of this tree as the helper, `--apply-update` over a
+  stand-in installed file put the 1.3.4 exe in place (sha256 equal), started it, watched it 15 s
+  and removed `EarthNG.exe.previous`; a second start stayed up, its runtime's BUILD_INFO says
+  1.3.4 / c85ccee. No build was started; the game's `mods` was not touched.
+- In the game: one BeamNG at a time, a disposable profile of `test_world.py` and a fresh `--out`
+  per run, planets side by side: v130 (rebuilt from v1.3.0 with the same data: its Lua equals the
+  published planet's), base (02e9ec8), cand (dd6edea), rc (4fee213, the entries of c85ccee). 26
+  runs of 35 planned were made; the queue was stopped by the owner at 19:00 (the PC was needed).
+  Three runs overlapped other heavy jobs on the machine and are not counted. Every run passed its
+  functional part; every run failed `performance_status`, 1.3.0's included (world.lua fails a
+  drive on a single frame over 100 ms).
+  - Glen Coe A82 (the GB pack r-w0060-n560 with flora, camera replay at 18 m/s for 150 s, real,
+    Normal, 1280x720, quality 50, tod 0). Medians: 1.3.0 (4 runs) p50 7.5 ms, p99 21.5, frames
+    over 100 ms 3, 5, 9, 8; rc (3) 8.5, 22.5, 8, 4, 8; cand (3) 8, 22, 10, 12, 6; base (5) 8.5,
+    23, 7-10. The pairs run back to back late in the session: rc 8 and 8.5 against 1.3.0's 8 and
+    8, p99 22 and 22.5 against 22.5 and 22.5; early in the session 1.3.0 had 7 and 7. Every
+    planet got slower as the session went on, so the p50 limit (+5 %) is not settled: +0-6 % in
+    pairs, +13 % over the medians. farBend costs nothing here (cand against base).
+  - A new pause against 1.3.0: far tile 34_40 (the Aonach Eagach ridge) is built on the game
+    thread in one step of 193-215 ms at ~28 s and again at ~59 s (dropped as 'behind' at 2160 m,
+    taken again 21 s later), in every base, cand and rc run and in none of 1.3.0's. The game
+    thread's 'far after start' is 517-546 ms a run against 134-150; the tile workers are busy
+    75-84 s of the drive against 58-61. Its cause is not found: the runs with the open ground's
+    rule off (`--no-ground-form --no-ground-plants`) and with `--no-site` were not made. Open; it
+    blocks the release by the plan's rule.
+  - One base run (a82-4-base) had a frame of 8.2 s at 172 s, after the drive. Not seen in rc;
+    not looked into.
+  - Glen Coe summit (High, quality 100, 1920x1080, SE/S/SW): the lattice of diamonds on the
+    slopes 1-2 km off is gone. The correlation at the lattice's 24 m north shift (acfat.py's
+    crops) was +0.25 and +0.26 with base and cand, -0.01 and 0.00 with rc; no shift over 0.1.
+  - S52 at Piaski (the Poland pack r-e0195-n500, route-ab2, physics at 25 m/s; cand and 1.3.0):
+    no assist in either. `road_audit.py` over the six tiles round the seam finds 3 steps of
+    1.2-1.3 m on the S52 (roads 588, 590, 236812) with v1.3.0's generator and cellformat and none
+    with c85ccee's. In the game both cars brake hard at x = -30450 (50.10039, 19.83038) on a
+    straight: 1.3.0's to a stop, as in the 1.3.0 record, cand's from 21.6 to 5.4 m/s; both go on
+    at 24 m/s. The trace (one sample a second) does not tell an impact from the autopilot's
+    brake. Not settled; rc was not driven there.
+  - Monument Valley (the Arizona pack with the 3DEP DEM patch, High, D3D12, 120 s; base and
+    cand): p50 7.5 ms both, p99 22 and 24; one frame of 929 and 960 ms at ~65 s
+    (engine:Render) in both. 1.3.0 and rc were not run there.
+  - Synevyr (the Ukraine pack with flora, replay at 18 m/s for 200 s; one run each): 1.3.0 p50
+    8 ms, p99 26; cand 9 and 28; 20 frames over 100 ms each.
+- Other styles were not checked in the game: the owner's call (18.12), texture packs are not
+  tested yet. The gates that keep them as in 1.3.0 have unit tests (test_palette, test_meadow,
+  test_site, test_groundrule, test_generator).
+- Not checked: the nine runs left (S52 and Synevyr on rc, the A/B of the open ground's rule and
+  site.lua, Monument Valley on 1.3.0 and rc); a long session; landings on D3D12 and Vulkan; the
+  update walked through from a real 1.3.0 window; a clean install and a map built to its end with
+  this exe; the demfix and groundcolour layers in the game (tests only); C1's look on the red
+  rock places; the new planet over an old pack without network or flora; CI (it runs on the push
+  of the branch); Linux.
+- Not ready to release: the far tile pause is new against 1.3.0 and open, the frame limit is not
+  settled, the S52 braking is not explained. README's links stay on v1.3.0 until a release.
+
 ## 1.3.0, release v1.3.0 (2026-12-14): street names keep every letter, imagery asks again, the generator pauses
 
 `v1.3.0` (latest, tag on 9c7e4dd, the merge of PR #69, the version commit; the files are built from
