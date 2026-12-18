@@ -673,10 +673,12 @@ end
 -- degree view of the same spot, where the engine draws every sample). APRON: `rows` squares past
 -- an open edge go on from it, `drop` m a square lower each, and down with the land where it falls
 -- away (never up: a rise beside stays over them), then the floor: under the land beside, and a
--- far square across the edge now leans a metre or so, not to the floor.
+-- far square across the edge now leans a metre or so, not to the floor. (B15m, a morning sky: the
+-- engine's squares that straddle the edge still sagged to the first row, SKIRT m under it, and a
+-- dashed light line ran along the edge: SKIRT .5 -> .1.)
 local land = {grids = {}, count = 0}
 M.heldRevision = 0     -- bumped when the tiles the block holds change
-M.FADE, M.SKIRT = 12, .5
+M.FADE, M.SKIRT = 12, .1
 M.APRON = {rows = 32, drop = .25}
 
 -- (the report's turf.groundLog: a grid taken, taken again or dropped, how far from the car its
