@@ -8603,8 +8603,12 @@ function BLD.roof(tags, h, postsoviet, region, dress)
 end
 
 -- A fence's look: (kind, a wall's thickness and height, metres a repeat). By OSM's tags where it
--- has them; an untagged one takes the region's mix, and walls stay concrete unless tagged.
-function BLD.fenceKind(tags, h, region)
+-- has them; an untagged one takes the region's mix, and walls stay concrete unless tagged. Among
+-- blocks of flats (built: the built share at the fence, `BLD.FENCE_FLATS` and more) an untagged
+-- fence is see-through mesh: the school's, the kindergarten's, the pitch's (19.12, Pryluzhna's
+-- photos 03, 07, 19); the region's corrugated sheets, boards and brick are the private houses'.
+BLD.FENCE_FLATS = .06
+function BLD.fenceKind(tags, h, region, built)
   local ft, r = tags.fence_type, region or NONE
   local art = BLD.drawnArt()
   if art and (ft == 'brick' or tags.wall == 'brick') then return 'fence_brick', true, 2 end
@@ -8614,6 +8618,7 @@ function BLD.fenceKind(tags, h, region)
   if art and (ft == 'metal' or ft == 'corrugated' or ft == 'sheet') then
     return ({'fence_prof_green', 'fence_prof_brown', 'fence_prof_grey'})[h % 3 + 1], false, 2
   end
+  if ft == nil and built and built >= BLD.FENCE_FLATS then return 'fence_mesh', false, 2 end
   if ft == nil and r.fences then
     local kind = r.fences[math.floor(h / 5) % #r.fences + 1]
     return kind, false, 2
@@ -26078,7 +26083,9 @@ local function build(cells, i, j, options)
   local function fence(line)
     local tags = line.tags or NONE
     BLD.tourNow = BLD.tour and BLD.tourOf({line.points}) or nil
-    local kind, concrete, scale = BLD.fenceKind(tags, hash(tostring(line.id or tags.e2r_of or #(line.points or NONE))), BLD.region(look))
+    local mid = (line.points or NONE)[math.max(1, math.floor(#(line.points or NONE) / 2))]
+    local kind, concrete, scale = BLD.fenceKind(tags, hash(tostring(line.id or tags.e2r_of or #(line.points or NONE))), BLD.region(look),
+      mid and builtAt(mid[1], mid[2]) or nil)
     local height = math.min(3, number(tags.height, concrete and 2 or 1.6))
     local half = (concrete and tune.wallThick or tune.fenceThick) / 2
     local raw, pts, along = line.points or NONE, {}, {}
@@ -28674,4 +28681,5 @@ function M.signalMeshes(reach)
 end
 -- an arch through a house and the wall of supporters (earthng/test_arches.py, test_supporters.py)
 M.ARCH, M.wallPlan, M.supportersWall = BLD.ARCH, BLD.wallPlan, BLD.supportersWall
+M.fenceKind = BLD.fenceKind
 return M

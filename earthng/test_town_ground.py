@@ -173,6 +173,16 @@ class TownGroundTests(unittest.TestCase):
         self.assertEqual({k: v for k, v in self.grid(BLOCKS, points=[tree]).items() if past(*k)},
                          {k: v for k, v in self.grid(BLOCKS).items() if past(*k)})
 
+    def test_an_untagged_fence_among_flats_is_mesh_and_a_tagged_one_keeps_its_kind(self):
+        region = self.table({'fences': ['fence_prof_brown', 'fence_boards', 'fence_brick']})
+        kinds = {self.gen.fenceKind(self.table({'barrier': 'fence'}), h, region, .1)[0] for h in range(0, 60, 5)}
+        self.assertEqual(kinds, {'fence_mesh'})
+        # among private houses: the region's mix, as before
+        kinds = {self.gen.fenceKind(self.table({'barrier': 'fence'}), h, region, .03)[0] for h in range(0, 60, 5)}
+        self.assertEqual(kinds, {'fence_prof_brown', 'fence_boards', 'fence_brick'})
+        # a wall stays a wall
+        self.assertEqual(self.gen.fenceKind(self.table({'barrier': 'wall'}), 7, region, .1)[0], 'fence_wall')
+
     def test_two_tiles_agree_on_their_edge(self):
         # a door's line across the tiles' edge at x = 500
         block = flats(470, 220, 20, 14)
