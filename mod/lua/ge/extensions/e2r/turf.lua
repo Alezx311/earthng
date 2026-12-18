@@ -665,9 +665,19 @@ end
 -- not hold (the lattice land is drawn there, with no fine relief), the relief fades out over FADE
 -- m, and the row past the tile's edge lies SKIRT m under it: the block's wall down to its floor
 -- stays under the lattice land beside it.
+-- (red rocks 18.12) Past that row the block went down to its floor (DEEP m under its lowest land)
+-- within one square. The engine draws a far part of its block with every 8th, 16th, 32nd sample,
+-- by the error on the screen, and such a square across the edge leant from the land to the floor:
+-- past a kilometre the edge sank metres under the ground beside it, and a dark seam with the sky
+-- in it ran along every open edge on a slope (West Mitten's plinth, Zion's walls; gone at a 6
+-- degree view of the same spot, where the engine draws every sample). APRON: `rows` squares past
+-- an open edge go on from it, `drop` m a square lower each, and down with the land where it falls
+-- away (never up: a rise beside stays over them), then the floor: under the land beside, and a
+-- far square across the edge now leans a metre or so, not to the floor.
 local land = {grids = {}, count = 0}
 M.heldRevision = 0     -- bumped when the tiles the block holds change
 M.FADE, M.SKIRT = 12, .5
+M.APRON = {rows = 32, drop = .25}
 
 -- (the report's turf.groundLog: a grid taken, taken again or dropped, how far from the car its
 -- middle lies, kind@clock/m)
@@ -780,6 +790,21 @@ local function filled(count, fill, pause, slot)
   end
   return t
 end
+-- N * N marks that are not cleared between gatherings: a slot is marked in this one when it holds
+-- the number nextMark() gave it
+local function marks(count)
+  local t = scratch.marks
+  if not t or (scratch.marksn or 0) < count then
+    t = tableNew(count, 0)
+    for k = 1, count do t[k] = 0 end
+    scratch.marks, scratch.marksn = t, count
+  end
+  return t
+end
+local function nextMark()
+  scratch.mark = (scratch.mark or 0) + 1
+  return scratch.mark
+end
 
 -- Pure: the block at (x0, y0) from the grids that lie wholly in it. Returns what M.gather does,
 -- and the tiles held ({key = grid}); nil when no grid lies in it.
@@ -799,7 +824,9 @@ function M.gatherGround(x0, y0, pause, keep)
   local zs, layers = filled(N * N, BIG, pause, 'z'), filled(N * N, 0, pause, 'l')
   local low, high, squares = BIG, -BIG, 0
   local fadeN = max(1, floor(M.FADE / SQ + .5))
-  local skirts = {}
+  -- the aprons' samples as pairs (slot, z) in a list kept from one gathering to the next (ns used)
+  local skirts, ns = scratch.skirts or {}, 0
+  scratch.skirts = skirts
   for _, g in pairs(held) do
     local H, L = g.heights, g.layers
     local R = type(g.relief8) == 'string' and #g.relief8 == g.n * g.n and g.relief8 or nil
@@ -845,14 +872,42 @@ function M.gatherGround(x0, y0, pause, keep)
       end
       if pause then pause() end
     end
-    -- the rows past the open edges (their corners too), under the edge's own heights
+    -- the rows past the open edges (their corners too), under the edge's own heights (its relief
+    -- out, as the edge is drawn), on down with the land's fall across the edge (APRON)
+    local A = M.APRON
+    local function plain(k)
+      local z = g.base + (byte(H, 2 * k + 1) + byte(H, 2 * k + 2) * 256) * scale - M.SINK
+      if R then
+        local r = byte(R, k + 1)
+        z = z - (r < 128 and r or r - 256) * unit
+      end
+      return z
+    end
     local function skirt(ex, ey, dx, dy)
-      local bx, by = ox + ex + dx, oy + ey + dy
-      if bx < 0 or by < 0 or bx >= N or by >= N then return end
       local k = ey * n + ex
       if byte(L, k + 1) == hole then return end
-      skirts[#skirts + 1] = by * N + bx + 1
-      skirts[#skirts + 1] = g.base + (byte(H, 2 * k + 1) + byte(H, 2 * k + 2) * 256) * scale - M.SINK - M.SKIRT
+      local z0, fall = plain(k), 0
+      local ix, iy = ex - dx, ey - dy
+      if ix >= 0 and iy >= 0 and ix <= last and iy <= last and byte(L, iy * n + ix + 1) ~= hole then
+        fall = min(0, z0 - plain(iy * n + ix))
+      end
+      -- an edge: its rows straight out; a corner: the whole square beyond it, each sample as far
+      -- out as its farther side
+      for r = 1, A.rows do
+        for t = (dx ~= 0 and dy ~= 0) and 1 or r, r do
+          for side = 1, (t < r) and 2 or 1 do
+            local sx, sy = r, r
+            if dx ~= 0 and dy ~= 0 then
+              if side == 1 then sy = t else sx = t end
+            end
+            local bx, by = ox + ex + dx * sx, oy + ey + dy * sy
+            if bx >= 0 and by >= 0 and bx < N and by < N then
+              ns = ns + 2
+              skirts[ns - 1], skirts[ns] = by * N + bx + 1, z0 + fall * r - M.SKIRT - A.drop * (r - 1)
+            end
+          end
+        end
+      end
     end
     for v = 0, last do
       if W then skirt(0, v, -1, 0) end
@@ -864,15 +919,19 @@ function M.gatherGround(x0, y0, pause, keep)
     if SE then skirt(last, 0, 1, -1) end
     if NW then skirt(0, last, -1, 1) end
     if NE then skirt(last, last, 1, 1) end
+    if pause then pause() end
   end
   if squares == 0 then return nil end
-  -- (a skirt only where no tile has a sample: one held tile's edge row is another's ground)
-  for k = 1, #skirts, 2 do
+  -- (a skirt only where no tile has a sample: one held tile's edge row is another's ground; where
+  -- two aprons cross, the lower)
+  local apron, gen = marks(N * N), nextMark()
+  for k = 1, ns, 2 do
     local b, z = skirts[k], skirts[k + 1]
-    if zs[b] >= BIG then
-      zs[b] = z
+    if zs[b] >= BIG or (apron[b] == gen and z < zs[b]) then
+      zs[b], apron[b] = z, gen
       if z < low then low = z end
     end
+    if pause and k % 65536 == 1 then pause() end
   end
   -- (3.12) room below and above for the tiles still to come: lower land coming in made the block
   -- be written whole at its own place (a new file, a frame of 222 ms in t4-lead)

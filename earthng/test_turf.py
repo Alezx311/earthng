@@ -421,17 +421,17 @@ class GroundBlockTests(unittest.TestCase):
         # a small block for the tests: 64 samples, 126 m
         self.turf.N = 64
 
-    def grid(self, x0, y0, size, z, code=1, relief=0, hole=None):
+    def grid(self, x0, y0, size, z, code=1, relief=0, hole=None, rise=0.0):
         """A tile's grid as generator.lua VEG.groundGrid makes it: every sample at z (m, its relief
-        `relief` units of 2 cm included), layer `code`."""
+        `relief` units of 2 cm included), layer `code`; `rise` m a sample higher eastward."""
         n = size // 2 + 1
-        base, rng = int(z) - 1, 64
-        q = round((z - base) * 65535 / rng)
+        base, rng = int(z) - 1 - int(abs(rise) * n + 1), 64 + int(2 * abs(rise) * n + 2)
+        qs = [round((z + rise * (k % n) - base) * 65535 / rng) for k in range(n * n)]
         layers = bytearray([code] * (n * n))
         if hole is not None:
             layers[hole[1] * n + hole[0]] = 255
         return self.lua.table_from({'x0': x0, 'y0': y0, 'n': n, 'step': 2, 'size': size, 'base': base, 'range': rng,
-                                    'heights': struct.pack('<%dH' % (n * n), *([q] * (n * n))),
+                                    'heights': struct.pack('<%dH' % (n * n), *qs),
                                     'layers': bytes(layers), 'relief8': bytes([relief & 255] * (n * n)),
                                     'codes': self.lua.table_from(CODES), 'hole': 255, 'relief': .02})
 
@@ -449,6 +449,7 @@ class GroundBlockTests(unittest.TestCase):
         return read(self.turf, x0, y0)
 
     def test_a_tiles_grid_becomes_the_blocks_samples(self):
+        self.turf.APRON.rows = 3
         self.assertTrue(self.turf.takeGround('a', self.grid(40, 40, 40, 100.5, code=1)))
         out = self.gather()
         self.assertEqual(list(out.held.values()), ['a'])
@@ -457,14 +458,18 @@ class GroundBlockTests(unittest.TestCase):
         # the tile's corner at (40, 40) is the block's sample (20, 20); its layer the flag's (16: lush)
         self.assertAlmostEqual(out.z(30, 30), 100.5 - sink, delta=.003)
         self.assertEqual(out.l(30, 30), self.turf.layerOf(16))
-        # the row past an edge with no tile beside it lies SKIRT m under the edge; farther the floor
+        # the row past an edge with no tile beside it lies SKIRT m under the edge, the apron's on
+        # (level land: `drop` a square lower each); past it the floor
+        drop = self.turf.APRON.drop
         self.assertAlmostEqual(out.z(19, 30), 100.5 - sink - self.turf.SKIRT, delta=.003)
         self.assertAlmostEqual(out.z(30, 41), 100.5 - sink - self.turf.SKIRT, delta=.003)
-        self.assertIsNone(out.z(17, 30))
+        self.assertAlmostEqual(out.z(17, 30), 100.5 - sink - self.turf.SKIRT - 2 * drop, delta=.003)
+        self.assertIsNone(out.z(16, 30))
         self.assertLessEqual(out.base, 100 - self.turf.DEEP)
 
     def test_the_blocks_samples_are_rows_of_strings_and_a_new_tile_changes_only_its_rows(self):
         # (3.12: FFI arrays are not compiled by the game's LuaJIT, 42 ns an element; earthng/probe/jit_ffi_forms.lua)
+        self.turf.APRON.rows = 1
         self.turf.takeGround('a', self.grid(40, 40, 40, 100.5, code=1))
         run = self.lua.eval('''function(turf, b)
           local N = turf.N
@@ -533,6 +538,56 @@ class GroundBlockTests(unittest.TestCase):
         self.assertAlmostEqual(out.z(40, row), 100.2 - sink, delta=.003)
         # the south edge is open for both: faded there too
         self.assertAlmostEqual(out.z(40, 20), 100 - sink, delta=.003)
+
+    def test_past_an_open_edge_the_block_goes_on_under_the_land_beside_not_down_to_its_floor(self):
+        # (red rocks 18.12: a far square of the engine's across the edge leant to the floor, DEEP m
+        # down, and a seam with the sky in it ran along the edge past a kilometre)
+        self.turf.APRON.rows = 4
+        # the land rises 0.4 m a sample eastward: it falls away past the west edge, rises past the east
+        self.turf.takeGround('a', self.grid(40, 40, 40, 100.0, rise=.4))
+        out = self.gather()
+        sink, skirt, drop = self.turf.SINK, self.turf.SKIRT, self.turf.APRON.drop
+        row = 30
+        west, east = 100.0 - sink, 100.0 + .4 * 20 - sink
+        self.assertAlmostEqual(out.z(20, row), west, delta=.01)
+        self.assertAlmostEqual(out.z(40, row), east, delta=.01)
+        # west: down with the land's fall, under it
+        for r in (1, 2, 4):
+            self.assertAlmostEqual(out.z(20 - r, row), west - .4 * r - skirt - drop * (r - 1), delta=.01)
+        # east: never up with a rise beside, only its own drop
+        for r in (1, 2, 4):
+            self.assertAlmostEqual(out.z(40 + r, row), east - skirt - drop * (r - 1), delta=.01)
+        # past the apron the floor; the floor stays DEEP m under the lowest of it all
+        self.assertIsNone(out.z(15, row))
+        self.assertIsNone(out.z(45, row))
+        self.assertLessEqual(out.base, west - .4 * 4 - skirt - drop * 3 - self.turf.DEEP)
+
+    def test_two_aprons_that_cross_keep_the_lower_and_none_lies_on_a_held_tile(self):
+        self.turf.APRON.rows = 6
+        self.turf.takeGround('a', self.grid(20, 40, 20, 100.0))      # samples 10..20
+        self.turf.takeGround('b', self.grid(60, 40, 20, 104.0))      # samples 30..40, a gap of 9 between
+        self.turf.takeGround('c', self.grid(44, 40, 4, 90.0))        # samples 22..24
+        out = self.gather()
+        sink, skirt, drop = self.turf.SINK, self.turf.SKIRT, self.turf.APRON.drop
+        row = 21                                                       # a row all three hold
+        # the gap's samples 21 and 25..29: each the lowest apron that reaches it
+        self.assertAlmostEqual(out.z(21, row), 90 - sink - skirt, delta=.01)
+        self.assertAlmostEqual(out.z(26, row), min(90 - sink - skirt - drop, 104 - sink - skirt - 3 * drop,
+                                                   100 - sink - skirt - 5 * drop), delta=.01)
+        # a held tile's own samples are its own
+        self.assertAlmostEqual(out.z(23, row), 90 - sink, delta=.01)
+        self.assertAlmostEqual(out.z(30, row), 104 - sink, delta=.01)
+        self.assertAlmostEqual(out.z(20, row), 100 - sink, delta=.01)
+
+    def test_past_an_open_corner_the_apron_fills_the_whole_square(self):
+        self.turf.APRON.rows = 3
+        self.turf.takeGround('a', self.grid(40, 40, 20, 100.0))      # samples 20..30
+        out = self.gather()
+        sink, skirt, drop = self.turf.SINK, self.turf.SKIRT, self.turf.APRON.drop
+        for sx, sy in ((31, 31), (33, 31), (31, 33), (32, 33), (33, 33), (19, 17), (17, 18)):
+            r = max(abs(sx - (30 if sx > 30 else 20)), abs(sy - (30 if sy > 30 else 20)))
+            self.assertAlmostEqual(out.z(sx, sy), 100 - sink - skirt - drop * (r - 1), delta=.01, msg=(sx, sy))
+        self.assertIsNone(out.z(34, 33))
 
     def test_a_tunnel_mouth_is_no_ground(self):
         self.turf.takeGround('a', self.grid(40, 40, 40, 100.0, hole=(10, 10)))
