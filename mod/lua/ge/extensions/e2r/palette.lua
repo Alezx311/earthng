@@ -26,11 +26,16 @@ if not okLib or type(LIB) ~= 'table' then LIB = {base = {}, places = {}} end
 M.LIB = LIB
 
 M.KEYS = {'grass', 'lush', 'dry', 'crop', 'soil', 'floor', 'needles', 'forest', 'meadow', 'park', 'orchard', 'scrub',
-  'wetland', 'sand', 'rock', 'blades', 'farmap', 'stony'}
+  'wetland', 'sand', 'rock', 'blades', 'farmap', 'stony', 'crag', 'desert'}
 -- a key a palette does not name takes another's gain
 M.FALLBACK = {lush = 'grass', meadow = 'grass', park = 'meadow', orchard = 'meadow', scrub = 'meadow', wetland = 'meadow',
   floor = 'soil', needles = 'floor', dry = 'grass', crop = 'grass', blades = 'grass', farmap = 'grass', forest = 'grass',
   sand = 'soil', rock = 'soil', stony = 'soil'}
+-- keys no reference place names and nothing falls back to: the far and near meshes' bare rock, cliff
+-- and scree (crag) and desert floor (desert) keep the planet's own colour, except where a measured
+-- local colour of the bare land gives them one (M.bareOf, groundcolour.lua). Their base, to take a
+-- gain against, is another key's.
+M.BASE_OF = {crag = 'rock', desert = 'soil'}
 -- how far a reference place's palette reaches (km): past it only places of the same climate class
 -- count, by their class's mean
 M.REACH = 700
@@ -71,7 +76,7 @@ end
 -- Pure: the linear gain {r, g, b} of a key in a palette against the base palette.
 function M.gainOf(pal, key, base)
   base = base or LIB.base
-  local c, b = M.colour(pal, key), M.colour(base, key)
+  local c, b = M.colour(pal, key), M.colour(base, key) or (M.BASE_OF[key] and M.colour(base, M.BASE_OF[key]))
   if not (c and b) then return {1, 1, 1} end
   local g = {}
   for i = 1, 3 do
@@ -202,12 +207,60 @@ function M.humid(pal, class, lib)
   return M.humidStony(M.humidDry(M.humidRock(pal, class), class, lib), class, lib)
 end
 
+-- The measured colour of the place's bare land (groundcolour.lua: {r, g, b, conf}, sRGB 0-255; red
+-- rocks 17.12). The reference places' sand is their bare class from space too, so the local one
+-- takes its place: the palette's bare keys move to it by its confidence. A key's colour is its base
+-- times the sand's local gain to `power` (palette.py's DERIVED: soil and rock followed the far sand
+-- softly; here the bare land is this place's own, so the floor takes it whole, the rock most of it).
+-- The layers keep their own base colours (a rock layer darker than the sand), so sand, scree and
+-- wall are kindred, not one paint.
+M.BARE = {sand = 1, soil = 1, desert = 1, stony = .85, rock = .8, crag = .8}
+-- The dry grass layer (key dry) is a steppe's or a desert's grassland: from space mostly its ground
+-- where the land is bare. Its drawn layer goes to the soil's drawn layer (e2rLandNone's colour with
+-- the soil's gain) by the bare share of the land past DRY_SHARE[1] (none) to [2] (whole), times the
+-- confidence: Monument Valley's "grassland" (bare .95) was straw yellow over red sand (red rocks
+-- 18.12, the trio camera's foreground 87 % e2rTurfDry). The dry layer's own tone times the soil's
+-- gain was olive (B2: rendered (170,132,64) for the photo's (195,122,80)): its straw green stayed.
+-- A green or a golden steppe (bare under .5) keeps its straw.
+M.DRY_SHARE = {.5, .9}
+function M.bareOf(pal, bare, lib)
+  local conf = type(bare) == 'table' and tonumber(bare.conf) or 0
+  if type(pal) ~= 'table' or conf <= 0 then return pal end
+  conf = min(1, conf)
+  lib = lib or LIB
+  local base = lib.base or {}
+  local sand = M.colour(base, 'sand')
+  if not sand then return pal end
+  local g = {}
+  for i = 1, 3 do
+    g[i] = min(M.GAIN_MAX, max(M.GAIN_MIN, lin(bare[i]) / max(lin(sand[i]), 1e-4)))
+  end
+  local out = {}
+  for k, v in pairs(pal) do out[k] = v end
+  for key, power in pairs(M.BARE) do
+    local b = M.colour(base, key) or (M.BASE_OF[key] and M.colour(base, M.BASE_OF[key])) or sand
+    local cur = M.colour(pal, key) or b
+    local c = {}
+    for i = 1, 3 do
+      local want = lin(b[i]) * g[i] ^ power
+      c[i] = min(255, floor(enc(lin(cur[i]) * (1 - conf) + want * conf) * 255 + .5))
+    end
+    out[key] = c
+  end
+  local s = tonumber(bare.share)
+  local t = s and min(1, max(0, (s - M.DRY_SHARE[1]) / (M.DRY_SHARE[2] - M.DRY_SHARE[1]))) * conf or 0
+  local c = t > 0 and layerToward(out, lib, 'e2rLandDry', 'dry', 'e2rLandNone', 'soil', t)
+  if c then out.dry = c end
+  return out
+end
+
 -- Pure: the palette of a place: lon, lat and its climate (biome.lua's place: class, group).
 -- Reference places within REACH, weighted by 1 / (d² + NEAR²), times SAME_GROUP for another class
 -- of the place's group and OTHER_GROUP for another group (a climate border is then a turn of the
 -- weights, not a cut); none within reach: the mean of the reference places of its climate class,
 -- then of its group; then the base. Returns the palette and a label of what it is made of.
-function M.at(lon, lat, place, lib)
+-- bare: the measured colour of its bare land (M.bareOf), nil where none is known.
+function M.at(lon, lat, place, lib, bare)
   lib = lib or LIB
   local places = lib.places or {}
   local class = type(place) == 'table' and place.class or nil
@@ -224,7 +277,9 @@ function M.at(lon, lat, place, lib)
   if #near > 0 then
     table.sort(near, function(a, b) return a[2] > b[2] end)
     for k = 1, min(3, #near) do label[#label + 1] = near[k][3] end
-    return M.humid(M.blend(near), class, lib), table.concat(label, '+')
+    local pal = M.blend(near)
+    local local_ = M.bareOf(pal, bare, lib)
+    return M.humid(local_, class, lib), table.concat(label, '+') .. (local_ ~= pal and '+bare' or '')
   end
   for _, field in ipairs({'class', 'group'}) do
     local want = field == 'class' and class or group
@@ -233,10 +288,15 @@ function M.at(lon, lat, place, lib)
       for _, p in ipairs(places) do
         if p[field] == want then same[#same + 1] = {p.colours, 1, p.id} end
       end
-      if #same > 0 then return M.humid(M.blend(same), class, lib), field .. ':' .. tostring(want) end
+      if #same > 0 then
+        local pal = M.blend(same)
+        local local_ = M.bareOf(pal, bare, lib)
+        return M.humid(local_, class, lib), field .. ':' .. tostring(want) .. (local_ ~= pal and '+bare' or '')
+      end
     end
   end
-  return M.humid(lib.base, class, lib), 'base'
+  local local_ = M.bareOf(lib.base, bare, lib)
+  return M.humid(local_, class, lib), 'base' .. (local_ ~= lib.base and '+bare' or '')
 end
 
 -- --- the game ------------------------------------------------------------------------------------
@@ -265,6 +325,9 @@ M.MESH = {
   {'^e2rTurf_', 'blades'},
   -- the land's ready-made rock pieces in the place's rock (groundkit.lua M.TONE)
   {'^e2rk_rock', 'rock'},
+  -- the meshes' bare rock, cliff, scree and desert floor (generator.lua surface kinds): only by a
+  -- measured local colour (M.BASE_OF)
+  {'^e2rf_bare_rock$', 'crag'}, {'^e2rf_cliff$', 'crag'}, {'^e2rf_scree$', 'crag'}, {'^e2rf_desert$', 'desert'},
 }
 -- the drawn ground's layers (turf.lua M.LAYERS order) -> key
 M.LAYER_KEY = {e2rLandNone = 'soil', e2rLandGrass = 'grass', e2rLandLush = 'lush', e2rLandDry = 'dry',
@@ -631,9 +694,9 @@ function M.step(now, x, y, layerNames)
   end
   if not M.where or (S.at and now - S.at < M.EVERY) then return false end
   S.at = now
-  local lon, lat, place = M.where(x, y)
+  local lon, lat, place, bare = M.where(x, y)
   if not (lon and lat) then return false end
-  local target, label = M.at(lon, lat, place)
+  local target, label = M.at(lon, lat, place, nil, bare)
   if not target then return false end
   if S.current and M.distance(target, S.current) < M.CHANGE then return false end
   M.apply(M.toward(S.current, target, S.current and not M.calm and M.DRIFT or 255), label, layerNames)

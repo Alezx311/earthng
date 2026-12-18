@@ -165,6 +165,70 @@ class PaletteLuaTests(unittest.TestCase):
             self.assertLess(self.P.distance(step, b), d)
         self.assertEqual(self.P.distance(self.P.toward(a, b, 1000), b), 0)
 
+    def test_a_measured_bare_land_takes_the_floor_and_most_of_the_rock(self):
+        # (red rocks 17.12) Monument Valley's palette was Flagstaff's, Sonora's and Vegas's beige-grey;
+        # its floor from space is red-orange (groundcolour.lua). Measured with full confidence the
+        # floor takes it whole, the rock most of it, the far meshes' cliffs and desert too
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        place = by['us-az-flagstaff']
+        where = self.lua.table_from({'class': place['class'], 'group': place.group})
+        plain, label = self.P.at(-110.1, 36.98, where)
+        red = self.lua.table_from({1: 156, 2: 119, 3: 93, 'conf': 1})
+        pal, label2 = self.P.at(-110.1, 36.98, where, None, red)
+        self.assertEqual(label2, label + '+bare')
+        self.assertLessEqual(max(abs(pal.sand[k] - red[k]) for k in (1, 2, 3)), 1)
+        self.assertLessEqual(max(abs(pal.soil[k] - red[k]) for k in (1, 2, 3)), 1)
+        for key in ('rock', 'crag', 'stony'):
+            c = [pal[key][k] for k in (1, 2, 3)]
+            self.assertGreater(c[0] - c[2], 40, key)          # red over blue, not grey
+            self.assertGreater(c[0] - c[2], plain.rock[1] - plain.rock[3], key)
+        self.assertIsNone(plain.crag)                          # no measure: the planet's own
+        # half sure: halfway
+        half = self.P.at(-110.1, 36.98, where, None, self.lua.table_from({1: 156, 2: 119, 3: 93, 'conf': .5}))[0]
+        self.assertTrue(plain.sand[3] > half.sand[3] > pal.sand[3])
+        # no measure, or none sure: the place's palette as it was
+        none_ = self.P.at(-110.1, 36.98, where, None, self.lua.table_from({1: 156, 2: 119, 3: 93, 'conf': 0}))
+        self.assertEqual(none_[1], label)
+        self.assertEqual(self.P.distance(none_[0], plain), 0)
+
+    def test_a_bare_grassland_takes_its_soil_a_green_one_keeps_its_straw(self):
+        # (red rocks 18.12) Monument Valley's "grassland" is 95 % bare from space: its dry layer was
+        # straw yellow over red sand. Past half bare it moves to the soil's colour; under, it stays
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        place = by['us-az-flagstaff']
+        where = self.lua.table_from({'class': place['class'], 'group': place.group})
+        plain = self.P.at(-110.1, 36.98, where)[0]
+        def layers(share):
+            b = self.lua.table_from({1: 156, 2: 119, 3: 93, 'conf': 1, 'share': share})
+            pal = self.P.at(-110.1, 36.98, where, None, b)[0]
+            g = self.lua.table_from({k: self.P.gainOf(pal, k) for k in ('soil', 'dry', 'grass', 'lush', 'crop', 'floor',
+                                                                         'needles', 'rock', 'stony', 'sand')})
+            out = self.P.layerColours(g)
+            return [out.e2rLandDry[k] for k in (1, 2, 3)], [out.e2rLandNone[k] for k in (1, 2, 3)], pal
+        self.assertEqual([layers(.4)[2].dry[k] for k in (1, 2, 3)], [plain.dry[k] for k in (1, 2, 3)])
+        dry, soil, _ = layers(.95)
+        for a, b in zip(dry, soil):
+            self.assertLessEqual(abs(a - b), 2)          # the bare grassland is drawn as its soil
+        mid = layers(.7)[0]
+        green = layers(.4)[0]
+        self.assertTrue(green[1] > mid[1] > dry[1])   # halfway between straw and the red soil
+
+    def test_the_meshes_rock_and_desert_keep_their_colour_without_a_measure(self):
+        key = self.P.keyOf
+        self.assertEqual(key('e2rf_bare_rock'), 'crag')
+        self.assertEqual(key('e2rf_cliff'), 'crag')
+        self.assertEqual(key('e2rf_scree'), 'crag')
+        self.assertEqual(key('e2rf_desert'), 'desert')
+        self.assertIsNone(key('e2rf_beach'))
+        lib = self.P.LIB
+        for k in range(1, len(lib.places) + 1):
+            place = lib.places[k]
+            pal, _ = self.P.at(place.lon, place.lat, self.lua.table_from({'class': place['class'], 'group': place.group}))
+            for name in ('crag', 'desert'):
+                self.assertEqual(list(self.P.gainOf(pal, name).values()), [1, 1, 1], (place.id, name))
+
     def test_materials_by_name_and_factors(self):
         key = self.P.keyOf
         self.assertEqual(key('e2rfar_tex_12_7'), 'farmap')

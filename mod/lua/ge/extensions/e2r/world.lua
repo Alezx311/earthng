@@ -74,6 +74,10 @@ M.driven = require('ge/extensions/e2r/driven')   -- the roads the player has dri
 M.winguard = require('ge/extensions/e2r/winguard')   -- widget windows stay on the game screen (winguard.lua)
 M.waterfx = require('ge/extensions/e2r/waterfx')     -- the water's look by the weather (waterfx.lua)
 M.palette = require('ge/extensions/e2r/palette')     -- the land's colours by place (palette.lua)
+do   -- the measured colour of a place's bare land (groundcolour.lua), where a layer is mounted
+  local ok, gc = pcall(require, 'ge/extensions/e2r/groundcolour')
+  M.groundcolour = ok and type(gc) == 'table' and gc or nil
+end
 M.far = NATIVE and require('ge/extensions/e2r/far') or nil   -- the land to the horizon (far.lua)
 -- The tile workers (workers.lua): near tiles are built in the Lua VMs of bodiless vehicles, off
 -- this thread, and come back as compiled shapes (Knowledge/docs/FAST_TILES.md). M.poolSize: how
@@ -2064,7 +2068,13 @@ function LIMIT.palettePlace(p, vel)
       local ok, lon, lat = pcall(native.lonlatAt, x, y)
       if not ok or not lon then return nil end
       local okPlace, place = pcall(native.placeAt, x, y)
-      return lon, lat, okPlace and place or nil
+      -- the measured colour of the bare land there (groundcolour.lua, a mod of its own), the real pack's
+      local bare
+      if M.groundcolour and (not native.isRealStyle or native.isRealStyle()) then
+        local okBare, b = pcall(M.groundcolour.at, lon, lat)
+        bare = okBare and b or nil
+      end
+      return lon, lat, okPlace and place or nil, bare
     end
   end
   local T = detail.turf

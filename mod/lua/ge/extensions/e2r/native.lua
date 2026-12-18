@@ -973,6 +973,9 @@ local pendingTune = quality.preset(50)
 local realStyle = true
 local unload
 
+-- whether the land is drawn in the real pack's style (the other packs keep their own colours)
+function M.isRealStyle() return realStyle end
+
 function M.setRealStyle(value)
   local nextValue = value ~= false
   if realStyle == nextValue then return false end
