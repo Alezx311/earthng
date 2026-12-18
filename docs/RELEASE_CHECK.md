@@ -4,6 +4,67 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.3.0, release v1.3.0 (2026-12-14): street names keep every letter, imagery asks again, the generator pauses
+
+`v1.3.0` (latest, tag on 9c7e4dd, the merge of PR #69, the version commit; the files are built from
+it). New since 1.2.8: PR #65 (issue #50: a Latin letter the sign atlas lacks is set as its base
+letter, `BLD.FOLD`; imagery, Wikidata facts and the Linux street tiles use `tls.context()`; imagery
+asks again after 500, 502, 504, a dropped connection or a timeout; `build_area_photos.py --pack`
+takes a section pack; opening a project during a build keeps the build card), PR #66 (from #28:
+pause points in `ROADS.offDecks`, `ROADS.besideRoads` and `VEG.stockFor`), PR #27 (`road_audit.py`:
+a rail at the foot of a ramp's embankment) and PR #67 (Linux CI). The generator changed, so the
+planet is 1.3.0 as well as the app. Assets: `EarthNG.exe`, `EarthNG.json`,
+`EarthNG-linux-x86_64.tar.gz`, `earthng_planet.zip` and, unchanged, `earthng_flora.zip` and
+`earthng_polygon.zip`.
+
+- CI on 9c7e4dd: `Tests` (push, run 49280979208) green, 2426 tests OK (25 skipped). `Linux
+  package` started by hand (run 49280994104): build, 2426 tests (8 skipped) and the smoke on a
+  bare Ubuntu 20.04 green. The push run of the same workflow (49280979158) failed in the smoke
+  alone: its container had no network (`Network is unreachable` at the Geofabrik index); its
+  build and tests passed.
+- Planet 1.3.0 from a clean LF `git archive 9c7e4dd mod` with `build_mod.build(…, 'en')`:
+  547 742 232 bytes, sha256 849dd222…, 22 025 entries, CRC check clean, no Lua file with CRLF.
+  Against planet 1.2.8 only `generator.lua`, `supporters.lua` and the manifest differ.
+- EarthNG.exe 1.3.0 from `prepare_release.py --ref 9c7e4dd`: 692 315 490 bytes, sha256
+  2c1578a1…; the runtime trailer's digest holds, BUILD_INFO 1.3.0 / planet 1.3.0 / source
+  9c7e4dd, the bundled planet equals the built one byte for byte.
+- The swap of the exe in a temporary `LOCALAPPDATA` (`rust/` differs from 1.2.8 by the version
+  alone): a copy of the 1.2.8 exe run as `--apply-update` put the new file in place (sha256
+  equal), started it, saw it live through the 15 s watch and removed `EarthNG.exe.previous`. A
+  second start of the swapped exe stayed up; its runtime's BUILD_INFO says 1.3.0. No build was
+  started, so the real game's `mods` was not touched.
+- Linux: the artifact of run 49280994104 (its digest checked) repacked with the same planet
+  (`prepare_linux.py --repack`): 756 472 554 bytes, sha256 e938544a…; the repack added the planet
+  and nothing else, BUILD_INFO 1.3.0 / planet 1.3.0.
+- In the game (a disposable profile of `test_world.py`, the release planet ZIP, the published
+  Kraków section of the Poland pack from dl.earthng.com, `earthng_poland_r-e0195-n500.zip`):
+  - Street names. The name blades of six crossings in Kraków, each shot from two sides: "Swietej
+    Teresy" and "Lobzowska", "Jerzego Zulawskiego" and "Aleja Juliusza Slowackiego", "Garbarska",
+    "Henryka Sienkiewicza" and "Koscielna", "Dolnych Mlynow" and "Piotra Michalowskiego",
+    "Lubelska" and "Slaska". Every letter stands in its place, none is a gap; the address plates
+    on the walls beside them read the same way. Stills in `out/release-1.3.0/shots`.
+  - A drive of ten minutes, the autopilot at 25 m/s on the A4 and the S52 north-west of Kraków,
+    recorded: past the 1.2 km mapped guard rail of the A4, 78 tiles loaded and 80 unloaded on the
+    way, 58 scenes on time and 8 behind, 856 worker jobs with none failed and none fallen to the
+    game thread, no Lua error in the log.
+  - The car covered 6.8 km of the 15 planned. At 5.4 km (the S52 at Piaski, 50.10039, 19.83038)
+    the carriageway ahead stands about a metre higher across its whole width; the car hit the step
+    at 85 km/h, stood 12 s until the test's assist and went on damaged. Not new in 1.3.0: the same
+    stretch driven with planet 1.2.8 ends on the same step. `road_audit.py` over that box finds no
+    `step` with either generator, so the offline build does not show it. Left as it is in this
+    release.
+  - Frames of the drive: median 18 ms, mean 36; 2926 of 16 914 over 100 ms, 2909 of them in the
+    engine's `FramePresent` while the window was being recorded. Short runs of the same stretch
+    had 1 of 6811 (1.3.0) and 570 of 2479, 207 of 4608 (1.2.8), so it follows the session, not
+    the planet. Not looked into.
+- Published as a draft first (release id 481656709); each asset's GitHub digest and size compared
+  with the local file before the release was made public and latest, and the public links'
+  sizes after. `releases/latest/download/EarthNG.json` answers with 1.3.0.
+- Not checked: imagery's retries and certificates in a real build, imagery for a section pack
+  and the build card (tests only); what the new pause points do to frame times (no comparison
+  with 1.2.8 was measured); the in-app update walked through from a real 1.2.8 window; a build of
+  a map to its end with this exe; Linux beyond what CI ran.
+
 ## 1.2.8, release v1.2.8 (2026-12-13): builds on your PC start again, map editing fixed up
 
 `v1.2.8` (latest, tag on 88bfe3d, the merge of PR #63 from `feature/street-view-packs`; the
