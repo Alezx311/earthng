@@ -68,7 +68,7 @@ LAND = {
     # (p03, p11: green over red 1.4, blue under half of it) at the grass layers' value; the trodden
     # earth of its lines grey-brown, not the meadow's sandy worn ground. Their detail maps are their
     # own (town_art.py, data/textures/own_town), where they are there.
-    'Town': ('west_coast_usa:grass', (82, 98, 50)), 'Trod': ('dirt_grass', (124, 115, 106)),
+    'Town': ('west_coast_usa:grass', (82, 98, 50)), 'Trod': ('dirt_grass', (104, 95, 84)),
 }
 # the layers whose detail maps are town_art.py's, and how strong: colour grain, height, normal, roughness
 OWN_DETAIL = {'Town': (.55, .5, .9, .6), 'Trod': (.7, .8, 1.0, .7)}
@@ -169,7 +169,9 @@ def land_files(root, stock, town=None):
                 files[path] = maps[short]
                 m[f'{slot}DetailTex'], m[f'{slot}DetailTexSize'] = '/' + path, metres
                 m[f'{slot}DetailStrength'] = [strength, 0]
-            m['aoDetailTex'], m['aoDetailTexSize'] = f'/{root}/art/terrains/turf_ao.png', metres
+            # (its ao stays the source's: the set wants every detail map at 1024 px, and the flat
+            # 256 px one of the hidden block's made the engine drop the layer's detail, 19.12)
+            m['aoDetailTexSize'] = metres
             m['detailDistances'] = [0, 0, 40, 80]
         base = f'{root}/art/terrains/land_b_{suffix.lower()}.png'
         files[base] = _png(colour)
