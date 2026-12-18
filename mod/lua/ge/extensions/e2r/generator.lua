@@ -24660,6 +24660,17 @@ local function build(cells, i, j, options)
   end
   function bio.landCell(x0, y0, x1, y1, kindA, kindB, a, b, c, d)
     local L = VEG.land
+    -- (18.12, Glen Coe from Stob Coire Raineach) the near tiles past the engine's block (1-2 km
+    -- off) draw the humid upland's alpine and heath as the far ring does, the common ground whole:
+    -- their 24 m sheets were a lattice of diamonds on the slopes 1.1-1.8 km off, a grey band
+    -- between the green block and the green far ring. The real pack's alone (bio.humidSwap).
+    local swap = bio.humidSwap
+    if swap and (swap[kindA] or swap[kindB]) then
+      local wa, wb = swap[kindA], swap[kindB]
+      local h = bio.humidAt((x0 + x1) / 2, (y0 + y1) / 2)
+      local sa, sb = wa and h >= wa[1] and wa[2], wb and h >= wb[1] and wb[2]
+      if sa or sb then return sa or kindA, sb or kindB end
+    end
     if bio.landOff or not (L.kinds[kindA] or L.kinds[kindB]) then return kindA, kindB end
     local n = math.max(1, floor((x1 - x0) / L.fine + .5))
     local w = (x1 - x0) / n

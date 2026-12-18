@@ -441,6 +441,28 @@ class GeneratorRule(unittest.TestCase):
             self.assertTrue({'e2rf_alpine', 'e2rf_heath'} & set(other), other)
             self.assertIn('e2rf_ground', self.far_materials(*args), args[1])
 
+    def test_a_humid_alpine_belt_is_green_ground_on_a_near_tile_past_the_block(self):
+        # (18.12, Glen Coe from Stob Coire Raineach) the near tiles 1-2 km off, past the engine's
+        # block, drew the belt and a mapped heath in their 24 m sheets: a lattice of diamonds on the
+        # slopes between the green block and the green far ring. Now the common ground whole, as the
+        # far ring; a continental belt keeps its alpine, another style its sheets.
+        heath = dict(self.HEATH, rings=[[[-250, -250], [750, -250], [750, 750], [-250, 750]]])
+        wet, dry = self.far_materials(CFB, 2400, far=False), self.far_materials(DFB, 2400, far=False)
+        self.assertNotIn('e2rf_alpine', wet, wet)
+        self.assertGreater(wet['e2rf_ground'], 0, wet)
+        self.assertGreater(dry['e2rf_alpine'], 0, dry)
+        self.assertNotIn('e2rf_ground', dry, dry)
+        other = self.far_materials(CFB, 2400, far=False, realStyle=False)
+        self.assertGreater(other['e2rf_alpine'], 0, other)
+        self.assertNotIn('e2rf_ground', other, other)
+        moor = self.far_materials(CFB, 300, [heath], far=False)
+        self.assertNotIn('e2rf_heath', moor, moor)
+        self.assertGreater(self.far_materials(CFB, 300, [heath], far=False, realStyle=False)['e2rf_heath'], 0)
+        # no more triangles than the sheets took
+        self.assertLessEqual(sum(wet.values()), sum(dry.values()))
+        # under the tree line the open land's own pairs, as before
+        self.assertEqual(self.far_materials(CFB, 1500, far=False), self.far_materials(DFB, 1500, far=False))
+
     def test_a_desert_floor_is_bare_ground_not_dry_grass(self):
         self.start(BWH)
         old = self.shares(self.grid(600, .03, aridLawn=True))
