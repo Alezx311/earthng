@@ -262,6 +262,45 @@ class PaletteLuaTests(unittest.TestCase):
             g1, g2 = self.P.gainOf(palette(.95), key), self.P.gainOf(palette(.4), key)
             self.assertEqual([round(g1[k], 6) for k in (1, 2, 3)], [round(g2[k], 6) for k in (1, 2, 3)], key)
 
+    def test_bare_land_rock_takes_the_floors_hue_at_its_own_lightness(self):
+        # (red rocks 18.12) Monument Valley's walls: the crag's gain through the planet's grey stone
+        # drew (118,95,63), grey-brown on a red floor (B16); drawn in the palette's colour (B17) they
+        # went pale peach in a low sun. Past half bare the rock layer and the crag meshes draw the
+        # measured floor's hue at the lightness they drew; a steppe, or no measure, keeps them.
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        place = by['us-az-flagstaff']
+        where = self.lua.table_from({'class': place['class'], 'group': place.group})
+        keys = ('soil', 'dry', 'grass', 'lush', 'crop', 'floor', 'needles', 'rock', 'stony', 'sand')
+        def palette(share, colour=(156, 121, 94), conf=1):
+            b = self.lua.table_from({1: colour[0], 2: colour[1], 3: colour[2], 'conf': conf, 'share': share})
+            return self.P.at(-110.1, 36.98, where, None, b)[0]
+        lin = lambda v: ((v / 255 + .055) / 1.055) ** 2.4 if v / 255 > .04045 else v / 255 / 12.92
+        enc = lambda v: 255 * (1.055 * max(0, v) ** (1 / 2.4) - .055 if v > .0031308 else 12.92 * v)
+        lum = lambda c: .2126 * lin(c[0]) + .7152 * lin(c[1]) + .0722 * lin(c[2])
+        def drawn(pal, own, key):
+            g = self.P.gainOf(pal, key)
+            return [enc(lin(own[k - 1]) * g[k]) for k in (1, 2, 3)]
+        def layer(pal, name):
+            out = self.P.layerColours(self.lua.table_from({k: self.P.gainOf(pal, k) for k in keys}))
+            return [out[name][k] for k in (1, 2, 3)]
+        own = [self.P.ROCK.drawn.crag[k] for k in (1, 2, 3)]
+        floor = self.P.saturated(self.lua.table_from({1: 156, 2: 121, 3: 94}), 1.45)
+        floor = [floor[k] for k in (1, 2, 3)]
+        hue = lambda c: (lin(c[0]) / lin(c[1]), lin(c[2]) / lin(c[1]))
+        bare, steppe = palette(.95), palette(.4)
+        for was, now in ((drawn(steppe, own, 'crag'), drawn(bare, own, 'crag')),
+                         (layer(steppe, 'e2rLandRock'), layer(bare, 'e2rLandRock'))):
+            self.assertLess(abs(lum(now) / lum(was) - 1), .04)            # its own lightness
+            for x, y in zip(hue(now), hue(floor)):
+                self.assertLess(abs(x / y - 1), .06)                       # the floor's hue
+            self.assertGreater(now[0] - now[2], was[0] - was[2] + 15)      # redder than it was
+        # unsure: as a steppe
+        self.assertEqual(list(self.P.gainOf(palette(.95, conf=0), 'crag').values()), [1, 1, 1])
+        # a grey bare land keeps a grey wall
+        grey = drawn(palette(.95, (128, 126, 122)), own, 'crag')
+        self.assertLess(grey[0] - grey[2], 12)
+
     def test_the_meshes_rock_and_desert_keep_their_colour_without_a_measure(self):
         key = self.P.keyOf
         self.assertEqual(key('e2rf_bare_rock'), 'crag')

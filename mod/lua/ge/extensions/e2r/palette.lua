@@ -245,6 +245,21 @@ M.DRY_SHARE = {.5, .9}
 -- grass blades, the far map, the woods take the grass's) keep the one they had.
 M.FLOOR = {q = .25, sat = 1.45, ref = 'e2rLandNone',
   layers = {{'e2rLandNone', 'soil'}, {'e2rLandDry', 'dry'}, {'e2rLandGrass', 'grass'}, {'e2rLandSand', 'sand'}}}
+-- The rock on such land (the same share past DRY_SHARE, times the confidence) takes the floor's hue
+-- at its own lightness: the block's rock layers (key rock; e2rLandScree takes the same gain) and the
+-- meshes' bare rock, cliff and scree (crag) draw the measured floor colour (in the far map's
+-- saturation, as the floor) scaled to the luminance they drew. Sentinel-2 has Monument Valley's
+-- walls (156,111,74; slopes over 40 deg) of the floor's hue (173,120,74; under 4 deg): red over
+-- blue 2.1. The palette's rock and crag (M.BARE, power .8) drawn through the planet's grey stone
+-- were (126,95,66) and (118,95,63), grey-brown on a red floor: in the photo's morning shade the
+-- walls (79,77,79) for (85,63,78), lit at noon (100,88,85) beside a floor of (209,143,103) (red rocks
+-- 18.12, B16). Drawn in their palette colour instead (B17) they were the floor's lightness: in a
+-- low afternoon sun pale peach (202,155,128) where the photo's are a dark red-brown; at their own
+-- lightness (B18) red-brown (174,130,110), the plinth (196,138,106) for the photo's (136,92,87). DRAWN: what a
+-- key's meshes draw at gain 1, the texture's linear mean times the material's factor. The crag's is
+-- the bare rock's (t_macro_rocky, the walls); the cliff (t_rock_cliff_01, 100,97,90) and the scree
+-- (t_dirt_rocky, 110,111,97) keep their own lightness against it.
+M.ROCK = {layer = 'e2rLandRock', drawn = {crag = {113, 118, 108}}}
 -- Pure: an sRGB colour with its distance from its grey (the same luminance, linear) times `sat`
 function M.saturated(c, sat)
   local a = {lin(c[1]), lin(c[2]), lin(c[3])}
@@ -270,6 +285,29 @@ local function layerTo(pal, lib, layer, key, colour, ref, q, t)
   end
   return c
 end
+-- Pure: the colour of key `key` that puts a mesh drawing `own` at gain 1 `t` of its way to `hue`'s
+-- colour at the luminance it draws now (sRGB, linear light; the key's base its own or M.BASE_OF's);
+-- nil when one is not known
+local function lum(c) return .2126 * c[1] + .7152 * c[2] + .0722 * c[3] end
+local function drawnTo(pal, lib, key, own, hue, t)
+  local base = lib.base
+  local a = M.colour(pal, key)
+  local ba = base and (M.colour(base, key) or (M.BASE_OF[key] and M.colour(base, M.BASE_OF[key])))
+  if not (a and ba and hue and own) then return nil end
+  local la, h = {}, {}
+  for i = 1, 3 do
+    la[i] = lin(own[i]) * lin(a[i]) / max(lin(ba[i]), 1e-4)
+    h[i] = lin(hue[i])
+  end
+  local k = lum(la) / max(lum(h), 1e-6)
+  local c = {}
+  for i = 1, 3 do
+    local lt = h[i] * k
+    c[i] = min(255, floor(enc((la[i] + (lt - la[i]) * t) / max(lin(own[i]), 1e-4) * lin(ba[i])) * 255 + .5))
+  end
+  return c
+end
+
 function M.bareOf(pal, bare, lib)
   local conf = type(bare) == 'table' and tonumber(bare.conf) or 0
   if type(pal) ~= 'table' or conf <= 0 then return pal end
@@ -304,6 +342,8 @@ function M.bareOf(pal, bare, lib)
     for _, pair in ipairs(M.FLOOR.layers) do
       moved[pair[2]] = layerTo(out, lib, pair[1], pair[2], floorColour, M.FLOOR.ref, M.FLOOR.q, t)
     end
+    moved.rock = drawnTo(out, lib, 'rock', lib.layers[M.ROCK.layer], floorColour, t)
+    for key, own in pairs(M.ROCK.drawn) do moved[key] = drawnTo(out, lib, key, own, floorColour, t) end
     for key, c in pairs(moved) do out[key] = c end
   end
   return out
