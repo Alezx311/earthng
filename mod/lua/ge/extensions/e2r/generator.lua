@@ -15234,9 +15234,10 @@ function VEG.groundGridSample(o, R, x, y, k)
     local sunk = ROADS.KIT.sinkAt(o.kit, x, y)
     if sunk > 0 then return z - sunk, GR.index[G.flag], 0 end
   end
-  -- (VEG.townGround) a town's lawn: mown, trodden where people go, long at a fence's foot; past
-  -- the verge's own strip too (a road's 12 m reach stayed a straw meadow along every street, 19.12)
-  if flag and o.built and (not side or side >= VEG.verge.band) and flag <= 32 then flag = VEG.townLawn(o, R, k, x, y, flag) end
+  -- (VEG.townGround) a town's lawn: mown, trodden where people go, long at a fence's foot; along
+  -- a street too, to the kerb (a road's 12 m reach stayed a straw meadow, its verge strip bare
+  -- beige by every sidewalk: Pryluzhna's are lawn to the paving, photo 11, 19.12)
+  if flag and o.built and flag <= 32 then flag = VEG.townLawn(o, R, k, x, y, flag) end
   if flag and o.fine and flag == 0 and not side and asphalt > 3
       and F.wornAt(x, y, o.rule and math.min(road, R.track[k]) or nil) then flag = nil end
   -- (the rule: its stone, sand, mud and a desert's bare floor take the square from the sward; its
