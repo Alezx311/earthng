@@ -734,10 +734,16 @@ def parked_variants(manifest):
 
 
 def bake_paint(base, palette, paint):
-    """The map with its paint in: the shade times the colour where the mask is."""
+    """The map with its paint in: the shade (the texel's grey) times the colour where the mask is,
+    and where the chroma green the mask's soft edge left in the map shows (a white car's roof
+    came out with a green film, eyeH 19.12)."""
     rgb = np.asarray(base.convert('RGB'), dtype=np.float32) / 255
-    m = np.asarray(palette.convert('RGB'), dtype=np.float32)[..., :1] / 255
-    out = rgb * (1 - m + m * np.array(PAINTS[paint], np.float32))
+    m = np.asarray(palette.convert('RGB'), dtype=np.float32)[..., 0] / 255
+    hue, sat, val = hsv(rgb)
+    green = np.clip(1 - np.abs(hue - 120) / 50, 0, 1) * np.clip((sat - .08) / .2, 0, 1)
+    m = np.clip(np.maximum(m * 1.3, green), 0, 1)[..., None]
+    grey = rgb.max(axis=2, keepdims=True) * .92
+    out = rgb * (1 - m) + grey * np.array(PAINTS[paint], np.float32) * m
     return Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8))
 
 
