@@ -536,7 +536,9 @@ end
 -- green, more red and blue. Flowers, ferns and the dry grass keep their materials.
 M.TINT = {1.18, .96, 1.3}
 M.TINTED = {m_grass_green_short_01 = true, m_grass_green_long_01 = true}
-M.TINT_LAYERS = {e2rTurfGrass = true, e2rTurfLush = true, e2rTurfVerge = true, e2rTurfTown = true}
+-- (not a town's mown lawn: Pryluzhna's courtyard lawns are the watered green of the stock blades
+-- in the photos, 19.12; tinted, they read as a straw meadow at noon)
+M.TINT_LAYERS = {e2rTurfGrass = true, e2rTurfLush = true, e2rTurfVerge = true}
 
 -- Pure: the copy of a stock material definition `m` under `name` with its colour factor tinted.
 function M.tinted(m, name, tint)

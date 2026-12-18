@@ -13117,7 +13117,7 @@ VEG.PATH_ROAD = {track = true}
 -- 2 m apart, and a narrower one was a dotted line). All in world metres, and a door's road or path
 -- is sought among the pack's own lines, not the tile's segments (they end a few tens of metres past
 -- it): two tiles agree.
-VEG.townGround = {from = .04, full = .1, mown = .85, wild = 30, ragged = .35, fence = 1.2, patch = {.74, .55},
+VEG.townGround = {from = .025, full = .08, mown = .9, wild = 30, ragged = .35, fence = 1.2, patch = {.8, .45},
   door = {reach = 35, gap = 1, width = 2, apron = 2.4}, corner = {back = 9, share = .6, turn = 60, most = 120, leg = 8, width = 2},
   reach = 40, crown = {r = 3, share = .6, cell = 3, bare = .38, most = 9},
   -- the sample's flags: turf.lua's town layers (e2rTurfTown, e2rTurfTrod); on a planet without
