@@ -206,7 +206,7 @@ def canonical(look):
 # A place's own mix of walls, roofs and fences, read off photos of it (research/pryluzhna): the
 # generator's BLD.spec words ('pnl_grey 3 lgg_grey 2'), one list per family, over the block's;
 # share: how many blocks are of each family ('panel 7 loggia 2 brick 1').
-PALETTE_KEYS = ('panel', 'loggia', 'brick', 'plaster', 'new', 'houses', 'roofs', 'fences', 'share')
+PALETTE_KEYS = ('panel', 'loggia', 'brick', 'plaster', 'new', 'houses', 'roofs', 'fences', 'share', 'trees')
 PALETTE_WORD = re.compile(r'^([a-z][a-z0-9_]* [1-9][0-9]?)( [a-z][a-z0-9_]* [1-9][0-9]?)*$')
 
 

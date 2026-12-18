@@ -195,6 +195,27 @@ class FloraTileTest(unittest.TestCase):
                    for models in flora.STOCK.values())
         self.assertGreater(best / len(trees), .8)
 
+    def test_a_mapped_tree_is_its_species_and_a_palette_plants_the_yards(self):
+        # Kyiv's mapped Populus pyramidalis are the Lombardy column, not the town's small oak (18.12)
+        points = [{'id': f'p{k}', 'kind': 'tree', 'tags': {'natural': 'tree', 'species': 'Populus pyramidalis'},
+                   'pos': [40 + 20 * k, 400, 160]} for k in range(10)]
+        points.append({'id': 'birch', 'kind': 'tree', 'tags': {'natural': 'tree', 'genus': 'Betula'}, 'pos': [300, 420, 160]})
+        points.append({'id': 'plain', 'kind': 'tree', 'tags': {'natural': 'tree'}, 'pos': [320, 420, 160]})
+        cell = {'terrain': terrain(160), 'areas': [], 'points': points}
+        placed = {i.name.split('_point_')[1]: i for i in self.statics(cell, geo=STEPPE_EDGE) if '_point_' in i.name}
+        self.assertEqual(len(placed), 12)
+        self.assertTrue(all('s_poplar_large' in placed[f'p{k}'].shape for k in range(10)), [placed[f'p{k}'].shape for k in range(10)])
+        flora = self.g.lua.eval("require('ge/extensions/e2r/flora')")
+        self.assertIn(placed['birch'].shape, {m.shape for m in flora.STOCK.birch.values()})
+        # a town park with a strong palette's trees: mostly its own species (added to the zone's
+        # list at their weights against its 100; a village garden keeps its fruit)
+        yard = {'terrain': terrain(160), 'areas': [patch('park')]}
+        look = {'palette': {'trees': 'poplar_lombardy 99 birch 99'}}
+        trees = [i for i in self.trees(self.statics(yard, geo=STEPPE_EDGE, look=look))]
+        self.assertGreater(len(trees), 20)
+        mine = {m.shape for m in flora.STOCK.poplar_lombardy.values()} | {m.shape for m in flora.STOCK.birch.values()}
+        self.assertGreater(sum(i.shape in mine for i in trees) / len(trees), .6, Counter(i.shape for i in trees).most_common(5))
+
     def test_outside_the_region_and_switched_off_the_old_sets_stand(self):
         cell = {'terrain': terrain(), 'areas': [patch('forest', tags={'leaf_type': 'needleleaved'})]}
         for options in ({'geo': PARIS}, {'flora': False}):

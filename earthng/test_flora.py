@@ -167,6 +167,44 @@ class StandTest(unittest.TestCase):
         self.assertLess(height, 22)
 
 
+    def test_a_places_palette_plants_its_own_trees_in_streets_and_yards(self):
+        over = self.flora.parseList('poplar_lombardy 6 birch 3 nosuchtree 4')
+        self.assertEqual([tuple(x.values()) for x in over.values()], [('poplar_lombardy', 6), ('birch', 3)])
+        # (added to the zone's street list at their weights against its 100: a third of the
+        # town's trees past its own birch, the zone's linden and chestnut kept)
+        plain = Counter(self.flora.planted('town', 'foreststeppe', k / 400, (k * 13 % 400) / 400, .5)[0] for k in range(400))
+        town = Counter(self.flora.planted('town', 'foreststeppe', k / 400, (k * 13 % 400) / 400, .5, over)[0] for k in range(400))
+        self.assertNotIn('poplar_lombardy', plain)
+        self.assertAlmostEqual(town['poplar_lombardy'] / 400, 6 / 109, delta=.04)
+        self.assertGreater(town['birch'], plain['birch'])
+        self.assertTrue({'linden', 'chestnut'} <= set(town))
+        # a strong palette (weights to 99) is most of the street
+        strong = self.flora.parseList('poplar_lombardy 99 birch 99')
+        many = Counter(self.flora.planted('town', 'foreststeppe', k / 400, (k * 13 % 400) / 400, .5, strong)[0] for k in range(400))
+        self.assertGreater((many['poplar_lombardy'] + many['birch']) / 400, .55)
+        # a yard keeps its fruit trees
+        yard = Counter(self.flora.planted('yard', 'foreststeppe', k / 400, (k * 13 % 400) / 400, .5, over)[0] for k in range(400))
+        self.assertIn('fruit', yard)
+        # the landing loads the palette's species and, with the poplar, the columnar one
+        shapes = list(self.flora.shapesOf('foreststeppe', over).values())
+        self.assertTrue(any('s_poplar_large' in s for s in shapes))
+        # a village garden keeps the zone's own
+        garden = Counter(self.flora.planted('garden', 'foreststeppe', k / 200, (k * 13 % 200) / 200, .5, over)[0] for k in range(200))
+        self.assertEqual(garden.most_common(1)[0][0], 'fruit')
+        self.assertIsNone(self.flora.parseList('nosuchtree 4'))
+
+    def test_a_mapped_trees_species_by_its_tags(self):
+        t = self.lua.table_from
+        self.assertEqual(self.flora.ofTags(t({'species': 'Populus pyramidalis'})), 'poplar_lombardy')
+        self.assertEqual(self.flora.ofTags(t({'species': "Populus nigra 'Italica'"})), 'poplar_lombardy')
+        self.assertEqual(self.flora.ofTags(t({'genus': 'Populus'})), 'poplar')
+        self.assertEqual(self.flora.ofTags(t({'species': 'Thúja occidentális'})), 'thuja')
+        self.assertEqual(self.flora.ofTags(t({'species': 'Верба'})), 'willow')
+        self.assertEqual(self.flora.ofTags(t({'genus': 'Pyrus'})), 'fruit')
+        self.assertIsNone(self.flora.ofTags(t({'species': 'Robinia pseudoacacia'})))
+        self.assertIsNone(self.flora.ofTags(t({'leaf_type': 'broadleaved'})))
+
+
 class ModelTest(unittest.TestCase):
     def setUp(self):
         self.lua, self.flora = load()

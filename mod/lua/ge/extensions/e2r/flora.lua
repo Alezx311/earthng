@@ -26,6 +26,7 @@ M.enabled = true
 local ECA = '/levels/east_coast_usa/art/shapes/trees/'
 local ITA = '/levels/italy/art/shapes/trees/trees_italy/'
 local UT = '/levels/Utah/art/shapes/trees/Juniper/'
+local ATT = '/levels/automation_test_track/art/shapes/trees/trees_poplar/'
 local OAK, BEECH, ASPEN, FIR = ECA .. 'trees_oak/tree_oak_', ECA .. 'trees_beech/tree_beech_', ECA .. 'trees_aspen/tree_aspen_',
   ECA .. 'trees_douglasfir/tree_douglasfir_'
 local function S(shape, height) return {shape = shape .. '.dae', height = height} end
@@ -51,6 +52,10 @@ local STOCK = {
   -- stand or a row of them was a yellow grove from the air (flora-06). The generator still
   -- plants one of those in ten crowns of a mapped row, as before.
   poplar = {S(ASPEN .. 'forest_b', 17.9), S(ASPEN .. 'forest_a', 15), S(ASPEN .. 'large_b', 9.7)},
+  -- the Lombardy poplar of Kyiv's streets and yards (Populus nigra 'Italica', mapped as Populus
+  -- pyramidalis): a column 4-6 m across, the Automation track's own (measured: 16.2 and 22.6 m).
+  -- No other model has its form; its far card is the level's baked one.
+  poplar_lombardy = {S(ATT .. 's_poplar_large_02', 22.6), S(ATT .. 's_poplar_large_03', 22.6), S(ATT .. 's_poplar_large_01', 16.2)},
   willow = {S(BEECH .. 'overhang_a', 12.5), S(BEECH .. 'large_c', 16.8), S(OAK .. 'large_a', 12.1)},
   rowan = {S(ASPEN .. 'small_low', 5.5), S(OAK .. 'sml_a', 8.2)},
   chestnut = {S(OAK .. 'large_b', 15.5), S(OAK .. 'large_a', 12.1), S(BEECH .. 'large_c', 16.8)},
@@ -96,6 +101,7 @@ M.SPECIES = {
   birch = {latin = 'Betula pendula', height = 23},
   aspen = {latin = 'Populus tremula', height = 23},
   poplar = {latin = 'Populus nigra', height = 27},
+  poplar_lombardy = {latin = 'Populus nigra Italica', height = 26},
   willow = {latin = 'Salix alba', height = 18},
   rowan = {latin = 'Sorbus aucuparia', height = 9},
   chestnut = {latin = 'Aesculus hippocastanum', height = 20},
@@ -256,6 +262,33 @@ end
 function M.models(species)
   if not models then load() end
   return models[species] or {}
+end
+
+-- A mapped tree's species by OSM's species, genus or taxon (Latin, the first word or two; the
+-- local names Kyiv's mappers use too), or nil. A pyramidal poplar is the Lombardy column.
+M.GENUS = {populus = 'poplar', betula = 'birch', tilia = 'linden', acer = 'maple', aesculus = 'chestnut',
+  quercus = 'oak', fagus = 'beech', carpinus = 'hornbeam', fraxinus = 'ash', ulmus = 'elm', alnus = 'alder',
+  salix = 'willow', sorbus = 'rowan', juglans = 'walnut', malus = 'fruit', prunus = 'fruit', pyrus = 'fruit',
+  cerasus = 'fruit', armeniaca = 'fruit', pinus = 'pine', picea = 'spruce', abies = 'fir', larix = 'larch',
+  thuja = 'thuja', chamaecyparis = 'thuja', juniperus = 'juniper', syringa = 'lilac', platanus = 'plane',
+  ['тополя'] = 'poplar', ['береза'] = 'birch', ['липа'] = 'linden', ['клен'] = 'maple', ['каштан'] = 'chestnut',
+  ['дуб'] = 'oak', ['верба'] = 'willow', ['горіх'] = 'walnut', ['сосна'] = 'pine', ['ялина'] = 'spruce', ['туя'] = 'thuja'}
+-- (string.lower leaves Cyrillic as it is: the capitalised local names too)
+for _, name in ipairs({{'Тополя', 'тополя'}, {'Береза', 'береза'}, {'Липа', 'липа'}, {'Клен', 'клен'}, {'Каштан', 'каштан'},
+  {'Дуб', 'дуб'}, {'Верба', 'верба'}, {'Горіх', 'горіх'}, {'Сосна', 'сосна'}, {'Ялина', 'ялина'}, {'Туя', 'туя'}}) do
+  M.GENUS[name[1]] = M.GENUS[name[2]]
+end
+M.COLUMN = {pyramidalis = true, italica = true, fastigiata = true, ['пірамідальна'] = true}
+function M.ofTags(tags)
+  local text = tags and (tags.species or tags.genus or tags.taxon or tags['species:la'])
+  if type(text) ~= 'string' then return nil end
+  -- the accents some mappers put on Latin (Thúja occidentális)
+  text = text:lower():gsub('\195\161', 'a'):gsub('\195\169', 'e'):gsub('\195\173', 'i'):gsub('\195\179', 'o'):gsub('\195\186', 'u')
+  local first, second = text:match('^%s*([^%s]+)%s*([^%s]*)')
+  local species = first and M.GENUS[first]
+  if species == 'poplar' and (M.COLUMN[second] or text:find('italica', 1, true)) then species = 'poplar_lombardy' end
+  if species and M.SPECIES[species] then return species end
+  return nil
 end
 
 -- Has a species models of its own (the flora pack's), not the stock stand-ins?
@@ -584,6 +617,22 @@ local function weighted(list, r)
   return list[#list][1]
 end
 M.weighted = weighted
+-- 'poplar_lombardy 6 birch 3' -> {{'poplar_lombardy', 6}, {'birch', 3}} of the species known here;
+-- nil for none. Kept by the text (a tile's options are a new table each time).
+local lists = {}
+function M.parseList(spec)
+  if type(spec) ~= 'string' then return nil end
+  local out = lists[spec]
+  if out == nil then
+    out = {}
+    for name, weight in spec:gmatch('(%S+) (%d+)') do
+      if M.SPECIES[name] then out[#out + 1] = {name, tonumber(weight)} end
+    end
+    if #out == 0 then out = false end
+    lists[spec] = out
+  end
+  return out or nil
+end
 
 -- a list without the species that have no model in this game (a game without a level's zip)
 local kept = setmetatable({}, {__mode = 'k'})
@@ -722,9 +771,31 @@ end
 -- A planted tree where people live. kind: 'town', 'park', 'garden', 'row' (a street's row) or
 -- 'field' (a shelter belt). patch: 0..1 that is one value along a street or across a yard (a
 -- row is one species: a linden avenue, a line of poplars). Returns species, height in metres.
-function M.planted(kind, zone, patch, r1, r2)
+-- over: a place's own list (M.parseList of a pack's palette.trees) for its streets, yards and
+-- parks; a village garden and a shelter belt keep the zone's.
+M.OVER = {town = true, yard = true, row = true, park = true}
+-- over (a pack palette's trees, M.parseList): species added to the zone's list of a street,
+-- yard, row or park, at their weights against the zone's 100 (18.12: a palette read off a
+-- few photos names few species; it adds the place's own, a yard keeps its fruit trees). Cached
+-- per list and kind.
+local MIXED = setmetatable({}, {__mode = 'k'})
+local function mixed(base, over)
+  local by = MIXED[over]
+  if not by then by = {}; MIXED[over] = by end
+  local hit = by[base]
+  if hit then return hit end
+  local sum = 0
+  for _, entry in ipairs(base) do sum = sum + entry[2] end
+  local out = {}
+  for _, entry in ipairs(base) do out[#out + 1] = {entry[1], entry[2] * 100 / math.max(1, sum)} end
+  for _, entry in ipairs(over) do out[#out + 1] = {entry[1], entry[2]} end
+  by[base] = out
+  return out
+end
+function M.planted(kind, zone, patch, r1, r2, over)
   local set = SETTLED_WORLD[zone] or SETTLED
-  local list = available(set[kind] or set.town)
+  local base = set[kind] or set.town
+  local list = available(over and M.OVER[kind] and mixed(base, over) or base)
   if #list == 0 then return nil end
   local species
   local pure = (kind == 'row' or kind == 'field') and .86 or (kind == 'park' and .35 or .2)
@@ -738,10 +809,13 @@ end
 
 -- Every shape a zone's woods, undergrowth, streets and yards may take, sorted: the world loads
 -- them once at a landing (a model first met while driving is a hitch).
-function M.shapesOf(zone)
+-- extra: species more (a pack palette's trees, M.parseList). A poplar brings the columnar one:
+-- a mapped tree of the street rows is one (M.ofTags).
+function M.shapesOf(zone, extra)
   local Z = ZONES[zone]
   if not Z then return {} end
   local species = {}
+  for _, entry in ipairs(extra or {}) do species[entry[1]] = true end
   local function take(list)
     for _, entry in ipairs(list or {}) do species[entry[1]] = true end
   end
@@ -761,6 +835,7 @@ function M.shapesOf(zone)
   for name, list in pairs(M.LAYERS) do
     if floors[name] ~= false then take(list) end
   end
+  if species.poplar then species.poplar_lombardy = true end
   local seen, out = {}, {}
   for name in pairs(species) do
     for _, model in ipairs(M.models(name)) do

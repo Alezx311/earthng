@@ -614,7 +614,15 @@ end
 -- park has .5), with no understory, dead wood or fill. It stood as a forest with a forest's
 -- floor: the parks that read as woods. `share`: the part of the wood's own outline that must
 -- lie in a park.
-VEG.parkWood = {chance = 2, share = .6, samples = 24}
+VEG.parkWood = {chance = 2, share = .6, samples = 24,
+  -- (18.12) A small wood among a town's houses is the same: Kyiv's mappers draw natural=wood round
+  -- a clump of yard trees (Pryluzhna: 581-1863 m2 inside landuse=residential), and it grew a
+  -- forest's floor with ferns, toadstools and dead wood on the lawns between blocks of flats. A
+  -- wood of under `town` m2 whose outline lies `share` in residential land is a town grove: the
+  -- park's lawn and trees, as a park's wood. So is one by a school or between two estates
+  -- (the land there is no residential area): `built` of the ground within `near` m of its middle
+  -- under buildings (Pryluzhna's blocks of flats 0.10-0.2, a village 0.03-0.06).
+  town = 5000, within = {park = true, residential = true}, near = 120, built = .08}
 -- The inside of a wood (5.12, the user: denser deep in): a forest lattice point more than `road`
 -- m from a road's edge, outside a village and a park and in a wet enough climate, keeps `thin`
 -- of the lattice instead of VEG.thin (the points VEG.thin keeps among them), and the ones VEG.thin
@@ -15396,24 +15404,48 @@ end
 -- outline are: its own vertices lie on the park's edge where the two were drawn together. Areas
 -- come clipped to their cell, the park's piece with the wood's, so a cell read again gives the
 -- same answer; an area is judged once (cells are kept between tiles).
-function VEG.parkWoods(areas, pause)
+-- (buildings: the tile's, for a small wood's built-up share)
+function VEG.townShare(buildings, x, y, near)
+  local sum = 0
+  for _, building in ipairs(buildings or NONE) do
+    local ring = building.rings and building.rings[1]
+    if ring and #ring >= 3 then
+      local mx, my = 0, 0
+      for k = 1, #ring do mx, my = mx + ring[k][1], my + ring[k][2] end
+      if (mx / #ring - x) ^ 2 + (my / #ring - y) ^ 2 < near * near then sum = sum + polyArea(ring) end
+    end
+  end
+  return sum / (math.pi * near * near)
+end
+function VEG.parkWoods(areas, pause, buildings)
   local W, parks = VEG.parkWood, nil
   for _, area in ipairs(areas) do
     if area.kind == 'forest' and area.parkWood == nil then
-      if not parks then
-        parks = {}
+      -- a park's wood any size; a residential area's only a small one (W.town)
+      local small = (area.rings and area.rings[1] and #area.rings[1] >= 3 and math.abs(polyArea(area.rings[1])) < W.town) == true
+      if not parks or parks.small ~= small then
+        parks = {small = small}
         for _, other in ipairs(areas) do
-          if other.kind == 'park' and not other.parkWood then parks[#parks + 1] = {other.rings, ringBounds(other.rings)} end
+          if other.kind == 'park' and not other.parkWood then
+            parks[#parks + 1] = {other.rings, ringBounds(other.rings)}
+          elseif small and W.within[other.kind] then
+            -- (a pack's residential cover has the areas mapped in it cut out as holes, the wood
+            -- among them, and its pieces in a cell as more outer rings: a point inside any one
+            -- of its rings lies within its outline)
+            for _, ring in ipairs(other.rings or NONE) do
+              if #ring >= 3 then parks[#parks + 1] = {{ring}, ringBounds({ring})} end
+            end
+          end
         end
       end
       area.parkWood = false
       local ring = area.rings and area.rings[1]
-      if #parks > 0 and ring and #ring >= 3 then
+      if ring and #ring >= 3 then
         local cx, cy = 0, 0
         for k = 1, #ring do cx, cy = cx + ring[k][1], cy + ring[k][2] end
         cx, cy = cx / #ring, cy / #ring
         local own, park = 0, 0
-        for k = 1, #ring, math.max(1, math.floor(#ring / W.samples)) do
+        for k = 1, #parks > 0 and #ring or 0, math.max(1, math.floor(#ring / W.samples)) do
           local x, y = ring[k][1] + (cx - ring[k][1]) * .34, ring[k][2] + (cy - ring[k][2]) * .34
           if inside(area.rings, x, y) then
             own = own + 1
@@ -15426,7 +15458,9 @@ function VEG.parkWoods(areas, pause)
             end
           end
         end
-        if own > 0 and park >= own * W.share then area.parkWood, area.kind = true, 'park' end
+        if (own > 0 and park >= own * W.share) or (small and VEG.townShare(buildings, cx, cy, W.near) >= W.built) then
+          area.parkWood, area.kind = true, 'park'
+        end
       end
       if pause then pause() end
     end
@@ -19167,6 +19201,97 @@ function RAIL.overhead(ctx, knots, hw, top, step, height, messenger)
   flush()
 end
 
+-- A trolleybus line (OSM trolley_wire=yes on the street, 18.12: Kyiv maps 327 of them round
+-- Pryluzhna and none was drawn). Over each direction a pair of contact wires `gap` m apart, `z` m
+-- over the carriageway, held every `step` m of the way (by the metres along it, the same in every
+-- tile) by a span wire across the street from a round mast at each kerb, `off` m past the
+-- carriageway's edge; a mast that would stand on another road's asphalt is left out and its span
+-- with it. A one-way street has one pair over its middle. ctx: rect, polygon(kind, poly, up),
+-- ground(x, y), surface(x, y) -> the carriageway's z there or nil, onAsphalt(x, y, except).
+RAIL.TROLLEY = {z = 5.8, gap = .6, step = 32, off = .9, mast = 8.6, span = 6.35, sag = .006, thick = .025, parts = 3,
+  radius = {.12, .08}, lane = 3.6}
+function RAIL.trolley(ctx, road)
+  local T, tags, pts = RAIL.TROLLEY, road.tags or NONE, road.points or NONE
+  if #pts < 2 or not (tags.trolley_wire == 'yes' or tags['trolley_wire:forward'] == 'yes' or tags['trolley_wire:backward'] == 'yes')
+    or ROADS.tunnel(tags) or ROADS.bridge(tags) then return 0 end
+  local polygon, rect = ctx.polygon, ctx.rect
+  local hw = (road.width or 7) / 2
+  local oneway = tags.oneway == 'yes' or tags.oneway == '1' or tags.oneway == '-1'
+  local pairs_ = oneway and {0} or {-math.min(hw / 2, T.lane / 2 + .2), math.min(hw / 2, T.lane / 2 + .2)}
+  local function ribbon(a, b, sag, lift)
+    local span = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+    local function at(t, up)
+      return {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t - sag * span * 4 * t * (1 - t) + up}
+    end
+    for n = 0, T.parts - 1 do
+      local u0, u1 = at(n / T.parts, 0), at((n + 1) / T.parts, 0)
+      polygon('wire', {u0, u1, {u1[1], u1[2], u1[3] + T.thick}, {u0[1], u0[2], u0[3] + T.thick}}, false)
+      polygon('wire', {u1, u0, {u0[1], u0[2], u0[3] + T.thick}, {u1[1], u1[2], u1[3] + T.thick}}, false)
+    end
+  end
+  -- the supports along the way: {x, y, nx, ny, z of the carriageway}
+  local supports, s, nextAt = {}, 0, 0
+  for k = 1, #pts - 1 do
+    local a, b = pts[k], pts[k + 1]
+    local len = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+    if len > EPS then
+      local dx, dy = (b[1] - a[1]) / len, (b[2] - a[2]) / len
+      while nextAt <= s + len do
+        local t = (nextAt - s) / len
+        local x, y = a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t
+        local z = ctx.surface(x, y) or ((a[3] or ctx.ground(x, y)) + ((b[3] or a[3] or 0) - (a[3] or 0)) * t)
+        supports[#supports + 1] = {x, y, -dy, dx, z}
+        nextAt = nextAt + T.step
+      end
+      s = s + len
+    end
+  end
+  -- the way's end: the wire goes on to the last node (a junction's wires meet there)
+  local last = pts[#pts]
+  local pl = pts[#pts - 1]
+  local ll = math.max(EPS, math.sqrt((last[1] - pl[1]) ^ 2 + (last[2] - pl[2]) ^ 2))
+  if s - (nextAt - T.step) > 2 then
+    supports[#supports + 1] = {last[1], last[2], -(last[2] - pl[2]) / ll, (last[1] - pl[1]) / ll,
+      ctx.surface(last[1], last[2]) or last[3] or ctx.ground(last[1], last[2]), endOnly = true}
+  end
+  local mesh, drawn = {polygon = polygon}, 0
+  local reach = hw + T.off
+  for k, p in ipairs(supports) do
+    local inside = p[1] >= rect[1] - 40 and p[1] < rect[3] + 40 and p[2] >= rect[2] - 40 and p[2] < rect[4] + 40
+    if inside then
+      -- the masts and the span wire across (none at a way's end: the next street's span holds it)
+      if not p.endOnly then
+        local feet = {}
+        for _, side in ipairs({-1, 1}) do
+          local mx, my = p[1] + p[3] * side * reach, p[2] + p[4] * side * reach
+          if not ctx.onAsphalt(mx, my) then feet[side] = {mx, my, ctx.ground(mx, my)} end
+        end
+        if feet[-1] and feet[1] then
+          for _, side in ipairs({-1, 1}) do
+            local f = feet[side]
+            if f[1] >= rect[1] and f[1] < rect[3] and f[2] >= rect[2] and f[2] < rect[4] then
+              SOLID.prism(mesh, 'pipe', 0, SOLID.frame(f[1], f[2], f[3], 0), 6, -.2, T.mast, T.radius[1], T.radius[2])
+            end
+          end
+          local zs = p[5] + T.span
+          ribbon({feet[-1][1], feet[-1][2], math.max(zs, feet[-1][3] + T.span)}, {feet[1][1], feet[1][2], math.max(zs, feet[1][3] + T.span)}, T.sag * 2, 0)
+          drawn = drawn + 1
+        end
+      end
+      -- the contact wires to the next support
+      local q = supports[k + 1]
+      if q then
+        for _, o in ipairs(pairs_) do
+          for _, g in ipairs({-T.gap / 2, T.gap / 2}) do
+            ribbon({p[1] + p[3] * (o + g), p[2] + p[4] * (o + g), p[5] + T.z}, {q[1] + q[3] * (o + g), q[2] + q[4] * (o + g), q[5] + T.z}, T.sag, 0)
+          end
+        end
+      end
+    end
+  end
+  return drawn
+end
+
 -- Light seen at night (1.12). A street lamp's own glow: a lit lantern on the head of every lamp
 -- of a near tile (the pool of real lights, world.lua, lights the road under the nearest of them
 -- only). And the lights of a town from afar: a far tile draws a point of light every FAR.step m
@@ -21952,7 +22077,7 @@ local function build(cells, i, j, options)
   end
   -- Spatially indexed mapped cover, shared by terrain and vegetation at all LODs.
   -- Explicit OSM wins over WorldCover. Tie-breaking never depends on load order.
-  VEG.parkWoods(lists.areas, pause)
+  VEG.parkWoods(lists.areas, pause, lists.buildings)
   local coverBins = {}
   for _, area in ipairs(lists.areas) do
     if CLAIM[area.kind] or area.kind == 'residential' then
@@ -22211,6 +22336,10 @@ local function build(cells, i, j, options)
   bio.flora = VEG.flora and options.flora ~= false and type(options.geo) == 'table' and VEG.flora.enabled
     and (lookOf('trees') == nil or lookOf('trees') == 'regional') and VEG.flora or nil
   bio.zones, bio.lons, bio.stands, bio.q, bio.bands, bio.world = {}, {}, {}, {}, {}, {}
+  -- a pack's palette read off photos of the place (looks.py palette.trees, 'poplar_lombardy 6
+  -- birch 3'): the trees planted in its streets, yards and parks (flora.lua planted)
+  bio.planted = bio.flora and bio.flora.parseList(type(options.look) == 'table' and type(options.look.palette) == 'table'
+    and options.look.palette.trees) or nil
   -- (release 1.3.4) the flora's site rules (a bank in the spruce belt, flora.lua) are the real pack's
   bio.q.real = options.realStyle ~= false
   -- options.floraZone: a zone that is given (the lab's knob, a pack's tile), whatever the place
@@ -24865,7 +24994,7 @@ local function build(cells, i, j, options)
     -- bio.dryWarm: this build's lawn has dry land's tufts (VEG.dryLawn); last, it may be nil
     -- with the zone's own trees and shrubs where the flora is in force (flora.lua)
     local warm = VEG.warm(LAMP, BUS_STOP.now, bio.dryWarm,
-      bio.flora and bio.zone(target[1], target[2]) and bio.flora.shapesOf(bio.zone(target[1], target[2])) or NONE)
+      bio.flora and bio.zone(target[1], target[2]) and bio.flora.shapesOf(bio.zone(target[1], target[2]), bio.planted) or NONE)
     -- knock.lua's debris shapes: a shape's first TSStatic costs ~35 ms (p24b), so not at its first
     -- knock; listed here so stockFor loads their materials too
     local okKnock, knock = pcall(require, 'ge/extensions/e2r/knock')
@@ -26251,10 +26380,22 @@ local function build(cells, i, j, options)
         p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
       BLD.liftGate(scene, p, lists.roads, ground)
     elseif p and p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
-      local shape, scale
+      local shape, scale, materials
       if point.kind == 'tree' then
         local climate = bio.at(p[1], p[2])
-        shape, scale = VEG.mapped(point, climate, climate and rawHeight(p[1], p[2]) - bio.sea > bio.treeline(climate))
+        local above = climate and rawHeight(p[1], p[2]) - bio.sea > bio.treeline(climate)
+        -- its species where OSM names it (species, genus, taxon): the flora's model of it at its
+        -- mapped height, else a planted tree's of its kind (18.12: Kyiv's 881 mapped Lombardy
+        -- poplars stood as small oaks)
+        local F = bio.flora
+        local species = F and not above and F.ofTags(point.tags)
+        if species then
+          local h = hash(tostring(point.id))
+          local metres = tonumber((point.tags or NONE)['e2r:height'] or (point.tags or NONE).height)
+            or F.SPECIES[species].height * .62 * (.8 + (h % 41) / 100)
+          shape, scale, materials = F.plant(species, metres, h)
+        end
+        if not shape then shape, scale = VEG.mapped(point, climate, above) end
       else
         shape = (point.kind == 'lamp' and wantLamps) and LAMP or
           point.kind == 'bench' and BENCH[1] or point.kind == 'waste_basket' and ROUND_BIN[1]
@@ -26281,7 +26422,7 @@ local function build(cells, i, j, options)
           end
           if fx then yaw = math.atan2(fx - x, fy - y) + BENCH.turn end
         end
-        static('point_' .. tostring(point.id):gsub('[^%w_]', '_'), shape, x, y, z, yaw, scale)
+        static('point_' .. tostring(point.id):gsub('[^%w_]', '_'), shape, x, y, z, yaw, scale, materials)
         local it = scene.items[#scene.items]
         it.prop, it.streetKind, it.collision = true, point.kind, 'Collision Mesh'
       end
@@ -26290,6 +26431,12 @@ local function build(cells, i, j, options)
   end
   BLD.poiStands(sceneDecor, OFFROAD)
   if not distant then
+    -- the trolleybus wires over their streets (RAIL.trolley)
+    local trolleyCtx = {rect = rect, polygon = scene.polygon, ground = ground, onAsphalt = OFFROAD.onAsphalt,
+      surface = function(x, y) local hit = OFFROAD.nearestOn(x, y, nil, false, nil, .5); return hit and hit.z end}
+    for _, road in ipairs(lists.roads) do
+      if (road.tags or NONE).trolley_wire and BOX.touches(road.points or NONE, rect, 40) then RAIL.trolley(trolleyCtx, road) end
+    end
     BLD.powerLines(lists.lines, rect, scene, ground, OFFROAD.onAsphalt, function(name, shape, x, y, z, yaw)
       static(name, shape, x, y, z, yaw)
       local it = scene.items[#scene.items]
@@ -26909,7 +27056,7 @@ local function build(cells, i, j, options)
           or ((kind == 'garden' or kind == 'orchard') and 'garden')
           or (kind == 'residential' and h % 100 < 40 and (builtAt(x, y) < VEG.yardBuilt and 'garden' or 'yard'))
           or 'town'
-        species, height = F.planted(planted, zone, F.field(x, y, 85, 611), r1, r2)
+        species, height = F.planted(planted, zone, F.field(x, y, 85, 611), r1, r2, bio.planted)
       end
       if not species then return false end
       local shape, scale, materials = F.plant(species, height, h)

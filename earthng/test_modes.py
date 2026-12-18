@@ -189,8 +189,8 @@ class TreeTests(unittest.TestCase):
             return self.lua.table_from([self.table(v) for v in value])
         return value
 
-    def scene(self, areas, layer=1, **options):
-        cell = {'areas': areas, 'terrain': {'rect': [-500, -500, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [120] * 4}}
+    def scene(self, areas, layer=1, buildings=(), **options):
+        cell = {'areas': areas, 'buildings': list(buildings), 'terrain': {'rect': [-500, -500, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [120] * 4}}
         options.setdefault('relief', False)
         options.setdefault('land', False)
         options.setdefault('maxTrees', 2400)                        # the cap out of the way: the lattice is read
@@ -280,6 +280,37 @@ class TreeTests(unittest.TestCase):
         floor = [alone[s] for s in spots if s in alone]
         self.assertTrue(floor)
         self.assertTrue(all(512 <= flags < 2048 for flags in floor))
+
+    def test_a_small_wood_among_houses_is_a_town_grove_and_a_big_one_a_wood(self):
+        # (18.12) Pryluzhna: natural=wood of 581-1863 m2 round yard trees in landuse=residential
+        # grew ferns and a forest's floor on the lawns between blocks of flats
+        town = area('residential', (0, 0, 500, 500), tags={'landuse': 'residential'})
+        grove = area('forest', (200, 200, 260, 240), tags={'natural': 'wood'})       # 2400 m2
+        # a pack's residential cover has the areas mapped in it cut out as holes, the wood's too
+        town['rings'].append([[200, 200], [200, 240], [260, 240], [260, 200]])
+        # and its pieces in a cell as more outer rings, the one round the wood not the first
+        town['rings'].insert(0, [[-200, -200], [-150, -200], [-150, -150], [-200, -150]])
+        scene = self.scene([town, grove], woodFloor=True)
+        self.assertFalse(self.trees(scene, 'forest'))
+        lawn = self.lawn(scene)
+        got = [lawn[s] for s in [(x, y) for x in range(205, 256, 10) for y in range(205, 236, 10)] if s in lawn]
+        self.assertTrue(got)
+        self.assertTrue(all(flags < 512 for flags in got))                      # no wood floor
+        # a wood of 9 ha in the same town stays a wood, and a small one in open country too
+        big = area('forest', (100, 100, 400, 400), tags={'natural': 'wood'})
+        self.assertTrue(self.trees(self.scene([town, big]), 'forest'))
+        self.assertTrue(self.trees(self.scene([area('forest', (200, 200, 260, 240), tags={'natural': 'wood'})]), 'forest'))
+        # a small wood on land of no residential area (by a school, between two estates) among
+        # blocks of flats is a grove too: a 9-storey block of 12 x 100 m on each side, 0.08 of the
+        # ground within 120 m under buildings and more
+        blocks = [{'id': f'flats{k}', 'tags': {'building': 'apartments', 'building:levels': '9'},
+                   'rings': [[[x0, 150], [x0 + 12, 150], [x0 + 12, 250], [x0, 250]]]}
+                  for k, x0 in enumerate((130, 160, 300, 330))]
+        alone = area('forest', (200, 200, 260, 240), tags={'natural': 'wood'})
+        self.assertFalse(self.trees(self.scene([alone], buildings=blocks), 'forest'))
+        # and one with a house or two round it stays a wood
+        self.assertTrue(self.trees(self.scene([area('forest', (200, 200, 260, 240), tags={'natural': 'wood'})],
+                                              buildings=blocks[:1]), 'forest'))
 
     def test_a_wood_beside_a_park_or_only_touching_it_stays_a_wood(self):
         park = area('park', (0, 0, 200, 500), tags={'leisure': 'park'})
