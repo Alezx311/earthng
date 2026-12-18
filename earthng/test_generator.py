@@ -3947,6 +3947,65 @@ class GeneratorTests(unittest.TestCase):
         self.assertGreater(len(far_tris), len(coarse_tris))
         self.assertEqual(self.border(near, 500, surface=True), self.border(far, 500, surface=True))
 
+    def test_far_ground_takes_the_lattice_where_the_land_bends_and_keeps_100_m_on_a_plain(self):
+        # a knot on the 25 m lattice between the 50 m vertices: refined twice in `real` (17.12)
+        n = 41
+        heights = [20.0] * (n * n)
+        heights[11 * n + 11] = 60.0
+        cell = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': heights}}
+        flat = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': [20.0] * (n * n)}}
+
+        def far(c, **options):
+            return self.build([c], far=True, farStep=100, adaptiveFar=True, land=False, **options)[2]
+
+        def ground(manifest):
+            return list(self.triangles(manifest, 'e2rf_ground'))
+
+        near = self.build([cell], land=False)[0]
+        reference = self.surface_at(ground(near), 275, 275)
+        real = far(cell)
+        self.assertLess(abs(self.surface_at(ground(real), 275, 275) - reference), .01)
+        self.assertEqual(self.border(near, 500, surface=True), self.border(real, 500, surface=True))
+        # a plain bends by nothing: its far tile stays coarse
+        plain = ground(far(flat))
+        self.assertGreater(len(ground(real)), 2.5 * len(plain))
+        self.assertEqual(len(ground(far(flat, tune={'farBend': 0}))), len(plain))
+        # tune.farBend = 0: `real` as before 1.3.4, the midpoints' rule alone (the knot unseen)
+        before = far(cell, tune={'farBend': 0})
+        self.assertEqual(len(ground(before)), len(plain))
+        self.assertGreater(abs(self.surface_at(ground(before), 275, 275) - reference), 30)
+        self.assertEqual(self.border(near, 500, surface=True), self.border(before, 500, surface=True))
+
+    def test_far_ground_of_the_other_styles_keeps_the_midpoints_rule(self):
+        # release 1.3.4: the lattice refinement is `real`'s; another style's far tile is as in 1.3.0
+        # (the same knot as above unseen, a plain as coarse, the edge its near tile's)
+        n = 41
+        heights = [20.0] * (n * n)
+        heights[11 * n + 11] = 60.0
+        cell = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': heights}}
+        flat = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': [20.0] * (n * n)}}
+
+        def far(c, **options):
+            return self.build([c], far=True, farStep=100, adaptiveFar=True, land=False, realStyle=False, **options)[2]
+
+        def ground(manifest):
+            return list(self.triangles(manifest, 'e2rf_ground'))
+
+        near = self.build([cell], land=False, realStyle=False)[0]
+        other = far(cell)
+        plain = ground(far(flat))
+        self.assertEqual(len(ground(other)), len(plain))
+        self.assertLess(abs(self.surface_at(ground(other), 275, 275) - 20), 1)
+        self.assertEqual(self.border(near, 500, surface=True), self.border(other, 500, surface=True))
+        # the same tune as `real` changes nothing there
+        self.assertEqual(ground(far(cell, tune={'farBend': 0})), ground(other))
+        self.assertEqual(ground(far(cell, tune={'farBend': .5})), ground(other))
+        # a hill the midpoints see is still refined, as in 1.3.0
+        hill = [20.0] * (n * n)
+        hill[10 * n + 10] = 80.0
+        sharp = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': hill}}
+        self.assertGreater(len(ground(far(sharp))), len(plain))
+
     def test_far_ridge_normals_tilt_away_from_the_crest(self):
         heights = [300.0 if ix == 1 else 20.0 for iy in range(5) for ix in range(5)]
         cell = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': 5, 'ny': 5, 'heights': heights}}

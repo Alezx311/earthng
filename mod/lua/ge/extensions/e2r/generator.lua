@@ -40,7 +40,7 @@ local FINE_DEM = {grid = 12.5, pullFull = 3, pullZero = 15}
 -- Road and ground shaping; the road quality bench (earthng/road_quality.py) overrides them
 -- through options.tune. Metres.
 local TUNE = {roadLift = ROAD_LIFT, groundDrop = .25, pullFull = 12, pullZero = 70, shoulder = 3, margin = .12,
-  terrainStep = 25, sidewalk = 2, curb = .25, vergeCut = 1, vergeSink = 0, pressEven = 1, mitre = 2,
+  terrainStep = 25, farBend = 1.5, sidewalk = 2, curb = .25, vergeCut = 1, vergeSink = 0, pressEven = 1, mitre = 2,
   simplifyXY = 0, simplifyZ = .02, fenceStep = 4, wallThick = .2, fenceThick = .08,
   -- 1: plan corners of a road become arcs (ROADS.smoothRoads); 0: the surveyed chords as they are
   smooth = 1,
@@ -24929,7 +24929,15 @@ local function build(cells, i, j, options)
     -- On sharply curved terrain a 100 m triangle can cut across a hill or a valley by many
     -- metres. Refine only the far tile that needs it, keeping the same fine edge as its neighbour.
     -- Compare the actual drawn ground at the centre to the diagonal of the coarse triangle.
-    if options.far and not options.horizon and (options.adaptiveFar or not options.farStep) and coarse >= fine * 2 then
+    -- (17.12, the user from a summit over Glen Coe: the far slopes' forms are flat.) Halved again
+    -- while the land at any lattice node lies more than tune.farBend m off the coarse grid's
+    -- surface through it, down to the lattice itself: a mountain's far tile has the near tile's
+    -- shape, a plain keeps 100 m. (Only the coarse diagonals' midpoints were looked at, and a
+    -- knot off them was never seen.) Only `real` (18.12, release 1.3.4): the other styles keep the
+    -- midpoints' one halving, their far tiles as they were (a peak on the lattice off the 50 m
+    -- vertices stays cut off there: 190 triangles, not 880). tune.farBend = 0 keeps it in `real` too.
+    if options.far and not options.horizon and (options.adaptiveFar or not options.farStep) and coarse >= fine * 2
+      and (options.realStyle == false or not (tune.farBend and tune.farBend > 0)) then
       local refine = false
       local y = y0 + coarse
       while y + coarse <= y1 - coarse + EPS and not refine do
@@ -24943,6 +24951,34 @@ local function build(cells, i, j, options)
         pause()
       end
       if refine then coarse = fine * math.max(1, math.floor(coarse / (2 * fine))) end
+    elseif options.far and not options.horizon and (options.adaptiveFar or not options.farStep) and coarse >= fine * 2 then
+      local bend, nx, ny = tune.farBend, floor((x1 - x0) / fine + .5), floor((y1 - y0) / fine + .5)
+      local H = {}
+      for b = 0, ny do
+        for a = 0, nx do H[b * (nx + 1) + a] = heightAt(x0 + a * fine, y0 + b * fine) end
+        pause()
+      end
+      while coarse >= fine * 2 do
+        local k, refine = floor(coarse / fine + .5), false
+        for b = 0, ny do
+          local b0 = math.min(floor(b / k) * k, ny - k)
+          local ty = (b - b0) / k
+          for a = 0, nx do
+            local a0 = math.min(floor(a / k) * k, nx - k)
+            local tx = (a - a0) / k
+            local h00, h10 = H[b0 * (nx + 1) + a0], H[b0 * (nx + 1) + a0 + k]
+            local h01, h11 = H[(b0 + k) * (nx + 1) + a0], H[(b0 + k) * (nx + 1) + a0 + k]
+            local h = H[b * (nx + 1) + a]
+            if h and h00 and h10 and h01 and h11 then
+              local plane = (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty
+              if math.abs(h - plane) > bend then refine = true; break end
+            end
+          end
+          if refine then break end
+        end
+        if not refine then break end
+        coarse = fine * math.max(1, math.floor(coarse / (2 * fine)))
+      end
     end
     -- the horizon draped in the far view's colour map (far.lua mapAt): one surface of the
     -- aerial colours instead of a 100 m triangle per cover kind, rivers in water colour. A far
