@@ -311,7 +311,7 @@ def main():
             squares += int((~hole_mask).sum())
             r = rel[:-1, :-1]
             rels.append(r[~hole_mask])
-            clipped += int((np.abs(np.rint(r / float(grid.relief))) >= 127).sum())
+            clipped += int((np.abs(np.rint(r / float(grid.relief))) > 127).sum())
             for m, v in bands(r, hole_mask).items():
                 band_sum[m] += v
             x0, y0 = float(grid.x0), float(grid.y0)

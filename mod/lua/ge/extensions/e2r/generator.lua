@@ -15233,8 +15233,9 @@ function VEG.groundGrid(o, rect, pause)
   end
   local zs = ffi and ffi.new('double[?]', count) or VEG.newTable(count)
   local codes = ffi and ffi.new('uint8_t[?]', count) or VEG.newTable(count)
-  local rels = ffi and ffi.new('int8_t[?]', count) or VEG.newTable(count)
-  local low, high = math.huge, -math.huge
+  -- (the relief in metres while the samples come: its unit is the grid's, below)
+  local rels = ffi and ffi.new('double[?]', count) or VEG.newTable(count)
+  local low, high, most = math.huge, -math.huge, 0
   -- options.gridProbe(o, x, y, z, code, rel, k): a census's look at every sample (earthng/ground_census.py)
   local probe = o.options.gridProbe
   for iy = 0, n - 1 do
@@ -15246,8 +15247,8 @@ function VEG.groundGrid(o, rect, pause)
       here, hx, hy = k, x, y
       local z, code, rel = VEG.groundGridSample(o, R, x, y, at)
       if probe then probe(o, x, y, z, code, rel, at, R) end
-      zs[k], codes[k], rels[k] = z, code, math.max(-127, math.min(127, floor(rel / GR.relief + .5)))
-      low, high = math.min(low, z), math.max(high, z)
+      zs[k], codes[k], rels[k] = z, code, rel
+      low, high, most = math.min(low, z), math.max(high, z), math.max(most, math.abs(rel))
       if pause and ix % 64 == 63 then pause() end
     end
     if pause then pause() end
@@ -15257,12 +15258,23 @@ function VEG.groundGrid(o, rect, pause)
   local range = 64
   while range < high - base + 1 do range = range * 2 end
   local scale = 65535 / range
+  -- The relief's unit: GR.relief, or the grid's largest relief over 127 where that is more, and
+  -- each height takes its relief as the i8 holds it (at most half a unit off). The height less its
+  -- relief8 is then the lattice's own, where the block meets ground it does not hold (turf.lua
+  -- fades the relief out there). At .02 m the i8 held 2.54 m: on Monument Valley's plinths the
+  -- stone's relief was more, and where the block fades its relief out it stood up to 2.5 m off
+  -- the lattice beside it (red rocks 18.12; 479 samples of West Mitten's 4 tiles clipped,
+  -- earthng/ground_census.py's `clipped`).
+  local unit = math.max(GR.relief, most / 127)
   local grid = {x0 = rect[1], y0 = rect[2], n = n, step = step, size = rect[3] - rect[1], base = base, range = range,
-    codes = GR.codes, hole = GR.hole, relief = GR.relief}
+    codes = GR.codes, hole = GR.hole, relief = unit}
   if ffi then
-    local heights = ffi.new('uint16_t[?]', count)
-    for k = 0, count - 1 do heights[k] = floor((zs[k] - base) * scale + .5) end
-    grid.heights, grid.layers, grid.relief8 = ffi.string(heights, count * 2), ffi.string(codes, count), ffi.string(rels, count)
+    local heights, r8 = ffi.new('uint16_t[?]', count), ffi.new('int8_t[?]', count)
+    for k = 0, count - 1 do
+      local r = floor(rels[k] / unit + .5)
+      heights[k], r8[k] = floor((zs[k] - rels[k] + r * unit - base) * scale + .5), r
+    end
+    grid.heights, grid.layers, grid.relief8 = ffi.string(heights, count * 2), ffi.string(codes, count), ffi.string(r8, count)
   else
     -- a row's bytes at a time: string.char over the row (n is a tile's 251: well under unpack's limit)
     local h, l, r, hb, lb, rb = {}, {}, {}, {}, {}, {}
@@ -15271,9 +15283,10 @@ function VEG.groundGrid(o, rect, pause)
       local row = iy * n
       for ix = 0, n - 1 do
         local k = row + ix
-        local q = floor((zs[k] - base) * scale + .5)
+        local r = floor(rels[k] / unit + .5)
+        local q = floor((zs[k] - rels[k] + r * unit - base) * scale + .5)
         hb[2 * ix + 1], hb[2 * ix + 2] = q % 256, floor(q / 256)
-        lb[ix + 1], rb[ix + 1] = codes[k], rels[k] % 256
+        lb[ix + 1], rb[ix + 1] = codes[k], r % 256
       end
       h[iy + 1], l[iy + 1], r[iy + 1] = char(unpack(hb, 1, 2 * n)), char(unpack(lb, 1, n)), char(unpack(rb, 1, n))
     end

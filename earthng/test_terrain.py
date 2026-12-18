@@ -269,6 +269,17 @@ class GeneratorDetailTests(unittest.TestCase):
         again = self.squares([cell], terrainDetail=True)
         self.assertEqual(fine, again)
 
+    def test_the_height_less_its_relief_is_the_lattices_own(self):
+        # (red rocks 18.12) relief8 held 2.54 m at .02 m: a stronger relief left the block's edge
+        # standing off the lattice beside it where it fades out (West Mitten's plinth). The unit is the grid's own.
+        cell = self.slope(30)
+        plain = self.grid([cell])
+        for strength in (2, 12):
+            fine = self.grid([cell], terrainDetail=True, reliefStrength=strength, reliefForms=4)
+            off = np.array([fine[k][0] - fine[k][2] - plain[k][0] for k in plain])
+            self.assertLess(float(np.abs(off).max()), .01, strength)
+        self.assertGreater(max(abs(v[2]) for v in fine.values()), 2.6)   # past the old i8's reach
+
     def test_no_detail_beside_the_asphalt(self):
         cell = self.slope(30)
         cell['roads'] = [{'id': 'r', 'width': 7, 'tags': {'highway': 'secondary'}, 'points': [[0, 250, 100], [500, 250, 130]]}]
