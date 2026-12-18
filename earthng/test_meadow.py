@@ -115,6 +115,28 @@ class MeadowTests(unittest.TestCase):
         self.assertGreater(mountain.get(DRY, 0), .03)
         self.assertGreater(mountain.get(LUSH, 0), .005)
 
+    def test_another_styles_mountain_grassland_is_a_plains_as_in_1_3_0(self):
+        # (release 1.3.4) VEG.land.hold is the real pack's: another style's lattice land on a
+        # mountain's 16 deg slope is the plain's (as 1.3.0 drew it), the real pack's holds its sward
+        climate(self.root, TEMPERATE)
+        def lands(height, **options):
+            n, step = 41, 25
+            heights = [SEA + height + .29 * (k % n) * step for k in range(n * n)]
+            cells = [dict(roads=[], junctions=[], buildings=[], areas=[], lines=[], points=[],
+                          terrain=dict(rect=[-250, -250, 750, 750], nx=n, ny=n, heights=heights))]
+            opts = dict(tileSize=500, seaLevel=SEA, latitude=45.5, maxTrees=0, maxGrass=0, maxRocks=0, geo=GEO,
+                        relief=False, terrainDetail=False, **options)
+            out = Counter()
+            for m in self.gen.build(self.table(cells), 0, 0, self.table(opts)):
+                for item in (m['items'].values() if m is not None and m['items'] is not None else ()):
+                    for k, mesh in (item.meshes.items() if item.kind == 'proc' and item.meshes else ()):
+                        out[mesh.material or item.mats[k]] += len(mesh.faces) // 3
+            return {k: v for k, v in out.items() if 'grass' in k or 'earth' in k or 'dry' in k or 'lush' in k}
+        other = lands(1500, realStyle=False)
+        self.assertGreater(sum(other.values()), 100, other)
+        self.assertEqual(other, lands(100, realStyle=False))
+        self.assertNotEqual(lands(1500), lands(100))
+
     def test_a_heath_is_green_ground_with_dry_patches(self):
         climate(self.root, TEMPERATE)
         heath = {'id': 'h', 'kind': 'heath', 'rings': [[[-200, -200], [700, -200], [700, 700], [-200, 700]]]}

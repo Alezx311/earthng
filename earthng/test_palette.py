@@ -394,6 +394,28 @@ class PaletteLuaTests(unittest.TestCase):
         for key in ('soil', 'sand', 'dry', 'grass'):
             self.assertEqual(list(self.P.gainOf(palette(1), key).values()), list(self.P.gainOf(none, key).values()), key)
 
+    def test_another_styles_palette_has_no_humid_sky_and_no_measured_bare_land(self):
+        # (release 1.3.4) M.at(..., real = false), as world.lua asks for a style other than real's:
+        # the palette of 1.3.0 (the reference places' blend alone), whatever the climate or a layer
+        lib = self.P.LIB
+        by = {lib.places[k].id: lib.places[k] for k in range(1, len(lib.places) + 1)}
+        for pid in ('us-az-flagstaff',) + tuple(p for p in by if by[p]['class'] in (15, 16))[:3]:
+            place = by[pid]
+            where = self.lua.table_from({'class': place['class'], 'group': place.group})
+            bare = self.lua.table_from({1: 190, 2: 110, 3: 70, 'conf': 1, 'share': .95,
+                                        'wall': self.lua.table_from({1: 190, 2: 110, 3: 70, 'conf': 1})})
+            other, _ = self.P.at(place.lon, place.lat, where, None, bare, False)
+            # the 1.3.0 rule: blend, no bare, no humid
+            near = self.P.at(place.lon, place.lat, where, None, None, False)[0]
+            self.assertEqual(self.P.distance(other, near), 0, pid)
+            real, _ = self.P.at(place.lon, place.lat, where, None, bare)
+            self.assertGreater(self.P.distance(real, other), 0, pid)
+            if place['class'] in (1, 2, 11, 12, 13, 15, 16):
+                plain = self.P.at(place.lon, place.lat, where, None, None)[0]
+                self.assertGreater(self.P.distance(plain, other), 0, pid)       # real darkens its wet rock
+                humid = self.P.humid(other, place['class'], None)
+                self.assertEqual(self.P.distance(humid, plain), 0, pid)         # by M.humid alone
+
     def test_the_meshes_rock_and_desert_keep_their_colour_without_a_measure(self):
         key = self.P.keyOf
         self.assertEqual(key('e2rf_bare_rock'), 'crag')

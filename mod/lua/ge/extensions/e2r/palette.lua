@@ -206,6 +206,8 @@ end
 function M.humid(pal, class, lib)
   return M.humidStony(M.humidDry(M.humidRock(pal, class), class, lib), class, lib)
 end
+-- (release 1.3.4) the humid sky is the real pack's: another style's palette is as in 1.3.0
+local function asIs(pal) return pal end
 
 -- The measured colour of the place's bare land (groundcolour.lua: {r, g, b, conf}, sRGB 0-255; red
 -- rocks 17.12). The reference places' sand is their bare class from space too, so the local one
@@ -375,9 +377,12 @@ end
 -- of the place's group and OTHER_GROUP for another group (a climate border is then a turn of the
 -- weights, not a cut); none within reach: the mean of the reference places of its climate class,
 -- then of its group; then the base. Returns the palette and a label of what it is made of.
--- bare: the measured colour of its bare land (M.bareOf), nil where none is known.
-function M.at(lon, lat, place, lib, bare)
+-- bare: the measured colour of its bare land (M.bareOf), nil where none is known. real: false for a
+-- style other than the real pack's (no humid sky, no measured bare land: the palette of 1.3.0).
+function M.at(lon, lat, place, lib, bare, real)
   lib = lib or LIB
+  local humid = real == false and asIs or M.humid
+  if real == false then bare = nil end
   local places = lib.places or {}
   local class = type(place) == 'table' and place.class or nil
   local group = type(place) == 'table' and place.group or nil
@@ -395,7 +400,7 @@ function M.at(lon, lat, place, lib, bare)
     for k = 1, min(3, #near) do label[#label + 1] = near[k][3] end
     local pal = M.blend(near)
     local local_ = M.bareOf(pal, bare, lib)
-    return M.humid(local_, class, lib), table.concat(label, '+') .. (local_ ~= pal and '+bare' or '')
+    return humid(local_, class, lib), table.concat(label, '+') .. (local_ ~= pal and '+bare' or '')
   end
   for _, field in ipairs({'class', 'group'}) do
     local want = field == 'class' and class or group
@@ -407,12 +412,12 @@ function M.at(lon, lat, place, lib, bare)
       if #same > 0 then
         local pal = M.blend(same)
         local local_ = M.bareOf(pal, bare, lib)
-        return M.humid(local_, class, lib), field .. ':' .. tostring(want) .. (local_ ~= pal and '+bare' or '')
+        return humid(local_, class, lib), field .. ':' .. tostring(want) .. (local_ ~= pal and '+bare' or '')
       end
     end
   end
   local local_ = M.bareOf(lib.base, bare, lib)
-  return M.humid(local_, class, lib), 'base' .. (local_ ~= lib.base and '+bare' or '')
+  return humid(local_, class, lib), 'base' .. (local_ ~= lib.base and '+bare' or '')
 end
 
 -- --- the game ------------------------------------------------------------------------------------
@@ -810,9 +815,9 @@ function M.step(now, x, y, layerNames)
   end
   if not M.where or (S.at and now - S.at < M.EVERY) then return false end
   S.at = now
-  local lon, lat, place, bare = M.where(x, y)
+  local lon, lat, place, bare, real = M.where(x, y)
   if not (lon and lat) then return false end
-  local target, label = M.at(lon, lat, place, nil, bare)
+  local target, label = M.at(lon, lat, place, nil, bare, real)
   if not target then return false end
   if S.current and M.distance(target, S.current) < M.CHANGE then return false end
   M.apply(M.toward(S.current, target, S.current and not M.calm and M.DRIFT or 255), label, layerNames)

@@ -613,7 +613,8 @@ function M.stand(q, x, y)
     zone = Z[belt]
   end
   local list, conifer
-  if q.wet and belt == 'spruce' and Z.wet_spruce then
+  -- (the spruce down to a bank is the real pack's, release 1.3.4: q.real false keeps 1.3.0's alder)
+  if q.wet and belt == 'spruce' and Z.wet_spruce and q.real ~= false then
     list, conifer = Z.wet_spruce, true
   elseif q.wet then
     list, conifer = Z.wet, false

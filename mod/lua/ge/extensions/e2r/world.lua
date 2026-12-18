@@ -2070,11 +2070,13 @@ function LIMIT.palettePlace(p, vel)
       local okPlace, place = pcall(native.placeAt, x, y)
       -- the measured colour of the bare land there (groundcolour.lua, a mod of its own), the real pack's
       local bare
-      if M.groundcolour and (not native.isRealStyle or native.isRealStyle()) then
+      local real = not native.isRealStyle or native.isRealStyle() and true or false
+      if M.groundcolour and real then
         local okBare, b = pcall(M.groundcolour.at, lon, lat)
         bare = okBare and b or nil
       end
-      return lon, lat, okPlace and place or nil, bare
+      -- (and the humid sky: palette.lua M.at, another style's palette as in 1.3.0)
+      return lon, lat, okPlace and place or nil, bare, real
     end
   end
   local T = detail.turf
@@ -5782,6 +5784,11 @@ local function applyPack(name)
   -- (the engine's grass is the real pack's: turf.lua)
   if detail.turf then detail.turf.setReal(name == 'real'); S.turfSync = true end
   if native and native.setRealStyle and native.setRealStyle(name == 'real') and applyTune then applyTune(true) end
+  -- (release 1.3.4) the palette's humid sky and measured bare land are the real pack's: a switch in
+  -- or out of it takes the place's colours anew and whole (M.toward kept a key, the crag's, that the
+  -- new target lacks, and drifted from real's dark wet rock)
+  if S.paletteReal ~= nil and S.paletteReal ~= (name == 'real') and M.palette and M.palette.reset then M.palette.reset() end
+  S.paletteReal = name == 'real'
   S.envAgain, S.exposurePending = nil, nil
   local timer = hptimer()
   -- a field the previous pack set and this one does not goes back to the material's own value

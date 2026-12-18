@@ -22178,6 +22178,8 @@ local function build(cells, i, j, options)
   bio.flora = VEG.flora and options.flora ~= false and type(options.geo) == 'table' and VEG.flora.enabled
     and (lookOf('trees') == nil or lookOf('trees') == 'regional') and VEG.flora or nil
   bio.zones, bio.lons, bio.stands, bio.q, bio.bands, bio.world = {}, {}, {}, {}, {}, {}
+  -- (release 1.3.4) the flora's site rules (a bank in the spruce belt, flora.lua) are the real pack's
+  bio.q.real = options.realStyle ~= false
   -- options.floraZone: a zone that is given (the lab's knob, a pack's tile), whatever the place
   -- (a climate's zone only where the pack has its trees: without them the climate's old sets stand)
   bio.givenZone = bio.flora and bio.flora.ZONES[options.floraZone]
@@ -23796,7 +23798,8 @@ local function build(cells, i, j, options)
     -- (a mountain grassland's sward holds where a plain's bank is loam: VEG.land.mountain)
     local line, humid = nil, 0
     if bio.rule then line, humid = bio.lineAt(x, y, p) end
-    local K, hold = VEG.land.mountain, p and VEG.land.hold(p, c - bio.sea - (line or bio.treeline(p))) or 0
+    -- (the real pack's alone, release 1.3.4: another style's mountain grassland is as in 1.3.0)
+    local K, hold = VEG.land.mountain, options.realStyle ~= false and p and VEG.land.hold(p, c - bio.sea - (line or bio.treeline(p))) or 0
     -- (options.groundForm) and under a humid sky as much: a monsoon's 35 deg slope is sward and
     -- terraces, not a ravine's loam (17.12, the recipe of photo 28: Mu Cang Chai lies 2-3 km under
     -- its tree line, no upland, and its slopes were bare; Glen Coe's are upland already)

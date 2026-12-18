@@ -234,6 +234,9 @@ class SpruceBanks(unittest.TestCase):
         names = [zone.wet_spruce[k][1] for k in range(1, len(zone.wet_spruce) + 1)]
         self.assertEqual(names[0], 'spruce')
         self.assertIn('alder', names)
+        # (release 1.3.4) another style's bank is the alder and willow of 1.3.0 at any height
+        other = lua.table_from({'zone': 'carpathians', 'e': 1500, 'wet': True, 'real': False})
+        self.assertFalse(flora.stand(other, 100, 100).conifer)
 
 
 def climate(folder, cls):
