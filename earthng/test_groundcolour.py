@@ -146,6 +146,17 @@ class MeasuredLandTests(unittest.TestCase):
         self.assertAlmostEqual(keep, 1 - .5 * (1 - .075 / .4), places=6)
         self.assertLess(bare, .4)
 
+    def test_the_measure_thins_a_green_cover_not_a_deserts_shrubs(self):
+        # (red rocks 18.12, B19) a 150 m pixel of a tenth's shrub cover reads bare: the bare share
+        # says nothing of shrubs; tufts, a steppe's grass and trees are thinned as before
+        T = self.G.measuredThins
+        self.assertFalse(T('shrub'))
+        self.assertTrue(T('tree'))
+        self.assertTrue(T('grass'))
+        self.assertFalse(T('layer', 'desert', 7))
+        self.assertEqual([T('layer', 'steppe', h) for h in range(10)], [False] * 6 + [True] * 4)
+        self.assertTrue(T('layer', 'savanna', 3))
+
     def test_the_dry_cover_stays_on_its_keep_share_in_patches(self):
         # a stub of bio: its measure (keep .2 everywhere) and the build's own noise (bio.noise)
         self.lua.execute('''

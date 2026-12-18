@@ -14414,6 +14414,18 @@ end
 -- 2 m square of mapped ground a dry one.) `q`: the deciles of bio.noise (a smooth 0..1 noise is
 -- not uniform: a keep of .2 compared with it straight kept 6 %).
 VEG.BARE_MEASURED.patch = {cell = 7, seed = 9323, q = {0, .21, .3, .372, .437, .5, .563, .628, .701, .79, 1}}
+-- (red rocks 18.12, B19) Pure: whether the measured bare share thins a plant of open ground. The
+-- composite's ~150 m pixel stays under BARE_NDVI over a shrubland of a tenth's cover: its bare share
+-- says nothing of a desert's shrubs, only of a green cover (grass, tufts, the turf's dry layer).
+-- Thinned with the tufts (keep .125), Monument Valley's sage and bushes went too: a blind review of
+-- B18 found the photo's floor dotted with olive shrubs everywhere and the game's nearly bare sand.
+-- what: 'shrub' (bio.open's shrubs, the decor's bushes), 'tree', 'grass' (a tuft), or 'layer' with
+-- the grass layer's group and hash (bio.layerSet: a desert's plants are shrubs, a steppe's 6 in 10).
+function VEG.measuredThins(what, group, h)
+  if what == 'shrub' then return false end
+  if what == 'layer' then return not (group == 'desert' or (group == 'steppe' and (h or 0) % 10 < 6)) end
+  return true
+end
 -- Pure but for bio's own measure and noise: whether the dry cover at (x, y) stays.
 function VEG.measuredPatch(bio, x, y)
   if not (bio and bio.measured) then return true end
@@ -26726,7 +26738,9 @@ local function build(cells, i, j, options)
     bio.openRule = bio.open
     function bio.open(p, x, y, chance, kind, e)
       local c, k, shrub = bio.openRule(p, x, y, chance, kind, e)
-      if bio.measured and c > 0 and kind ~= 'town' and kind ~= 'garden' then c = c * bio.measuredAt(x, y) end
+      if bio.measured and c > 0 and kind ~= 'town' and kind ~= 'garden' and VEG.measuredThins(shrub and 'shrub' or 'tree') then
+        c = c * bio.measuredAt(x, y)
+      end
       return c, k, shrub
     end
     -- Species of a crown or shrub at a place: (set, scale), or nil for the temperate choice.
@@ -26933,7 +26947,8 @@ local function build(cells, i, j, options)
       if e > p.snowline - 350 and prefix ~= 'rock' then return false end
       local open = kind == 'ground' or kind == 'meadow' or kind == 'heath' or kind == 'forest' or kind == 'scrub'
       -- (VEG.BARE_MEASURED) the plants of open ground at the green share the picture sees
-      if open and x and prefix ~= 'rock' and kind ~= 'forest' and not bio.measuredKeeps(x, y) then return false end
+      if open and x and prefix ~= 'rock' and kind ~= 'forest' and VEG.measuredThins(prefix == 'bush' and 'shrub' or 'grass')
+          and not bio.measuredKeeps(x, y) then return false end
       -- nothing green on scree, rock, snow or desert; the alpine turf keeps a third of its tufts
       local mild = (g == 'temperate' or g == 'boreal' or g == 'rainforest') and e < bio.treeline(p) - 150
       if open and x and not mild and prefix ~= 'rock' and prefix ~= 'bush' then
@@ -27031,7 +27046,9 @@ local function build(cells, i, j, options)
                   chance = chance * VEG.RULE.plantsOf(bio.ruleAt(x, y, math.deg(math.acos(math.min(1, nz))), kind, kind ~= 'ground'))
                 end
                 -- (VEG.BARE_MEASURED) the green share the picture sees
-                if bio.measured and prefix == 'grass' and chance > 0 then chance = chance * bio.measuredAt(x, y) end
+                if bio.measured and prefix == 'grass' and chance > 0 and VEG.measuredThins('layer', p.group, h) then
+                  chance = chance * bio.measuredAt(x, y)
+                end
                 if keyHash(seed + 100, key) % 1000 / 1000 < chance then
                   list[#list + 1] = {x = x, y = y, hash = h, key = key, p = p}
                 end
@@ -28159,7 +28176,8 @@ M.GROUND_GRID = VEG.GRID
 M.FINE, M.GROUND_BLOCK = VEG.fine, VEG.groundBlock
 -- the open moor of an oceanic upland (earthng/test_groundrule.py)
 M.MOOR, M.moorOf = VEG.MOOR, VEG.moorOf
-M.BARE_MEASURED, M.measuredOf, M.measuredPatch = VEG.BARE_MEASURED, VEG.measuredOf, VEG.measuredPatch
+M.BARE_MEASURED, M.measuredOf, M.measuredPatch, M.measuredThins = VEG.BARE_MEASURED, VEG.measuredOf, VEG.measuredPatch,
+  VEG.measuredThins
 M.FAR_SPLIT = VEG.farSplit
 M.STREET_PROPS = VEG.props
 -- the stock material files a shape needs (world.lua M.forestWarmStep)
