@@ -1,6 +1,5 @@
 {
  "stages": [
-  "drop_tiles",
   "osm",
   "geometry",
   "textures",
@@ -11,9 +10,5 @@
  "size": 1000,
  "name": "pryluzhna",
  "title": "Kyiv, Pryluzhna Street (1×1 km)",
- "fal_budget_usd": 1.0,
- "drop_tiles": [
-  "australia-user",
-  "us-alaska-user"
- ]
+ "fal_budget_usd": 1.0
 }

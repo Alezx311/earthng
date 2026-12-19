@@ -280,6 +280,49 @@ class Streets:
                 if not self.blocked(px, py, roads=True):
                     props.merge(piece, offset=(px, py, 0.02), yaw=float(rng.random() * math.tau))
                     count('benches' if k == 0 else 'bins')
+        # under foot: manholes on the carriageway, drain grates along the kerb of main roads
+        for geom, tags, w in self.roads:
+            kind = tags.get('highway')
+            if kind in ('track',):
+                continue
+            for seg in lines_of(geom.intersection(self.square)):
+                for p, ang in along(seg, 47, start=float(rng.uniform(5, 30))):
+                    off = float(rng.uniform(-w / 4, w / 4))
+                    props.merge(kit.manhole(), offset=(p[0] - math.sin(ang) * off, p[1] + math.cos(ang) * off, 0.0))
+                    count('manholes')
+                if kind in MAIN:
+                    for s_ in (-1, 1):
+                        for p, ang in along(seg, 28, start=12):
+                            nx, ny = -math.sin(ang) * s_, math.cos(ang) * s_
+                            x, y = p[0] + nx * (w / 2 - 0.25), p[1] + ny * (w / 2 - 0.25)
+                            if self._carriage.contains(Point(x, y)):
+                                props.merge(kit.drain(), offset=(x, y, 0.0), yaw=ang)
+                                count('drain grates')
+        # the blue crossing sign on both kerbs of a marked crossing
+        for item in self.f.tagged('highway', ('crossing',), kinds=('points',)):
+            p = Point(item['xy'])
+            if item['tags'].get('crossing') in ('unmarked', 'no') or not self.square.contains(p):
+                continue
+            road = min(self.roads, key=lambda r: r[0].distance(p), default=None)
+            if road is None or road[0].distance(p) > 6 or road[1].get('highway') in ('service',):
+                continue
+            g, _, w = road
+            d = g.project(p)
+            a, b = g.interpolate(max(0, d - 1)), g.interpolate(min(g.length, d + 1))
+            ang = math.atan2(b.y - a.y, b.x - a.x)
+            for s_ in (-1, 1):
+                nx, ny = -math.sin(ang) * s_, math.cos(ang) * s_
+                x, y = p.x + nx * (w / 2 + 0.6), p.y + ny * (w / 2 + 0.6)
+                if not self.blocked(x, y):
+                    props.merge(kit.crossing_sign(), offset=(x, y, KERB), yaw=ang + (0 if s_ > 0 else math.pi))
+                    count('crossing signs')
+        for item in self.f.tagged('amenity', ('waste_disposal', 'recycling'), kinds=('points', 'areas')):
+            xy = item['xy'] if item in self.f.points else Polygon(item['xy']).representative_point().coords[0]
+            for k in range(3):
+                q = (xy[0] + k * 1.6, xy[1])
+                if not self.blocked(*q):
+                    props.merge(kit.dumpster(k + item['id']), offset=(q[0], q[1], self.height_at(q)), yaw=0.0)
+                    count('dumpsters')
         self.trees(forest, count)
         report['furniture'] = counts
 

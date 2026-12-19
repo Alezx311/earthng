@@ -160,39 +160,58 @@ TREE_SEEDS = 4
 
 @lru_cache(None)
 def tree(kind=0, height=11.0, seed=0):
-    """A deciduous street tree: a tapering trunk, two limbs and a few lumpy crowns. kind 1 is a
-    poplar (tall, narrow), kind 2 a pine (a red-brown trunk, flat dark crowns high up)."""
+    """A street tree: a tapering trunk with limbs, and a crown of crossed leaf cards (alpha-tested,
+    drawn from both sides) filling an ellipsoid. kind 1 is a poplar (tall, narrow), kind 2 a pine
+    (a red-brown trunk, a flat dark crown high up)."""
+    import numpy as np
+    rng = np.random.default_rng(seed * 31 + kind)
     m = Mesh()
     if kind == 1:
-        m.prism('bark', 0, 0, 0, height * 0.6, 0.22, sides=6, radius_top=0.12)
-        for k in range(3):
-            m.blob('leaves', 0, 0, height * (0.45 + k * 0.18), 1.6 - k * 0.3, 1.6 - k * 0.3, height * 0.16,
-                   detail=1, seed=seed + k)
-        return m
-    if kind == 2:
-        m.prism('bark_pine', 0, 0, 0, height * 0.85, 0.2, sides=6, radius_top=0.1)
-        for k in range(3):
-            a = seed * 1.7 + k * 2.1
-            m.blob('needles', 1.1 * math.cos(a), 1.1 * math.sin(a), height * (0.7 + k * 0.09), 2.2, 2.0, 0.9,
-                   detail=1, seed=seed + k)
-        return m
-    m.prism('bark', 0, 0, 0, height * 0.45, 0.2, sides=6, radius_top=0.14)
-    for k in range(2):
-        a = seed * 2.3 + k * math.pi
-        top = (1.6 * math.cos(a), 1.6 * math.sin(a), height * 0.62)
-        m.tube('bark', (0, 0, height * 0.4), top, 0.1, sides=5)
-    for k in range(4):
-        a = seed * 1.3 + k * math.pi / 2
-        r = 1.5 if k else 0.0
-        m.blob('leaves', r * math.cos(a), r * math.sin(a), height * (0.68 + 0.06 * (k % 2)),
-               height * 0.22, height * 0.22, height * 0.2, detail=1, seed=seed * 7 + k)
+        trunk, crown, leaf, rx, rz, zc = height * 0.55, (0.5, 0.95), 'leaf_card', 1.7, height * 0.33, height * 0.6
+    elif kind == 2:
+        trunk, crown, leaf, rx, rz, zc = height * 0.8, (0.62, 0.98), 'needle_card', 2.6, height * 0.16, height * 0.8
+    else:
+        trunk, crown, leaf, rx, rz, zc = height * 0.5, (0.35, 0.98), 'leaf_card', height * 0.27, height * 0.28, height * 0.64
+    m.prism('bark_pine' if kind == 2 else 'bark', 0, 0, 0, trunk, 0.06 + height * 0.014, sides=7, radius_top=0.05)
+    for k in range(3 if kind != 1 else 2):
+        a = rng.uniform(0, 6.283)
+        z0 = trunk * rng.uniform(0.55, 0.85)
+        top = (rx * 0.6 * np.cos(a), rx * 0.6 * np.sin(a), zc + rz * rng.uniform(-0.1, 0.3))
+        m.tube('bark_pine' if kind == 2 else 'bark', (0, 0, z0), top, 0.05 + height * 0.004, sides=5)
+    cards = 72 if kind != 1 else 48
+    for k in range(cards):
+        # a point in the ellipsoid, nearer its skin (where leaves are)
+        d = rng.normal(size=3)
+        d /= np.linalg.norm(d)
+        r = rng.uniform(0.55, 1.0)
+        c = np.array([d[0] * rx * r, d[1] * rx * r, zc + d[2] * rz * r])
+        size = rng.uniform(1.2, 2.0) * (1.0 if kind != 1 else 0.8) * (height / 12) ** 0.5
+        yaw = rng.uniform(0, 6.283)
+        tilt = rng.uniform(-0.6, 0.6)
+        u = np.array([np.cos(yaw), np.sin(yaw), 0.0]) * size / 2
+        v = np.array([-np.sin(yaw) * np.sin(tilt), np.cos(yaw) * np.sin(tilt), np.cos(tilt)]) * size / 2
+        cell = int(rng.integers(0, 4))
+        u0, v0 = (cell % 2) * 0.5, (cell // 2) * 0.5
+        m.quad(leaf, c - u - v, c + u - v, c + u + v, c - u + v,
+               uv=[(u0, v0), (u0 + 0.5, v0), (u0 + 0.5, v0 + 0.5), (u0, v0 + 0.5)])
     return m
 
 
 @lru_cache(None)
 def bush(seed=0):
+    """A clump of leaf cards near the ground."""
+    import numpy as np
+    rng = np.random.default_rng(seed + 100)
     m = Mesh()
-    m.blob('leaves', 0, 0, 0.55, 0.9, 0.9, 0.6, detail=1, seed=seed)
+    for k in range(14):
+        c = np.array([rng.uniform(-0.7, 0.7), rng.uniform(-0.7, 0.7), rng.uniform(0.3, 0.9)])
+        yaw = rng.uniform(0, 6.283)
+        u = np.array([np.cos(yaw), np.sin(yaw), 0]) * 0.6
+        v = np.array([0, 0, 0.55])
+        cell = int(rng.integers(0, 4))
+        u0, v0 = (cell % 2) * 0.5, (cell // 2) * 0.5
+        m.quad('leaf_card', c - u - v, c + u - v, c + u + v, c - u + v,
+               uv=[(u0, v0), (u0 + 0.5, v0), (u0 + 0.5, v0 + 0.5), (u0, v0 + 0.5)])
     return m
 
 
@@ -222,4 +241,40 @@ def car_parked(seed=0):
     for x in (-0.8, 0.8):
         for y in (-1.4, 1.4):
             m.box('tyre', x, y, 0, 0.25, 0.6, 0.6, top=False)
+    return m
+
+
+@lru_cache(None)
+def manhole():
+    m = Mesh()
+    m.prism('iron_cast', 0, 0, 0.0, 0.012, 0.33, sides=12)
+    return m
+
+
+@lru_cache(None)
+def drain():
+    m = Mesh()
+    m.box('iron_grate', 0, 0, 0.0, 0.8, 0.4, 0.01)
+    return m
+
+
+@lru_cache(None)
+def crossing_sign():
+    """A pole with the square blue pedestrian-crossing sign, facing +y."""
+    m = Mesh()
+    m.prism('metal_grey', 0, 0, 0, 2.9, 0.035, sides=6)
+    m.box('sign_crossing', 0, 0.05, 2.15, 0.6, 0.02, 0.6, top=False)
+    m.box('metal_grey', 0, 0.03, 2.15, 0.6, 0.015, 0.6, top=False)
+    return m
+
+
+@lru_cache(None)
+def dumpster(seed=0):
+    m = Mesh()
+    paint = ('metal_green', 'metal_blue', 'metal_grey')[seed % 3]
+    m.box(paint, 0, 0, 0.12, 1.4, 1.0, 1.1)
+    m.box('metal_dark', 0, 0, 1.22, 1.45, 1.05, 0.06)
+    for x in (-0.55, 0.55):
+        for y in (-0.38, 0.38):
+            m.box('tyre', x, y, 0, 0.1, 0.1, 0.12, top=False)
     return m

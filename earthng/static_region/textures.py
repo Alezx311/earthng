@@ -29,6 +29,10 @@ PRICES = {'fal-ai/patina/material': 0.08, 'fal-ai/flux/dev': 0.025, 'fal-ai/flux
 
 STYLE = ('photographic texture, seamless tileable, flat even overcast light, no shadows, no perspective, '
          'orthographic straight-on view, no text, no logos, no people')
+# a facade image must be wall and windows edge to edge: no sky, no ground, no corner of a building
+WALL = ('an orthographic straight-on close crop of the wall only, the wall fills the whole frame edge to edge, '
+        'no sky, no ground, no roof, no building corners, no trees, no people, no text, flat overcast light, '
+        'architectural texture swatch')
 
 # material: how it is made. 'patina' and 'flux' are paid (prompt), 'tint' reuses another material's
 # maps with a colour change, 'local' is drawn here. roughness and metal go into the material.
@@ -38,20 +42,20 @@ CATALOG = {
     'pavement_tiles': {'how': 'patina', 'prompt': 'grey concrete paving bricks in a herringbone pattern, Eastern European city sidewalk, slightly dirty joints, a few fallen leaves'},
     'grass_yard': {'how': 'patina', 'prompt': 'short city lawn grass in autumn, green with yellowing patches, some fallen leaves and bare soil spots'},
     'concrete': {'how': 'patina', 'prompt': 'weathered grey precast concrete, stains and small pores, Soviet era'},
-    'roof_bitumen': {'how': 'patina', 'prompt': 'flat roof covered with dark bitumen roofing felt, overlapping seams, patches, gravel specks'},
+    'roof_bitumen': {'how': 'patina', 'prompt': 'top-down view of a flat apartment-block roof: dark grey bitumen roll roofing with long straight overlapping seams and repair patches'},
     'dirt': {'how': 'patina', 'prompt': 'compacted brown soil with small stones, dry patches, city yard ground'},
     # --- facades (FLUX image: 4 window bays wide, 3 floors high; maps derived here)
-    'facade_panel_9': {'how': 'flux', 'tile': (12.0, 8.4), 'prompt': 'facade of a 1970s Soviet nine-storey prefabricated concrete panel apartment block, light grey panels with visible joints, rows of plain double windows, 4 windows wide 3 floors high'},
-    'facade_panel_tower': {'how': 'flux', 'tile': (12.0, 8.4), 'prompt': 'facade of a 1980s Kyiv sixteen-storey residential tower, beige and light brown ceramic tile cladding panels, plain windows in regular rows, 4 windows wide 3 floors high'},
-    'facade_brick_5': {'how': 'flux', 'tile': (12.8, 8.4), 'prompt': 'facade of a 1960s khrushchyovka five-storey building, pale yellow-grey silicate brick walls, plain wooden-framed windows, 4 windows wide 3 floors high'},
-    'facade_modern': {'how': 'flux', 'tile': (13.6, 8.4), 'prompt': 'facade of a 2005 Ukrainian residential building, red-brown brick lower part and light plaster, white plastic windows, 4 windows wide 3 floors high'},
-    'facade_pavilion': {'how': 'flux', 'tile': (8.0, 3.2), 'prompt': 'front of a one-storey street pavilion of small shops, dark brown metal composite panels, glass shop windows and doors, no signs, 2 shop fronts wide'},
-    'facade_mall': {'how': 'flux', 'tile': (12.0, 9.0), 'prompt': 'wall of a shopping centre clad in orange-red metal composite panels with a band of dark glass at street level, no signs'},
-    'facade_garage': {'how': 'flux', 'tile': (12.0, 2.8), 'prompt': 'row of old Soviet metal garage doors painted in different faded colours, brick walls between them, rust streaks, 4 doors wide'},
-    'facade_plaster': {'how': 'flux', 'tile': (12.0, 8.4), 'prompt': 'facade of a two-storey Soviet public building, light cream plaster, plain windows, 4 windows wide 3 floors high'},
-    'facade_church': {'how': 'flux', 'tile': (12.0, 8.4), 'prompt': 'wall of a new Orthodox church built of red-orange brick with white stone trims and tall arched windows'},
+    'facade_panel_9': {'how': 'flux', 'tile': (12.0, 8.4), 'prompt': 'wall of a 1970s Soviet prefabricated concrete panel apartment block: light grey concrete panels with dark joints, a regular grid of plain double windows, exactly 4 windows across and 3 floors up'},
+    'facade_panel_tower': {'how': 'flux', 'tile': (12.0, 8.4), 'prompt': 'wall of a 1980s Kyiv residential tower: beige and light brown small ceramic tile cladding panels, a regular grid of plain windows, exactly 4 windows across and 3 floors up'},
+    'facade_brick_5': {'how': 'flux', 'tile': (12.8, 8.4), 'prompt': 'wall of a 1960s khrushchyovka: pale grey-white silicate brick, a regular grid of plain wooden-framed windows, exactly 4 windows across and 3 floors up'},
+    'facade_modern': {'how': 'flux', 'tile': (13.6, 8.4), 'prompt': 'wall of a 2005 Ukrainian residential building: red-brown brick with light plaster bands, white plastic windows in a regular grid, exactly 4 windows across and 3 floors up'},
+    'facade_pavilion': {'how': 'flux', 'tile': (8.0, 3.2), 'prompt': 'front wall of a row of small street shops: dark brown metal composite panels, two wide dark glass shop windows with a door between, no signs'},
+    'facade_mall': {'how': 'flux', 'tile': (12.0, 9.0), 'prompt': 'wall of a shopping centre: orange-red metal composite cladding panels with thin joints, no windows, no signs'},
+    'facade_garage': {'how': 'flux', 'tile': (12.0, 2.8), 'prompt': 'row of old Soviet metal garage doors in faded blue, green, brown and grey paint, brick between them, rust streaks, exactly 4 doors across'},
+    'facade_plaster': {'how': 'flux', 'tile': (12.0, 8.4), 'prompt': 'wall of a Soviet public building: light cream plaster, a regular grid of plain windows, exactly 4 windows across and 3 floors up'},
+    'facade_church': {'how': 'flux', 'tile': (12.0, 8.4), 'prompt': 'wall of a new Orthodox church: red-orange brick with white stone trims, tall narrow arched windows in a row'},
     'plinth_tile': {'how': 'flux', 'tile': (2.0, 1.0), 'prompt': 'base of an apartment building, dark brown ceramic tiles, small stains'},
-    'balcony_front': {'how': 'flux', 'tile': (3.0, 1.0), 'prompt': 'front panel of a Soviet apartment balcony, ribbed light grey concrete with patches of corrugated metal sheet'},
+    'balcony_front': {'how': 'flux', 'tile': (3.0, 1.0), 'prompt': 'close-up of the front of an enclosed balcony parapet: corrugated light grey metal sheet and painted concrete, horizontal'},
     # --- variants of the above (free)
     'asphalt_yard': {'how': 'tint', 'of': 'asphalt_road', 'tint': (1.15, 1.15, 1.15)},
     'grass_verge': {'how': 'tint', 'of': 'grass_yard', 'tint': (1.0, 1.05, 0.95)},
@@ -79,6 +83,12 @@ CATALOG = {
     'wood': {'how': 'local', 'colour': (120, 82, 50), 'noise': 0.15, 'rough': 0.7, 'grain': True},
     'bark': {'how': 'local', 'colour': (92, 84, 74), 'noise': 0.25, 'rough': 0.9, 'grain': True},
     'bark_pine': {'how': 'local', 'colour': (140, 80, 50), 'noise': 0.25, 'rough': 0.9, 'grain': True},
+    'iron_cast': {'how': 'local', 'colour': (48, 46, 44), 'noise': 0.2, 'rough': 0.55, 'metal': 0.6, 'grid': True},
+    'iron_grate': {'how': 'local', 'colour': (40, 38, 36), 'noise': 0.15, 'rough': 0.5, 'metal': 0.6, 'bars_dark': True},
+    'sign_crossing': {'how': 'local', 'colour': (20, 80, 170), 'noise': 0.0, 'rough': 0.4, 'sign': 'crossing'},
+    'tyre': {'how': 'local', 'colour': (25, 25, 25), 'noise': 0.05, 'rough': 0.9},
+    'leaf_card': {'how': 'local', 'colour': (88, 110, 46), 'rough': 0.8, 'cutout': 'leaves'},
+    'needle_card': {'how': 'local', 'colour': (42, 66, 38), 'rough': 0.85, 'cutout': 'needles'},
     'leaves': {'how': 'local', 'colour': (92, 112, 48), 'noise': 0.35, 'rough': 0.8, 'clumps': True},
     'needles': {'how': 'local', 'colour': (45, 70, 40), 'noise': 0.3, 'rough': 0.85, 'clumps': True},
     'dome_gold': {'how': 'local', 'colour': (212, 168, 60), 'noise': 0.04, 'rough': 0.25, 'metal': 1.0},
@@ -256,6 +266,29 @@ def drawn(spec, seed):
     alpha = None
     if spec.get('windows'):
         img = facade_drawn(spec, rng)
+    if spec.get('grid'):
+        d = ImageDraw.Draw(img)
+        for k in range(0, n, 16):
+            d.line([k, 0, k, n], fill=(30, 29, 28), width=3)
+            d.line([0, k, n, k], fill=(30, 29, 28), width=3)
+    if spec.get('bars_dark'):
+        d = ImageDraw.Draw(img)
+        for k in range(0, n, 20):
+            d.rectangle([k, 10, k + 9, n - 10], fill=(8, 8, 8))
+    if spec.get('sign') == 'crossing':
+        # a generic pedestrian-crossing sign: blue square, white triangle, a walking figure, zebra
+        img = Image.new('RGB', (256, 256), (20, 80, 170))
+        d = ImageDraw.Draw(img)
+        d.rectangle([4, 4, 251, 251], outline=(240, 240, 240), width=6)
+        d.polygon([(128, 26), (232, 222), (24, 222)], fill=(245, 245, 245))
+        for k in range(5):
+            d.rectangle([62 + k * 28, 196, 76 + k * 28, 212], fill=(20, 20, 20))
+        d.ellipse([118, 86, 138, 106], fill=(20, 20, 20))
+        d.line([128, 108, 124, 150], fill=(20, 20, 20), width=9)
+        d.line([124, 150, 104, 186], fill=(20, 20, 20), width=8)
+        d.line([124, 150, 146, 184], fill=(20, 20, 20), width=8)
+        d.line([126, 118, 104, 138], fill=(20, 20, 20), width=7)
+        d.line([126, 118, 150, 132], fill=(20, 20, 20), width=7)
     if spec.get('frames'):
         d = ImageDraw.Draw(img)
         for x in range(0, n, n // 3):
@@ -264,6 +297,38 @@ def drawn(spec, seed):
     if spec.get('cutout'):
         alpha = Image.new('L', (512, 512), 0)
         d = ImageDraw.Draw(alpha)
+        if spec['cutout'] in ('leaves', 'needles'):
+            # 2 x 2 cells of leaf clusters: small leaves (or needle tufts) in varied greens and
+            # autumn yellows, the alpha their shapes; the colour map is drawn with them
+            img = Image.new('RGB', (512, 512), tuple(int(c * 0.7) for c in spec['colour']))
+            dc = ImageDraw.Draw(img)
+            for cell in range(4):
+                ox, oy = (cell % 2) * 256, (cell // 2) * 256
+                for k in range(260 if spec['cutout'] == 'leaves' else 420):
+                    r = rng.uniform(0, 1) ** 0.6 * 118
+                    t = rng.uniform(0, 6.283)
+                    x, y = ox + 128 + r * math.cos(t), oy + 128 + r * math.sin(t)
+                    base = np.array(spec['colour'], dtype=float)
+                    if spec['cutout'] == 'leaves' and rng.random() < 0.22:
+                        base = np.array((170, 150, 60), dtype=float)        # yellowing leaves
+                    col = tuple(int(v) for v in np.clip(base * rng.uniform(0.7, 1.3), 0, 255))
+                    if spec['cutout'] == 'leaves':
+                        a = rng.uniform(0, 3.14)
+                        lx, ly = 7 * math.cos(a), 7 * math.sin(a)
+                        box = [x - 6, y - 6, x + 6, y + 6]
+                        d.ellipse(box, fill=255)
+                        dc.ellipse(box, fill=col)
+                    else:
+                        a = rng.uniform(0, 3.14)
+                        lx, ly = 9 * math.cos(a), 9 * math.sin(a)
+                        d.line([x - lx, y - ly, x + lx, y + ly], fill=255, width=2)
+                        dc.line([x - lx, y - ly, x + lx, y + ly], fill=col, width=2)
+                # twigs
+                for k in range(5):
+                    t = rng.uniform(0, 6.283)
+                    d.line([ox + 128, oy + 128, ox + 128 + 100 * math.cos(t), oy + 128 + 100 * math.sin(t)], fill=255, width=2)
+                    dc.line([ox + 128, oy + 128, ox + 128 + 100 * math.cos(t), oy + 128 + 100 * math.sin(t)], fill=(70, 58, 45), width=2)
+            return img, alpha
         if spec['cutout'] == 'rings':
             d.rectangle([0, 0, 512, 10], fill=255)
             d.rectangle([0, 490, 512, 512], fill=255)
@@ -340,7 +405,7 @@ def make(job, run, library):
                         payload = {'prompt': spec['prompt'], 'image_size': 'square_hd',
                                    'maps': ['basecolor', 'normal', 'roughness', 'height'], 'enable_prompt_expansion': False}
                     else:
-                        payload = {'prompt': spec['prompt'] + ', ' + STYLE, 'image_size': {'width': SIZE, 'height': SIZE},
+                        payload = {'prompt': spec['prompt'] + ', ' + (WALL if name.startswith(('facade_', 'balcony_', 'plinth_')) else STYLE), 'image_size': {'width': SIZE, 'height': SIZE},
                                    'num_images': 1, 'enable_safety_checker': True}
                         if model.endswith('dev'):
                             payload.update(num_inference_steps=28, guidance_scale=3.5)
@@ -348,8 +413,14 @@ def make(job, run, library):
                     result, request_id = fal(model, payload, key)
                     found = images_in(result)
                     roles = roles_of(found)
+                    if how == 'patina' and len(found) > 1 and not {'normal', 'rough'} & set(roles):
+                        # no names that say which map is which: the order asked for (basecolor, normal,
+                        # roughness, height), as the result lists them
+                        order = ['color', 'normal', 'rough', 'height']
+                        roles = {order[i]: url for i, (_, url) in enumerate(found[:4])}
                     ledger.add(material=name, model=model, usd=price, request_id=request_id,
-                               seconds=round(time.perf_counter() - t, 1), maps=sorted(roles), images=len(found))
+                               seconds=round(time.perf_counter() - t, 1), maps=sorted(roles), images=len(found),
+                               where=[w for w, _ in found], keys=sorted(result) if isinstance(result, dict) else None)
                     for role, url in roles.items():
                         if role in ('color', 'normal', 'rough', 'ao', 'height'):
                             img = download(url)
@@ -373,7 +444,11 @@ def make(job, run, library):
             if alpha is not None:
                 maps['alpha'] = alpha
         if how == 'flux' and 'color' in maps and source != 'local':
-            maps['color'] = tileable(maps['color'], edge=0.06)
+            # keep the middle: generators like to frame a wall with a little of its surroundings
+            c = maps['color']
+            w, h = c.size
+            m = int(min(w, h) * 0.08)
+            maps['color'] = tileable(c.crop((m, m, w - m, h - m)).resize((w, h), Image.LANCZOS), edge=0.06)
         if 'normal' not in maps or 'rough' not in maps:
             nrm, rough, ao = derived(maps['color'], strength=3.0 if how != 'local' else 1.0,
                                      rough=(spec.get('rough', 0.6) * 0.85, min(1, spec.get('rough', 0.6) * 1.2)))
