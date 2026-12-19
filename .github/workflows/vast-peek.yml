@@ -1,0 +1,29 @@
+name: GPU lab peek
+# Reads where the running experiment is (the tail of its log, finished stages, the GPU right now)
+# without touching it. Re-run this workflow to look again.
+on:
+  push:
+    branches: ['gpu/**']
+    paths: ['.github/workflows/vast-peek.yml']
+permissions:
+  contents: read
+jobs:
+  peek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Look
+        env:
+          VAST_HOST: ${{ secrets.VAST_HOST }}
+          VAST_PORT: ${{ secrets.VAST_PORT }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh -p "$VAST_PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@"$VAST_HOST" '
+            nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv
+            df -h /workspace | tail -1
+            for r in $(ls -dt /workspace/lab/runs/* | head -1); do
+              echo "run $r"; cat $r/stages.json 2>/dev/null; echo; grep "^=== STAGE" $r/log.txt; echo ---; tail -n 60 $r/log.txt
+            done'
