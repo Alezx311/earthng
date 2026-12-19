@@ -1,0 +1,49 @@
+name: GPU lab results
+# Fetches the newest run's results from the GPU box (read only), renders the models on this runner
+# and prints the report and contact sheets into the log. Re-run to fetch again.
+on:
+  push:
+    branches: ['gpu/**']
+    paths: ['.github/workflows/vast-results.yml']
+permissions:
+  contents: read
+jobs:
+  results:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch
+        env:
+          VAST_HOST: ${{ secrets.VAST_HOST }}
+          VAST_PORT: ${{ secrets.VAST_PORT }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf 'Host vast\n  HostName %s\n  Port %s\n  User root\n  IdentityFile ~/.ssh/id_ed25519\n  StrictHostKeyChecking accept-new\n  BatchMode yes\n' "$VAST_HOST" "$VAST_PORT" > ~/.ssh/config
+          mkdir -p back/results
+          # every run's results merged, newest last, so images from one run and models from another meet
+          for r in $(ssh vast 'ls -dtr /workspace/lab/runs/*'); do
+            ssh vast "cd $r && tar -cf - results report.json 2>/dev/null" | tar -x -C back || true
+          done
+          find back -type f | sed 's/^/  /' | head -80
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Pictures
+        run: |
+          python -m venv /tmp/bpy && /tmp/bpy/bin/pip -q install bpy pillow
+          sudo apt-get install -y -q libxi6 libxkbcommon0 libsm6 libgl1 libxfixes3 libxrender1 >/dev/null 2>&1 || true
+          /tmp/bpy/bin/python earthng/gpu_lab/render_glb.py back/results pics | grep -E 'wrote|could not' || true
+          /tmp/bpy/bin/python earthng/gpu_lab/sheet.py back/results pics back earthng/gpu_lab/lab.json
+      - name: Report into the log
+        run: |
+          cd back
+          for f in report.json results/*.json; do [ -f "$f" ] && { echo "=== FILE $f"; cat "$f"; echo; echo "=== END $f"; }; done
+          python3 - <<'PY'
+          import base64, pathlib
+          for p in sorted(pathlib.Path('.').glob('lab_*.jpg')):
+              print(f'=== B64 {p.name}'); print(base64.b64encode(p.read_bytes()).decode()); print(f'=== END {p.name}')
+          PY
