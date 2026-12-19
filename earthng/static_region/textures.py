@@ -87,6 +87,10 @@ CATALOG = {
     'iron_grate': {'how': 'local', 'colour': (40, 38, 36), 'noise': 0.15, 'rough': 0.5, 'metal': 0.6, 'bars_dark': True},
     'sign_crossing': {'how': 'local', 'colour': (20, 80, 170), 'noise': 0.0, 'rough': 0.4, 'sign': 'crossing'},
     'tyre': {'how': 'local', 'colour': (25, 25, 25), 'noise': 0.05, 'rough': 0.9},
+    'sign_board_0': {'how': 'local', 'colour': (30, 110, 60), 'noise': 0.02, 'rough': 0.4, 'board': True},
+    'sign_board_1': {'how': 'local', 'colour': (180, 40, 40), 'noise': 0.02, 'rough': 0.4, 'board': True},
+    'sign_board_2': {'how': 'local', 'colour': (240, 190, 30), 'noise': 0.02, 'rough': 0.4, 'board': True},
+    'sign_board_3': {'how': 'local', 'colour': (30, 70, 150), 'noise': 0.02, 'rough': 0.4, 'board': True},
     'leaf_card': {'how': 'local', 'colour': (88, 110, 46), 'rough': 0.8, 'cutout': 'leaves'},
     'needle_card': {'how': 'local', 'colour': (42, 66, 38), 'rough': 0.85, 'cutout': 'needles'},
     'leaves': {'how': 'local', 'colour': (92, 112, 48), 'noise': 0.35, 'rough': 0.8, 'clumps': True},
@@ -266,6 +270,11 @@ def drawn(spec, seed):
     alpha = None
     if spec.get('windows'):
         img = facade_drawn(spec, rng)
+    if spec.get('board'):
+        # a plain sign: a light border and a lighter band where letters would be, no words
+        d = ImageDraw.Draw(img)
+        d.rectangle([0, 0, n - 1, n - 1], outline=(235, 235, 230), width=10)
+        d.rectangle([n * 0.12, n * 0.38, n * 0.88, n * 0.62], fill=tuple(min(255, int(c * 1.6) + 40) for c in spec['colour']))
     if spec.get('grid'):
         d = ImageDraw.Draw(img)
         for k in range(0, n, 16):

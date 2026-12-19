@@ -106,7 +106,7 @@ def ccw(ring):
     return pts if area > 0 else pts[::-1]
 
 
-def build(item, mesh, rng, entrances=(), ground=None):
+def build(item, mesh, rng, entrances=(), ground=None, shops=()):
     """One building into mesh. Returns a summary row (type, levels, height, triangles)."""
     poly = footprint(item)
     if poly is None:
@@ -168,6 +168,8 @@ def build(item, mesh, rng, entrances=(), ground=None):
         balconies(mesh, ring, base, plinth, floor_h, levels, t['bay'], t['balconies'], rng)
     for e in entrances:
         canopy(mesh, ring, e, base)
+    for k, sp in enumerate(shops):
+        storefront(mesh, ring, sp, base, k)
     if kind == 'church':
         dome(mesh, poly, base + height, rng)
     return {'id': item['id'], 'type': kind, 'levels': levels, 'height': round(height, 1),
@@ -259,3 +261,28 @@ def dome(mesh, poly, z, rng):
     mesh.blob('dome_gold', c.x, c.y, z + r * 1.4, r * 0.8, r * 0.8, r * 0.95, detail=2, seed=1)
     mesh.prism('dome_gold', c.x, c.y, z + r * 2.3, z + r * 2.3 + 2.2, 0.08, sides=6)
     mesh.box('dome_gold', c.x, c.y, z + r * 2.3 + 1.5, 0.9, 0.08, 0.08)
+
+
+def storefront(mesh, ring, point, base, k):
+    """A shop on the ground floor: a glazed band on the wall nearest the shop's point and a plain
+    signboard above it (a colour, no words or logos)."""
+    px, py = point
+    best = None
+    for i in range(len(ring)):
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L < 5:
+            continue
+        t = max(3, min(L - 3, ((px - x0) * (x1 - x0) + (py - y0) * (y1 - y0)) / L))
+        qx, qy = x0 + (x1 - x0) * t / L, y0 + (y1 - y0) * t / L
+        d = math.hypot(px - qx, py - qy)
+        if best is None or d < best[0]:
+            best = (d, qx, qy, (x1 - x0) / L, (y1 - y0) / L, min(8.0, L - 2))
+    if best is None or best[0] > 25:
+        return
+    _, qx, qy, dx, dy, width = best
+    nx, ny = dy, -dx
+    yaw = math.atan2(dy, dx)
+    mesh.box('shop_glass', qx + nx * 0.04, qy + ny * 0.04, base + 0.35, width, 0.06, 2.6, yaw=yaw, top=False)
+    mesh.box('metal_dark', qx + nx * 0.06, qy + ny * 0.06, base + 0.25, width + 0.2, 0.08, 0.1, yaw=yaw)
+    mesh.box(f'sign_board_{k % 4}', qx + nx * 0.12, qy + ny * 0.12, base + 3.05, width * 0.9, 0.12, 0.7, yaw=yaw)

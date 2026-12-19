@@ -71,6 +71,7 @@ class Streets:
         walk = unary_union([unary_union(side) if side else Polygon(), footways])
         self.pavement = walk.difference(self.carriage).difference(self.verge).intersection(self.square)
         self.buildings = Polygon()
+        self.litter = Mesh()
 
     def set_buildings(self, polys):
         from shapely.prepared import prep
@@ -358,6 +359,21 @@ class Streets:
                            'yaw': float(rng.random() * math.tau), 'scale': round(h / base, 3)})
             placed.append((x, y))
             count('trees')
+            # fallen leaves round the trunk, lying flat (December: most of them are down)
+            z0 = self.height_at((x, y)) + 0.015
+            for _ in range(8):
+                a, r = float(rng.uniform(0, math.tau)), float(rng.uniform(0.5, 3.5))
+                lx, ly = x + r * math.cos(a), y + r * math.sin(a)
+                if self._carriage.contains(Point(lx, ly)):
+                    continue
+                sz, yaw = float(rng.uniform(0.4, 0.8)), float(rng.uniform(0, math.tau))
+                c, s_ = math.cos(yaw) * sz / 2, math.sin(yaw) * sz / 2
+                cell = int(rng.integers(0, 4))
+                u0, v0 = (cell % 2) * 0.5, (cell // 2) * 0.5
+                zz = self.height_at((lx, ly)) + 0.015
+                self.litter.quad('leaf_card', (lx - c + s_, ly - s_ - c, zz), (lx + c + s_, ly + s_ - c, zz),
+                                 (lx + c - s_, ly + s_ + c, zz), (lx - c - s_, ly - s_ + c, zz),
+                                 uv=[(u0, v0), (u0 + 0.5, v0), (u0 + 0.5, v0 + 0.5), (u0, v0 + 0.5)])
         for item in self.f.tagged('natural', ('tree',), kinds=('points',)):
             leaf = item['tags'].get('leaf_type')
             plant(*item['xy'], kind=2 if leaf == 'needleleaved' else None)

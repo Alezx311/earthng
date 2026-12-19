@@ -44,6 +44,8 @@ def build(job, run):
     # buildings: those whose footprint is mostly inside the square
     entrances_by_building = {}
     entrances = [p for p in f.points if p['tags'].get('entrance') or p['tags'].get('door')]
+    shop_points = [p for p in f.points if p['tags'].get('shop') or p['tags'].get('amenity') in
+                   ('pharmacy', 'cafe', 'restaurant', 'bank', 'atm', 'post_office', 'clinic', 'dentist', 'pub', 'fast_food')]
     rows, polys = [], []
     from shapely.geometry import Point, box as sbox
     square = sbox(-half, -half, half, half)
@@ -52,7 +54,8 @@ def build(job, run):
         if poly is None or poly.intersection(square).area < poly.area * 0.5:
             continue
         near = [e['xy'] for e in entrances if poly.exterior.distance(Point(e['xy'])) < 1.5]
-        row = B.build(item, meshes['buildings'], rng, entrances=near, ground=terrain.at if grid else None)
+        shops = [s_['xy'] for s_ in shop_points if poly.buffer(3).contains(Point(s_['xy']))][:6]
+        row = B.build(item, meshes['buildings'], rng, entrances=near, ground=terrain.at if grid else None, shops=shops)
         if row:
             rows.append(row)
             polys.append(poly)
@@ -70,6 +73,7 @@ def build(job, run):
                 entrance_points.append((c.x, c.y))
     forest = []
     st.furniture(meshes['props'], forest, report, entrance_points)
+    meshes['paint'].merge(st.litter)
     if grid:
         for layer in ('ground', 'paint', 'props'):
             meshes[layer].drape(terrain.at)
