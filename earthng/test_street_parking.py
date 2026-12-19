@@ -49,6 +49,14 @@ class StreetParkingTests(unittest.TestCase):
         wide = self.bays({'parking:both': 'lane'}, width=10)
         self.assertEqual(sorted({round(b[1], 2) for b in wide}), [246.05, 253.95])
 
+    def test_cars_astride_the_kerb_leave_a_way_through(self):
+        # (19.12, the user: parked cars must not block a yard's way) two rows astride the kerbs of a
+        # 6 m street leave 4.2 m, ROADS.PARK.pass: they stay; of a 5 m one 3.2: they stand beside it
+        six = self.bays({'parking:both': 'half_on_kerb', 'width': '6'}, width=6)
+        self.assertEqual(sorted({round(b[1], 2) for b in six}), [246.95, 253.05])
+        five = self.bays({'parking:both': 'half_on_kerb', 'width': '5'}, width=5)
+        self.assertEqual(sorted({round(b[1], 2) for b in five}), [246.3, 253.7])
+
     def test_beside_the_road_on_the_left_and_the_older_scheme(self):
         side = self.bays({'parking:left': 'street_side', 'parking:left:orientation': 'perpendicular'})
         self.assertTrue(side)

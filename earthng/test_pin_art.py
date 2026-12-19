@@ -128,6 +128,24 @@ class PinArtScene(test_pins.PinScene):
     def props(self, scene):
         return [it for it in scene['items'].values() if '_pin_' in str(it.name)]
 
+    def test_a_blocks_stair_doors_and_plinth_are_pictures_of_the_atlas(self):
+        # (19.12, the user: entrances missing, the foot of the houses bare) two mapped stair doors on a
+        # block's yard wall: a steel door's picture over each landing (pin_lib fronts.doors), a plinth
+        # strip between and beyond them (fronts.plinths) and none in front of a door
+        cells = [{'buildings': [{'id': 'flats', 'height': 27, 'tags': {'building': 'apartments'},
+                                 'rings': [[[40, 60], [54, 60], [54, 140], [40, 140]]]}],
+                  'points': [{'id': f'door{n}', 'kind': 'entrance', 'tags': {'entrance': 'staircase'},
+                              'pos': [54, 60 + dy, 10]} for n, dy in enumerate((22, 57))]}]
+        pictures = self.corners(self.build(cells, propSpacing=12), 'e2rf_pin_front')
+        self.assertTrue(pictures)
+        for dy in (22, 57):
+            door = [p for p in pictures if abs(p[0] - 54) < .1 and abs(p[1] - 60 - dy) < .8]
+            self.assertTrue(door, dy)
+            self.assertFalse([p for p in pictures if abs(p[0] - 54.07) < .02 and abs(p[1] - 60 - dy) < 1.7], dy)
+        plinth = [p for p in pictures if abs(p[0] - 54.07) < .02]
+        self.assertTrue([p for p in plinth if 85 < p[1] < 115])
+        self.assertTrue(all(p[2] < 10 + 1.2 for p in plinth))
+
     def test_a_monument_is_a_shape_of_the_planet_by_its_kind(self):
         if not list(self.lib.shapes.keys()):
             self.skipTest('pin_lib.lua has no models yet')

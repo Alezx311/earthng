@@ -399,13 +399,21 @@ class RoadSeatTests(unittest.TestCase):
             return 2 * max(abs(p[1] - 250) for t in tris for p in t)
         plain = self.road('d', 250)
         # (16.12, the user: a road at least three car bodies wide, ROADS.YARD.least; a parking aisle too.
-        # A yard's driveway, an alley, a footway and a track keep their own)
+        # A yard's driveway and an alley are drawn 4.5 m (19.12, the user: yards too narrow to drive);
+        # a footway and a track keep their own)
         self.assertAlmostEqual(width(plain), 6, places=6)
         self.assertAlmostEqual(width(dict(plain, width=4, tags={'highway': 'service', 'service': 'parking_aisle'})), 6, places=6)
-        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'service': 'driveway'})), 3.5, places=6)
-        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'service': 'alley'})), 3.5, places=6)
-        # a width the map measured stays, and so does another art pack's road; a lanes tag is no width
-        self.assertAlmostEqual(width(dict(plain, tags={'highway': 'service', 'width': '4'})), 4, places=6)
+        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'service': 'driveway'})), 4.5, places=6)
+        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'service': 'alley'})), 4.5, places=6)
+        # a yard's drive tagged narrower than ROADS.YARD.width is drawn that wide (Kyiv's width=3 drives),
+        # one tagged wider keeps its width, a passage through a building its own
+        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'width': '3', 'service': 'driveway'})), 4.5, places=6)
+        self.assertAlmostEqual(width(dict(plain, tags={'highway': 'service', 'width': '4'})), 5.5, places=6)
+        self.assertAlmostEqual(width(dict(plain, width=7, tags={'highway': 'service', 'width': '7'})), 7, places=6)
+        self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'width': '3',
+            'tunnel': 'building_passage'})), 3, places=6)
+        # a width the map measured on a street stays, and so does another art pack's road; a lanes tag is no width
+        self.assertAlmostEqual(width(dict(plain, width=4, tags={'highway': 'residential', 'width': '4'})), 4, places=6)
         self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'lanes': '1'})), 6, places=6)
         self.assertAlmostEqual(width(dict(plain, width=4, tags={'highway': 'residential', 'oneway': 'yes'})), 6, places=6)
         self.assertAlmostEqual(width(plain, realStyle=False), 4, places=6)

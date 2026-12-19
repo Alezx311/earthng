@@ -50,7 +50,7 @@ ROOT = HERE.parent
 SRC = ROOT / 'data' / 'fal' / 'pin'
 OUT = ROOT / 'data' / 'pin-art'
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/pin_lib.lua'
-VERSION = '3'           # change whenever a file this module cooks or draws changes
+VERSION = '4'           # change whenever a file this module cooks or draws changes
 DIR = 'art/pins'        # the models' folder in the level
 MAT = 'e2r_pin_'
 
@@ -255,6 +255,43 @@ FRONTS = {
            'light blue frame, bright shelves of shampoo bottles, detergents, toothpaste and soap.',
            ('pet', 'alcohol', 'greengrocer', 'chemist')),
 }
+# --- the doors and plinths of blocks of flats ----------------------------------------------------------
+# (19.12, the user drove Pryluzhna: "entrances are badly missing", "framing and details on the lower
+# part of the houses would help a lot") A sheet of four stair doors and four plinth strips as a
+# Kyiv block of the 1960s-90s has them; their cells follow the fronts' in the same atlas (kind
+# pin_front, unlit by night). generator.lua YARD.porch shows a door over its landing,
+# YARD.plinth a strip along a yard wall's foot.
+ENTRY_STYLE = (' Each one isolated on a plain flat solid pure magenta #FF00FF background, with wide clear magenta gaps '
+               'between them: nothing touches or overlaps its neighbour. Orthographic perfectly frontal view, no '
+               'perspective, flat even overcast daylight. Every one is a real photograph of a real worn surface: not '
+               'an illustration, not a drawing, not a cartoon, no outlines. No people, no cast shadows, no plants, no '
+               'ground, no pavement. Absolutely no text, no letters, no numbers, no logos, no signs, no stickers, no '
+               'graffiti, no posters. Nothing in the picture is magenta or pink except the background.')
+ENTRIES = {
+    'ea': ('Photographic sprite sheet: a strict grid of 4 columns and 2 rows. Row 1: four tall upright pictures, '
+           'each exactly one stair entrance door of a Soviet-era block of flats in Kyiv with its steel frame and a '
+           'narrow strip of the wall reveal round it, filling the picture from the threshold to just above the frame, '
+           'about 1.4 m wide and 2.4 m tall: a brown painted steel door with a small wired glass window high up '
+           'and a grey intercom keypad box on the frame at the right; a dark green painted steel door with a small '
+           'barred window and an intercom panel beside the handle; a newer grey powder-coated steel door with a '
+           'narrow vertical glass strip and a steel intercom panel; an old double door of wooden boards painted '
+           'dark red-brown, a little scuffed, with a small transom window above. Row 2: four long low strips, each '
+           'about 3 m long and 0.9 m tall, the plinth at the foot of a block of flats seen straight on: grey cast '
+           'concrete with a small square basement vent covered by a rusty steel grille in its middle; grey-brown '
+           'square ceramic tiles with a few chipped ones and a small vent with a grille; rough plaster painted dark '
+           'grey, weathered, with a small barred basement window; brown-grey granite slab cladding with a small '
+           'square vent.', ('door_brown', 'door_green', 'door_grey', 'door_wood'), ('plinth_concrete', 'plinth_tile',
+           'plinth_paint', 'plinth_dark', 'plinth_green', 'plinth_stone'),
+           # (the model drew the strips as two rows of three: rows of the sheet -> (objects, the ones taken))
+           {1: (3, [0, 1, 2]), 2: (3, [0, 1, 2])}),
+}
+
+
+def entry_cells():
+    """The doors' and plinths' names in the atlas's order, after the fronts' cells."""
+    return [name for _, doors, plinths, _ in ENTRIES.values() for name in (*doors, *plinths)]
+
+
 # the value of shop= (or amenity=) -> a class of the sheets above
 FRONT_TAGS = {
     'clothes': ('clothes', 'boutique', 'fashion', 'fashion_accessories', 'tailor', 'fabric', 'second_hand', 'sports',
@@ -366,7 +403,7 @@ def material_ready(name):
 
 def ready():
     """Every sheet and material the kinds draw from is there (fast_style declares the kinds then)."""
-    return (all(sheet_of(name) for name in list(SKINS) + list(POSTERS) + list(FRONTS) + list(PICTURES))
+    return (all(sheet_of(name) for name in list(SKINS) + list(POSTERS) + list(FRONTS) + list(PICTURES) + list(ENTRIES))
             and all(material_ready(name) for name in MATERIALS))
 
 
@@ -388,6 +425,11 @@ def generate(only=None, pictures=False):
     for name, (prompt, _) in FRONTS.items():
         if wanted(name) and not sheet_of(name):
             um('image', prompt + FRONT_STYLE, '--model', IMAGE_MODEL, '--res', '2K', '--aspect', '16:9',
+               '--out', str(SRC / 'sheet'), '--name', name)
+            made.append(name)
+    for name, (prompt, _, _, _) in ENTRIES.items():
+        if wanted(name) and not sheet_of(name):
+            um('image', prompt + ENTRY_STYLE, '--model', IMAGE_MODEL, '--res', '2K', '--aspect', '16:9',
                '--out', str(SRC / 'sheet'), '--name', name)
             made.append(name)
     for name, (_, prompt) in PICTURES.items():
@@ -463,7 +505,7 @@ def cut(path, cols, rows, fill=True, pick=None):
             spans = [spans[k] for k in take]
         else:
             spans = sorted(sorted(spans, key=lambda q: q[0] - q[1])[:cols])
-        if len(spans) != cols:
+        if len(spans) != cols and not (pick and row in pick):
             raise ValueError(f'{path.name}: {len(spans)} cells in row {row}, expected {cols}')
         for x0, x1 in spans:
             part = ~bg[y0:y1, x0:x1]
@@ -533,7 +575,8 @@ def front_classes():
 def fronts():
     """The atlas of shop fronts and its night map: FRONT_COLS bays of FRONT_PX across, a class's
     window then its door. By night the room behind the glass glows: the picture, dimmed."""
-    atlas = Image.new('RGB', (FRONT_COLS * FRONT_PX, rows_of(len(front_classes()) * 2, FRONT_COLS) * FRONT_PX), (60, 60, 60))
+    cells = len(front_classes()) * 2 + len(entry_cells())
+    atlas = Image.new('RGB', (FRONT_COLS * FRONT_PX, rows_of(cells, FRONT_COLS) * FRONT_PX), (60, 60, 60))
     k = 0
     for name, (_, classes) in FRONTS.items():
         pieces = cut(sheet_of(name), 4, 2, fill=False)
@@ -542,7 +585,17 @@ def fronts():
                 bay = Image.fromarray(piece).resize((FRONT_PX, FRONT_PX), Image.LANCZOS)
                 atlas.paste(bay, (k % FRONT_COLS * FRONT_PX, k // FRONT_COLS * FRONT_PX))
                 k += 1
-    return atlas, atlas.point(lambda v: round(v * .62))
+    glow = atlas.point(lambda v: round(v * .62))
+    # the doors and plinths (ENTRIES): no room behind them to light
+    for name, (_, doors, plinths, pick) in ENTRIES.items():
+        rows = 1 + max(pick) if pick else 2
+        pieces = cut(sheet_of(name), len(doors), rows, fill=False, pick=pick)
+        for piece in pieces[:len(doors) + len(plinths)]:
+            box = (k % FRONT_COLS * FRONT_PX, k // FRONT_COLS * FRONT_PX)
+            atlas.paste(Image.fromarray(piece).resize((FRONT_PX, FRONT_PX), Image.LANCZOS), box)
+            glow.paste((0, 0, 0), box + (box[0] + FRONT_PX, box[1] + FRONT_PX))
+            k += 1
+    return atlas, glow
 
 
 def picture_marks():
@@ -740,13 +793,16 @@ def lua_text(level='e2r_world'):
     lines += ['  },', "  -- the shop fronts' atlas (kind pin_front): class k has cells 2k (its window) and 2k + 1 (its door);",
               '  -- classes: the value of shop= or amenity= -> k',
               f"  fronts = {{art = '/e2r_stream/fast-art/v10/real/pin_front.color.dds', cols = {FRONT_COLS}, "
-              f'rows = {rows_of(len(classes) * 2, FRONT_COLS)}, classes = {{']
+              f'rows = {rows_of(len(classes) * 2 + len(entry_cells()), FRONT_COLS)}, classes = {{']
     for k, name in enumerate(classes):
         lines.append('    ' + ' '.join(f'{value} = {k},' for value in FRONT_TAGS[name]))
     order = poi_types.marks()
     marks = picture_marks()
     lines += ['  },', '  -- bands: class k -> the plain sign whose colour the fascia of a named shop takes (BLD.SHOP.service)',
-              '  bands = {' + ' '.join(f'[{k}] = {FRONT_BANDS[name]},' for k, name in enumerate(classes)) + '}},',
+              '  bands = {' + ' '.join(f'[{k}] = {FRONT_BANDS[name]},' for k, name in enumerate(classes)) + '},',
+              "  -- the stair doors and plinth strips of blocks of flats (ENTRIES): their cells, after the fronts'",
+              '  doors = {' + ', '.join(str(len(classes) * 2 + k) for k, n in enumerate(entry_cells()) if n.startswith('door_')) + '},',
+              '  plinths = {' + ', '.join(str(len(classes) * 2 + k) for k, n in enumerate(entry_cells()) if n.startswith('plinth_')) + '}},',
               "  -- the info stands' pictures (kind pin_picture): a mark's cell in poi_marks -> its card, counted from 0",
               f"  pictures = {{art = '/e2r_stream/fast-art/v10/real/pin_picture.color.dds', cols = {PICTURE_COLS}, aspect = {PICTURE_ASPECT}, "
               f'rows = {rows_of(len(marks), PICTURE_COLS)}, cards = {{'

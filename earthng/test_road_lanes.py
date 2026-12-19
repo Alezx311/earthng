@@ -135,9 +135,9 @@ class RoadLaneTests(unittest.TestCase):
         self.assertEqual(count(7.5, {'highway': 'primary', 'oneway': 'yes', 'width': '7.5'}), 2)
         # never a lane under 2.5 m
         self.assertEqual(count(6, {'highway': 'residential', 'lanes': '4'}), 2)
-        # (a service way with no width tag is drawn 6 m wide, ROADS.YARD.least: two lanes; a tagged
-        # width and a yard's driveway keep one)
-        self.assertEqual(count(4, {'highway': 'service', 'width': '4'}), 1)
+        # (a service way with no width tag is drawn 6 m wide, ROADS.YARD.least: two lanes; one tagged
+        # 4 m is drawn 5.5, ROADS.YARD.width: two lanes of 2.75; a yard's driveway keeps one)
+        self.assertEqual(count(4, {'highway': 'service', 'width': '4'}), 2)
         self.assertEqual(count(4, {'highway': 'service'}), 2)
         self.assertEqual(count(4, {'highway': 'service', 'service': 'driveway'}), 1)
 

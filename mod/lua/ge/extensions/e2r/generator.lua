@@ -6081,7 +6081,10 @@ ROADS.VERGE = {least = 1.2, most = 6, run = 4, step = .5, bank = .2, berm = .3, 
 -- Widths: the pack gives a service way with no width or lanes tag 4 m, a driveway or an alley
 -- 3 m: one lane, on which two cars cannot pass and a yard reads as a footpath. Ukraine's
 -- planning norms build a yard's main driveway 5.5 m wide (two lanes of 2.75 m) and a secondary
--- one 3.5 m; YARD.width is what the untagged ones are drawn with. A tagged width stays.
+-- one 3.5 m; YARD.width is what the untagged ones are drawn with. A tagged width stays, save a
+-- yard's (19.12, the user drove Pryluzhna's yards: "too narrow, hard to get through"): a third of
+-- Kyiv's yard drives carry width=3, the asphalt between two parked rows as a mapper paced it, and
+-- a service way, a driveway or an alley tagged under YARD.width is drawn that wide too.
 -- The least a road a car drives is drawn (16.12, the user: "at least three car bodies"): the aisle
 -- of the Three Sisters car park at Glen Coe was 4 m, a strip the car's wheels hung over. A road
 -- under YARD.least m with no width tag is drawn that wide: a service way, a parking aisle, a
@@ -6090,7 +6093,7 @@ ROADS.VERGE = {least = 1.2, most = 6, run = 4, step = .5, bank = .2, berm = .3, 
 -- arch is cut to the road), as do footways and tracks (two ruts, TRACK_WIDTH).
 -- Its lanes are the new width's (a two-way aisle of 6 m is two), its painted lines the mapped
 -- width's (e2r:narrow on the copy's tags, ROADS.marks): a minor road made wider grows no edge lines.
-ROADS.YARD = {built = .08, houses = .5, width = {service = 5, driveway = 3.5, alley = 3.5}, least = 6,
+ROADS.YARD = {built = .08, houses = .5, width = {service = 5.5, driveway = 4.5, alley = 4.5}, least = 6,
   narrow = {driveway = true, alley = true},
   kerbs = {service = true, living_street = true, residential = true, unclassified = true, road = true,
     tertiary = true, secondary = true, primary = true}}
@@ -6135,14 +6138,17 @@ function ROADS.YARD.widen(roads)
   for k, road in ipairs(roads) do
     local tags = road.tags or NONE
     local own, wide = road, nil
+    local passage = tags.tunnel == 'building_passage' or tags.covered == 'yes' or tags.tunnel == 'yes'
     if tags.width == nil and not road.track and tags.highway ~= 'track' and road.width and tags.service ~= 'drive-through'
         and not ROADS.foot(tags) then
       if tags.highway == 'service' and tags.lanes == nil and tags['e2r:lanes'] == nil then
         wide = Y.width[tags.service or 'service']
       end
-      if not (Y.narrow[tags.service or ''] or tags.tunnel == 'building_passage' or tags.covered == 'yes') then
+      if not (Y.narrow[tags.service or ''] or passage) then
         wide = math.max(wide or 0, Y.least)
       end
+    elseif tags.width and tags.highway == 'service' and road.width and not passage and Y.width[tags.service or 'service'] then
+      wide = Y.width[tags.service or 'service']
     end
     if wide and road.width < wide then
       own = {}
@@ -7557,6 +7563,10 @@ ROADS.PARK = {parks = {lane = 'lane', street_side = 'side', shoulder = 'side', o
   -- carriageway's edge or a crossing, 30 m of a stop), of a drive's mouth `drive` m; a side road
   -- joins at a node in a way's middle as often as at its end (OSM runs a street through)
   mouth = 10, crossing = 10, stop = 30, drive = 5, side = 3, lane = 3, ends = 3, turns = 40,
+  -- what parked cars leave of a carriageway (19.12, the user: cars "must not block the way" of a
+  -- yard): a car astride the kerb takes halfIn m of it; where the half sides would leave under
+  -- `pass` m, they stand off it beside the asphalt
+  halfIn = .9, pass = 4,
   -- the streets OSM gives no parking (env.builtAt): among blocks of flats cars stand along them
   -- anyway, in runs with gaps (Pryluzhna's photos 08, 11, 16, 19.12: six of 7000 ways carry the
   -- tags). Both kerbs of a residential street, one of a yard's drive (its side by the way's hash);
@@ -7670,12 +7680,20 @@ function ROADS.streetParking(roads, env)
       end
       local lanes = number(tags.lanes, oneway and 1 or 2)
       local roomy = width - depthLane >= lanes * P.lane
+      local halves = 0
+      for _, s in ipairs(sides) do
+        if s.where == 'half' or s.where == 'lane' and not roomy and s.orient == 'parallel' and not s.laneOnly then
+          halves = halves + 1
+        end
+      end
+      local squeezed = width - (roomy and depthLane or 0) - halves * P.halfIn < P.pass
       for _, s in ipairs(sides) do
         local depth, step = P.orient[s.orient][1], P.orient[s.orient][2]
         local off
         -- a 'lane' the drawn width cannot spare (a width guessed from the class, mostly): the
         -- cars astride the curb, as Kyiv's side streets park, or none when they stand across
         if s.where == 'lane' and not roomy then s.where = s.orient == 'parallel' and not s.laneOnly and 'half' or 'none' end
+        if s.where == 'half' and squeezed then s.where = 'side' end
         if s.where == 'lane' then off = hw - depth / 2 - .1
         elseif s.where == 'half' then off = hw + .05
         elseif s.where == 'none' then off = nil
@@ -12818,6 +12836,14 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
       local s0, s1 = math.max(lo, s - span / 2), math.min(hi, s + span / 2)
       if s1 - s0 >= least then span, s = s1 - s0, (s0 + s1) / 2 end
       best.used[#best.used + 1] = {s - span / 2, s + span / 2}
+      -- the fascia over the shop's own floor (19.12: on a slope the ground at the shop stood a metre
+      -- over the building's foot, the front under a fascia from the foot was too low to draw and
+      -- Silpo's and Watsons' bands hung over a bare wall)
+      local floorAt = BLD.frontFloor(a, b, length, s, base, ground)
+      if floorAt > base then
+        local lift = math.min(floorAt - base, math.max(0, top - .2 - z1))
+        z0, z1 = z0 + lift, z1 + lift
+      end
       local under = z0
       -- a nameless shop keeps the wall over its front: the front's own blank fascia is its sign
       if chars or not poi.plain then
@@ -18006,21 +18032,127 @@ function YARD.kit.bench(mesh, T)
   return 1.6
 end
 YARD.kitOrder = {'swing', 'slide', 'sandpit', 'carousel', 'climber', 'springer', 'bench', 'springer'}
--- A block's stair door at (x, y) on a wall along (ux, uy), its outside to side `out` of it (as
--- VEG.streetProps): a door leaf, a concrete step and a painted canopy over it
-function YARD.porch(mesh, x, y, z, ux, uy, out, h)
-  local c = YARD.cell
+-- A block's stair entrance at (x, y) on a wall along (ux, uy), its outside to side `out` of it (as
+-- VEG.streetProps), as Kyiv's blocks of the 1960s-90s have them (19.12, the user: "entrances are
+-- badly missing"): a concrete landing a step or two over the yard, its steps in front, a steel door
+-- (a cell of the fronts' atlas, BLD.pinLib.fronts.doors: `door`, else a dark leaf), a concrete
+-- canopy slab under a painted metal sheet with a lip, now and then on two posts, steel handrails
+-- by the landing, a lamp over the door and the blue plate of the flats' numbers beside it.
+-- YARD.PORCH: metres (wide/deep: the landing's half width and depth, rise its height, step a
+-- step's tread, canopy: its half width, reach, underside over the landing, slab thickness)
+YARD.PORCH = {wide = 1.5, deep = 1.5, rise = .3, step = .32, low = .45, doorW = .72, doorH = 2.35,
+  canopy = {wide = 1.65, reach = 1.75, under = 2.62, slab = .14, sheet = .04, lip = .2},
+  posts = 45, rails = 70, rail = .9}
+function YARD.porch(mesh, x, y, z, ux, uy, out, h, door)
+  local c, P, C = YARD.cell, YARD.PORCH, YARD.PORCH.canopy
   local T = SOLID.frame(x, y, z, math.atan2(uy, ux))
   local function yy(a, b) return math.min(a * out, b * out), math.max(a * out, b * out) end
-  local y0, y1 = yy(0, 1.7)
-  SOLID.box(mesh, 'yard', c.concrete, T, -1.3, y0, -.3, 1.3, y1, .16)
-  y0, y1 = yy(0, 1.45)
-  local paint = ({c.paint, c.blue, c.concrete, c.green})[h % 4 + 1]
-  SOLID.box(mesh, 'yard', paint, T, -1.45, y0, 2.78, 1.45, y1, 2.94)
-  local yo = .03 * out
-  local leaf = {{-.65, yo, .16}, {.65, yo, .16}, {.65, yo, 2.3}, {-.65, yo, 2.3}}
-  if out > 0 then leaf = {leaf[4], leaf[3], leaf[2], leaf[1]} end
-  SOLID.face(mesh, 'yard', (h % 3 == 0) and c.brown or c.dark, T, leaf)
+  local L = P.rise
+  -- the landing and its step (down to `low` under the yard: the ground leans)
+  local y0, y1 = yy(0, P.deep)
+  SOLID.box(mesh, 'yard', c.concrete, T, -P.wide, y0, -P.low, P.wide, y1, L)
+  y0, y1 = yy(P.deep, P.deep + P.step)
+  SOLID.box(mesh, 'yard', c.concrete, T, -P.wide + .15, y0, -P.low, P.wide - .15, y1, L / 2)
+  -- the door: a picture of a steel door from the atlas, or the old dark leaf
+  local yo = .035 * out
+  local F = BLD.pinLib and BLD.pinLib.fronts
+  local leaf
+  if door and F and F.doors then
+    local col, row = door % F.cols, math.floor(door / F.cols)
+    local u0, u1 = (col + .004) / F.cols, (col + .996) / F.cols
+    local vb, vt = (row + .996) / F.rows, (row + .004) / F.rows
+    leaf = {T(-P.doorW, yo, L, u0, vb), T(P.doorW, yo, L, u1, vb), T(P.doorW, yo, L + P.doorH, u1, vt),
+      T(-P.doorW, yo, L + P.doorH, u0, vt)}
+    ROADS.orient(mesh.polygon, 'pin_front', leaf, -uy * out, ux * out, 0)
+  else
+    leaf = {{-.65, yo, L}, {.65, yo, L}, {.65, yo, L + 2.14}, {-.65, yo, L + 2.14}}
+    if out > 0 then leaf = {leaf[4], leaf[3], leaf[2], leaf[1]} end
+    SOLID.face(mesh, 'yard', (h % 3 == 0) and c.brown or c.dark, T, leaf)
+  end
+  -- the canopy: the slab, the painted sheet over it, its lip
+  local zu = L + C.under
+  y0, y1 = yy(0, C.reach)
+  SOLID.box(mesh, 'yard', c.concrete, T, -C.wide, y0, zu, C.wide, y1, zu + C.slab)
+  local paint = ({c.brown, c.green, c.dark, c.blue, c.metal, c.red})[h % 6 + 1]
+  y0, y1 = yy(0, C.reach + .04)
+  SOLID.box(mesh, 'yard', paint, T, -C.wide - .04, y0, zu + C.slab, C.wide + .04, y1, zu + C.slab + C.sheet)
+  y0, y1 = yy(C.reach, C.reach + .04)
+  SOLID.box(mesh, 'yard', paint, T, -C.wide - .04, y0, zu + C.slab + C.sheet - C.lip, C.wide + .04, y1, zu + C.slab + C.sheet)
+  -- on two posts, now and then
+  if math.floor(h / 6) % 100 < P.posts then
+    for _, s in ipairs({-C.wide + .12, C.wide - .12}) do
+      local o = (C.reach - .12) * out
+      SOLID.beam(mesh, 'yard', c.dark, T, {s, o, L - .05}, {s, o, zu}, .07)
+    end
+  end
+  -- the handrails along the landing's sides
+  if math.floor(h / 600) % 100 < P.rails then
+    for _, s in ipairs({-P.wide + .05, P.wide - .05}) do
+      local o0, o1 = .25 * out, (P.deep + P.step - .05) * out
+      SOLID.beam(mesh, 'yard', c.dark, T, {s, o0, L}, {s, o0, L + P.rail}, .04)
+      SOLID.beam(mesh, 'yard', c.dark, T, {s, o1, L / 2}, {s, o1, L / 2 + P.rail}, .04)
+      SOLID.beam(mesh, 'yard', c.dark, T, {s, o0, L + P.rail}, {s, o1, L / 2 + P.rail}, .045)
+    end
+  end
+  -- the lamp over the door, the plate of the flats' numbers at its side
+  y0, y1 = yy(0, .16)
+  SOLID.box(mesh, 'yard', c.light, T, -.14, y0, zu - .16, .14, y1, zu - .04)
+  y0, y1 = yy(0, .025)
+  SOLID.box(mesh, 'yard', c.blue, T, P.doorW + .25, y0, L + 1.85, P.doorW + .7, y1, L + 2.15)
+end
+-- The plinth along a yard wall's foot p -> q (19.12, the user: "framing and details at the bottom
+-- of the houses"): a strip of a plinth picture (BLD.pinLib.fronts.plinths: `cell`) `out` m in front
+-- of the wall from under the ground to a level top `top`, a concrete ledge over it, broken at
+-- the doors (gaps: metres along the wall). ground(x, y): the land. Pieces of YARD.PLINTH.piece m
+-- (the picture: a strip `piece` m long); the wall's own picture behind it.
+YARD.PLINTH = {piece = 3, out = .07, ledge = .05, door = 1.75, height = {.75, 1.05}, steep = 1.4}
+function YARD.plinth(mesh, p, q, length, nx, ny, gaps, ground, cell, h)
+  local F, PL = BLD.pinLib and BLD.pinLib.fronts, YARD.PLINTH
+  if not (F and F.plinths and cell) then return end
+  local ux, uy = (q[1] - p[1]) / length, (q[2] - p[2]) / length
+  -- the ground along the foot: the top is level, over its highest point
+  local lo, hi = math.huge, -math.huge
+  for s = 0, length, 1.5 do
+    local g = ground(p[1] + ux * s + nx * .4, p[2] + uy * s + ny * .4)
+    lo, hi = math.min(lo, g), math.max(hi, g)
+  end
+  if hi - lo > PL.steep then return end
+  local top = hi + PL.height[1] + (h % 7) / 6 * (PL.height[2] - PL.height[1])
+  local bottom = lo - .25
+  local col, row = cell % F.cols, math.floor(cell / F.cols)
+  local function v(z) return (row + .004 + .992 * (top - z) / (top - bottom)) / F.rows end
+  -- the spans between the doors
+  local spans, from = {}, .15
+  table.sort(gaps)
+  for _, g in ipairs(gaps) do
+    if g - PL.door - from > .6 then spans[#spans + 1] = {from, g - PL.door} end
+    from = math.max(from, g + PL.door)
+  end
+  if length - .15 - from > .6 then spans[#spans + 1] = {from, length - .15} end
+  local o, e = PL.out, PL.ledge
+  local function at(s, off, z, u, vv) return {p[1] + ux * s + nx * off, p[2] + uy * s + ny * off, z, u, vv} end
+  for _, span in ipairs(spans) do
+    local s = span[1]
+    while s < span[2] - .05 do
+      local s1 = math.min(span[2], s + PL.piece)
+      local u0 = (col + .004) / F.cols
+      local u1 = (col + .004 + .992 * (s1 - s) / PL.piece) / F.cols
+      local g0 = ground(p[1] + ux * s + nx * o, p[2] + uy * s + ny * o) - .25
+      local g1 = ground(p[1] + ux * s1 + nx * o, p[2] + uy * s1 + ny * o) - .25
+        ROADS.orient(mesh.polygon, 'pin_front', {at(s, o, g0, u0, v(g0)), at(s1, o, g1, u1, v(g1)),
+        at(s1, o, top, u1, v(top)), at(s, o, top, u0, v(top))}, nx, ny, 0)
+      s = s1
+    end
+    -- the ledge over the span and its ends
+    local a0, a1 = span[1], span[2]
+    local u = (YARD.cell.concrete + .5) / 16
+    ROADS.orient(mesh.polygon, 'yard', {at(a0, 0, top, u, .5), at(a1, 0, top, u, .5), at(a1, o + e, top, u, .5),
+      at(a0, o + e, top, u, .5)}, 0, 0, 1)
+    for _, a in ipairs({a0, a1}) do
+      ROADS.orient(mesh.polygon, 'yard', {at(a, 0, top, u, .5), at(a, o + e, top, u, .5), at(a, o + e, bottom, u, .5),
+        at(a, 0, bottom, u, .5)}, a == a0 and -ux or ux, a == a0 and -uy or uy, 0)
+    end
+  end
 end
 -- A half-sphere bollard (the yellow or bare concrete domes that keep cars off a yard's corners)
 function YARD.dome(mesh, T, cell)
@@ -18196,13 +18328,23 @@ function YARD.build(ctx)
               for g = 1, m do gaps[#gaps + 1] = (g - .5) * length / m end
             end
             table.sort(gaps)
+            -- the block's door and plinth pictures (BLD.pinLib.fronts: doors, plinths): mostly one
+            -- kind of door a block, now and then a newer one
+            local F = BLD.pinLib and BLD.pinLib.fronts
+            local doorsOf, plinthsOf = F and F.doors, F and F.plinths
             for g, s in ipairs(gaps) do
               local x, y = p[1] + ux * s, p[2] + uy * s
-              YARD.porch(ctx.scene, x, y, ctx.ground(x + nx * .8, y + ny * .8), ux, uy, out, ihash(seed, k, g, 7))
+              local hp = ihash(seed, k, g, 7)
+              local door = doorsOf and doorsOf[(hp % 100 < 75 and seed or hp) % #doorsOf + 1]
+              YARD.porch(ctx.scene, x, y, ctx.ground(x + nx * .8, y + ny * .8), ux, uy, out, hp, door)
               -- the pedestrians' door (WALK.spots): a metre out of the porch, facing in
               local dx, dy = x + nx * WALK.out, y + ny * WALK.out
               ctx.doors[#ctx.doors + 1] = {dx, dy, ctx.ground(dx, dy), -nx, -ny}
-              YARD.reserve(reserved, {x - ux * 1.3 + nx, y - uy * 1.3 + ny}, {x + ux * 1.3 + nx, y + uy * 1.3 + ny}, 1)
+              YARD.reserve(reserved, {x - ux * 1.5 + nx, y - uy * 1.5 + ny}, {x + ux * 1.5 + nx, y + uy * 1.5 + ny}, 1.3)
+            end
+            -- the plinth along the wall's foot, broken at the doors
+            if plinthsOf then
+              YARD.plinth(ctx.scene, p, q, length, nx, ny, gaps, ctx.ground, plinthsOf[math.floor(seed / 7) % #plinthsOf + 1], seed)
             end
             -- how deep the garden can be here: up to 4.5 m, 60 cm short of a road, path or wall
             local depth = 4.5
@@ -18347,6 +18489,12 @@ function YARD.build(ctx)
                   local yaw = math.atan2(uy, ux) + (h % 7 < 2 and math.pi or 0)
                   local ok = x > rect[1] - 3 and x < rect[3] + 3 and y > rect[2] - 3 and y < rect[4] + 3 and yard(x, y)
                   local c, sn = math.cos(yaw), math.sin(yaw)
+                  if ok then
+                    -- not over a bay the street's parking has (ROADS.streetParking): one car a place
+                    for _, b in ipairs(ctx.bays or NONE) do
+                      if (b[1] - x) ^ 2 + (b[2] - y) ^ 2 < 20 then ok = false; break end
+                    end
+                  end
                   if ok then
                     for _, q in ipairs({{0, 0}, {-2.2, -.9}, {2.2, -.9}, {2.2, .9}, {-2.2, .9}, {-1.1, 0}, {1.1, 0}}) do
                       local px, py = x + q[1] * c - q[2] * sn, y + q[1] * sn + q[2] * c
@@ -26767,6 +26915,7 @@ local function build(cells, i, j, options)
         return true
       end})
     local report = type(options.detailReport) == 'table' and options.detailReport or nil
+    tune.bays = bays
     for _, b in ipairs(bays) do
       if #parking >= maxCars then break end
       local h = hash(b[4])
@@ -27145,7 +27294,7 @@ local function build(cells, i, j, options)
     local yardCtx = {rect = rect, scene = scene, decor = sceneDecor, ground = ground, drapeRings = drapeRings,
       put = put, lists = lists, strips = strips, segmentBins = segmentBins, reserved = reserved,
       spacing = options.propSpacing or 0, parkedCars = options.parkedCars, lift = lift, pause = pause, have = VEG.have, lamp = LAMP, containers = containers,
-      doors = {}, plays = {}, detail = options.detail, parkedStatic = tune.parkedStatic}
+      doors = {}, plays = {}, detail = options.detail, parkedStatic = tune.parkedStatic, bays = tune.bays}
     -- options.yard == false leaves the yards as the street furniture left them (A/B benches)
     if options.yard ~= false then reserved = YARD.build(yardCtx) end
     -- the places furnished by rule (YARD.scatter: pitches, cemeteries, fields, hedges, piers);

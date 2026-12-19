@@ -2533,10 +2533,12 @@ class GeneratorTests(unittest.TestCase):
         for dx, dy in doors:
             # the railing keeps 2 m either side of the door clear in front of it
             self.assertFalse([p for p in rails if dx < p[0] < dx + 5 and abs(p[1] - dy) < 2.1], (dx, dy))
-            # a step in front of the door and a canopy ~2.9 m over it
+            # a landing with a step in front of the door, down into the yard, and a canopy ~2.6 m over
+            # the landing under its sheet (YARD.PORCH)
             here = [p for p in porch if dx - .1 < p[0] < dx + 1.8 and abs(p[1] - dy) < 1.5]
             self.assertTrue(here, (dx, dy))
-            self.assertAlmostEqual(max(p[2] for p in here) - min(p[2] for p in here), 2.94 + .3, 1)
+            self.assertTrue(3.1 < max(p[2] for p in here) - min(p[2] for p in here) < 3.6, (dx, dy))
+
 
     def test_street_furniture_follows_the_ground_a_path_runs_through(self):
         # a footway through a park, one past a building, one in the fields beyond the town
