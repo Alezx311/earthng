@@ -17,7 +17,7 @@ jobs:
           VAST_HOST: ${{ secrets.VAST_HOST }}
           VAST_PORT: ${{ secrets.VAST_PORT }}
           VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
-          STOP: '0'
+          STOP: '1'
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519

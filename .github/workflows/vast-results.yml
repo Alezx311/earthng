@@ -38,6 +38,13 @@ jobs:
           sudo apt-get install -y -q libxi6 libxkbcommon0 libsm6 libgl1 libxfixes3 libxrender1 >/dev/null 2>&1 || true
           /tmp/bpy/bin/python earthng/gpu_lab/render_glb.py back/results pics | grep -E 'wrote|could not' || true
           /tmp/bpy/bin/python earthng/gpu_lab/sheet.py back/results pics back earthng/gpu_lab/lab.json
+      - name: Keep the results on the VDS
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+        run: |
+          ssh-keyscan -T 20 -t ed25519 "$VDS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          D=/srv/earthng/static/gpu_lab/$(date -u +%Y%m%d-%H%M)
+          tar -cf - back pics 2>/dev/null | ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes earthng@"$VDS_HOST" "mkdir -p $D && tar -x -C $D && du -sh $D && echo kept in $D"
       - name: Report into the log
         run: |
           cd back

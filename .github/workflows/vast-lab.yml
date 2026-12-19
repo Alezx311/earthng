@@ -11,7 +11,8 @@ on:
     branches: ['gpu/**']
     paths:
       - 'earthng/gpu_lab/**'
-      - '.github/workflows/vast-lab.yml'
+      - '!earthng/gpu_lab/*.md'
+      - '!earthng/gpu_lab/**/*.md'
 permissions:
   contents: read
 concurrency:
@@ -82,10 +83,14 @@ jobs:
           mkdir -p back
           ssh vast "cd $RUN && tar -cf - report.json gpu.csv results 2>/dev/null" | tar -x -C back || true
           du -sh back || true
+      - uses: actions/setup-python@v5
+        if: always() && steps.secrets.outputs.ok == '1'
+        with:
+          python-version: '3.13'
       - name: Pictures of the models (Blender on this runner, CPU)
         if: always() && steps.secrets.outputs.ok == '1'
         run: |
-          python3 -m venv /tmp/bpy && /tmp/bpy/bin/pip -q install bpy pillow
+          python -m venv /tmp/bpy && /tmp/bpy/bin/pip -q install bpy pillow
           sudo apt-get install -y -q libxi6 libxkbcommon0 libsm6 libgl1 libxfixes3 libxrender1 >/dev/null 2>&1 || true
           /tmp/bpy/bin/python earthng/gpu_lab/render_glb.py back/results pics | grep -E 'wrote|could not' || true
           /tmp/bpy/bin/python earthng/gpu_lab/sheet.py back/results pics back earthng/gpu_lab/lab.json || true
