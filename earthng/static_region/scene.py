@@ -105,6 +105,12 @@ def build(job, run):
     sites = [i['xy'] if isinstance(i['xy'][0], (int, float)) else Polygon(i['xy']).centroid.coords[0]
              for i in f.tagged('amenity', ('waste_disposal', 'recycling'), kinds=('points', 'areas'))]
     details.junk(st, meshes['props'], count, sites)
+    import details2
+    details2.ground_scatter(st, f, forest, count)
+    details2.roads2(st, f, meshes['paint'], meshes['props'], count)
+    details2.buildings2(st, f, meshes['buildings'], meshes['props'], count, polys, rows, ground_fn, entrance_points)
+    details2.yards2(st, f, meshes['props'], forest, count, polys, rows)
+    details2.street2(st, f, meshes['props'], meshes['paint'], count, polys, rows)
     meshes['paint'].merge(st.litter)
     for w in water:
         meshes['water'].flat('water_surface', w['poly'], w['z'], tile=8.0)
@@ -142,6 +148,9 @@ def build(job, run):
         shapes[f'bush_{seed}'] = kit.bush(seed)
     for seed in range(3):
         shapes[f'tuft_{seed}'] = kit.tuft(seed)
+        shapes[f'stone_{seed}'] = kit.stone(seed)
+        shapes[f'branch_{seed}'] = kit.branch(seed)
+    shapes['stump_0'] = kit.stump(0)
     (out / 'forest').mkdir(exist_ok=True)
     used = {item['shape'] for item in forest}
     forest_tris = 0

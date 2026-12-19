@@ -559,3 +559,199 @@ def tuft(seed=0):
         m.quad('grass_cutout', (-dx, -dy, 0), (dx, dy, 0), (dx, dy, 0.35), (-dx, -dy, 0.35),
                uv=[(0, 1), (1, 1), (1, 0), (0, 0)])
     return m
+
+
+# ---------------------------------------------------------------- П2 pieces
+
+@lru_cache(None)
+def stone(seed=0):
+    m = Mesh()
+    m.blob('stone', 0, 0, 0.08, 0.25, 0.2, 0.15, detail=1, seed=seed + 50)
+    return m
+
+
+@lru_cache(None)
+def branch(seed=0):
+    m = Mesh()
+    m.tube('bark', (-0.8, 0, 0.05), (0.8, 0.1 * seed, 0.06), 0.04, sides=5)
+    m.tube('bark', (0.1, 0, 0.05), (0.5, 0.4, 0.05), 0.02, sides=4)
+    return m
+
+
+@lru_cache(None)
+def roof_vent(kind=0):
+    """On a flat roof: a vent shaft (0), a stair exit with a door (1), a TV antenna mast (2)."""
+    m = Mesh()
+    if kind == 0:
+        m.box('roof_parapet', 0, 0, 0, 1.2, 0.8, 1.4)
+        m.box('roof_metal', 0, 0, 1.4, 1.5, 1.1, 0.08)
+    elif kind == 1:
+        m.box('facade_plaster', 0, 0, 0, 2.6, 2.2, 2.4, tile=2.0)
+        m.box('door', 0, 1.11, 0, 0.9, 0.02, 2.0, top=False)
+    else:
+        m.prism('metal_grey', 0, 0, 0, 4.0, 0.03, sides=5)
+        for z in (3.0, 3.5, 3.9):
+            m.tube('metal_grey', (-0.6, 0, z), (0.6, 0, z), 0.008, sides=3)
+    return m
+
+
+@lru_cache(None)
+def flower_bed(seed=0):
+    m = Mesh()
+    m.box('concrete', 0, 0, 0, 2.4, 1.2, 0.3)
+    m.box('flowers', 0, 0, 0.3, 2.2, 1.0, 0.08, tile=1.0)
+    return m
+
+
+@lru_cache(None)
+def garden_bed():
+    m = Mesh()
+    m.box('dirt', 0, 0, 0, 4.0, 1.2, 0.15, tile=1.0)
+    return m
+
+
+@lru_cache(None)
+def cabinet():
+    m = Mesh()
+    m.box('metal_grey', 0, 0, 0, 0.8, 0.4, 1.3)
+    return m
+
+
+@lru_cache(None)
+def billboard():
+    """A roadside billboard 6 x 3 m on a single post, a plain poster both sides."""
+    m = Mesh()
+    m.prism('metal_grey', 0, 0, 0, 5.5, 0.18, sides=8)
+    m.box('metal_dark', 0, 0, 5.0, 6.2, 0.4, 3.2)
+    m.box('poster_a', 0, 0.21, 5.1, 6.0, 0.01, 3.0, top=False)
+    m.box('poster_b', 0, -0.21, 5.1, 6.0, 0.01, 3.0, top=False)
+    return m
+
+
+@lru_cache(None)
+def citylight():
+    m = Mesh()
+    m.box('metal_dark', 0, 0, 0, 1.3, 0.3, 2.2)
+    m.box('poster_a', 0, 0.16, 0.3, 1.2, 0.01, 1.75, top=False)
+    return m
+
+
+@lru_cache(None)
+def vending():
+    m = Mesh()
+    m.box('vending_face', 0, 0, 0, 1.0, 0.8, 1.9)
+    return m
+
+
+@lru_cache(None)
+def pipe_rail(length=2.0):
+    """A low lawn guard of bent pipes."""
+    m = Mesh()
+    for x in (-length / 2, length / 2):
+        m.tube('metal_green', (x, 0, 0), (x, 0, 0.45), 0.025, sides=5)
+    m.tube('metal_green', (-length / 2, 0, 0.45), (length / 2, 0, 0.45), 0.025, sides=5)
+    return m
+
+
+@lru_cache(None)
+def cone():
+    m = Mesh()
+    m.prism('cone_orange', 0, 0, 0, 0.75, 0.18, sides=10, radius_top=0.03)
+    m.box('cone_orange', 0, 0, 0, 0.42, 0.42, 0.04)
+    return m
+
+
+@lru_cache(None)
+def work_barrier():
+    m = Mesh()
+    for x in (-0.9, 0.9):
+        m.tube('metal_grey', (x, -0.3, 0), (x, 0, 1.0), 0.02)
+        m.tube('metal_grey', (x, 0.3, 0), (x, 0, 1.0), 0.02)
+    m.box('paint_redwhite', 0, 0, 0.8, 2.0, 0.03, 0.25)
+    return m
+
+
+@lru_cache(None)
+def ramp(width=1.2, length=3.0, rise=0.45):
+    """A steel ramp with handrails beside an entrance's step."""
+    m = Mesh()
+    m.quad('metal_galv', (-width / 2, 0, rise), (width / 2, 0, rise), (width / 2, length, 0), (-width / 2, length, 0),
+           uv=[(0, 0), (1, 0), (1, 2), (0, 2)])
+    for x in (-width / 2, width / 2):
+        m.tube('metal_grey', (x, 0, rise + 0.9), (x, length, 0.9), 0.025)
+        for y in (0.1, length - 0.1):
+            m.tube('metal_grey', (x, y, 0), (x, y, 0.9 + rise * (1 - y / length)), 0.02)
+    return m
+
+
+@lru_cache(None)
+def guard_booth():
+    m = Mesh()
+    m.box('ac_white', 0, 0, 0, 2.0, 2.0, 2.4)
+    m.box('shop_glass', 0, 1.01, 1.0, 1.6, 0.02, 1.0, top=False)
+    m.box('roof_metal', 0, 0, 2.4, 2.3, 2.3, 0.08)
+    return m
+
+
+@lru_cache(None)
+def gas_riser():
+    """A yellow gas pipe that comes out of the ground and into the wall."""
+    m = Mesh()
+    m.tube('paint_yellow', (0, 0.5, 0), (0, 0.5, 1.8), 0.05, sides=6)
+    m.tube('paint_yellow', (0, 0.5, 1.8), (0, 0.0, 1.8), 0.05, sides=6)
+    m.box('paint_yellow', 0, 0.5, 1.0, 0.3, 0.2, 0.35)
+    return m
+
+
+@lru_cache(None)
+def planter():
+    m = Mesh()
+    m.prism('concrete', 0, 0, 0, 0.6, 0.45, sides=10, radius_top=0.5)
+    m.blob('leaves', 0, 0, 0.75, 0.45, 0.45, 0.3, detail=1)
+    return m
+
+
+@lru_cache(None)
+def stump(seed=0):
+    m = Mesh()
+    m.prism('bark', 0, 0, 0, 0.35, 0.25 + 0.05 * seed, sides=7)
+    return m
+
+
+@lru_cache(None)
+def half_tyre():
+    m = Mesh()
+    m.tube('tyre', (-0.3, 0, 0), (-0.25, 0, 0.3), 0.08, sides=5)
+    m.tube('tyre', (-0.25, 0, 0.3), (0.25, 0, 0.3), 0.08, sides=5)
+    m.tube('tyre', (0.25, 0, 0.3), (0.3, 0, 0), 0.08, sides=5)
+    return m
+
+
+@lru_cache(None)
+def speed_bump(width=6.0):
+    m = Mesh()
+    m.box('paint_yellow', 0, 0, 0, width, 0.5, 0.06)
+    return m
+
+
+@lru_cache(None)
+def fountain():
+    m = Mesh()
+    m.prism('concrete', 0, 0, 0, 0.5, 3.0, sides=16)
+    m.prism('water_surface', 0, 0, 0.35, 0.4, 2.8, sides=16)
+    m.prism('concrete', 0, 0, 0.4, 1.4, 0.3, sides=8)
+    return m
+
+
+@lru_cache(None)
+def wall_box():
+    m = Mesh()
+    m.box('metal_grey', 0, 0.1, 0, 0.4, 0.2, 0.5)
+    return m
+
+
+@lru_cache(None)
+def wall_plate(material):
+    m = Mesh()
+    m.box(material, 0, 0.02, 0, 0.6, 0.03, 0.4, top=False)
+    return m

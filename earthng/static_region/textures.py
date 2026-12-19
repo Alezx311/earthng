@@ -119,6 +119,23 @@ CATALOG = {
     'laundry': {'how': 'local', 'colour': (200, 200, 210), 'noise': 0.3, 'rough': 0.9, 'clumps': True},
     'puddle': {'how': 'local', 'colour': (40, 44, 48), 'noise': 0.03, 'rough': 0.02},
     'sofa': {'how': 'local', 'colour': (110, 80, 60), 'noise': 0.2, 'rough': 0.9},
+    'stone': {'how': 'local', 'colour': (120, 118, 112), 'noise': 0.25, 'rough': 0.85},
+    'pothole': {'how': 'local', 'colour': (34, 33, 32), 'noise': 0.25, 'rough': 0.9},
+    'oil_stain': {'how': 'local', 'colour': (30, 30, 34), 'noise': 0.1, 'rough': 0.3, 'opacity': 0.6},
+    'gutter_leaves': {'how': 'local', 'colour': (120, 95, 55), 'noise': 0.4, 'rough': 0.9, 'clumps': True},
+    'tactile': {'how': 'local', 'colour': (220, 180, 40), 'noise': 0.05, 'rough': 0.7, 'dots': True},
+    'cycle_red': {'how': 'tint', 'of': 'asphalt_road', 'tint': (1.7, 0.85, 0.7)},
+    'flowers': {'how': 'local', 'colour': (70, 100, 45), 'noise': 0.3, 'rough': 0.8, 'flowers': True},
+    'poster_a': {'how': 'local', 'colour': (40, 120, 190), 'rough': 0.3, 'poster': 0},
+    'poster_b': {'how': 'local', 'colour': (220, 120, 40), 'rough': 0.3, 'poster': 1},
+    'vending_face': {'how': 'local', 'colour': (180, 30, 40), 'rough': 0.3, 'poster': 2},
+    'cone_orange': {'how': 'local', 'colour': (240, 110, 20), 'noise': 0.03, 'rough': 0.5, 'stripes_white': True},
+    'damp_streak': {'how': 'local', 'colour': (60, 60, 55), 'rough': 0.9, 'cutout': 'streak'},
+    'graffiti_0': {'how': 'local', 'colour': (200, 40, 160), 'rough': 0.6, 'cutout': 'graffiti'},
+    'graffiti_1': {'how': 'local', 'colour': (40, 160, 220), 'rough': 0.6, 'cutout': 'graffiti'},
+    'graffiti_2': {'how': 'local', 'colour': (30, 30, 30), 'rough': 0.6, 'cutout': 'graffiti'},
+    'shelter_plate': {'how': 'local', 'colour': (20, 120, 60), 'rough': 0.4, 'sign': 'shelter'},
+    'litter': {'how': 'local', 'colour': (220, 220, 215), 'rough': 0.7, 'cutout': 'litter'},
     'leaf_card': {'how': 'local', 'colour': (88, 110, 46), 'rough': 0.8, 'cutout': 'leaves'},
     'needle_card': {'how': 'local', 'colour': (42, 66, 38), 'rough': 0.85, 'cutout': 'needles'},
     'leaves': {'how': 'local', 'colour': (92, 112, 48), 'noise': 0.35, 'rough': 0.8, 'clumps': True},
@@ -340,6 +357,42 @@ def drawn(spec, seed):
         d = ImageDraw.Draw(img)
         for k in range(0, n, 20):
             d.rectangle([k, 10, k + 9, n - 10], fill=(8, 8, 8))
+    if spec.get('dots'):
+        d = ImageDraw.Draw(img)
+        for i in range(8):
+            for j in range(8):
+                cx, cy = 16 + i * 32, 16 + j * 32
+                d.ellipse([cx - 9, cy - 9, cx + 9, cy + 9], fill=(245, 205, 60))
+    if spec.get('flowers'):
+        d = ImageDraw.Draw(img)
+        for k in range(160):
+            x, y = rng.uniform(0, n), rng.uniform(0, n)
+            col = [(220, 60, 60), (240, 200, 40), (240, 240, 240), (200, 90, 200)][int(rng.integers(0, 4))]
+            d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=col)
+    if spec.get('poster') is not None:
+        # an advert with no words or brands: colour fields, a shape, a band
+        k = spec['poster']
+        img = Image.new('RGB', (512, 256), spec['colour'])
+        d = ImageDraw.Draw(img)
+        d.rectangle([0, 190, 512, 256], fill=(245, 245, 240))
+        d.ellipse([300, 30, 470, 200], fill=tuple(255 - c for c in spec['colour']))
+        for j in range(3):
+            d.rectangle([30, 40 + j * 40, 250 - j * 40, 62 + j * 40], fill=(250, 250, 250))
+        if k == 2:
+            img = Image.new('RGB', (256, 512), spec['colour'])
+            d = ImageDraw.Draw(img)
+            d.rectangle([20, 40, 236, 330], fill=(30, 30, 35))
+            for r in range(5):
+                for c in range(4):
+                    d.rectangle([30 + c * 52, 50 + r * 56, 70 + c * 52, 96 + r * 56], fill=tuple(int(v) for v in rng.integers(60, 230, 3)))
+    if spec.get('stripes_white'):
+        d = ImageDraw.Draw(img)
+        d.rectangle([0, n * 0.35, n, n * 0.5], fill=(240, 240, 240))
+    if spec.get('sign') == 'shelter':
+        img = Image.new('RGB', (256, 170), (20, 120, 60))
+        d = ImageDraw.Draw(img)
+        d.rectangle([4, 4, 251, 165], outline=(245, 245, 245), width=6)
+        d.polygon([(40, 85), (110, 40), (110, 70), (210, 70), (210, 100), (110, 100), (110, 130)], fill=(245, 245, 245))
     if spec.get('stripes'):
         d = ImageDraw.Draw(img)
         for k in range(0, n, 64):
@@ -428,6 +481,31 @@ def drawn(spec, seed):
                     t = rng.uniform(0, 6.283)
                     d.line([ox + 128, oy + 128, ox + 128 + 100 * math.cos(t), oy + 128 + 100 * math.sin(t)], fill=255, width=2)
                     dc.line([ox + 128, oy + 128, ox + 128 + 100 * math.cos(t), oy + 128 + 100 * math.sin(t)], fill=(70, 58, 45), width=2)
+            return img, alpha
+        if spec['cutout'] in ('streak', 'graffiti', 'litter'):
+            img = Image.new('RGB', (256, 256), spec['colour'])
+            dc = ImageDraw.Draw(img)
+            alpha = Image.new('L', (256, 256), 0)
+            d = ImageDraw.Draw(alpha)
+            if spec['cutout'] == 'streak':
+                for k in range(14):
+                    x = rng.uniform(60, 196)
+                    d.line([x, 0, x + rng.uniform(-8, 8), rng.uniform(80, 256)], fill=int(rng.integers(40, 110)), width=int(rng.integers(6, 20)))
+                alpha = alpha.filter(ImageFilter.GaussianBlur(6))
+            elif spec['cutout'] == 'graffiti':
+                # abstract tag strokes, no letters
+                for k in range(5):
+                    pts = [(rng.uniform(20, 236), rng.uniform(60, 200)) for _ in range(6)]
+                    col = tuple(int(v) for v in np.clip(np.array(spec['colour']) * rng.uniform(0.7, 1.2), 0, 255))
+                    d.line(pts, fill=230, width=int(rng.integers(8, 16)))
+                    dc.line(pts, fill=col, width=int(rng.integers(8, 16)))
+            else:
+                for k in range(10):
+                    x, y = rng.uniform(20, 236), rng.uniform(20, 236)
+                    w, h = rng.uniform(6, 20), rng.uniform(3, 12)
+                    col = [(230, 230, 225), (60, 120, 200), (200, 50, 40), (240, 210, 60), (90, 160, 70)][int(rng.integers(0, 5))]
+                    d.rectangle([x, y, x + w, y + h], fill=255)
+                    dc.rectangle([x, y, x + w, y + h], fill=col)
             return img, alpha
         if spec['cutout'] == 'grass':
             img = Image.new('RGB', (256, 256), spec['colour'])
