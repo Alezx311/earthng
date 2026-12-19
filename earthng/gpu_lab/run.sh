@@ -56,6 +56,10 @@ for s in $STAGES; do
   t0=$(date +%s)
   df -h / | tail -1
   case "$s" in
+    clean)
+      rm -rf "$LAB/pip" "$HF_HOME/xet" /tmp/pip-* "$HF_HOME"/hub/models--microsoft--TRELLIS* 2>/dev/null
+      du -sh "$LAB"/* 2>/dev/null; df -h / | tail -1
+      rc=0 ;;
     probe)
       nvidia-smi; df -h /workspace / | sed 's/^/  /'; free -g | head -2; python3 --version; nvcc --version 2>/dev/null | tail -1 || echo "nvcc: none"
       rc=0 ;;
@@ -88,8 +92,9 @@ for s in $STAGES; do
         . "$LAB/venvs/hunyuan/bin/activate"
         if [ ! -f "$LAB/venvs/hunyuan/.ready" ]; then
           torch_for pip -q install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124 \
-            && (cd "$LAB/Hunyuan3D-2.1" && grep -v -i -E '^(torch|torchvision|torchaudio|xformers|nvidia-)' requirements.txt > /tmp/hy_req.txt \
-                && pip -q install -r /tmp/hy_req.txt \
+            && (cd "$LAB/Hunyuan3D-2.1" && grep -v -i -E '^(torch|torchvision|torchaudio|xformers|nvidia-|numpy)' requirements.txt \
+                  | sed 's/[<>=~!].*$//' | grep -v -E '^\s*(#|$)' > /tmp/hy_req.txt \
+                && while read -r r; do pip -q install "$r" >/dev/null 2>&1 || echo "skipped $r"; done < /tmp/hy_req.txt \
                 && (cd hy3dpaint/custom_rasterizer && pip -q install --no-build-isolation -e .) \
                 && (cd hy3dpaint/DifferentiableRenderer && bash compile_mesh_painter.sh) \
                 && mkdir -p hy3dpaint/ckpt \

@@ -1,5 +1,10 @@
 {
- "stages": ["probe", "flux", "trellis", "hunyuan"],
+ "stages": [
+  "clean",
+  "probe",
+  "flux",
+  "hunyuan"
+ ],
  "objects": {
   "bus_shelter": "a Kyiv city bus stop shelter, galvanised steel frame, glass side panels, flat roof",
   "kiosk": "a small street kiosk in Kyiv, white and blue sandwich panels, a serving window with shutters",
