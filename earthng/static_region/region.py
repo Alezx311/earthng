@@ -49,6 +49,30 @@ def stage_clean(job, run, report, library):
     report['clean'] = result
 
 
+def stage_drop_tiles(job, run, report, library):
+    """Remove whole countries' OSM tiles the owner named (job 'drop_tiles'): only folders directly in
+    /srv/earthng/app/data/osm_tiles, by exact name, never Ukraine."""
+    import shutil
+    base = Path('/srv/earthng/app/data/osm_tiles')
+    before = shutil.disk_usage('/').free
+    done = []
+    for name in job.get('drop_tiles', []):
+        target = base / name
+        if '/' in name or name.startswith('.') or 'ukrain' in name.lower() or target.parent != base:
+            print(f'refused: {name}')
+            continue
+        if not target.is_dir():
+            print(f'not there: {target}')
+            continue
+        size = sum(f.stat().st_size for f in target.rglob('*') if f.is_file()) / 1e9
+        shutil.rmtree(target)
+        done.append({'folder': str(target), 'gb': round(size, 1)})
+        print(f'removed {target} ({size:.1f} GB)')
+    report['drop_tiles'] = {'removed': done, 'freed_gb': round((shutil.disk_usage('/').free - before) / 1e9, 1),
+                            'free_gb_now': round(shutil.disk_usage('/').free / 1e9, 1)}
+    print(report['drop_tiles'])
+
+
 def stage_osm(job, run, report, library):
     import geo
     cache = run.parent.parent / 'osm' / f"{job['name']}.json"
@@ -87,7 +111,7 @@ def stage_level(job, run, report, library):
     report['level'] = level.write(job, run, library)
 
 
-STAGES = {'probe': stage_probe, 'clean': stage_clean, 'osm': stage_osm, 'geometry': stage_geometry,
+STAGES = {'probe': stage_probe, 'clean': stage_clean, 'drop_tiles': stage_drop_tiles, 'osm': stage_osm, 'geometry': stage_geometry,
           'textures': stage_textures, 'level': stage_level}
 
 
