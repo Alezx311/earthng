@@ -17,13 +17,20 @@ jobs:
           VAST_HOST: ${{ secrets.VAST_HOST }}
           VAST_PORT: ${{ secrets.VAST_PORT }}
           VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+          STOP: '1'
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh -p "$VAST_PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@"$VAST_HOST" '
-            nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv
-            df -h /workspace | tail -1
-            for r in $(ls -dt /workspace/lab/runs/* | head -1); do
-              echo "run $r"; cat $r/stages.json 2>/dev/null; echo; grep "^=== STAGE" $r/log.txt; echo ---; tail -n 60 $r/log.txt
-            done'
+          ssh -p "$VAST_PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@"$VAST_HOST" "STOP=$STOP bash -s" <<'REMOTE'
+          nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv
+          df -h /workspace | tail -1
+          for r in $(ls -dt /workspace/lab/runs/* | head -1); do
+            echo "run $r"; cat $r/stages.json 2>/dev/null; echo; grep "^=== STAGE" $r/log.txt
+            echo "--- errors"; grep -n -i -E "error|no space|killed|out of memory|nvcc|cuda version" $r/log.txt | grep -v "^.*File \"" | head -60
+            echo "--- tail"; tail -n 25 $r/log.txt
+          done
+          echo "--- disk"; du -sh /workspace/lab/* 2>/dev/null; du -sh /root/.cache 2>/dev/null; df -h / /workspace
+          which nvcc; nvcc --version | tail -2; ls -d /usr/local/cuda* 2>/dev/null; nvidia-smi | head -4
+          if [ "${STOP:-}" = 1 ]; then pkill -f "gpu_lab/run.sh"; pkill -f "gpu_lab/.*_assets.py"; pkill -f "pip install"; echo "stopped the experiment"; fi
+          REMOTE
