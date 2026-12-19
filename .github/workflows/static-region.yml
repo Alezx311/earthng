@@ -1,0 +1,82 @@
+name: Static region on the VDS
+# A push to a static/** branch runs earthng/static_region on the build server: the branch's own copy
+# of the code goes to /srv/earthng/static/code/<sha>, the job in earthng/static_region/vds/job.json
+# runs there in the background (a lost connection does not stop it), this job follows its log and
+# brings back the report, the cost ledger and the previews. The pack itself stays on the server.
+# Secrets: VDS_HOST, VDS_SSH_KEY (a key of the user `earthng`), FAL_KEY (paid texture calls).
+on:
+  push:
+    branches: ['static/**']
+    paths:
+      - 'earthng/static_region/**'
+      - '.github/workflows/static-region.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: static-region
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secrets present
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+        run: |
+          for name in VDS_HOST VDS_SSH_KEY FAL_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::secret $name is missing"; missing=1; else echo "$name: set"; fi
+          done
+          [ -z "${missing:-}" ]
+      - name: SSH
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -T 20 -t ed25519 "$VDS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host vds\n  HostName %s\n  User earthng\n  IdentityFile ~/.ssh/id_ed25519\n  ServerAliveInterval 30\n  ServerAliveCountMax 6\n  BatchMode yes\n' "$VDS_HOST" > ~/.ssh/config
+          ssh vds 'echo connected as $(whoami) on $(hostname)'
+      - name: Code to the server
+        run: |
+          git archive --format=tar HEAD earthng/static_region earthng/cdae.py earthng/fal_mesh.py \
+            | ssh vds "rm -rf /srv/earthng/static/code/${GITHUB_SHA} && mkdir -p /srv/earthng/static/code/${GITHUB_SHA} && tar -x -C /srv/earthng/static/code/${GITHUB_SHA}"
+      - name: Start the job
+        env:
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+        run: |
+          # the key goes over stdin: never on a command line or in a file of the checkout
+          printf '%s\n' "$FAL_KEY" | ssh vds "bash /srv/earthng/static/code/${GITHUB_SHA}/earthng/static_region/vds/start.sh ${GITHUB_SHA}"
+      - name: Follow the log
+        run: |
+          RUN=/srv/earthng/static/runs/${GITHUB_SHA}
+          seen=0
+          while true; do
+            lines=$(ssh vds "wc -l < $RUN/log.txt 2>/dev/null || echo 0")
+            if [ "$lines" -gt "$seen" ]; then ssh vds "sed -n '$((seen+1)),${lines}p' $RUN/log.txt"; seen=$lines; fi
+            if ssh vds "test -f $RUN/exit"; then break; fi
+            sleep 20
+          done
+          code=$(ssh vds "cat $RUN/exit")
+          echo "exit code: $code"
+          echo "$code" > exit_code
+      - name: Bring back the report
+        if: always()
+        run: |
+          mkdir -p back
+          ssh vds "cd /srv/earthng/static/runs/${GITHUB_SHA} && tar -cf - --exclude='*.zip' --exclude='level' --exclude='work' --exclude='levels' . 2>/dev/null" | tar -x -C back || true
+          ls -laR back | head -100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: static-region-${{ github.sha }}
+          path: back
+          retention-days: 14
+      - name: Result
+        run: test "$(cat exit_code)" = 0

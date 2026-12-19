@@ -1,0 +1,242 @@
+"""Buildings from OSM footprints: walls in floor-high facade tiles, flat roofs with parapets,
+balcony stacks on the long walls of tall blocks, entrance canopies and a domed church.
+
+A type picks the facade texture and the details (TYPES); the type comes from the tags and the
+height, the way a Kyiv district reads: 9-storey panel blocks with balcony stacks, 16-storey
+towers, brick five-storey blocks, dark one-storey pavilions, garages and a church.
+"""
+import math
+
+import numpy as np
+from shapely.geometry import Polygon
+from shapely.validation import make_valid
+
+from mesh import Mesh, polygons
+
+FLOOR = 2.8
+# facade: material, metres a tile covers across and up (one window bay, one floor)
+TYPES = {
+    'tower16': {'facade': 'facade_panel_tower', 'bay': 3.0, 'plinth': 'plinth_tile', 'balconies': 0.5, 'roof': 'roof_bitumen'},
+    'panel9': {'facade': 'facade_panel_9', 'bay': 3.0, 'plinth': 'plinth_tile', 'balconies': 0.5, 'roof': 'roof_bitumen'},
+    'brick5': {'facade': 'facade_brick_5', 'bay': 3.2, 'plinth': 'plinth_concrete', 'balconies': 0.34, 'roof': 'roof_bitumen'},
+    'modern': {'facade': 'facade_modern', 'bay': 3.4, 'plinth': 'plinth_tile', 'balconies': 0.0, 'roof': 'roof_bitumen'},
+    'pavilion': {'facade': 'facade_pavilion', 'bay': 4.0, 'plinth': None, 'balconies': 0.0, 'roof': 'roof_bitumen'},
+    'mall': {'facade': 'facade_mall', 'bay': 6.0, 'plinth': None, 'balconies': 0.0, 'roof': 'roof_bitumen'},
+    'garage': {'facade': 'facade_garage', 'bay': 3.0, 'plinth': None, 'balconies': 0.0, 'roof': 'roof_metal'},
+    'house': {'facade': 'facade_plaster', 'bay': 3.0, 'plinth': 'plinth_concrete', 'balconies': 0.0, 'roof': 'roof_metal'},
+    'church': {'facade': 'facade_church', 'bay': 3.0, 'plinth': 'plinth_concrete', 'balconies': 0.0, 'roof': 'roof_metal'},
+    'service': {'facade': 'facade_plaster', 'bay': 3.0, 'plinth': 'plinth_concrete', 'balconies': 0.0, 'roof': 'roof_bitumen'},
+}
+
+
+def levels_of(tags):
+    for key in ('building:levels', 'levels'):
+        try:
+            return max(1, int(float(tags[key].split(';')[0])))
+        except (KeyError, ValueError):
+            pass
+    return None
+
+
+def height_of(tags, levels):
+    try:
+        return float(tags['height'].split()[0].replace(',', '.'))
+    except (KeyError, ValueError):
+        return levels * FLOOR + 0.6
+
+
+def type_of(tags, levels, area):
+    b = tags.get('building', 'yes')
+    if b in ('church', 'chapel', 'cathedral') or tags.get('amenity') == 'place_of_worship':
+        return 'church'
+    if b in ('garage', 'garages', 'carport'):
+        return 'garage'
+    if b in ('kiosk',) or tags.get('shop') == 'kiosk':
+        return 'pavilion'
+    if b in ('retail', 'commercial', 'supermarket') or tags.get('shop'):
+        return 'mall' if area > 1500 else 'pavilion'
+    if b in ('house', 'detached', 'semidetached_house', 'bungalow', 'shed', 'hut'):
+        return 'house'
+    if b in ('transformer_tower', 'service', 'industrial', 'warehouse'):
+        return 'service'
+    if levels >= 12:
+        return 'tower16'
+    if levels >= 7:
+        return 'panel9'
+    if levels >= 4:
+        return 'brick5' if tags.get('building:material') != 'concrete' else 'panel9'
+    if b in ('apartments', 'residential', 'dormitory', 'school', 'kindergarten', 'hospital', 'university'):
+        return 'modern' if levels >= 2 else 'service'
+    return 'pavilion' if levels <= 1 and area < 600 else 'service'
+
+
+def default_levels(tags, area):
+    b = tags.get('building', 'yes')
+    if b in ('garage', 'garages', 'kiosk', 'shed', 'retail', 'carport', 'service', 'transformer_tower'):
+        return 1
+    if b in ('house', 'detached'):
+        return 2
+    if b in ('apartments', 'residential'):
+        return 9 if area > 600 else 5
+    return 1 if area < 300 else 2
+
+
+def footprint(item):
+    pts = item['xy']
+    if len(pts) < 4:
+        return None
+    poly = Polygon(pts, [h for h in item.get('holes', []) if len(h) > 3])
+    if not poly.is_valid:
+        poly = make_valid(poly)
+        parts = polygons(poly)
+        if not parts:
+            return None
+        poly = max(parts, key=lambda p: p.area)
+    if poly.area < 4:
+        return None
+    return poly.simplify(0.15, preserve_topology=True)
+
+
+def ccw(ring):
+    pts = list(ring.coords)[:-1]
+    area = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+    return pts if area > 0 else pts[::-1]
+
+
+def build(item, mesh, rng, entrances=()):
+    """One building into mesh. Returns a summary row (type, levels, height, triangles)."""
+    poly = footprint(item)
+    if poly is None:
+        return None
+    tags = item['tags']
+    if tags.get('building') in ('roof', 'no') or tags.get('location') == 'underground':
+        return None
+    levels = levels_of(tags) or default_levels(tags, poly.area)
+    kind = type_of(tags, levels, poly.area)
+    t = TYPES[kind]
+    height = height_of(tags, levels)
+    base = 0.0
+    try:
+        base = float(tags.get('min_height', 0))
+    except ValueError:
+        base = 0.0
+    before = mesh.triangles()
+    ring = ccw(poly.exterior)
+    floor_h = (height - 0.6) / max(levels, 1) if kind not in ('mall', 'church', 'garage') else height / max(levels, 1)
+    tile = (t['bay'], floor_h if kind not in ('mall',) else height)
+    plinth = 0.9 if t['plinth'] and kind not in ('pavilion', 'garage') else 0.0
+    u = 0.0
+    for i in range(len(ring)):
+        p0, p1 = ring[i], ring[(i + 1) % len(ring)]
+        length = math.dist(p0, p1)
+        if plinth:
+            mesh.wall(t['plinth'], p0, p1, base, base + plinth, tile=(2.0, 1.0), u0=u)
+        mesh.wall(t['facade'], p0, p1, base + plinth, base + height, tile=tile, u0=u)
+        u += length
+    for hole in poly.interiors:
+        pts = ccw(hole)[::-1]           # a courtyard's walls face inward
+        for i in range(len(pts)):
+            mesh.wall(t['facade'], pts[i], pts[(i + 1) % len(pts)], base, base + height, tile=tile)
+    roof = poly
+    mesh.flat(t['roof'], roof, base + height, tile=4.0)
+    if kind not in ('house', 'garage', 'church') and poly.area > 40:
+        parapet(mesh, poly, base + height, 0.6 if levels > 3 else 0.35)
+    if kind in ('tower16', 'panel9') and poly.area > 300:
+        # a lift and stair housing on the roof
+        c = poly.centroid
+        mesh.box('facade_plaster', c.x, c.y, base + height, 5.5, 4.0, 2.6, yaw=main_angle(ring), tile=2.0)
+    if t['balconies'] and levels >= 4:
+        balconies(mesh, ring, base, plinth, floor_h, levels, t['bay'], t['balconies'], rng)
+    for e in entrances:
+        canopy(mesh, ring, e, base)
+    if kind == 'church':
+        dome(mesh, poly, base + height, rng)
+    return {'id': item['id'], 'type': kind, 'levels': levels, 'height': round(height, 1),
+            'area': round(poly.area), 'triangles': mesh.triangles() - before}
+
+
+def main_angle(ring):
+    best, angle = 0, 0.0
+    for i in range(len(ring)):
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+        length = math.hypot(x1 - x0, y1 - y0)
+        if length > best:
+            best, angle = length, math.atan2(y1 - y0, x1 - x0)
+    return angle
+
+
+def parapet(mesh, poly, z, h):
+    inner = poly.buffer(-0.3, join_style=2)
+    for part in polygons(inner):
+        ring = ccw(part.exterior)[::-1]              # the inner face looks inward
+        for i in range(len(ring)):
+            mesh.wall('roof_parapet', ring[i], ring[(i + 1) % len(ring)], z, z + h, tile=(2.0, 1.0))
+    outer = ccw(poly.exterior)
+    for i in range(len(outer)):
+        mesh.wall('roof_parapet', outer[i], outer[(i + 1) % len(outer)], z, z + h, tile=(2.0, 1.0))
+    top = poly.difference(inner)
+    mesh.flat('roof_parapet', top, z + h, tile=1.0)
+
+
+def balconies(mesh, ring, base, plinth, floor_h, levels, bay, share, rng):
+    """Stacks of balconies on walls longer than 12 m: a slab, a front parapet and a glazed top
+    half on every floor above the first, in every n-th bay (share of the bays)."""
+    every = max(1, round(1 / share))
+    for i in range(len(ring)):
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+        length = math.hypot(x1 - x0, y1 - y0)
+        if length < 12:
+            continue
+        dx, dy = (x1 - x0) / length, (y1 - y0) / length
+        nx, ny = dy, -dx                      # outward of a counter-clockwise ring
+        bays = int(length / bay)
+        start = (length - bays * bay) / 2
+        offset = int(rng.integers(0, every))
+        for k in range(bays):
+            if (k + offset) % every or k == 0 or k == bays - 1:
+                continue
+            along = start + (k + 0.5) * bay
+            cx, cy = x0 + dx * along + nx * 0.6, y0 + dy * along + ny * 0.6
+            yaw = math.atan2(dy, dx)
+            glazed = rng.random() < 0.7
+            for f in range(1, levels):
+                z = base + plinth + f * floor_h - 0.15
+                mesh.box('balcony_slab', cx, cy, z, bay * 0.86, 1.2, 0.14, yaw=yaw)
+                # the front: a solid lower panel, a glazed upper part (most Kyiv balconies are closed in)
+                fx, fy = cx + nx * 0.58, cy + ny * 0.58
+                mesh.box('balcony_front', fx, fy, z + 0.14, bay * 0.86, 0.06, 1.0, yaw=yaw)
+                if glazed:
+                    mesh.box('balcony_glass', fx, fy, z + 1.14, bay * 0.86, 0.04, floor_h - 1.3, yaw=yaw, top=False)
+
+
+def canopy(mesh, ring, point, base):
+    """A concrete canopy and a door over an entrance node: the nearest wall, its outward side."""
+    px, py = point
+    best = None
+    for i in range(len(ring)):
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L < 2:
+            continue
+        t = max(0, min(L, ((px - x0) * (x1 - x0) + (py - y0) * (y1 - y0)) / L))
+        qx, qy = x0 + (x1 - x0) * t / L, y0 + (y1 - y0) * t / L
+        d = math.hypot(px - qx, py - qy)
+        if best is None or d < best[0]:
+            best = (d, qx, qy, (x1 - x0) / L, (y1 - y0) / L)
+    if best is None or best[0] > 3:
+        return
+    _, qx, qy, dx, dy = best
+    nx, ny = dy, -dx
+    yaw = math.atan2(dy, dx)
+    mesh.box('door', qx + nx * 0.02, qy + ny * 0.02, base, 1.4, 0.04, 2.2, yaw=yaw, top=False)
+    mesh.box('balcony_slab', qx + nx * 0.75, qy + ny * 0.75, base + 2.6, 2.4, 1.5, 0.15, yaw=yaw)
+    mesh.box('concrete', qx + nx * 0.9, qy + ny * 0.9, base, 2.4, 1.6, 0.3, yaw=yaw)   # the step
+
+
+def dome(mesh, poly, z, rng):
+    c = poly.centroid
+    r = min(5.0, math.sqrt(poly.area) * 0.22)
+    mesh.prism('facade_church', c.x, c.y, z, z + r * 1.4, r * 0.75, sides=12)
+    mesh.blob('dome_gold', c.x, c.y, z + r * 1.4, r * 0.8, r * 0.8, r * 0.95, detail=2, seed=1)
+    mesh.prism('dome_gold', c.x, c.y, z + r * 2.3, z + r * 2.3 + 2.2, 0.08, sides=6)
+    mesh.box('dome_gold', c.x, c.y, z + r * 2.3 + 1.5, 0.9, 0.08, 0.08)
