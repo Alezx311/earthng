@@ -74,8 +74,25 @@ class StreetParkingTests(unittest.TestCase):
         bays = self.bays({'parking:right': 'lane'}, points=points)
         self.assertTrue(bays)
         for x, y, *_ in bays:
-            self.assertGreater(math.hypot(x - 200, y - 250), 6)
-            self.assertGreater(math.hypot(x - 350, y - 244), 15)
+            self.assertGreater(math.hypot(x - 200, y - 250), 10)     # PDR 15.9: 10 m of a crossing
+            self.assertGreater(math.hypot(x - 350, y - 244), 30)     # and 30 m of a stop
+
+    def test_bays_keep_off_a_side_street_joining_in_the_middle(self):
+        road = {'id': 'street', 'nodes': ['a', 'm', 'b'], 'width': 12,
+                'tags': {'highway': 'residential', 'parking:right': 'lane'},
+                'points': [[0, 250, 10], [250, 250, 10], [500, 250, 10]]}
+        side = {'id': 'side', 'nodes': ['m', 'c'], 'width': 7, 'tags': {'highway': 'residential'},
+                'points': [[250, 250, 10], [250, 100, 10]]}
+        drive = {'id': 'drive', 'nodes': ['d', 'e'], 'width': 4, 'tags': {'highway': 'service'},
+                 'points': [[400, 250, 10], [400, 200, 10]]}
+        road['points'].insert(2, [400, 250, 10])
+        scene = self.h.build([{'roads': [road, side, drive], 'points': []}], 0, 0, terrainStep=100, maxTrees=0,
+                             maxGrass=0, propSpacing=0, parkedCars=8, experimentalDetail=True)[1]
+        bays = [tuple(b.values()) for b in (scene['parking'] or {}).values()]
+        self.assertTrue(bays)
+        self.assertTrue(all(abs(x - 250) > 10 for x, *_ in bays), 'a junction mid-way: 10 m of its edge')
+        self.assertTrue(all(abs(x - 400) > 3 for x, *_ in bays), "a drive's mouth stays open")
+        self.assertTrue(any(abs(x - 400) < 12 for x, *_ in bays), 'but not the 10 m of a junction')
 
 
 if __name__ == '__main__':

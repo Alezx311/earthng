@@ -7553,7 +7553,10 @@ end
 ROADS.PARK = {parks = {lane = 'lane', street_side = 'side', shoulder = 'side', on_kerb = 'kerb', half_on_kerb = 'half',
     yes = 'lane', parallel = 'lane', diagonal = 'lane', perpendicular = 'lane', marked = 'lane', inline = 'lane'},
   orient = {parallel = {1.9, 6}, diagonal = {4.4, 3.2}, perpendicular = {5.0, 2.7}},
-  mouth = 6, crossing = 6, stop = 15, lane = 3, ends = 3, turns = 40,
+  -- clear of a junction, a crossing and a stop as Ukraine's rules keep a car (PDR 15.9: 10 m of a
+  -- carriageway's edge or a crossing, 30 m of a stop), of a drive's mouth `drive` m; a side road
+  -- joins at a node in a way's middle as often as at its end (OSM runs a street through)
+  mouth = 10, crossing = 10, stop = 30, drive = 5, side = 3, lane = 3, ends = 3, turns = 40,
   -- the streets OSM gives no parking (env.builtAt): among blocks of flats cars stand along them
   -- anyway, in runs with gaps (Pryluzhna's photos 08, 11, 16, 19.12: six of 7000 ways carry the
   -- tags). Both kerbs of a residential street, one of a yard's drive (its side by the way's hash);
@@ -7624,6 +7627,20 @@ function ROADS.streetParking(roads, env)
     if point.pos and (point.kind == 'crossing' or point.kind == 'stop') then avoid[#avoid + 1] = point end
   end
   local rect = env.rect
+  -- the nodes two roads share: a junction's mouth (a drive's, where all but one are service ways)
+  local seen, mouths = {}, {}
+  for index, road in ipairs(roads) do
+    local drive = (road.tags or NONE).highway == 'service'
+    for _, p in ipairs(road.points or NONE) do
+      local key = floor(p[1] * 4 + .5) * 1048576 + floor(p[2] * 4 + .5)
+      local at = seen[key]
+      if not at then seen[key] = {index, drive, p}
+      elseif at[1] ~= index and at[1] ~= true then
+        mouths[#mouths + 1] = {pos = at[3], r = (drive or at[2]) and P.drive + P.side or P.mouth + P.side}
+        at[1] = true
+      end
+    end
+  end
   for index, road in ipairs(roads) do
     if index % 64 == 0 then env.pause() end
     local tags, points = road.tags or NONE, road.points or NONE
@@ -7687,6 +7704,10 @@ function ROADS.streetParking(roads, env)
               local q = point.pos
               local r = point.kind == 'stop' and P.stop or P.crossing
               if free and (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < r * r then free = false end
+            end
+            for _, m in ipairs(free and mouths or NONE) do
+              local q = m.pos
+              if (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < m.r * m.r then free = false; break end
             end
             local yaw
             if s.orient == 'parallel' then yaw = math.atan2(ty * along, tx * along)
