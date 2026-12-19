@@ -38,8 +38,7 @@ class Ground:
                 row.append(self._tile(tx, ty, Path(cache)))
             rows.append(np.hstack(row))
         h = np.vstack(rows)
-        img = Image.fromarray(h.astype(np.float32))
-        h = np.asarray(img.filter(ImageFilter.GaussianBlur(smooth)), dtype=np.float32)
+        h = blur(h.astype(np.float64), smooth).astype(np.float32)
         self.h, self.tx0, self.ty0 = h, tx0, ty0
         xs = np.linspace(-half, half, 101)
         grid = self.at(*np.meshgrid(xs, xs))
@@ -74,6 +73,16 @@ class Ground:
         v = (h[iy, ix] * (1 - fx) * (1 - fy) + h[iy, ix + 1] * fx * (1 - fy) +
              h[iy + 1, ix] * (1 - fx) * fy + h[iy + 1, ix + 1] * fx * fy)
         return v - getattr(self, 'base', 0.0)
+
+
+def blur(a, sigma):
+    """A separable Gaussian blur in numpy (Pillow does not blur float images)."""
+    r = max(1, int(sigma * 3))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    pad = np.pad(a, r, mode='edge')
+    rows = sum(k[i] * pad[:, i:i + a.shape[1]] for i in range(2 * r + 1))
+    return sum(k[i] * rows[i:i + a.shape[0], :] for i in range(2 * r + 1))
 
 
 class Flat:

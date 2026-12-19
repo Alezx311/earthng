@@ -79,6 +79,9 @@ def stage_osm(job, run, report, library):
     cache.parent.mkdir(parents=True, exist_ok=True)
     if 'lat' in job and 'lon' in job:
         lat, lon, ways = job['lat'], job['lon'], None
+    elif cache.exists() and job.get('osm_reuse', True):
+        f = json.loads(cache.read_text(encoding='utf8'))['frame']
+        lat, lon, ways = f['lat'], f['lon'], 'cached'
     else:
         lat, lon, ways = geo.find_street(job['street'], job.get('city', 'Київ'))
     print(f'centre {lat:.6f} {lon:.6f} ({ways} ways of {job.get("street")})')
