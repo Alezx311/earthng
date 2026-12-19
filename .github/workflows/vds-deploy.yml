@@ -1,0 +1,53 @@
+name: Deploy the build server's code
+# A push to vds/deploy puts master on the build server: the bare repository's `deploy` branch, then
+# cloud/server/setup-app.sh (checkout, Python packages, native tools). The commit that was there is
+# kept first as the tag deploy-before-<date> in the bare repository and as a branch in the checkout,
+# with any local changes stashed, so going back is one reset. The queue is not started.
+on:
+  push:
+    branches: ['vds/deploy']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: static-region
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+      - name: SSH
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -T 20 -t ed25519 "$VDS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host vds\n  HostName %s\n  User earthng\n  IdentityFile ~/.ssh/id_ed25519\n  ServerAliveInterval 30\n  ServerAliveCountMax 10\n  BatchMode yes\n' "$VDS_HOST" > ~/.ssh/config
+          ssh vds 'echo connected as $(whoami) on $(hostname)'
+      - name: Keep what is there now
+        run: |
+          ssh vds 'set -e
+            APP=/srv/earthng/app; STAMP=$(date -u +%Y%m%d-%H%M)
+            OLD=$(git -C $APP rev-parse HEAD); echo "app was at $OLD ($(git -C $APP log --oneline -1))"
+            echo "local changes:"; git -C $APP status --porcelain --untracked-files=no | head -40
+            if [ -n "$(git -C $APP status --porcelain --untracked-files=no)" ]; then
+              git -C $APP -c user.name=earthng -c user.email=earthng@localhost stash push -m "before deploy $STAMP"
+              echo "stashed as: $(git -C $APP stash list | head -1)"
+            fi
+            git -C $APP branch -f before-deploy-$STAMP $OLD && echo "branch before-deploy-$STAMP -> $OLD"
+            git -C /srv/earthng/repo.git tag -f deploy-before-$STAMP $(git -C /srv/earthng/repo.git rev-parse deploy) && echo "tag deploy-before-$STAMP in repo.git"
+            echo "queue: $(cd $APP && .venv/bin/python earthng/cloud_queue.py status 2>&1 | head -2 | tr "\n" " ")"'
+      - name: Push master to the server's deploy branch
+        run: |
+          git push --force vds:/srv/earthng/repo.git "$(git rev-parse HEAD):refs/heads/deploy"
+          echo "deploying $(git log --oneline -1)"
+      - name: Checkout, packages and native tools (setup-app.sh)
+        run: ssh vds 'bash /srv/earthng/app/cloud/server/setup-app.sh 2>&1 | tail -40; git -C /srv/earthng/app log --oneline -1'
