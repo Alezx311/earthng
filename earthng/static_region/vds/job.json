@@ -1,8 +1,9 @@
 {
  "stages": [
-  "probe",
-  "clean",
-  "osm"
+  "osm",
+  "geometry",
+  "textures",
+  "level"
  ],
  "street": "Прилужна вулиця",
  "city": "Київ",

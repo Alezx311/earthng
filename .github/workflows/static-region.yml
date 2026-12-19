@@ -60,7 +60,11 @@ jobs:
           while true; do
             lines=$(ssh vds "wc -l < $RUN/log.txt 2>/dev/null || echo 0")
             if [ "$lines" -gt "$seen" ]; then ssh vds "sed -n '$((seen+1)),${lines}p' $RUN/log.txt"; seen=$lines; fi
-            if ssh vds "test -f $RUN/exit"; then break; fi
+            if ssh vds "test -f $RUN/exit"; then
+              lines=$(ssh vds "wc -l < $RUN/log.txt")
+              if [ "$lines" -gt "$seen" ]; then ssh vds "sed -n '$((seen+1)),${lines}p' $RUN/log.txt"; fi
+              break
+            fi
             sleep 20
           done
           code=$(ssh vds "cat $RUN/exit")
@@ -72,6 +76,44 @@ jobs:
           mkdir -p back
           ssh vds "cd /srv/earthng/static/runs/${GITHUB_SHA} && tar -cf - --exclude='*.zip' --exclude='level' --exclude='work' --exclude='levels' . 2>/dev/null" | tar -x -C back || true
           ls -laR back | head -100
+      - uses: actions/setup-python@v5
+        if: always()
+        with:
+          python-version: '3.13'
+      - name: Pictures from the street and the air (Blender on this runner, CPU)
+        if: always()
+        run: |
+          RUN=/srv/earthng/static/runs/${GITHUB_SHA}
+          if ssh vds "test -f $RUN/work/geometry/index.json && test -f $RUN/work/textures/made.json"; then
+            mkdir -p pics/run
+            ssh vds "cd $RUN && tar -cf - work/geometry work/textures/made.json work/textures/maps" | tar -x -C pics/run
+            python3 -m venv /tmp/bpy && /tmp/bpy/bin/pip -q install bpy shapely pillow numpy
+            sudo apt-get install -y -q libxi6 libxkbcommon0 libsm6 libgl1 libxfixes3 libxrender1 >/dev/null 2>&1 || true
+            /tmp/bpy/bin/python earthng/static_region/render.py pics/run --views street,side,air --samples 24 --size 1280x720 | grep -E 'wrote|Error' || true
+            cp pics/run/render_*.png back/ 2>/dev/null || true
+          fi
+      - name: Report into the log (artifacts are not readable everywhere)
+        if: always()
+        run: |
+          cd back
+          for f in report.json ledger.jsonl; do [ -f "$f" ] && { echo "=== FILE $f"; cat "$f"; echo; echo "=== END $f"; }; done
+          python3 - <<'PY'
+          import base64, io, pathlib, gzip
+          for p in sorted(pathlib.Path('.').glob('*.png')) + sorted(pathlib.Path('.').glob('*.jpg')):
+              try:
+                  from PIL import Image
+              except ImportError:
+                  import subprocess, sys
+                  subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'pillow'])
+                  from PIL import Image
+              img = Image.open(p).convert('RGB')
+              img.thumbnail((1280, 1280))
+              buf = io.BytesIO(); img.save(buf, 'JPEG', quality=80)
+              print(f'=== B64 {p.stem}.jpg'); print(base64.b64encode(buf.getvalue()).decode()); print(f'=== END {p.stem}.jpg')
+          osm = pathlib.Path('osm.json')
+          if osm.exists():
+              print('=== B64GZ osm.json'); print(base64.b64encode(gzip.compress(osm.read_bytes())).decode()); print('=== END osm.json')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

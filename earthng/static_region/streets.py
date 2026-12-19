@@ -172,7 +172,7 @@ class Streets:
                 mesh.box('road_paint', cx, cy, 0.005, 4.0, 0.5, 0.01, yaw=ang, tile=1.0)
 
     # ------------------------------------------------------------------ things that stand
-    def furniture(self, props, foliage, report, entrances):
+    def furniture(self, props, forest, report, entrances):
         counts = {}
 
         def count(k, n=1):
@@ -258,7 +258,7 @@ class Streets:
                 if not self.blocked(px, py, roads=True):
                     props.merge(piece, offset=(px, py, 0.02), yaw=float(rng.random() * math.tau))
                     count('benches' if k == 0 else 'bins')
-        self.trees(foliage, props, count)
+        self.trees(forest, count)
         report['furniture'] = counts
 
     def guard_rails(self, props, seg, w, count):
@@ -275,7 +275,7 @@ class Streets:
                 props.merge(kit.guard_rail_panel(), offset=(x, y, KERB), yaw=ang)
                 count('guard rail panels')
 
-    def trees(self, foliage, props, count):
+    def trees(self, forest, count):
         rng = self.rng
         placed = []
 
@@ -285,10 +285,11 @@ class Streets:
             if self.blocked(x, y, roads=True):
                 return
             k = kind if kind is not None else int(rng.choice([0, 0, 0, 1, 2]))
+            base = kit.TREE_HEIGHT[k]
             h = float(rng.uniform(8, 15)) if k != 1 else float(rng.uniform(16, 24))
-            seed = int(rng.integers(0, 6))
-            t = kit.tree(k, round(h), seed)
-            foliage.merge(t, offset=(x, y, self.height_at((x, y))), yaw=float(rng.random() * math.tau))
+            seed = int(rng.integers(0, kit.TREE_SEEDS))
+            forest.append({'shape': f'tree_{k}_{seed}', 'pos': (x, y, self.height_at((x, y))),
+                           'yaw': float(rng.random() * math.tau), 'scale': round(h / base, 3)})
             placed.append((x, y))
             count('trees')
         for item in self.f.tagged('natural', ('tree',), kinds=('points',)):
@@ -314,7 +315,7 @@ class Streets:
                 dense.append((Polygon(item['xy']).buffer(0), every))
         yards = self.square.difference(unary_union([self.carriage, self.pavement, self.verge,
                                                     self.buildings.buffer(5)]))
-        dense.append((yards, 260))
+        dense.append((yards, 420))
         for poly, every in dense:
             poly = poly.intersection(self.square)
             n = int(poly.area / every)
@@ -330,7 +331,8 @@ class Streets:
                 if any((x - a) ** 2 + (y - b) ** 2 < 16 for a, b in placed[-400:]):
                     continue
                 if rng.random() < 0.25:
-                    foliage.merge(kit.bush(int(rng.integers(0, 4))), offset=(x, y, 0.0), yaw=float(rng.random() * 6.28))
+                    forest.append({'shape': f'bush_{int(rng.integers(0, 4))}', 'pos': (x, y, 0.0),
+                                   'yaw': float(rng.random() * math.tau), 'scale': round(float(rng.uniform(0.7, 1.4)), 3)})
                     count('bushes')
                 else:
                     plant(x, y)

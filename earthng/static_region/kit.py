@@ -74,40 +74,31 @@ def traffic_light(arm=5.5):
 
 @lru_cache(None)
 def guard_rail_panel(length=2.5):
-    """One panel of the pedestrian guard rail: top and bottom bars, posts, a row of rings."""
+    """One panel of the pedestrian guard rail: two posts and a cut-out sheet of rings (an
+    alpha-tested texture, drawn from both sides), not hundreds of tubes."""
     m = Mesh()
     h = 1.05
     for x in (-length / 2, length / 2):
         m.box('metal_grey', x, 0, 0, 0.06, 0.06, h)
-    m.tube('metal_grey', (-length / 2, 0, h), (length / 2, 0, h), 0.025, sides=4)
-    m.tube('metal_grey', (-length / 2, 0, 0.12), (length / 2, 0, 0.12), 0.02, sides=4)
-    rings = int(length / 0.42)
-    for k in range(rings):
-        cx = -length / 2 + (k + 0.5) * length / rings
-        r = 0.19
-        prev = None
-        for s in range(9):
-            t = 2 * math.pi * s / 8
-            p = (cx + r * math.cos(t), 0, 0.58 + r * math.sin(t))
-            if prev:
-                m.tube('metal_grey', prev, p, 0.012, sides=3)
-            prev = p
+    sheet(m, 'rail_rings', length, 0.06, h - 0.02)
     return m
 
 
 @lru_cache(None)
 def yard_fence_panel(length=2.5, height=1.4):
-    """A blue painted fence of vertical bars, the kind round yards and school grounds."""
+    """A blue painted fence of bars round yards and school grounds: posts and a cut-out sheet."""
     m = Mesh()
     for x in (-length / 2, length / 2):
         m.box('metal_blue', x, 0, 0, 0.07, 0.07, height + 0.1)
-    for z in (0.15, height - 0.1):
-        m.box('metal_blue', 0, 0, z, length, 0.04, 0.04)
-    bars = int(length / 0.14)
-    for k in range(1, bars):
-        x = -length / 2 + k * length / bars
-        m.box('metal_blue', x, 0, 0.05, 0.02, 0.02, height - 0.05, top=False)
+    sheet(m, 'fence_bars', length, 0.04, height)
     return m
+
+
+def sheet(m, material, length, z0, z1):
+    """A vertical quad along x, its texture covering it once, seen from both sides."""
+    a, b = -length / 2, length / 2
+    m.quad(material, (a, 0, z0), (b, 0, z0), (b, 0, z1), (a, 0, z1), uv=[(0, 1), (1, 1), (1, 0), (0, 0)])
+    m.quad(material, (b, 0, z0), (a, 0, z0), (a, 0, z1), (b, 0, z1), uv=[(1, 1), (0, 1), (0, 0), (1, 0)])
 
 
 @lru_cache(None)
@@ -161,6 +152,10 @@ def bollard():
     m = Mesh()
     m.prism('paint_yellow', 0, 0, 0, 0.35, 0.16, sides=8, radius_top=0.12)
     return m
+
+
+TREE_HEIGHT = {0: 12.0, 1: 20.0, 2: 14.0}
+TREE_SEEDS = 4
 
 
 @lru_cache(None)

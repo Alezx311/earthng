@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 
 import buildings as B
 import geo
+import kit
 from mesh import Mesh
 from streets import Streets
 
@@ -57,7 +58,8 @@ def build(job, run):
             if row['type'] in ('panel9', 'tower16', 'brick5') and poly.area > 300:
                 c = poly.exterior.interpolate(poly.exterior.project(poly.centroid))
                 entrance_points.append((c.x, c.y))
-    st.furniture(meshes['props'], meshes['foliage'], report, entrance_points)
+    forest = []
+    st.furniture(meshes['props'], forest, report, entrance_points)
     out = run / 'work' / 'geometry'
     out.mkdir(parents=True, exist_ok=True)
     files = []
@@ -66,21 +68,53 @@ def build(job, run):
         tris[layer] = mesh.triangles()
         for cell, arrays in cut(mesh, half).items():
             name = f'{layer}_{cell[0]}_{cell[1]}'
-            pack = {}
-            for k, (material, (pos, nrm, uv, tri)) in enumerate(arrays.items()):
-                pack[f'm{k}_name'] = np.array(material)
-                pack[f'm{k}_pos'], pack[f'm{k}_nrm'], pack[f'm{k}_uv'], pack[f'm{k}_tri'] = pos, nrm, uv, tri.astype(np.int32)
-            np.savez_compressed(out / f'{name}.npz', **pack)
+            save(out / f'{name}.npz', arrays)
             files.append({'file': f'{name}.npz', 'layer': layer, 'cell': cell, 'solid': SOLID[layer],
                           'centre': [(cell[0] + 0.5) * CELL - half, (cell[1] + 0.5) * CELL - half]})
-    materials = sorted({m for mesh in meshes.values() for m, p in mesh.parts.items() if p.tri})
-    (out / 'index.json').write_text(json.dumps({'files': files, 'materials': materials, 'half': half,
+    # the forest: each kind of tree or bush once, placed many times (instanced by the engine)
+    shapes = {}
+    for k in kit.TREE_HEIGHT:
+        for seed in range(kit.TREE_SEEDS):
+            shapes[f'tree_{k}_{seed}'] = kit.tree(k, kit.TREE_HEIGHT[k], seed)
+    for seed in range(4):
+        shapes[f'bush_{seed}'] = kit.bush(seed)
+    (out / 'forest').mkdir(exist_ok=True)
+    used = {item['shape'] for item in forest}
+    forest_tris = 0
+    for key, mesh in shapes.items():
+        if key not in used:
+            continue
+        save(out / 'forest' / f'{key}.npz', mesh.arrays())
+    for item in forest:
+        forest_tris += shapes[item['shape']].triangles()
+    (out / 'forest.json').write_text(json.dumps(forest), encoding='utf8')
+    tris['forest (instanced)'] = forest_tris
+    materials = sorted({m for mesh in list(meshes.values()) + [shapes[k] for k in used]
+                        for m, p in mesh.parts.items() if p.tri})
+    (out / 'index.json').write_text(json.dumps({'files': files, 'forest_shapes': sorted(used), 'materials': materials, 'half': half,
                                                  'spawn': spawn_point(st)}, indent=1), encoding='utf8')
     top_view(f, st, polys, rows, half, run / 'preview_top.png')
     report.update(triangles=tris, total_triangles=sum(tris.values()), materials=materials, files=len(files),
                   seconds=round(time.perf_counter() - started, 1))
     print(json.dumps({k: v for k, v in report.items() if k != 'materials'}, indent=1, ensure_ascii=False))
     return report
+
+
+def save(path, arrays):
+    pack = {}
+    for k, (material, (pos, nrm, uv, tri)) in enumerate(arrays.items()):
+        pack[f'm{k}_name'] = np.array(material)
+        pack[f'm{k}_pos'], pack[f'm{k}_nrm'], pack[f'm{k}_uv'], pack[f'm{k}_tri'] = pos, nrm, uv, tri.astype(np.int32)
+    np.savez_compressed(path, **pack)
+
+
+def load(path):
+    data = np.load(path)
+    out, k = {}, 0
+    while f'm{k}_name' in data:
+        out[str(data[f'm{k}_name'])] = (data[f'm{k}_pos'], data[f'm{k}_nrm'], data[f'm{k}_uv'], data[f'm{k}_tri'])
+        k += 1
+    return out
 
 
 def summary(rows):
