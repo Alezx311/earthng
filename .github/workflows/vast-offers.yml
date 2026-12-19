@@ -1,0 +1,45 @@
+name: GPU offers on Vast.ai
+# Reads Vast.ai's public offer list (no account, nothing rented) and prints the single-GPU machines
+# that fit the lab: 24 GB or more, CUDA 12.4 or newer, a big disk, a reliable verified host.
+on:
+  push:
+    branches: ['gpu/**']
+    paths: ['.github/workflows/vast-offers.yml']
+permissions:
+  contents: read
+jobs:
+  offers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Search
+        run: |
+          python3 - <<'PY'
+          import json, urllib.parse, urllib.request
+          q = {"num_gpus": {"eq": 1}, "rentable": {"eq": True}, "rented": {"eq": False}, "verified": {"eq": True},
+               "gpu_ram": {"gte": 23000}, "disk_space": {"gte": 150}, "reliability2": {"gte": 0.97},
+               "cuda_max_good": {"gte": 12.4}, "inet_down": {"gte": 300}, "type": "on-demand",
+               "order": [["dph_total", "asc"]], "limit": 400}
+          url = "https://console.vast.ai/api/v0/bundles/?q=" + urllib.parse.quote(json.dumps(q))
+          req = urllib.request.Request(url, headers={"User-Agent": "earthng-ci"})
+          data = json.load(urllib.request.urlopen(req, timeout=60))
+          offers = data.get("offers", data if isinstance(data, list) else [])
+          print("offers:", len(offers))
+          keep = ("id", "gpu_name", "gpu_ram", "dph_total", "storage_cost", "disk_space", "reliability2", "cuda_max_good",
+                  "driver_version", "inet_down", "inet_up", "cpu_cores_effective", "cpu_ram", "geolocation", "dlperf",
+                  "dlperf_per_dphtotal", "duration", "host_id", "machine_id", "disk_bw", "pcie_bw", "static_ip", "direct_port_count")
+          rows = [{k: o.get(k) for k in keep} for o in offers]
+          print("=== JSON")
+          print(json.dumps(rows))
+          print("=== END")
+          by = {}
+          for r in rows:
+              by.setdefault(r["gpu_name"], []).append(r)
+          for g, rs in sorted(by.items(), key=lambda kv: min(x["dph_total"] for x in kv[1])):
+              rs.sort(key=lambda x: x["dph_total"])
+              print(f"\n{g}: {len(rs)} offers")
+              for r in rs[:6]:
+                  print(f"  id {r['id']}  ${r['dph_total']:.3f}/h  disk {r['disk_space']:.0f} GB  rel {r['reliability2']:.3f}  "
+                        f"cuda {r['cuda_max_good']}  down {r['inet_down']:.0f} Mb/s  {r['geolocation']}  "
+                        f"ram {r['cpu_ram']/1024:.0f} GB  cpu {r['cpu_cores_effective']}  dlperf {r['dlperf']:.1f}")
+          PY
