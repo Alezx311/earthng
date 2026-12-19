@@ -196,6 +196,23 @@ class ProfileTests(unittest.TestCase):
         g=max(np.abs(np.diff(h)/np.maximum(np.diff(s),.5)).max() for s,h in prof)
         self.assertLess(g,.06)
 
+    def test_a_yard_loop_runs_down_the_slope_and_up_again(self):
+        # the drive round the Ilis market (OSM 312050002): both ends at one junction, 45 m legs
+        # down a 4.5 % slope; it stood level, 1.2 m over its foot, and the yard's ground with it
+        dem=lambda xy: 167.4+.045*np.asarray(xy)[:,1]+.02*np.asarray(xy)[:,0]
+        street=[(-34,28),(-13,29),(-5,29),(17,31),(20,31),(25,31)]
+        loop=[(17,31),(20,-14),(24,-14),(26,-14),(28,-11),(25,31)]
+        ids={}
+        segs=[]
+        for way in (street,loop):
+            for a,b in zip(way,way[1:]):
+                segs.append({'xy':[list(a),list(b)],'nodes':[ids.setdefault(a,len(ids)+1),ids.setdefault(b,len(ids)+1)],
+                             'tags':{'highway':'service'},'width':4.})
+        _,nodes=fast_profile.solve(segs,dem)
+        foot=dem(np.array([[20.,-14.]]))[0]
+        self.assertLess(nodes[ids[(20,-14)]]-foot,.6)
+        self.assertGreater(nodes[ids[(17,31)]]-nodes[ids[(20,-14)]],1.)
+
     def test_shared_nodes_have_one_height(self):
         segs=self.chain([0,30,90,140])+[{'xy':[[30,0],[30,80]],'nodes':[2,9],'tags':{}}]
         prof,nodes=fast_profile.solve(segs,lambda xy: 40+np.asarray(xy)[:,0]*.03+np.asarray(xy)[:,1]*.05)

@@ -35,6 +35,13 @@ import numpy as np
 STEP = 20.0            # station spacing, m
 ALPHA = 40.0 ** 2      # grade smoothing length 40 m
 BETA = 50.0 ** 4       # grade-change smoothing length 50 m
+# ... 10 m on a yard's ways alone (YARD_WAYS, no other road at any of the three stations): a loop
+# round a market or a block, both ends at one junction, was as smooth as a main road, the
+# straightest profile between two ends at one height is level, and it hung 2 m over the slope it
+# runs down and up again with the yard's ground drawn up to it over the houses (19.12, the Ilis
+# market by Irpinska street, the user: the house is all under the ground).
+BETA_YARD = 10.0 ** 4
+ALPHA_YARD = 10.0 ** 2  # and the grade's: 40 m flattened its two 45 m legs as much
 BRIDGE_CLEAR, TUNNEL_DEPTH, SOFT, FIRM = 6.5, 7.0, 0.5, 4.0
 MOUTH = 60.            # m from a tunnel's mouth the ground over it is the slope it enters
 REAL_TUNNEL, YARD_WAYS = 100., ('service', 'living_street', 'track')
@@ -571,8 +578,21 @@ def solve(segments, sample, iterations=400, tol=1e-3, emit=None):
             decks.append((cv_, cs_))
     mw = weight * np.maximum(mass, .5)
     degree = np.bincount(np.array([node_index[n] for seg in segments for n in seg['nodes']]), minlength=nvar)
-    flat = np.where((degree[ea] >= 3) | (degree[eb] >= 3), JUNCTION_FLAT, 1.)
-    ce, ct = ALPHA * flat / el, BETA / tl ** 3
+    # (on the ground and not up to a bridge or a tunnel: a yard's arch tagged a tunnel and the way
+    # into it keep their stiff line over the soft pull down)
+    spanned = {n for seg, k in zip(segments, kinds) if k != 0 for n in seg['nodes']}
+    yard_seg = np.array([seg['tags'].get('highway') in YARD_WAYS and k == 0 and not spanned.intersection(seg['nodes'])
+                         for seg, k in zip(segments, kinds)], bool)
+    on_main = np.zeros(nvar, bool)
+    np.logical_or.at(on_main, ids, ~yard_seg[seg_of])
+    yard_tri = ~(on_main[ta] | on_main[tb] | on_main[tc])
+    yard_edge = yard_seg[seg_of[:-1][same]]
+    # a yard's way leaves a junction of yard ways alone as it likes (their surfaces are narrow);
+    # out of a street it leaves level as every road does
+    junction = ((degree[ea] >= 3) & (on_main[ea] | ~yard_edge)) | ((degree[eb] >= 3) & (on_main[eb] | ~yard_edge))
+    flat = np.where(junction, JUNCTION_FLAT, 1.)
+    ce = np.where(yard_edge, ALPHA_YARD, ALPHA) * flat / el
+    ct = np.where(yard_tri, BETA_YARD, BETA) / tl ** 3
     edge_max = np.array([GRADE_MAX.get(segments[k]['tags'].get('highway'), GRADE_DEFAULT) for k in seg_of[:-1][same]])
     edge_max = np.maximum(edge_max, np.abs(dem[eb] - dem[ea]) / el + .01)   # a hill street keeps its hill
     stiff = np.ones(len(ea))

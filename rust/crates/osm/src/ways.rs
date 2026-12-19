@@ -21,11 +21,16 @@ use crate::cut::{decode, header_box, phases};
 pub const ROAD: u8 = 0;
 pub const FOOT: u8 = 1;
 pub const DECK: u8 = 2;
+/// a foot way on the ground (fast_sources.side_way): its nodes only, no tags, for the widths of
+/// the streets it runs beside (fast_sources.infer_widths)
+pub const SIDE: u8 = 3;
 
 pub struct Rules {
     pub drivable: Vec<String>,
     /// fast_sources.FOOT_WIDTH's keys
     pub foot: Vec<String>,
+    /// keep the foot ways on the ground (SIDE)
+    pub sides: bool,
 }
 
 /// One way kept, of one kind; nodes (ref, x, y) in 1e-7 degrees (a deck's refs are not used).
@@ -58,13 +63,15 @@ fn road_kind(tags: &[(String, String)], rules: &Rules) -> Option<u8> {
     if rules.drivable.iter().any(|d| d == h) || h.ends_with("_link") {
         return Some(ROAD);
     }
-    // fast_sources.foot_bridge
-    let foot = rules.foot.iter().any(|f| f == h)
-        && !none_or_no(get(tags, "bridge"))
+    // fast_sources.foot_bridge, fast_sources.side_way
+    let walk = rules.foot.iter().any(|f| f == h)
         && get(tags, "area") != Some("yes")
         && none_or_no(get(tags, "tunnel"))
         && none_or_no(get(tags, "indoor"));
-    foot.then_some(FOOT)
+    if walk && !none_or_no(get(tags, "bridge")) {
+        return Some(FOOT);
+    }
+    (walk && rules.sides && h != "steps" && get(tags, "layer").is_none_or(|l| l == "0")).then_some(SIDE)
 }
 
 fn valid(x: i32, y: i32) -> bool {
@@ -153,8 +160,9 @@ pub fn read(pbf: &Path, rules: &Rules) -> Result<Vec<Way>> {
     }
     let at = |id: &i64| location.get(id).copied().filter(|&(x, y)| valid(x, y));
     // read_ways' handler, way by way in file order
-    let (mut roads, mut feet, mut decks) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut roads, mut feet, mut decks, mut sides) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut road_ids, mut foot_ids, mut deck_ids) = (FxHashSet::default(), FxHashSet::default(), FxHashSet::default());
+    let mut side_ids = FxHashSet::default();
     for c in candidates {
         if c.deck && !deck_ids.contains(&c.id) && !c.refs.is_empty() && c.refs[0] == c.refs[c.refs.len() - 1] {
             let ring: Vec<(i64, i32, i32)> = c.refs.iter().filter_map(|r| at(r).map(|(x, y)| (*r, x, y))).collect();
@@ -164,7 +172,11 @@ pub fn read(pbf: &Path, rules: &Rules) -> Result<Vec<Way>> {
             }
         }
         let Some(kind) = c.road else { continue };
-        let (ids, list) = if kind == ROAD { (&mut road_ids, &mut roads) } else { (&mut foot_ids, &mut feet) };
+        let (ids, list) = match kind {
+            ROAD => (&mut road_ids, &mut roads),
+            SIDE => (&mut side_ids, &mut sides),
+            _ => (&mut foot_ids, &mut feet),
+        };
         if ids.contains(&c.id) || get(&c.tags, "area") == Some("yes") || get(&c.tags, "access") == Some("no") {
             continue;
         }
@@ -174,11 +186,13 @@ pub fn read(pbf: &Path, rules: &Rules) -> Result<Vec<Way>> {
         }
         if nodes.len() >= 2 {
             ids.insert(c.id);
-            list.push(Way { kind, id: c.id, tags: c.tags, nodes });
+            let tags = if kind == SIDE { Vec::new() } else { c.tags };
+            list.push(Way { kind, id: c.id, tags, nodes });
         }
     }
     roads.extend(feet);
     roads.extend(decks);
+    roads.extend(sides);
     Ok(roads)
 }
 

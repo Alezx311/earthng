@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fast_sources as fs
+import numpy as np
 
 KEY = fs.LANES_KEY
 STEP = 0.01     # degrees of longitude a way: ~715 m at 50 N
@@ -115,3 +116,42 @@ class InferLanesTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class InferWidthsTests(unittest.TestCase):
+    """A main street's width read off the sidewalks either side (fast_sources.infer_widths)."""
+    @staticmethod
+    def street(tags, sides, lat=50.0, length=.004):
+        """A way along a parallel, footways `sides` m north and south of it (m: negative is south)."""
+        roads = {1: (dict(tags), [(1, 30.0, lat), (2, 30.0 + length, lat)])}
+        walks = []
+        for off in sides:
+            dlat = off / 110540.
+            walks.append((np.array([29.9995, 30.0005 + length]), np.array([lat + dlat, lat + dlat])))
+        return roads, walks
+
+    def test_the_sidewalks_either_side_give_a_main_streets_width(self):
+        roads, feet = self.street({'highway': 'tertiary', 'lanes': '2', 'name': 'Прилужна'}, (6.8, -6.8))
+        self.assertEqual(fs.infer_widths(roads, feet), 1)
+        self.assertAlmostEqual(float(roads[1][0][fs.WIDTH_KEY]), 2 * (6.8 - fs.WIDTH_KERB), places=1)
+        self.assertAlmostEqual(fs.road_width(roads[1][0]), 11.2, places=1)
+        # a sidewalk behind a lawn says WIDTH_HALF at most; the class caps the whole
+        roads, feet = self.street({'highway': 'tertiary', 'lanes': '2'}, (16, -15))
+        fs.infer_widths(roads, feet)
+        self.assertAlmostEqual(float(roads[1][0][fs.WIDTH_KEY]), 15, places=1)
+
+    def test_no_width_without_both_sides_a_tag_or_a_gain(self):
+        for tags, sides in (({'highway': 'tertiary'}, (6.8,)),                       # one side only
+                            ({'highway': 'tertiary', 'width': '6'}, (6.8, -6.8)),    # the map's width wins
+                            ({'highway': 'tertiary', 'lanes': '4'}, (6.8, -6.8)),    # four lanes say it already
+                            ({'highway': 'tertiary', 'oneway': 'yes'}, (6.8, -6.8)),
+                            ({'highway': 'residential'}, (6.8, -6.8)),               # not a main street
+                            ({'highway': 'tertiary'}, (4.2, -4.2)),                  # 6 m: no more than its own
+                            ({'highway': 'tertiary'}, (1.5, -1.5))):                 # the road's own footway
+            roads, feet = self.street(tags, sides)
+            self.assertEqual(fs.infer_widths(roads, feet), 0, (tags, sides))
+            self.assertNotIn(fs.WIDTH_KEY, roads[1][0])
+        # a crossing footway is no side
+        roads, feet = self.street({'highway': 'tertiary'}, ())
+        feet.append((np.array([30.002, 30.002]), np.array([49.9999, 50.0001])))
+        self.assertEqual(fs.infer_widths(roads, feet), 0)

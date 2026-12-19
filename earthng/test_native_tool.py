@@ -587,14 +587,19 @@ class NativeIndexTests(unittest.TestCase):
             python = fast_sources.read_ways(path, sha)
             self.assertIsNotNone(native)
             for part in native:
-                for got, want in zip(part, python):
+                for got, want in zip(part[:3], python[:3]):
                     self.assertEqual(list(got.items()), list(want.items()))
                     for k in got:
                         if isinstance(got[k], tuple):
                             self.assertEqual(list(got[k][0].items()), list(want[k][0].items()))
+                # the foot ways on the ground (fast_sources.side_way), as arrays
+                for got, want in zip(part[3], python[3]):
+                    self.assertEqual(got.tolist(), want.tolist())
             self.assertEqual(sorted(python[0]), [10, 11, 19])
             self.assertEqual(list(python[1]), [12])
             self.assertEqual(list(python[2]), [15])
+            self.assertEqual(python[3][0].tolist(), [13])
+            self.assertEqual(python[3][1].tolist(), [2])
             # a way with a node the tile lacks is Python's error: the native read leaves it
             ways.append(Way(id=20, nodes=[a, 999], tags={'highway': 'residential'}))
             with osmium.SimpleWriter(str(path), overwrite=True) as writer:

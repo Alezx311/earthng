@@ -133,6 +133,11 @@ class RoadLaneTests(unittest.TestCase):
         self.assertEqual(count(7, {'highway': 'secondary', 'width': '7'}), 2)
         self.assertEqual(count(11, {'highway': 'secondary', 'width': '11'}), 2)
         self.assertEqual(count(7.5, {'highway': 'primary', 'oneway': 'yes', 'width': '7.5'}), 2)
+        # a main street the pack measured between its sidewalks (e2r:width): lanes=2 counts the marked
+        # lanes, two a direction from 10 m (19.12, Pryluzhna 11.1 m, Irpinska 15 m)
+        self.assertEqual(count(11.1, {'highway': 'tertiary', 'lanes': '2', 'e2r:width': '11.1'}), 4)
+        self.assertEqual(count(8.6, {'highway': 'tertiary', 'lanes': '2', 'e2r:width': '8.6'}), 2)
+        self.assertEqual(count(15, {'highway': 'tertiary', 'e2r:width': '15'}), 4)
         # never a lane under 2.5 m
         self.assertEqual(count(6, {'highway': 'residential', 'lanes': '4'}), 2)
         # (a service way with no width tag is drawn 6 m wide, ROADS.YARD.least: two lanes; one tagged

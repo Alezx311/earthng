@@ -5642,7 +5642,10 @@ end
 -- tagged: the count is the mapper's own. A minor street's line is painted only where the map
 -- says so (lane_markings=yes) or it has three lanes and more: `lanes=2` on a residential street
 -- is the default written out, and its centre line came and went with the tag along one street.
-ROADS.lanePaint = {minLanes = 3, wide = 6.2, min = 2.5}
+-- A main street the pack measured between its sidewalks (e2r:width, fast_sources.infer_widths) with
+-- lanes=2 or none: the tag counts the marked lanes; each direction has as many lanes of `measured` m
+-- as its half holds (19.12, the user: Pryluzhna and Irpinska have two lanes each way).
+ROADS.lanePaint = {minLanes = 3, wide = 6.2, min = 2.5, measured = 2.75}
 function ROADS.lanes(tags, width)
   local class = LINKLESS[tags.highway or '']
   local oneway = ROADS.oneway(tags)
@@ -5661,6 +5664,7 @@ function ROADS.lanes(tags, width)
     -- was two lanes of 6.5 m)
     else n = 2 * math.max(1, math.floor(carriage / P.wide)) end
   end
+  if not oneway and tags['e2r:width'] and n <= 2 then n = 2 * math.max(1, math.floor(carriage / 2 / P.measured)) end
   n = math.max(1, math.min(math.floor(carriage / P.min), math.floor(n)))
   local split
   if not oneway and n >= 2 then
@@ -7679,6 +7683,8 @@ function ROADS.streetParking(roads, env)
         if s.where == 'lane' then depthLane = depthLane + P.orient[s.orient][1] end
       end
       local lanes = number(tags.lanes, oneway and 1 or 2)
+      -- a street the pack measured (e2r:width) has the lanes ROADS.lanes draws on it, not its tag's
+      if tags['e2r:width'] then lanes = math.max(lanes, ROADS.lanes(tags, width).n) end
       local roomy = width - depthLane >= lanes * P.lane
       local halves = 0
       for _, s in ipairs(sides) do
@@ -11397,6 +11403,12 @@ end
 -- A building's vertical extent, as its walls draw it: the datum (the footprint's mean exported Z,
 -- else the ground under its middle), the lowest ground, the wall height, the bottom and the top.
 -- Far tiles use the footprint's box, as the walls do.
+-- A low house on a slope stands `stand` m (its height if less) over the highest ground drawn along
+-- its walls (sampled every `every` m): its datum, the mean of the slope, left its upper side a metre
+-- out of the ground (19.12, the Ilis market by Irpinska street, 3 m of house on 3 m of slope, the
+-- user: the house is all under the ground); the plinth takes its lower side (bottom).
+BLD.STAND = {stand = 2.6, every = 8}
+
 function BLD.span(building, ground, far)
   local tags = building.tags or {}
   local rings = building.rings or NONE
@@ -11423,6 +11435,19 @@ function BLD.span(building, ground, far)
   local height = BLD.partWalls(math.max(2.2, math.min(850, BLD.height(building, tags, footprint, h))), tags, footprint, far)
   local raised = building.minHeight or number(tags.min_height, 0)
   local lifted = raised > 0
+  if not lifted then
+    local S, high = BLD.STAND, -math.huge
+    for k, a in ipairs(walls) do
+      local b = walls[k % #walls + 1]
+      local n = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / S.every))
+      for j = 0, n - 1 do
+        local z = ground(a[1] + (b[1] - a[1]) * j / n, a[2] + (b[2] - a[2]) * j / n)
+        if z and z > high then high = z end
+      end
+    end
+    local need = math.min(height, S.stand)
+    if high > -math.huge and base + height < high + need then base = high + need - height end
+  end
   return {exterior = exterior, footprint = footprint, h = h, base = base, low = low, height = height,
     lifted = lifted, bottom = lifted and base + raised or low - .3, top = base + height}
 end
