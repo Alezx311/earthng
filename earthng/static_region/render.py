@@ -22,6 +22,9 @@ from scene import load  # noqa: E402
 RUN = Path('.')
 
 
+REMAP = {}
+
+
 def material(name, made, cache):
     if name in cache:
         return cache[name]
@@ -29,7 +32,7 @@ def material(name, made, cache):
     m.use_nodes = True
     nodes = m.node_tree.nodes
     bsdf = nodes['Principled BSDF']
-    entry = made.get(name)
+    entry = made.get(REMAP.get(name, name)) or made.get(name)
     if entry and 'color' in entry['maps']:
         tex = nodes.new('ShaderNodeTexImage')
         tex.image = bpy.data.images.load(str(RUN / entry['maps']['color']))
@@ -72,6 +75,7 @@ def main():
     ap.add_argument('--samples', type=int, default=16)
     ap.add_argument('--size', default='1280x720')
     ap.add_argument('--forest-radius', type=float, default=350)
+    ap.add_argument('--season', default='')
     args = ap.parse_args()
     global RUN
     RUN = args.run.resolve()
@@ -81,11 +85,19 @@ def main():
     made_path = args.run / 'work' / 'textures' / 'made.json'
     made = json.loads(made_path.read_text()) if made_path.exists() else {}
     cache = {}
+    if args.season == 'winter':
+        sys.path.insert(0, str(Path(__file__).parent))
+        from seasons import WINTER, WINTER_SKIP
+        REMAP.update(WINTER)
     for f in index['files']:
+        if f['layer'] == 'snow' and args.season != 'winter':
+            continue
         add(f['file'], load(geo / f['file']), (f['centre'][0], f['centre'][1], 0), made, cache)
     spawn = index['spawn']['pos']
     forest = json.loads((geo / 'forest.json').read_text())
     by = {}
+    if args.season == 'winter':
+        forest = [i for i in forest if not i['shape'].startswith(WINTER_SKIP)]
     for item in forest:
         if math.dist(item['pos'][:2], spawn[:2]) < args.forest_radius:
             by.setdefault(item['shape'], []).append((item['pos'], item['yaw'], item['scale']))
@@ -124,7 +136,7 @@ def main():
             cam.location = (spawn[0], spawn[1], spawn[2] + 1.7)
             cam.rotation_euler = (math.radians(86), 0, heading)
             cam.data.lens = 22
-        scene.render.filepath = str(args.run / f'render_{view}.png')
+        scene.render.filepath = str(args.run / f"render_{view}{'_' + args.season if args.season else ''}.png")
         bpy.ops.render.render(write_still=True)
         print('wrote', scene.render.filepath)
 

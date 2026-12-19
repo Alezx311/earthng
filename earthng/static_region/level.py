@@ -22,9 +22,10 @@ sys.path.insert(0, str(HERE.parent))
 import cdae  # noqa: E402  (earthng/cdae.py: the compiled shape writer of the tile builder)
 
 from scene import load  # noqa: E402
+from seasons import WINTER, WINTER_SKIP
 
 TEX_SIZE = {'patina': 1024, 'flux': 1024}
-ALPHA = {'damp_streak', 'graffiti_0', 'graffiti_1', 'graffiti_2', 'litter', 'leaf_card', 'needle_card', 'grass_cutout', 'net_cutout', 'cage_cutout', 'grate_cutout', 'rail_rings', 'fence_bars_blue', 'fence_bars_green', 'fence_bars_grey', 'fence_bars_dark'}
+ALPHA = {'salt_stain', 'twig_card', 'damp_streak', 'graffiti_0', 'graffiti_1', 'graffiti_2', 'litter', 'leaf_card', 'needle_card', 'grass_cutout', 'net_cutout', 'cage_cutout', 'grate_cutout', 'rail_rings', 'fence_bars_blue', 'fence_bars_green', 'fence_bars_grey', 'fence_bars_dark'}
 TRANSLUCENT = {'shelter_glass': 0.35, 'water_surface': 0.75, 'puddle': 0.8, 'oil_stain': 0.6}
 METAL = {'metal_grey': 0.6, 'metal_blue': 0.3, 'metal_green': 0.3, 'metal_dark': 0.4, 'dome_gold': 1.0, 'rail_rings': 0.6, 'door': 0.4, 'iron_cast': 0.6, 'iron_grate': 0.6}
 
@@ -71,13 +72,14 @@ def engine_meshes(name, arrays):
     return meshes
 
 
-def write(job, run, library):
+def write(job, run, library, season=None):
     started = time.perf_counter()
-    name = job['name']
+    name = job['name'] + (f'_{season}' if season else '')
+    remap = WINTER if season == 'winter' else {}
     geo_dir = run / 'work' / 'geometry'
     index = json.loads((geo_dir / 'index.json').read_text(encoding='utf8'))
     made = json.loads((run / 'work' / 'textures' / 'made.json').read_text(encoding='utf8'))
-    out = run / 'level'
+    out = run / ('level' if not season else f'level_{season}')
     if out.exists():
         shutil.rmtree(out)
     root = out / 'levels' / name
@@ -87,6 +89,8 @@ def write(job, run, library):
     objects = []
     tris = 0
     for f in index['files']:
+        if f['layer'] == 'snow' and season != 'winter':
+            continue
         arrays = load(geo_dir / f['file'])
         meshes = engine_meshes(f['file'][:-4], arrays)
         tris += sum(len(m['parts'][0][1]) // 3 for m in meshes)
@@ -112,6 +116,8 @@ def write(job, run, library):
         item_data[kind] = {'name': kind, 'internalName': kind, 'class': 'TSForestItemData',
                            'persistentId': stable_id(name, 'forest-type', key), 'shapeFile': f'{vfs}/art/forest/{target.name}',
                            'radius': 1}
+    if season == 'winter':
+        forest = [i for i in forest if not i['shape'].startswith(WINTER_SKIP)]
     for item in forest:
         kind = f"sr_{item['shape']}"
         c, s = math.cos(item['yaw']), math.sin(item['yaw'])
@@ -123,8 +129,9 @@ def write(job, run, library):
         (root / 'forest' / f'{kind}.forest4.json').write_text('\n'.join(rows) + '\n', encoding='utf8')
     # materials
     materials, tex_bytes = {}, 0
-    for material in index['materials']:
-        entry = made.get(material)
+    wanted = list(index['materials']) + (list(index.get('materials_extra', [])) if season == 'winter' else [])
+    for material in wanted:
+        entry = made.get(remap.get(material, material)) or made.get(material)
         stage = {}
         if entry:
             maps = {r: run / v for r, v in entry['maps'].items()}
@@ -147,9 +154,12 @@ def write(job, run, library):
             stage['metallicFactor'] = METAL[material]
         m = {'name': material, 'mapTo': material, 'class': 'Material', 'version': 1.5,
              'persistentId': stable_id(name, 'material', material), 'Stages': [stage, {}, {}, {}]}
-        if material in ALPHA:
+        if material in ALPHA or (remap.get(material) == 'twig_card'):
             m.update(alphaTest=True, alphaRef=100, doubleSided=False)
-        if material in TRANSLUCENT:
+        if remap.get(material) == 'ice':
+            stage['baseColorFactor'] = [1, 1, 1, 0.85]
+            m.update(translucent=True, translucentBlendOp='LerpAlpha', translucentZWrite=False)
+        elif material in TRANSLUCENT:
             stage['baseColorFactor'] = [1, 1, 1, TRANSLUCENT[material]]
             m.update(translucent=True, translucentBlendOp='LerpAlpha', translucentZWrite=False, doubleSided=True)
         if material in ('leaves', 'needles', 'leaf_card', 'needle_card', 'grass_cutout', 'net_cutout', 'cage_cutout'):
@@ -207,7 +217,10 @@ def write(job, run, library):
     (main / 'MissionGroup' / 'region' / 'items.level.json').write_text(''.join(json.dumps(o) + '\n' for o in objects),
                                                                         encoding='utf8')
     size = job['size']
-    title = job.get('title', name)
+    title = job.get('title', name) + (' (winter)' if season == 'winter' else '')
+    paths_file = geo_dir / 'footpaths.json'
+    if paths_file.exists():
+        shutil.copyfile(paths_file, root / 'earthng_footpaths.json')
     (root / 'info.json').write_text(json.dumps({
         'title': title, 'authors': 'EarthNG', 'description': f'{title}. A static level of a real place, made by '
         'EarthNG. Map data © OpenStreetMap contributors (ODbL).', 'defaultSpawnPointName': 'spawn_default',

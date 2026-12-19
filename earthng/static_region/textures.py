@@ -136,6 +136,26 @@ CATALOG = {
     'graffiti_2': {'how': 'local', 'colour': (30, 30, 30), 'rough': 0.6, 'cutout': 'graffiti'},
     'shelter_plate': {'how': 'local', 'colour': (20, 120, 60), 'rough': 0.4, 'sign': 'shelter'},
     'litter': {'how': 'local', 'colour': (220, 220, 215), 'rough': 0.7, 'cutout': 'litter'},
+    # П3
+    'solar_cell': {'how': 'local', 'colour': (25, 35, 70), 'rough': 0.2, 'metal': 0.2, 'cells': True},
+    'granite': {'how': 'local', 'colour': (95, 88, 86), 'noise': 0.3, 'rough': 0.5},
+    'bronze': {'how': 'local', 'colour': (70, 90, 70), 'noise': 0.25, 'rough': 0.45, 'metal': 0.7},
+    'sign_children': {'how': 'local', 'colour': (240, 240, 240), 'sign': 'children'},
+    'atm_face': {'how': 'local', 'colour': (60, 64, 70), 'rough': 0.35, 'panel': 'atm'},
+    'bag_black': {'how': 'local', 'colour': (22, 22, 24), 'noise': 0.08, 'rough': 0.35},
+    'generator_body': {'how': 'local', 'colour': (200, 60, 30), 'noise': 0.06, 'rough': 0.5},
+    'sandbag': {'how': 'local', 'colour': (150, 135, 100), 'noise': 0.25, 'rough': 0.95},
+    'mural_0': {'how': 'flux', 'whole': True, 'prompt': 'a large original painted mural seen straight on, filling the whole frame edge to edge: stylised sunflowers, wheat and a pair of storks in Ukrainian folk-art style, bold flat colours on a light background, no text, no letters, no signature, no building, no sky'},
+    'mural_1': {'how': 'flux', 'whole': True, 'prompt': 'a large original painted mural seen straight on, filling the whole frame edge to edge: an abstract composition of blue and yellow waves, birds and a rising sun, flat graphic style, no text, no letters, no signature, no building, no sky'},
+    'mural_2': {'how': 'flux', 'whole': True, 'prompt': 'a large original painted mosaic seen straight on, filling the whole frame edge to edge: a Soviet-modernist style mosaic of a girl planting a tree among geometric shapes, small square tiles, no text, no letters, no building, no sky'},
+    # the winter variant: two FAL sets, the rest tinted or drawn here
+    'snow_ground': {'how': 'patina', 'prompt': 'fresh snow cover on a city lawn seen from above, soft bumps, a few footprints and twigs, overcast light'},
+    'snow_road': {'how': 'patina', 'prompt': 'packed snow and ice on a city road, grey slush in tyre tracks, salt and grit stains, Eastern European winter'},
+    'snow_pavement': {'how': 'tint', 'of': 'snow_road', 'tint': (1.12, 1.12, 1.14)},
+    'snow_roof': {'how': 'tint', 'of': 'snow_ground', 'tint': (0.97, 0.97, 1.0)},
+    'ice': {'how': 'local', 'colour': (170, 185, 200), 'noise': 0.08, 'rough': 0.05},
+    'salt_stain': {'how': 'local', 'colour': (225, 222, 215), 'rough': 0.9, 'cutout': 'litter'},
+    'twig_card': {'how': 'local', 'colour': (70, 58, 48), 'rough': 0.9, 'cutout': 'twigs'},
     'leaf_card': {'how': 'local', 'colour': (88, 110, 46), 'rough': 0.8, 'cutout': 'leaves'},
     'needle_card': {'how': 'local', 'colour': (42, 66, 38), 'rough': 0.85, 'cutout': 'needles'},
     'leaves': {'how': 'local', 'colour': (92, 112, 48), 'noise': 0.35, 'rough': 0.8, 'clumps': True},
@@ -357,6 +377,29 @@ def drawn(spec, seed):
         d = ImageDraw.Draw(img)
         for k in range(0, n, 20):
             d.rectangle([k, 10, k + 9, n - 10], fill=(8, 8, 8))
+    if spec.get('cells'):
+        d = ImageDraw.Draw(img)
+        for i in range(0, n, n // 6):
+            d.line([i, 0, i, n], fill=(170, 175, 185), width=2)
+        for j in range(0, n, n // 10):
+            d.line([0, j, n, j], fill=(90, 100, 130), width=1)
+    if spec.get('panel') == 'atm':
+        d = ImageDraw.Draw(img)
+        d.rectangle([50, 30, 206, 120], fill=(30, 70, 110))
+        for r in range(4):
+            for c in range(3):
+                d.rectangle([80 + c * 34, 140 + r * 22, 104 + c * 34, 156 + r * 22], fill=(190, 190, 195))
+        d.rectangle([70, 240, 186, 250], fill=(20, 20, 20))
+    if spec.get('sign') == 'children':
+        img = Image.new('RGB', (256, 256), (235, 235, 235))
+        d = ImageDraw.Draw(img)
+        d.polygon([(128, 12), (248, 232), (8, 232)], fill=(200, 30, 30))
+        d.polygon([(128, 56), (212, 206), (44, 206)], fill=(245, 245, 245))
+        for cx, h in ((108, 1.0), (148, 0.8)):
+            d.ellipse([cx - 9, 110, cx + 9, 128], fill=(20, 20, 20))
+            d.line([cx, 128, cx, 128 + 34 * h], fill=(20, 20, 20), width=8)
+            d.line([cx, 128 + 34 * h, cx - 10, 196], fill=(20, 20, 20), width=6)
+            d.line([cx, 128 + 34 * h, cx + 10, 196], fill=(20, 20, 20), width=6)
     if spec.get('dots'):
         d = ImageDraw.Draw(img)
         for i in range(8):
@@ -482,6 +525,19 @@ def drawn(spec, seed):
                     d.line([ox + 128, oy + 128, ox + 128 + 100 * math.cos(t), oy + 128 + 100 * math.sin(t)], fill=255, width=2)
                     dc.line([ox + 128, oy + 128, ox + 128 + 100 * math.cos(t), oy + 128 + 100 * math.sin(t)], fill=(70, 58, 45), width=2)
             return img, alpha
+        if spec['cutout'] == 'twigs':
+            img = Image.new('RGB', (256, 256), spec['colour'])
+            alpha = Image.new('L', (256, 256), 0)
+            d = ImageDraw.Draw(alpha)
+            for k in range(24):
+                x, y = rng.uniform(0, 256), rng.uniform(0, 256)
+                ang = rng.uniform(0, math.tau)
+                for seg in range(4):
+                    ang += rng.uniform(-0.6, 0.6)
+                    x1, y1 = x + math.cos(ang) * 22, y + math.sin(ang) * 22
+                    d.line([x, y, x1, y1], fill=255, width=max(1, 4 - seg))
+                    x, y = x1, y1
+            return img, alpha
         if spec['cutout'] in ('streak', 'graffiti', 'litter'):
             img = Image.new('RGB', (256, 256), spec['colour'])
             dc = ImageDraw.Draw(img)
@@ -558,7 +614,7 @@ def key_of(name, spec):
 
 def make(job, run, library):
     index = json.loads((run / 'work' / 'geometry' / 'index.json').read_text(encoding='utf8'))
-    wanted = list(index['materials'])
+    wanted = list(index['materials']) + [m for m in index.get('materials_extra', []) if m not in index['materials']]
     # a tint needs its source
     for name in list(wanted):
         spec = CATALOG.get(name, {})
@@ -608,7 +664,8 @@ def make(job, run, library):
                         payload = {'prompt': spec['prompt'], 'image_size': 'square_hd',
                                    'maps': ['basecolor', 'normal', 'roughness', 'height'], 'enable_prompt_expansion': False}
                     else:
-                        payload = {'prompt': spec['prompt'] + ', ' + (WALL if name.startswith(('facade_', 'balcony_', 'plinth_')) else STYLE), 'image_size': {'width': SIZE, 'height': SIZE},
+                        suffix = '' if spec.get('whole') else ', ' + (WALL if name.startswith(('facade_', 'balcony_', 'plinth_')) else STYLE)
+                        payload = {'prompt': spec['prompt'] + suffix, 'image_size': {'width': SIZE, 'height': SIZE},
                                    'num_images': 1, 'enable_safety_checker': True}
                         if model.endswith('dev'):
                             payload.update(num_inference_steps=28, guidance_scale=3.5)
@@ -648,7 +705,7 @@ def make(job, run, library):
             maps['color'] = img
             if alpha is not None:
                 maps['alpha'] = alpha
-        if how == 'flux' and 'color' in maps and source != 'local':
+        if how == 'flux' and 'color' in maps and source != 'local' and not spec.get('whole'):
             # keep the middle: generators like to frame a wall with a little of its surroundings
             c = maps['color']
             w, h = c.size

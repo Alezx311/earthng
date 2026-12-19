@@ -112,6 +112,8 @@ def stage_textures(job, run, report, library):
 def stage_level(job, run, report, library):
     import level
     report['level'] = level.write(job, run, library)
+    for season in job.get('variants', []):
+        report[f'level_{season}'] = level.write(job, run, library, season=season)
 
 
 STAGES = {'probe': stage_probe, 'clean': stage_clean, 'drop_tiles': stage_drop_tiles, 'osm': stage_osm, 'geometry': stage_geometry,

@@ -18,8 +18,8 @@ from mesh import Mesh
 from streets import Streets
 
 CELL = 250.0
-LAYERS = ('ground', 'buildings', 'props', 'foliage', 'paint', 'water')
-SOLID = {'ground': True, 'buildings': True, 'props': True, 'foliage': False, 'paint': False, 'water': False}
+LAYERS = ('ground', 'buildings', 'props', 'foliage', 'paint', 'water', 'snow')
+SOLID = {'ground': True, 'buildings': True, 'props': True, 'foliage': False, 'paint': False, 'water': False, 'snow': True}
 
 
 def build(job, run):
@@ -111,6 +111,16 @@ def build(job, run):
     details2.buildings2(st, f, meshes['buildings'], meshes['props'], count, polys, rows, ground_fn, entrance_points)
     details2.yards2(st, f, meshes['props'], forest, count, polys, rows)
     details2.street2(st, f, meshes['props'], meshes['paint'], count, polys, rows)
+    import details3
+    details3.roofs3(st, f, meshes['buildings'], polys, rows, ground_fn, count)
+    details3.facades3(st, meshes['buildings'], polys, rows, ground_fn, count)
+    details3.murals(st, f, meshes['buildings'], polys, rows, ground_fn, count)
+    details3.monuments(st, f, meshes['props'], count)
+    report['landmarks'] = details3.landmarks(f, count)
+    details3.street3(st, f, meshes['props'], meshes['paint'], forest, count, polys, rows, entrance_points, job)
+    winter = 'winter' in job.get('variants', [])
+    if winter:
+        details3.winter(st, f, meshes['snow'], count, polys, entrance_points)
     meshes['paint'].merge(st.litter)
     for w in water:
         meshes['water'].flat('water_surface', w['poly'], w['z'], tile=8.0)
@@ -122,7 +132,7 @@ def build(job, run):
         forest[:] = [i for i, k in zip(forest, keep) if k]
     if grid:
         shaped = Shaped(terrain, st, water)
-        for layer in ('ground', 'paint', 'props'):
+        for layer in ('ground', 'paint', 'props', 'snow'):
             meshes[layer].drape(shaped.at)
         shaped.beds(meshes['ground'])
         for item in forest:
@@ -151,6 +161,9 @@ def build(job, run):
         shapes[f'stone_{seed}'] = kit.stone(seed)
         shapes[f'branch_{seed}'] = kit.branch(seed)
     shapes['stump_0'] = kit.stump(0)
+    for seed in range(2):
+        shapes[f'leafpile_{seed}'] = kit.leaf_pile(seed)
+    shapes['leafbags_0'] = kit.leaf_bags(3)
     (out / 'forest').mkdir(exist_ok=True)
     used = {item['shape'] for item in forest}
     forest_tris = 0
@@ -162,12 +175,17 @@ def build(job, run):
         forest_tris += shapes[item['shape']].triangles()
     (out / 'forest.json').write_text(json.dumps(forest), encoding='utf8')
     tris['forest (instanced)'] = forest_tris
-    materials = sorted({m for mesh in list(meshes.values()) + [shapes[k] for k in used]
-                        for m, p in mesh.parts.items() if p.tri})
+    materials = sorted({m for layer, mesh in list(meshes.items()) + [('forest', shapes[k]) for k in used]
+                        if layer != 'snow' for m, p in mesh.parts.items() if p.tri})
+    extra = []
+    if winter:
+        from seasons import WINTER as _winter
+        extra = sorted(({m for m, p in meshes['snow'].parts.items() if p.tri} | set(_winter.values())) - set(materials))
+    (out / 'footpaths.json').write_text(json.dumps(details3.footpaths(st, terrain.at)), encoding='utf8')
     (out / 'roads.json').write_text(json.dumps(nav_roads(st, terrain.at)), encoding='utf8')
     spawn = spawn_point(st)
     spawn['pos'][2] = float(terrain.at(spawn['pos'][0], spawn['pos'][1]))
-    (out / 'index.json').write_text(json.dumps({'files': files, 'forest_shapes': sorted(used), 'materials': materials, 'half': half,
+    (out / 'index.json').write_text(json.dumps({'files': files, 'forest_shapes': sorted(used), 'materials': materials, 'materials_extra': extra, 'half': half,
                                                  'spawn': spawn}, indent=1), encoding='utf8')
     top_view(f, st, polys, rows, half, run / 'preview_top.png')
     report.update(triangles=tris, total_triangles=sum(tris.values()), materials=materials, files=len(files),

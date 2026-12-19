@@ -185,7 +185,7 @@ def build(item, mesh, rng, entrances=(), ground=None, shops=()):
     if kind == 'church':
         dome(mesh, poly, base + height, rng)
     return {'id': item['id'], 'type': kind, 'levels': levels, 'height': round(height, 1),
-            'area': round(poly.area), 'triangles': mesh.triangles() - before}
+            'area': round(poly.area), 'triangles': mesh.triangles() - before, 'tags': item['tags']}
 
 
 ROOF_COLOUR = {'red': 'roof_red', 'brown': 'roof_red', 'green': 'roof_green', 'grey': 'roof_metal', 'gray': 'roof_metal',

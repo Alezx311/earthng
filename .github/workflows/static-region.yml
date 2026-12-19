@@ -90,6 +90,7 @@ jobs:
             python3 -m venv /tmp/bpy && /tmp/bpy/bin/pip -q install bpy shapely pillow numpy
             sudo apt-get install -y -q libxi6 libxkbcommon0 libsm6 libgl1 libxfixes3 libxrender1 >/dev/null 2>&1 || true
             /tmp/bpy/bin/python earthng/static_region/render.py pics/run --views street,side,air --samples 24 --size 1280x720 | grep -E 'wrote|Error' || true
+            /tmp/bpy/bin/python earthng/static_region/render.py pics/run --views street,air --samples 24 --size 1280x720 --season winter | grep -E 'wrote|Error' || true
             cp pics/run/render_*.png back/ 2>/dev/null || true
           fi
       - name: Report into the log (artifacts are not readable everywhere)

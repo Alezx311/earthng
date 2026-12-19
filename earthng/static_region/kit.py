@@ -755,3 +755,169 @@ def wall_plate(material):
     m = Mesh()
     m.box(material, 0, 0.02, 0, 0.6, 0.03, 0.4, top=False)
     return m
+
+
+# ---------------------------------------------------------------- П3
+
+@lru_cache(None)
+def solar_panel():
+    """One 1.7 x 1.0 m panel on a low frame, tilted 30 degrees towards -y (south when yaw is 0)."""
+    m = Mesh()
+    t = math.radians(30)
+    h = 1.0 * math.sin(t)
+    m.quad('solar_cell', (-0.85, -0.5 * math.cos(t), 0.25), (0.85, -0.5 * math.cos(t), 0.25),
+           (0.85, 0.5 * math.cos(t), 0.25 + h), (-0.85, 0.5 * math.cos(t), 0.25 + h))
+    for x in (-0.75, 0.75):
+        m.tube('metal_galv', (x, -0.45, 0), (x, -0.45, 0.25), 0.02, sides=3)
+        m.tube('metal_galv', (x, 0.42, 0), (x, 0.42, 0.25 + h), 0.02, sides=3)
+    return m
+
+
+@lru_cache(None)
+def monument(kind, seed=0):
+    """No copy of any real monument: a granite plinth with a stele (memorial), an obelisk (monument)
+    or an abstract bronze figure (artwork)."""
+    m = Mesh()
+    m.box('granite', 0, 0, 0, 3.2, 3.2, 0.3)
+    m.box('granite', 0, 0, 0.3, 2.4, 2.4, 0.3)
+    if kind == 'memorial':
+        m.box('granite', 0, 0, 0.6, 1.6, 0.4, 2.2)
+        m.box('bronze', 0, -0.21, 1.2, 0.9, 0.02, 0.6, top=False)
+    elif kind == 'monument':
+        m.box('granite', 0, 0, 0.6, 1.4, 1.4, 1.6)
+        m.prism('granite', 0, 0, 2.2, 7.5, 0.5, sides=4, radius_top=0.2)
+    else:
+        m.box('granite', 0, 0, 0.6, 1.2, 1.2, 1.2)
+        m.blob('bronze', 0, 0, 2.6, 0.5, 0.45, 0.9, detail=1, seed=seed + 7)
+        m.blob('bronze', 0.25, 0.1, 3.6, 0.25, 0.25, 0.3, detail=1, seed=seed + 8)
+    return m
+
+
+@lru_cache(None)
+def post_box():
+    m = Mesh()
+    m.prism('metal_grey', 0, 0, 0, 0.9, 0.04, sides=6)
+    m.box('paint_yellow', 0, 0, 0.9, 0.45, 0.3, 0.55)
+    m.box('metal_dark', 0, -0.16, 1.3, 0.25, 0.01, 0.03, top=False)
+    return m
+
+
+@lru_cache(None)
+def bike_rack(n=4):
+    """Sheffield stands, 0.9 m apart along x."""
+    m = Mesh()
+    for k in range(n):
+        x = (k - (n - 1) / 2) * 0.9
+        a, b, c, d = (x, -0.35, 0), (x, -0.35, 0.8), (x, 0.35, 0.8), (x, 0.35, 0)
+        m.tube('metal_galv', a, b, 0.025, sides=5)
+        m.tube('metal_galv', b, c, 0.025, sides=5)
+        m.tube('metal_galv', c, d, 0.025, sides=5)
+    return m
+
+
+@lru_cache(None)
+def camera():
+    """A traffic or CCTV camera on a short arm, for the top of a pole (z is the mount height)."""
+    m = Mesh()
+    m.tube('metal_grey', (0, 0, 0), (0, 0.6, 0), 0.025, sides=4)
+    m.box('metal_white', 0, 0.75, -0.1, 0.14, 0.32, 0.14)
+    m.box('metal_dark', 0, 0.92, -0.08, 0.1, 0.01, 0.08, top=False)
+    return m
+
+
+@lru_cache(None)
+def shop_trolley():
+    m = Mesh()
+    m.box('cage_cutout', 0, 0, 0.45, 0.5, 0.85, 0.45)
+    for x in (-0.2, 0.2):
+        for y in (-0.35, 0.35):
+            m.tube('metal_galv', (x, y, 0.08), (x, y, 0.45), 0.012, sides=3)
+            m.prism('tyre', x, y, 0.0, 0.08, 0.05, sides=6)
+    m.tube('metal_red', (-0.28, 0.45, 0.95), (0.28, 0.45, 0.95), 0.02, sides=4)
+    return m
+
+
+@lru_cache(None)
+def pallet():
+    m = Mesh()
+    for y in (-0.5, 0, 0.5):
+        m.box('wood', 0, y, 0, 1.2, 0.1, 0.1)
+    for x in (-0.5, -0.25, 0, 0.25, 0.5):
+        m.box('wood', x, 0, 0.1, 0.12, 1.0, 0.02)
+    return m
+
+
+@lru_cache(None)
+def tyre_stack(n=3):
+    m = Mesh()
+    for k in range(n):
+        m.prism('tyre', 0, 0, k * 0.2, k * 0.2 + 0.19, 0.32, sides=10)
+    return m
+
+
+@lru_cache(None)
+def leaf_pile(seed=0):
+    m = Mesh()
+    m.blob('gutter_leaves', 0, 0, 0.05, 0.9, 0.7, 0.3, detail=1, seed=seed + 30)
+    return m
+
+
+@lru_cache(None)
+def leaf_bags(n=3, seed=0):
+    m = Mesh()
+    for k in range(n):
+        m.blob('bag_black', k * 0.55 - 0.5, (k % 2) * 0.2, 0.32, 0.28, 0.26, 0.36, detail=1, seed=seed + k)
+    return m
+
+
+@lru_cache(None)
+def generator():
+    """A portable petrol generator in an open frame."""
+    m = Mesh()
+    m.box('generator_body', 0, 0, 0.08, 0.6, 0.45, 0.42)
+    for x in (-0.32, 0.32):
+        for y in (-0.25, 0.25):
+            m.tube('metal_dark', (x, y, 0), (x, y, 0.58), 0.015, sides=3)
+    m.tube('metal_dark', (-0.32, -0.25, 0.58), (0.32, -0.25, 0.58), 0.015, sides=3)
+    m.tube('metal_dark', (-0.32, 0.25, 0.58), (0.32, 0.25, 0.58), 0.015, sides=3)
+    return m
+
+
+@lru_cache(None)
+def atm():
+    """A cash machine set into a wall: its face 0.05 m out of the wall (+y out)."""
+    m = Mesh()
+    m.box('metal_grey', 0, 0.05, 0.75, 0.75, 0.1, 1.15)
+    m.box('atm_face', 0, 0.105, 0.85, 0.6, 0.01, 0.9, top=False)
+    return m
+
+
+@lru_cache(None)
+def snowdrift(seed=0):
+    m = Mesh()
+    m.blob('snow_ground', 0, 0, -0.05, 2.4, 0.7, 0.4, detail=2, seed=seed + 60)
+    return m
+
+
+@lru_cache(None)
+def hedgehog():
+    """Three crossed steel beams, the kind put on roads at checkpoints."""
+    m = Mesh()
+    for a, b in (((-0.7, -0.7, 0.0), (0.7, 0.7, 1.3)), ((0.7, -0.7, 0.0), (-0.7, 0.7, 1.3)), ((0, -0.9, 0.65), (0, 0.9, 0.65))):
+        m.tube('metal_dark', a, b, 0.07, sides=4)
+    return m
+
+
+@lru_cache(None)
+def sandbag_wall(length=3.0, rows=4):
+    m = Mesh()
+    k = 0
+    for r in range(rows):
+        n = int(length / 0.6)
+        for i in range(n):
+            x = -length / 2 + 0.3 + i * 0.6 + (0.3 if r % 2 else 0)
+            if x > length / 2:
+                continue
+            m.blob('sandbag', x, 0, 0.12 + r * 0.22, 0.32, 0.22, 0.12, detail=0, seed=k)
+            k += 1
+    return m

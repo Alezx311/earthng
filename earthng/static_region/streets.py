@@ -44,6 +44,7 @@ class Streets:
         self.square = box(-half, -half, half, half)
         self.roads = []          # (LineString, tags, width)
         self.foot = []
+        self.poles = []          # (x, y, kind) of lamps and utility poles, for what hangs on them
         for line in features.lines:
             tags = line['tags']
             kind = tags.get('highway')
@@ -201,6 +202,7 @@ class Streets:
                         if self.blocked(x, y) or self.mapped_lamp_near(x, y):
                             continue
                         props.merge(lamp, offset=(x, y, KERB), yaw=math.atan2(-ny, -nx) - math.pi / 2)
+                        self.poles.append((x, y, 'lamp', math.atan2(-ny, -nx) - math.pi / 2))
                         count('lamps')
                 if kind in ('primary', 'secondary', 'trunk', 'tertiary'):
                     # utility poles on the far edge of the pavement, strung with wires
@@ -213,6 +215,7 @@ class Streets:
                             prev = None
                             continue
                         props.merge(pole, offset=(x, y, KERB), yaw=ang)
+                        self.poles.append((x, y, 'pole', ang))
                         count('utility poles')
                         if prev:
                             kit.wires(props, prev, (x, y))
