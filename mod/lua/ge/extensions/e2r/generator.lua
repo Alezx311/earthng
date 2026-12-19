@@ -24402,6 +24402,11 @@ local function build(cells, i, j, options)
         -- sharp corner between two mouths, the inside of a tight bend of its own road) the cut
         -- above cannot take it apart: a piece whose middle is on a carriageway is left out.
         if tune.seat ~= 0 and #shaded >= 3 and lists.onAsphalt(cx / #shaded, cy / #shaded) then shaded = NONE end
+        -- in a town the engine's block under it is the seated verge's own shape and a lawn to the
+        -- kerb (VEG.townLawn): the dusty sheet over it was a bare beige band by every sidewalk
+        -- (Pryluzhna, eyeJ 19.12)
+        if #shaded >= 3 and not distant and tune.seat ~= 0 and options.groundBlock and options.townGround ~= false
+            and builtAt(cx / #shaded, cy / #shaded) >= VEG.townGround.full then shaded = NONE end
         -- a verge is the place's own ground: desert, alpine turf or snow, not a green band
         local kind = material
         if bio.on and #shaded >= 3 then kind = surfaceKind(cx / #shaded, cy / #shaded, 'ground') end
