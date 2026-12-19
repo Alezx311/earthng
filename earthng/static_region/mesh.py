@@ -12,10 +12,11 @@ from shapely.geometry import Polygon, MultiPolygon, GeometryCollection
 
 
 class Part:
-    __slots__ = ('pos', 'nrm', 'uv', 'tri')
+    __slots__ = ('pos', 'nrm', 'uv', 'tri', 'count')
 
     def __init__(self):
         self.pos, self.nrm, self.uv, self.tri = [], [], [], []
+        self.count = 0
 
 
 class Mesh:
@@ -37,8 +38,10 @@ class Mesh:
     def add(self, material, pos, nrm, uv, tri):
         """Raw arrays: pos (n,3), nrm (n,3), uv (n,2), tri (m,3) indices into these."""
         p = self.part(material)
-        base = sum(len(a) for a in p.pos)
-        p.pos.append(np.asarray(pos, dtype=np.float32))
+        base = p.count
+        pos = np.asarray(pos, dtype=np.float32)
+        p.count += len(pos)
+        p.pos.append(pos)
         p.nrm.append(np.asarray(nrm, dtype=np.float32))
         p.uv.append(np.asarray(uv, dtype=np.float32))
         p.tri.extend((np.asarray(tri, dtype=np.int64) + base).tolist())
@@ -104,9 +107,11 @@ class Mesh:
         for i in range(4):
             self.wall(material, ring[i], ring[(i + 1) % 4], z0, z0 + sz, tile=(tile, tile))
         if top:
-            self.flat(material, Polygon(ring), z0 + sz, tile=tile)
+            a, b, c_, d = ((x, y, z0 + sz) for x, y in ring)
+            self.quad(material, a, b, c_, d, uv=[(p[0] / tile, p[1] / tile) for p in ring])
         if bottom:
-            self.flat(material, Polygon(ring), z0, tile=tile, up=False)
+            a, b, c_, d = ((x, y, z0) for x, y in ring)
+            self.quad(material, d, c_, b, a, uv=[(p[0] / tile, p[1] / tile) for p in ring[::-1]])
 
     def prism(self, material, cx, cy, z0, z1, radius, sides=8, tile=1.0, top=True, radius_top=None):
         """An upright n-sided cylinder (a pole, a trunk); radius_top makes it taper."""

@@ -88,7 +88,12 @@ CATALOG = {
     'balcony_glass': {'how': 'local', 'colour': (95, 110, 118), 'noise': 0.06, 'rough': 0.15, 'frames': True},
     'pavilion_wall': {'how': 'tint', 'of': 'facade_pavilion', 'tint': (1.0, 1.0, 1.0)},
     'rail_rings': {'how': 'local', 'colour': (120, 122, 125), 'rough': 0.45, 'metal': 0.6, 'cutout': 'rings'},
-    'fence_bars': {'how': 'local', 'colour': (30, 80, 190), 'rough': 0.4, 'metal': 0.3, 'cutout': 'bars'},
+    'fence_bars_blue': {'how': 'local', 'colour': (30, 80, 190), 'rough': 0.4, 'metal': 0.3, 'cutout': 'bars'},
+    'fence_bars_green': {'how': 'local', 'colour': (40, 95, 55), 'rough': 0.4, 'metal': 0.3, 'cutout': 'bars'},
+    'fence_bars_grey': {'how': 'local', 'colour': (125, 128, 130), 'rough': 0.45, 'metal': 0.5, 'cutout': 'bars'},
+    'fence_bars_dark': {'how': 'local', 'colour': (35, 35, 38), 'rough': 0.45, 'metal': 0.4, 'cutout': 'bars'},
+    'metal_green': {'how': 'local', 'colour': (40, 95, 55), 'noise': 0.06, 'rough': 0.4, 'metal': 0.3},
+    'metal_dark': {'how': 'local', 'colour': (35, 35, 38), 'noise': 0.06, 'rough': 0.45, 'metal': 0.4},
 }
 
 
@@ -205,6 +210,32 @@ def derived(color, strength=2.0, rough=(0.55, 0.9)):
     return normal, roughness, Image.fromarray((ao * 255).astype(np.uint8))
 
 
+def facade_drawn(spec, rng, n=512):
+    """A facade drawn here when no image is paid for: wall colour with noise and a grid of windows
+    (bays across, floors up), some lit by curtains, some with a darker frame."""
+    across, up = spec['windows']
+    wall = np.array(spec['colour'], dtype=np.float32)
+    field = rng.normal(0, 1, (32, 32)).astype(np.float32)
+    field = np.asarray(Image.fromarray(field).resize((n, n), Image.BICUBIC))
+    rgb = np.clip(wall[None, None, :] * (1 + field[..., None] * 0.05), 0, 255).astype(np.uint8)
+    img = Image.fromarray(rgb)
+    d = ImageDraw.Draw(img)
+    bw, fh = n / across, n / max(up, 1)
+    for i in range(across):
+        for j in range(max(up, 1)):
+            if not up:
+                x0, x1 = i * bw + bw * 0.08, (i + 1) * bw - bw * 0.08
+                d.rectangle([x0, n * 0.15, x1, n * 0.85], fill=(38, 46, 52))
+                continue
+            x0, x1 = i * bw + bw * 0.28, (i + 1) * bw - bw * 0.28
+            y0, y1 = j * fh + fh * 0.22, (j + 1) * fh - fh * 0.3
+            d.rectangle([x0 - 3, y0 - 3, x1 + 3, y1 + 3], fill=(225, 225, 220))
+            tone = tuple(int(v) for v in rng.integers(40, 90, 3))
+            d.rectangle([x0, y0, x1, y1], fill=tone)
+            d.line([(x0 + x1) / 2, y0, (x0 + x1) / 2, y1], fill=(225, 225, 220), width=3)
+    return img
+
+
 def drawn(spec, seed):
     """A small texture drawn here: a colour with noise, wood grain, leaf clumps, window frames, or
     an alpha cut-out (rings, bars)."""
@@ -223,6 +254,8 @@ def drawn(spec, seed):
     rgb = np.clip(base[None, None, :] * v[..., None], 0, 255).astype(np.uint8)
     img = Image.fromarray(rgb)
     alpha = None
+    if spec.get('windows'):
+        img = facade_drawn(spec, rng)
     if spec.get('frames'):
         d = ImageDraw.Draw(img)
         for x in range(0, n, n // 3):
@@ -333,6 +366,8 @@ def make(job, run, library):
                 print(f'  {name}: over the budget (${ledger.spent:.3f} of ${ledger.budget}); drawing it here')
         if 'color' not in maps:
             colour = spec.get('colour') or fallback_colour(name)
+            if name.startswith('facade_') and 'windows' not in spec:
+                spec = dict(spec, windows=FACADE_GRID.get(name, (4, 3)))
             img, alpha = drawn(dict(spec, colour=colour, noise=spec.get('noise', 0.12)), seed=len(name))
             maps['color'] = img
             if alpha is not None:
@@ -381,7 +416,15 @@ def make(job, run, library):
     return summary
 
 
+FACADE_GRID = {'facade_pavilion': (2, 0), 'facade_mall': (2, 0), 'facade_garage': (4, 0)}
+FACADE_COLOUR = {'facade_panel_9': (196, 196, 190), 'facade_panel_tower': (205, 188, 160), 'facade_brick_5': (200, 192, 170),
+                 'facade_modern': (170, 100, 80), 'facade_pavilion': (75, 55, 45), 'facade_mall': (200, 80, 45),
+                 'facade_garage': (120, 110, 100), 'facade_plaster': (215, 205, 180), 'facade_church': (190, 100, 70)}
+
+
 def fallback_colour(name):
+    if name in FACADE_COLOUR:
+        return FACADE_COLOUR[name]
     table = {'facade': (190, 185, 175), 'asphalt': (70, 70, 72), 'grass': (90, 120, 60), 'roof': (60, 58, 56),
              'pavement': (140, 136, 130), 'concrete': (150, 150, 146), 'dirt': (110, 90, 70), 'plinth': (100, 80, 70),
              'balcony': (170, 170, 165)}

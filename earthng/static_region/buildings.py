@@ -29,6 +29,9 @@ TYPES = {
 }
 
 
+REPEAT = {'pavilion': (2, 0), 'mall': (2, 0), 'garage': (4, 0), 'church': (4, 3)}
+
+
 def levels_of(tags):
     for key in ('building:levels', 'levels'):
         try:
@@ -123,7 +126,10 @@ def build(item, mesh, rng, entrances=()):
     before = mesh.triangles()
     ring = ccw(poly.exterior)
     floor_h = (height - 0.6) / max(levels, 1) if kind not in ('mall', 'church', 'garage') else height / max(levels, 1)
-    tile = (t['bay'], floor_h if kind not in ('mall',) else height)
+    # a facade image holds several bays and floors (textures.CATALOG 'tile'): 4 x 3 for blocks,
+    # 2 shop fronts for a pavilion, 4 doors for garages, the whole height for a mall's wall
+    across, up = REPEAT.get(kind, (4, 3))
+    tile = (t['bay'] * across, floor_h * up if up else height)
     plinth = 0.9 if t['plinth'] and kind not in ('pavilion', 'garage') else 0.0
     u = 0.0
     for i in range(len(ring)):

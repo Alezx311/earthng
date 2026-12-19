@@ -88,7 +88,7 @@ def fetch(frame, half, out):
   node({box})[~"."~"."];
   relation({box})["type"="multipolygon"];
 );
-out geom tags;'''
+out body geom;'''
     data = overpass(query)
     data['frame'] = {'lat': frame.lat, 'lon': frame.lon, 'half': half}
     data['fetched'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
@@ -111,7 +111,10 @@ class Features:
                     self.points.append({'id': el['id'], 'tags': tags, 'xy': self.frame.xy(el['lat'], el['lon'])})
             elif el['type'] == 'way' and el.get('geometry'):
                 xy = [self.frame.xy(p['lat'], p['lon']) for p in el['geometry'] if p]
-                closed = len(xy) > 3 and el['nodes'][0] == el['nodes'][-1]
+                g = el['geometry']
+                nodes = el.get('nodes') or []
+                closed = len(xy) > 3 and ((nodes[0] == nodes[-1]) if nodes else
+                                          (g[0]['lat'], g[0]['lon']) == (g[-1]['lat'], g[-1]['lon']))
                 item = {'id': el['id'], 'tags': tags, 'xy': xy, 'nodes': el.get('nodes', [])}
                 if closed and is_area(tags):
                     self.areas.append(item)

@@ -85,12 +85,12 @@ def guard_rail_panel(length=2.5):
 
 
 @lru_cache(None)
-def yard_fence_panel(length=2.5, height=1.4):
-    """A blue painted fence of bars round yards and school grounds: posts and a cut-out sheet."""
+def yard_fence_panel(length=2.5, height=1.4, paint='metal_blue'):
+    """A painted fence of bars round yards and school grounds: posts and a cut-out sheet."""
     m = Mesh()
     for x in (-length / 2, length / 2):
-        m.box('metal_blue', x, 0, 0, 0.07, 0.07, height + 0.1)
-    sheet(m, 'fence_bars', length, 0.04, height)
+        m.box(paint, x, 0, 0, 0.07, 0.07, height + 0.1)
+    sheet(m, 'fence_bars_' + paint.split('_')[1], length, 0.04, height)
     return m
 
 

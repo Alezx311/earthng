@@ -24,9 +24,9 @@ import cdae  # noqa: E402  (earthng/cdae.py: the compiled shape writer of the ti
 from scene import load  # noqa: E402
 
 TEX_SIZE = {'patina': 1024, 'flux': 1024}
-ALPHA = {'rail_rings', 'fence_bars'}
+ALPHA = {'rail_rings', 'fence_bars_blue', 'fence_bars_green', 'fence_bars_grey', 'fence_bars_dark'}
 TRANSLUCENT = {'shelter_glass': 0.35}
-METAL = {'metal_grey': 0.6, 'metal_blue': 0.3, 'dome_gold': 1.0, 'rail_rings': 0.6, 'fence_bars': 0.3, 'door': 0.4}
+METAL = {'metal_grey': 0.6, 'metal_blue': 0.3, 'metal_green': 0.3, 'metal_dark': 0.4, 'dome_gold': 1.0, 'rail_rings': 0.6, 'door': 0.4}
 
 SKY_FALLBACK = [
     {'class': 'ScatterSky', 'name': 'sunsky', 'azimuth': 142, 'elevation': 35, 'brightness': 0.85, 'castShadows': True,

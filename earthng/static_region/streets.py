@@ -73,8 +73,14 @@ class Streets:
         self.buildings = Polygon()
 
     def set_buildings(self, polys):
+        from shapely.prepared import prep
         self.buildings = unary_union(polys) if polys else Polygon()
         self.pavement = self.pavement.difference(self.buildings)
+        self._near_building = prep(self.buildings.buffer(0.5))
+        self._near_road = prep(self.carriage.buffer(0.8))
+        self._raised = prep(unary_union([self.pavement, self.verge]))
+        self._carriage = prep(self.carriage)
+        self._inside_building = prep(self.buildings)
 
     # ------------------------------------------------------------------ surfaces
     def surfaces(self, ground, report):
@@ -190,7 +196,7 @@ class Streets:
                     for p, ang in along(seg, spacing, start=spacing * 0.4):
                         nx, ny = -math.sin(ang) * s, math.cos(ang) * s
                         x, y = p[0] + nx * (w / 2 + 0.8), p[1] + ny * (w / 2 + 0.8)
-                        if self.blocked(x, y):
+                        if self.blocked(x, y) or self.mapped_lamp_near(x, y):
                             continue
                         props.merge(lamp, offset=(x, y, KERB), yaw=math.atan2(-ny, -nx) - math.pi / 2)
                         count('lamps')
@@ -212,6 +218,17 @@ class Streets:
                 if kind in ('primary', 'trunk', 'secondary') and w >= 12:
                     self.guard_rails(props, seg, w, count)
         # mapped things
+        for item in self.f.tagged('highway', ('street_lamp',), kinds=('points',)):
+            p = Point(item['xy'])
+            if not self.square.contains(p):
+                continue
+            road = min(self.roads, key=lambda r: r[0].distance(p), default=None)
+            yaw = 0.0
+            if road is not None and road[0].distance(p) < 25:
+                q = road[0].interpolate(road[0].project(p))
+                yaw = math.atan2(q.y - p.y, q.x - p.x) - math.pi / 2       # the arm (+y) towards the road
+            props.merge(lamp, offset=(p.x, p.y, self.height_at((p.x, p.y))), yaw=yaw)
+            count('lamps (mapped)')
         for item in self.f.tagged('highway', ('traffic_signals',), kinds=('points',)):
             p = Point(item['xy'])
             road = min(self.roads, key=lambda r: r[0].distance(p), default=None)
@@ -247,9 +264,14 @@ class Streets:
                     count('benches')
         for item in self.f.tagged('barrier', ('fence', 'railing', 'guard_rail'), kinds=('lines', 'areas')):
             line = LineString(item['xy']).intersection(self.square)
+            # the paint: a tagged colour, else one of the usual ones, the same along one fence
+            colour = item['tags'].get('colour', '')
+            paint = {'blue': 'metal_blue', 'green': 'metal_green', 'grey': 'metal_grey', 'gray': 'metal_grey',
+                     'black': 'metal_dark'}.get(colour) or ('metal_blue', 'metal_green', 'metal_grey', 'metal_dark')[item['id'] % 4]
+            height = 1.4 if item['tags'].get('fence_type') != 'chain_link' else 1.8
             for seg in lines_of(line):
                 for p, ang in along(seg, 2.5, start=1.25):
-                    props.merge(kit.yard_fence_panel(), offset=(p[0], p[1], self.height_at(p)), yaw=ang)
+                    props.merge(kit.yard_fence_panel(2.5, height, paint), offset=(p[0], p[1], self.height_at(p)), yaw=ang)
                     count('fence panels')
         for x, y in entrances:
             for k, piece in enumerate((kit.bench(), kit.bin_())):
@@ -270,7 +292,7 @@ class Streets:
                     continue
                 nx, ny = -math.sin(ang) * s, math.cos(ang) * s
                 x, y = p[0] + nx * (w / 2 + 0.35), p[1] + ny * (w / 2 + 0.35)
-                if self.carriage.contains(Point(x, y)) or self.buildings.contains(Point(x, y)):
+                if self._carriage.contains(Point(x, y)) or self._inside_building.contains(Point(x, y)):
                     continue
                 props.merge(kit.guard_rail_panel(), offset=(x, y, KERB), yaw=ang)
                 count('guard rail panels')
@@ -316,8 +338,10 @@ class Streets:
         yards = self.square.difference(unary_union([self.carriage, self.pavement, self.verge,
                                                     self.buildings.buffer(5)]))
         dense.append((yards, 420))
+        from shapely.prepared import prep
         for poly, every in dense:
             poly = poly.intersection(self.square)
+            inside = prep(poly)
             n = int(poly.area / every)
             if n <= 0:
                 continue
@@ -326,7 +350,7 @@ class Streets:
             while n > 0 and tries < n * 20:
                 tries += 1
                 x, y = rng.uniform(minx, maxx), rng.uniform(miny, maxy)
-                if not poly.contains(Point(x, y)):
+                if not inside.contains(Point(x, y)):
                     continue
                 if any((x - a) ** 2 + (y - b) ** 2 < 16 for a, b in placed[-400:]):
                     continue
@@ -339,17 +363,21 @@ class Streets:
                 n -= 1
 
     # ------------------------------------------------------------------ helpers
+    def mapped_lamp_near(self, x, y, radius=25):
+        if not hasattr(self, '_lamps'):
+            self._lamps = [i['xy'] for i in self.f.tagged('highway', ('street_lamp',), kinds=('points',))]
+        return any((x - a) ** 2 + (y - b) ** 2 < radius * radius for a, b in self._lamps)
+
     def height_at(self, p):
-        q = Point(p)
-        if self.pavement.contains(q) or self.verge.contains(q):
-            return KERB
-        return 0.0
+        return KERB if self._raised.contains(Point(p)) else 0.0
 
     def blocked(self, x, y, roads=False):
-        q = Point(x, y)
-        if self.buildings.buffer(0.5).contains(q):
+        if abs(x) > self.half or abs(y) > self.half:
             return True
-        if roads and self.carriage.buffer(0.8).contains(q):
+        q = Point(x, y)
+        if self._near_building.contains(q):
+            return True
+        if roads and self._near_road.contains(q):
             return True
         return abs(x) > self.half or abs(y) > self.half
 
