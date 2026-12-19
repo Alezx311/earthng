@@ -37,7 +37,7 @@ Stopped at the owner's request; nothing of it is in main.
   CUDA/nvcc 13.4 (run.sh uses that torch: no second torch, no CUDA mismatch); **disk only 32 GB**.
 - **Done:** SDXL base 1.0 made the 8 object pictures and 4 swatches, about 5.2 s each at 1024 px, 10.4 GB
   of GPU memory, 12 s to load. Objects look usable as 3D inputs; the facade swatch is not (it drew a whole
-  building). Contact sheets and timings are on the VDS under /srv/earthng/static/gpu_lab/.
+  building). Contact sheets and timings are in docs/gpu_lab/ on this branch (the raw pictures stayed on the box).
 - **TRELLIS.2:** its CUDA libraries built (20 minutes, once per box), but the model loads Meta's DINOv3
   encoder, which Hugging Face serves only with a token from an account that accepted its licence.
 - **Hunyuan3D-2.1:** the first try broke on its pinned numpy under Python 3.12; the second try (requirements

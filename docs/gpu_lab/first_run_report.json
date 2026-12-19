@@ -1,0 +1,70 @@
+{
+ "results/flux.json": {
+  "model": "SDXL base 1.0",
+  "mode": "gpu",
+  "load_seconds": 11.9,
+  "peak_vram_gb": 10.4,
+  "items": [
+   {
+    "kind": "object",
+    "name": "bus_shelter",
+    "seconds": 5.71
+   },
+   {
+    "kind": "object",
+    "name": "kiosk",
+    "seconds": 5.07
+   },
+   {
+    "kind": "object",
+    "name": "bench",
+    "seconds": 5.14
+   },
+   {
+    "kind": "object",
+    "name": "dumpster",
+    "seconds": 5.16
+   },
+   {
+    "kind": "object",
+    "name": "swing",
+    "seconds": 5.2
+   },
+   {
+    "kind": "object",
+    "name": "statue",
+    "seconds": 5.24
+   },
+   {
+    "kind": "object",
+    "name": "generator",
+    "seconds": 5.31
+   },
+   {
+    "kind": "object",
+    "name": "atm",
+    "seconds": 5.34
+   },
+   {
+    "kind": "texture",
+    "name": "facade_panel_9",
+    "seconds": 5.38
+   },
+   {
+    "kind": "texture",
+    "name": "pavement_tiles",
+    "seconds": 5.43
+   },
+   {
+    "kind": "texture",
+    "name": "asphalt_road",
+    "seconds": 5.45
+   },
+   {
+    "kind": "texture",
+    "name": "grass_yard",
+    "seconds": 5.48
+   }
+  ]
+ }
+}
