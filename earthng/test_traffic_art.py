@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 import fal_mesh
+import xml.etree.ElementTree as ET
 import traffic_art as ta
 
 
@@ -252,6 +253,31 @@ class TrafficArtTests(unittest.TestCase):
         people = json.loads(files['levels/e2r_world/art/people/fal.materials.json'])
         self.assertEqual(people['e2r_pedm_ped_y']['Stages'][0]['baseColorMap'], '/levels/e2r_world/art/people/ped_y.color.png')
 
+
+    def test_a_parked_copy_has_a_coarse_far_level(self):
+        import fal_mesh
+        # a 4 x 2 x 1.4 m box of 2 cm facets: hundreds of triangles; its far level, far fewer
+        g = np.linspace(0, 1, 9)
+        u, v = np.meshgrid(g, g)
+        quad = np.stack([u.ravel(), v.ravel()], 1)
+        tris = []
+        for y in range(8):
+            for x in range(8):
+                k = y * 9 + x
+                tris += [[k, k + 1, k + 10], [k, k + 10, k + 9]]
+        tris = np.array(tris)
+        pos = np.column_stack([quad[:, 0] * 4 - 2, quad[:, 1] * 2 - 1, np.zeros(len(quad))])
+        q = fal_mesh.Primitive(pos, np.tile([0, 0, 1.], (len(pos), 1)), quad, tris, 0) if hasattr(fal_mesh, 'Primitive') else None
+        if q is None:
+            self.skipTest('no Primitive in fal_mesh')
+        dae = fal_mesh.collada([q], {0: 'e2r_parkm_x'}, 'car_x')
+        dae = dae.decode('utf8') if isinstance(dae, bytes) else dae
+        out, n = ta.with_far_level(dae, 'car_x', cell=.6)
+        self.assertLess(n, len(tris) / 2)
+        self.assertIn('id="car_x_a60"', out)
+        self.assertIn('id="car_x_a15"', out)
+        self.assertNotIn('_a100', out)
+        ET.fromstring(out.encode())
     def test_every_car_is_one_of_the_flows_bodies_and_fits_a_lane(self):
         import flow_art
         for name, (body, (length, width, height), faces, _) in ta.CARS.items():
