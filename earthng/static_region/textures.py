@@ -91,6 +91,29 @@ CATALOG = {
     'sign_board_1': {'how': 'local', 'colour': (180, 40, 40), 'noise': 0.02, 'rough': 0.4, 'board': True},
     'sign_board_2': {'how': 'local', 'colour': (240, 190, 30), 'noise': 0.02, 'rough': 0.4, 'board': True},
     'sign_board_3': {'how': 'local', 'colour': (30, 70, 150), 'noise': 0.02, 'rough': 0.4, 'board': True},
+    'metal_galv': {'how': 'local', 'colour': (165, 170, 172), 'noise': 0.06, 'rough': 0.35, 'metal': 0.9},
+    'metal_red': {'how': 'local', 'colour': (190, 40, 35), 'noise': 0.05, 'rough': 0.4, 'metal': 0.3},
+    'metal_white': {'how': 'local', 'colour': (225, 225, 222), 'noise': 0.04, 'rough': 0.4, 'metal': 0.3},
+    'ac_white': {'how': 'local', 'colour': (222, 222, 216), 'noise': 0.05, 'rough': 0.5},
+    'paint_redwhite': {'how': 'local', 'colour': (200, 40, 35), 'rough': 0.4, 'stripes': True},
+    'paint_green_table': {'how': 'local', 'colour': (40, 110, 70), 'noise': 0.05, 'rough': 0.6},
+    'wall_concrete': {'how': 'tint', 'of': 'concrete', 'tint': (0.92, 0.92, 0.9)},
+    'hedge_leaves': {'how': 'local', 'colour': (55, 90, 40), 'noise': 0.35, 'rough': 0.85, 'clumps': True},
+    'net_cutout': {'how': 'local', 'colour': (235, 235, 235), 'rough': 0.6, 'cutout': 'net'},
+    'cage_cutout': {'how': 'local', 'colour': (60, 110, 60), 'rough': 0.5, 'cutout': 'cage'},
+    'grate_cutout': {'how': 'local', 'colour': (40, 40, 42), 'rough': 0.5, 'cutout': 'grate'},
+    'grass_cutout': {'how': 'local', 'colour': (95, 120, 55), 'rough': 0.9, 'cutout': 'grass'},
+    'intercom_face': {'how': 'local', 'colour': (150, 152, 155), 'rough': 0.4, 'panel': 'intercom'},
+    'notice_paper': {'how': 'local', 'colour': (200, 190, 170), 'rough': 0.8, 'panel': 'notices'},
+    'tyre_paint': {'how': 'local', 'colour': (230, 230, 230), 'noise': 0.1, 'rough': 0.8},
+    'asphalt_patch': {'how': 'tint', 'of': 'asphalt_road', 'tint': (0.7, 0.7, 0.72)},
+    'water_surface': {'how': 'local', 'colour': (52, 72, 70), 'noise': 0.04, 'rough': 0.05},
+    'roof_red': {'how': 'tint', 'of': 'roof_bitumen', 'tint': (1.9, 1.0, 0.85)},
+    'roof_green': {'how': 'tint', 'of': 'roof_bitumen', 'tint': (0.8, 1.4, 0.9)},
+    'roof_blue': {'how': 'tint', 'of': 'roof_bitumen', 'tint': (0.8, 0.95, 1.6)},
+    'sign_give_way': {'how': 'local', 'colour': (240, 240, 240), 'sign': 'give_way'},
+    'sign_speed50': {'how': 'local', 'colour': (240, 240, 240), 'sign': 'speed50'},
+    'sign_bus_stop': {'how': 'local', 'colour': (20, 80, 170), 'sign': 'bus_stop'},
     'leaf_card': {'how': 'local', 'colour': (88, 110, 46), 'rough': 0.8, 'cutout': 'leaves'},
     'needle_card': {'how': 'local', 'colour': (42, 66, 38), 'rough': 0.85, 'cutout': 'needles'},
     'leaves': {'how': 'local', 'colour': (92, 112, 48), 'noise': 0.35, 'rough': 0.8, 'clumps': True},
@@ -250,6 +273,34 @@ def facade_drawn(spec, rng, n=512):
     return img
 
 
+SEG = {'0': 'abcfed', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc',
+       '8': 'abcdefg', '9': 'abcdfg'}
+
+
+def draw_digits(d, text, cx, cy, h, colour):
+    """Digits as seven-segment strokes (letters after a number become a small bar)."""
+    w = h * 0.55
+    digits = [c for c in text if c.isdigit()]
+    total = len(digits) * (w + h * 0.2)
+    x = cx - total / 2
+    for c in digits:
+        x0, y0, x1, y1, ym = x, cy - h / 2, x + w, cy + h / 2, cy
+        lines = {'a': (x0, y0, x1, y0), 'b': (x1, y0, x1, ym), 'c': (x1, ym, x1, y1), 'd': (x0, y1, x1, y1),
+                 'e': (x0, ym, x0, y1), 'f': (x0, y0, x0, ym), 'g': (x0, ym, x1, ym)}
+        for seg in SEG[c]:
+            d.line(lines[seg], fill=colour, width=max(3, int(h / 7)))
+        x += w + h * 0.2
+
+
+def number_plate(text):
+    """A house number plate: dark blue with a white edge and the number (addr:housenumber)."""
+    img = Image.new('RGB', (256, 180), (25, 55, 120))
+    d = ImageDraw.Draw(img)
+    d.rectangle([4, 4, 251, 175], outline=(240, 240, 240), width=6)
+    draw_digits(d, text, 128, 90, 100, (245, 245, 245))
+    return img
+
+
 def drawn(spec, seed):
     """A small texture drawn here: a colour with noise, wood grain, leaf clumps, window frames, or
     an alpha cut-out (rings, bars)."""
@@ -284,6 +335,41 @@ def drawn(spec, seed):
         d = ImageDraw.Draw(img)
         for k in range(0, n, 20):
             d.rectangle([k, 10, k + 9, n - 10], fill=(8, 8, 8))
+    if spec.get('stripes'):
+        d = ImageDraw.Draw(img)
+        for k in range(0, n, 64):
+            d.rectangle([k, 0, k + 31, n], fill=(240, 240, 240))
+    if spec.get('panel') == 'intercom':
+        d = ImageDraw.Draw(img)
+        d.rectangle([60, 30, 196, 90], fill=(40, 60, 70))
+        for r in range(4):
+            for c in range(3):
+                d.rectangle([70 + c * 42, 110 + r * 32, 100 + c * 42, 132 + r * 32], fill=(70, 70, 72))
+    if spec.get('panel') == 'notices':
+        d = ImageDraw.Draw(img)
+        img.paste((95, 70, 45), (0, 0, n, n))
+        for k in range(9):
+            x0, y0 = int(rng.integers(5, n - 80)), int(rng.integers(5, n - 90))
+            d.rectangle([x0, y0, x0 + int(rng.integers(50, 90)), y0 + int(rng.integers(60, 100))], fill=(236, 232, 220))
+            for line in range(5):
+                d.line([x0 + 6, y0 + 12 + line * 10, x0 + 40, y0 + 12 + line * 10], fill=(120, 120, 120), width=2)
+    if spec.get('sign') in ('give_way', 'speed50', 'bus_stop'):
+        img = Image.new('RGB', (256, 256), (235, 235, 235))
+        d = ImageDraw.Draw(img)
+        if spec['sign'] == 'give_way':
+            d.polygon([(10, 30), (246, 30), (128, 236)], fill=(200, 30, 30))
+            d.polygon([(52, 54), (204, 54), (128, 186)], fill=(245, 245, 245))
+        elif spec['sign'] == 'speed50':
+            d.ellipse([8, 8, 248, 248], fill=(200, 30, 30))
+            d.ellipse([40, 40, 216, 216], fill=(245, 245, 245))
+            draw_digits(d, '50', 128, 128, 70, (20, 20, 20))
+        else:
+            img = Image.new('RGB', (256, 256), (20, 80, 170))
+            d = ImageDraw.Draw(img)
+            d.rectangle([40, 70, 216, 170], fill=(245, 245, 245))
+            d.rectangle([52, 82, 204, 120], fill=(20, 80, 170))
+            for x in (70, 186):
+                d.ellipse([x - 16, 160, x + 16, 192], fill=(245, 245, 245))
     if spec.get('sign') == 'crossing':
         # a generic pedestrian-crossing sign: blue square, white triangle, a walking figure, zebra
         img = Image.new('RGB', (256, 256), (20, 80, 170))
@@ -338,6 +424,30 @@ def drawn(spec, seed):
                     d.line([ox + 128, oy + 128, ox + 128 + 100 * math.cos(t), oy + 128 + 100 * math.sin(t)], fill=255, width=2)
                     dc.line([ox + 128, oy + 128, ox + 128 + 100 * math.cos(t), oy + 128 + 100 * math.sin(t)], fill=(70, 58, 45), width=2)
             return img, alpha
+        if spec['cutout'] == 'grass':
+            img = Image.new('RGB', (256, 256), spec['colour'])
+            dc = ImageDraw.Draw(img)
+            alpha = Image.new('L', (256, 256), 0)
+            d = ImageDraw.Draw(alpha)
+            for k in range(70):
+                x = rng.uniform(10, 246)
+                h = rng.uniform(80, 250)
+                lean = rng.uniform(-30, 30)
+                col = tuple(int(v) for v in np.clip(np.array(spec['colour']) * rng.uniform(0.7, 1.35), 0, 255))
+                if rng.random() < 0.3:
+                    col = (150, 140, 80)
+                d.line([x, 256, x + lean, 256 - h], fill=255, width=3)
+                dc.line([x, 256, x + lean, 256 - h], fill=col, width=3)
+            return img, alpha
+        if spec['cutout'] in ('net', 'cage', 'grate'):
+            step = {'net': 22, 'cage': 30, 'grate': 64}[spec['cutout']]
+            width = {'net': 3, 'cage': 4, 'grate': 9}[spec['cutout']]
+            for k in range(0, 512, step):
+                d.line([k, 0, k, 512], fill=255, width=width)
+                d.line([0, k, 512, k], fill=255, width=width)
+            if spec['cutout'] == 'grate':
+                d.rectangle([0, 0, 511, 511], outline=255, width=14)
+            return img.resize((512, 512)), alpha
         if spec['cutout'] == 'rings':
             d.rectangle([0, 0, 512, 10], fill=255)
             d.rectangle([0, 490, 512, 512], fill=255)
@@ -378,7 +488,8 @@ def make(job, run, library):
     made = {}
     order = sorted(wanted, key=lambda n: {'patina': 0, 'flux': 1, 'local': 2, 'tint': 3}.get(CATALOG.get(n, {}).get('how'), 4))
     for name in order:
-        spec = CATALOG.get(name) or {'how': 'local', 'colour': (180, 180, 180), 'noise': 0.05}
+        spec = CATALOG.get(name) or ({'how': 'local', 'plate': name[4:]} if name.startswith('num_') else
+                                     {'how': 'local', 'colour': (180, 180, 180), 'noise': 0.05})
         how = spec['how']
         lib = library / key_of(name, spec)
         if how == 'tint':
@@ -444,6 +555,8 @@ def make(job, run, library):
                 print(f'  {name}: no FAL_KEY; drawing it here')
             else:
                 print(f'  {name}: over the budget (${ledger.spent:.3f} of ${ledger.budget}); drawing it here')
+        if 'color' not in maps and spec.get('plate'):
+            maps['color'] = number_plate(spec['plate'])
         if 'color' not in maps:
             colour = spec.get('colour') or fallback_colour(name)
             if name.startswith('facade_') and 'windows' not in spec:

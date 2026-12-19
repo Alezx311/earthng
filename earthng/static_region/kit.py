@@ -278,3 +278,284 @@ def dumpster(seed=0):
         for y in (-0.38, 0.38):
             m.box('tyre', x, y, 0, 0.1, 0.1, 0.12, top=False)
     return m
+
+
+# ---------------------------------------------------------------- П1: roads, yards, entrances
+
+@lru_cache(None)
+def guard_rail_w(length=4.0):
+    """A highway W-beam guard rail section on two posts."""
+    m = Mesh()
+    for x in (-length / 2 + 0.1, length / 2 - 0.1):
+        m.box('metal_grey', x, -0.1, 0, 0.12, 0.08, 0.75)
+    m.box('metal_galv', 0, 0.0, 0.45, length, 0.06, 0.32)
+    return m
+
+
+@lru_cache(None)
+def jersey(length=3.0):
+    m = Mesh()
+    m.box('concrete', 0, 0, 0, length, 0.6, 0.3)
+    m.box('concrete', 0, 0, 0.3, length, 0.25, 0.5)
+    return m
+
+
+@lru_cache(None)
+def wall_panel(length=3.0, height=2.0, material='wall_concrete'):
+    m = Mesh()
+    m.box(material, 0, 0, 0, length, 0.2, height, tile=2.0)
+    return m
+
+
+@lru_cache(None)
+def hedge(length=2.0):
+    m = Mesh()
+    m.box('hedge_leaves', 0, 0, 0, length, 0.8, 1.1, tile=1.0)
+    return m
+
+
+@lru_cache(None)
+def gate(width=3.5, kind='gate'):
+    """A swing gate of bars between two posts, or a red-and-white lift barrier with its box."""
+    m = Mesh()
+    if kind == 'lift_gate':
+        m.box('metal_grey', -width / 2, 0, 0, 0.35, 0.35, 1.0)
+        m.box('paint_redwhite', 0.15, 0, 0.9, width, 0.07, 0.07, tile=1.0)
+        return m
+    for x in (-width / 2, width / 2):
+        m.box('metal_dark', x, 0, 0, 0.1, 0.1, 1.9)
+    sheet(m, 'fence_bars_dark', width - 0.12, 0.05, 1.75)
+    return m
+
+
+@lru_cache(None)
+def bollard_post():
+    m = Mesh()
+    m.prism('metal_dark', 0, 0, 0, 0.9, 0.07, sides=8)
+    m.prism('paint_yellow', 0, 0, 0.75, 0.82, 0.072, sides=8, top=False)
+    return m
+
+
+@lru_cache(None)
+def step_block(width=2.0, rise=0.16, run=0.3):
+    m = Mesh()
+    m.box('concrete', 0, 0, 0, width, run, rise)
+    return m
+
+
+@lru_cache(None)
+def slide():
+    m = Mesh()
+    m.box('metal_blue', -1.2, 0, 0, 0.8, 0.8, 1.3)
+    m.box('wood', -1.2, 0, 1.3, 0.9, 0.9, 0.06)
+    m.quad('metal_galv', (-0.8, -0.3, 1.3), (-0.8, 0.3, 1.3), (1.2, 0.3, 0.2), (1.2, -0.3, 0.2),
+           uv=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    for k in range(4):
+        m.box('metal_grey', -1.7, 0, 0.3 * k, 0.05, 0.6, 0.04)
+    return m
+
+
+@lru_cache(None)
+def sandbox():
+    m = Mesh()
+    for x, y, sx, sy in ((0, -1.5, 3.2, 0.2), (0, 1.5, 3.2, 0.2), (-1.5, 0, 0.2, 3.2), (1.5, 0, 0.2, 3.2)):
+        m.box('wood', x, y, 0, sx, sy, 0.3)
+    m.box('sand', 0, 0, 0, 2.8, 2.8, 0.18, tile=1.0)
+    return m
+
+
+@lru_cache(None)
+def climber():
+    m = Mesh()
+    for x in (-1, 1):
+        for y in (-0.6, 0.6):
+            m.tube('metal_red', (x, y, 0), (x * 0.3, y * 0.3, 2.0), 0.04)
+    for z in (0.5, 1.0, 1.5):
+        m.tube('metal_red', (-1 + z * 0.35, -0.6 + z * 0.15, z), (1 - z * 0.35, -0.6 + z * 0.15, z), 0.03)
+        m.tube('metal_red', (-1 + z * 0.35, 0.6 - z * 0.15, z), (1 - z * 0.35, 0.6 - z * 0.15, z), 0.03)
+    return m
+
+
+@lru_cache(None)
+def fitness_bars():
+    m = Mesh()
+    for x in (-1.0, 0.0, 1.0):
+        m.prism('metal_grey', x, 0, 0, 2.3 - abs(x) * 0.4, 0.04, sides=6)
+    m.tube('metal_grey', (-1.0, 0, 1.9), (0.0, 0, 2.3), 0.025)
+    m.tube('metal_grey', (0.0, 0, 2.3), (1.0, 0, 1.9), 0.025)
+    for y in (-0.25, 0.25):
+        m.tube('metal_grey', (1.6, y, 1.2), (2.8, y, 1.2), 0.025)
+    for x in (1.6, 2.8):
+        for y in (-0.25, 0.25):
+            m.prism('metal_grey', x, y, 0, 1.2, 0.03, sides=5)
+    return m
+
+
+@lru_cache(None)
+def ping_pong():
+    m = Mesh()
+    m.box('concrete', 0, 0, 0, 0.5, 1.2, 0.7)
+    m.box('paint_green_table', 0, 0, 0.7, 2.74, 1.52, 0.06, tile=1.0)
+    m.box('metal_grey', 0, 0, 0.76, 0.03, 1.6, 0.15)
+    return m
+
+
+@lru_cache(None)
+def goal(width=3.0):
+    m = Mesh()
+    for x in (-width / 2, width / 2):
+        m.prism('metal_white', x, 0, 0, 2.0, 0.04, sides=6)
+    m.tube('metal_white', (-width / 2, 0, 2.0), (width / 2, 0, 2.0), 0.04)
+    sheet(m, 'net_cutout', width, 0.0, 2.0)
+    return m
+
+
+@lru_cache(None)
+def hoop():
+    m = Mesh()
+    m.prism('metal_grey', 0, 0, 0, 3.4, 0.06, sides=6)
+    m.box('metal_white', 0, 0.35, 2.9, 1.2, 0.04, 0.9)
+    m.tube('metal_red', (0, 0.4, 3.05), (0, 0.85, 3.05), 0.012)
+    return m
+
+
+@lru_cache(None)
+def mesh_tank():
+    """A wire-mesh cage for plastic bottles, next to the bins."""
+    m = Mesh()
+    for x in (-0.6, 0.6):
+        for y in (-0.5, 0.5):
+            m.box('metal_green', x, y, 0, 0.05, 0.05, 1.6)
+    for side in range(4):
+        pass
+    m.box('cage_cutout', 0, 0, 0.1, 1.2, 1.0, 1.5, top=False)
+    return m
+
+
+@lru_cache(None)
+def lattice_tower(height=28.0):
+    """A high-voltage lattice tower: four legs, bracing, three cross arms."""
+    m = Mesh()
+    b, t = 3.2, 1.0
+    legs = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    for sx, sy in legs:
+        m.tube('metal_galv', (sx * b, sy * b, 0), (sx * t, sy * t, height), 0.07, sides=4)
+    for k in range(7):
+        z0, z1 = height * k / 7, height * (k + 1) / 7
+        w0, w1 = b + (t - b) * k / 7, b + (t - b) * (k + 1) / 7
+        for i in range(4):
+            a, c = legs[i], legs[(i + 1) % 4]
+            m.tube('metal_galv', (a[0] * w0, a[1] * w0, z0), (c[0] * w1, c[1] * w1, z1), 0.03, sides=3)
+    for z, w in ((height * 0.72, 7.5), (height * 0.85, 6.0), (height, 4.0)):
+        m.tube('metal_galv', (-w, 0, z), (w, 0, z), 0.08, sides=4)
+    return m
+
+
+@lru_cache(None)
+def trolley_pole():
+    """A trolleybus wire pole: a steel pole with a bracket arm over the road (+y)."""
+    m = Mesh()
+    m.prism('metal_grey', 0, 0, 0, 9.0, 0.13, sides=8, radius_top=0.1)
+    return m
+
+
+@lru_cache(None)
+def road_sign(kind):
+    """A pole with a sign face (sign_<kind>), facing +y, 2.2 m to the sign's centre."""
+    m = Mesh()
+    m.prism('metal_grey', 0, 0, 0, 2.6, 0.035, sides=6)
+    w = 0.7 if kind in ('give_way', 'stop', 'speed50', 'no_parking') else 0.6
+    m.box(f'sign_{kind}', 0, 0.05, 1.9, w, 0.02, w, top=False)
+    m.box('metal_grey', 0, 0.03, 1.9, w, 0.015, w, top=False)
+    return m
+
+
+# ---------------------------------------------------------------- П1: on the wall of a house
+
+@lru_cache(None)
+def air_conditioner():
+    m = Mesh()
+    m.box('ac_white', 0, 0.2, 0, 0.8, 0.3, 0.55)
+    m.box('metal_dark', 0, 0.36, 0.08, 0.45, 0.02, 0.4, top=False)
+    return m
+
+
+@lru_cache(None)
+def satellite_dish():
+    m = Mesh()
+    m.tube('metal_grey', (0, 0, 0), (0, 0.4, 0), 0.02)
+    m.blob('ac_white', 0, 0.45, 0.05, 0.3, 0.06, 0.3, detail=1)
+    m.tube('metal_grey', (0, 0.5, 0.05), (0, 0.75, -0.05), 0.01, sides=3)
+    return m
+
+
+@lru_cache(None)
+def window_grate(width=1.4, height=1.5):
+    m = Mesh()
+    sheet(m, 'grate_cutout', width, 0.0, height)
+    return m
+
+
+@lru_cache(None)
+def intercom():
+    m = Mesh()
+    m.box('intercom_face', 0, 0.03, 1.3, 0.22, 0.05, 0.32)
+    return m
+
+
+@lru_cache(None)
+def wall_lamp():
+    m = Mesh()
+    m.box('metal_dark', 0, 0.1, 0, 0.1, 0.2, 0.05)
+    m.box('lamp_glass', 0, 0.22, -0.12, 0.2, 0.15, 0.15)
+    return m
+
+
+@lru_cache(None)
+def notice_board():
+    m = Mesh()
+    m.box('notice_paper', 0, 0.02, 1.2, 0.7, 0.03, 0.5, top=False)
+    return m
+
+
+@lru_cache(None)
+def ashtray_bin():
+    m = Mesh()
+    m.prism('metal_dark', 0, 0, 0, 0.6, 0.18, sides=8)
+    m.prism('metal_grey', 0, 0, 0.6, 0.66, 0.2, sides=8)
+    return m
+
+
+@lru_cache(None)
+def basement_vent():
+    m = Mesh()
+    m.box('iron_grate', 0, 0.02, 0.15, 0.5, 0.04, 0.3, top=False)
+    return m
+
+
+@lru_cache(None)
+def tyre_bed():
+    """A flower bed made of a painted car tyre half dug in."""
+    m = Mesh()
+    m.prism('tyre_paint', 0, 0, 0, 0.25, 0.36, sides=10)
+    m.blob('leaves', 0, 0, 0.28, 0.28, 0.28, 0.08, detail=1)
+    return m
+
+
+@lru_cache(None)
+def number_plate(text):
+    m = Mesh()
+    m.box(f'num_{text}', 0, 0.03, 0, 0.5, 0.03, 0.35, top=False)
+    return m
+
+
+@lru_cache(None)
+def tuft(seed=0):
+    """A tuft of grass: three crossed cards of the grass cut-out."""
+    m = Mesh()
+    for k in range(3):
+        a = k * math.pi / 3 + seed
+        dx, dy = math.cos(a) * 0.3, math.sin(a) * 0.3
+        m.quad('grass_cutout', (-dx, -dy, 0), (dx, dy, 0), (dx, dy, 0.35), (-dx, -dy, 0.35),
+               uv=[(0, 1), (1, 1), (1, 0), (0, 0)])
+    return m

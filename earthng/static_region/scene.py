@@ -18,8 +18,8 @@ from mesh import Mesh
 from streets import Streets
 
 CELL = 250.0
-LAYERS = ('ground', 'buildings', 'props', 'foliage', 'paint')
-SOLID = {'ground': True, 'buildings': True, 'props': True, 'foliage': False, 'paint': False}
+LAYERS = ('ground', 'buildings', 'props', 'foliage', 'paint', 'water')
+SOLID = {'ground': True, 'buildings': True, 'props': True, 'foliage': False, 'paint': False, 'water': False}
 
 
 def build(job, run):
@@ -49,10 +49,19 @@ def build(job, run):
     rows, polys = [], []
     from shapely.geometry import Point, box as sbox
     square = sbox(-half, -half, half, half)
-    for item in f.tagged('building', None, kinds=('areas',)):
+    parts = [i for i in f.tagged('building:part', None, kinds=('areas',)) if 'building' not in i['tags']]
+    part_polys = [p for p in (B.footprint(i) for i in parts) if p is not None]
+    for item in list(f.tagged('building', None, kinds=('areas',))) + parts:
+        is_part = 'building' not in item['tags']
+        if is_part:
+            item['tags'] = dict(item['tags'], building=item['tags'].get('building:part', 'yes'))
         poly = B.footprint(item)
         if poly is None or poly.intersection(square).area < poly.area * 0.5:
             continue
+        if not is_part and part_polys:
+            covered = sum(poly.intersection(q).area for q in part_polys if q.intersects(poly))
+            if covered > poly.area * 0.5:
+                continue        # its parts draw it (Simple 3D Buildings)
         near = [e['xy'] for e in entrances if poly.exterior.distance(Point(e['xy'])) < 1.5]
         shops = [s_['xy'] for s_ in shop_points if poly.buffer(3).contains(Point(s_['xy']))][:6]
         row = B.build(item, meshes['buildings'], rng, entrances=near, ground=terrain.at if grid else None, shops=shops)
@@ -73,13 +82,42 @@ def build(job, run):
                 entrance_points.append((c.x, c.y))
     forest = []
     st.furniture(meshes['props'], forest, report, entrance_points)
+    import details
+    counts = report['furniture']
+
+    def count(k, n=1):
+        counts[k] = counts.get(k, 0) + n
+    ground_fn = terrain.at
+    details.roads(st, f, meshes['paint'], meshes['props'], count)
+    details.steps(st, f, meshes['props'], count, ground_fn)
+    details.barriers(st, f, meshes['props'], count)
+    details.yards(st, f, meshes['props'], forest, count, entrance_points, polys, rows)
+    details.walls(st, f, meshes['buildings'], count, polys, rows, entrance_points, ground_fn)
+    details.house_numbers(st, f, meshes['buildings'], count, polys, ground_fn)
+    details.power(st, f, meshes['props'], count)
+    details.trolley(st, f, meshes['props'], count)
+    details.signs(st, f, meshes['props'], count)
+    details.kiosks(st, f, meshes['props'], count)
+    details.bins_near(st, f, meshes['props'], count)
+    details.cables(st, meshes['buildings'], count, polys, rows, ground_fn)
+    water = details.water(st, f, meshes['ground'], count, ground_fn)
     meshes['paint'].merge(st.litter)
+    for w in water:
+        meshes['water'].flat('water_surface', w['poly'], w['z'], tile=8.0)
+    if water:
+        import shapely
+        wet = __import__('shapely.ops', fromlist=['unary_union']).unary_union([w['poly'].buffer(1.0) for w in water])
+        keep = ~shapely.contains_xy(wet, np.array([i['pos'][0] for i in forest]), np.array([i['pos'][1] for i in forest])) \
+            if forest else []
+        forest[:] = [i for i, k in zip(forest, keep) if k]
     if grid:
+        shaped = Shaped(terrain, st, water)
         for layer in ('ground', 'paint', 'props'):
-            meshes[layer].drape(terrain.at)
+            meshes[layer].drape(shaped.at)
+        shaped.beds(meshes['ground'])
         for item in forest:
             x, y, z = item['pos']
-            item['pos'] = (x, y, z + float(terrain.at(x, y)))
+            item['pos'] = (x, y, z + float(shaped.at(np.array([x]), np.array([y]))[0]))
     out = run / 'work' / 'geometry'
     out.mkdir(parents=True, exist_ok=True)
     files = []
@@ -98,6 +136,8 @@ def build(job, run):
             shapes[f'tree_{k}_{seed}'] = kit.tree(k, kit.TREE_HEIGHT[k], seed)
     for seed in range(4):
         shapes[f'bush_{seed}'] = kit.bush(seed)
+    for seed in range(3):
+        shapes[f'tuft_{seed}'] = kit.tuft(seed)
     (out / 'forest').mkdir(exist_ok=True)
     used = {item['shape'] for item in forest}
     forest_tris = 0
@@ -111,6 +151,7 @@ def build(job, run):
     tris['forest (instanced)'] = forest_tris
     materials = sorted({m for mesh in list(meshes.values()) + [shapes[k] for k in used]
                         for m, p in mesh.parts.items() if p.tri})
+    (out / 'roads.json').write_text(json.dumps(nav_roads(st, terrain.at)), encoding='utf8')
     spawn = spawn_point(st)
     spawn['pos'][2] = float(terrain.at(spawn['pos'][0], spawn['pos'][1]))
     (out / 'index.json').write_text(json.dumps({'files': files, 'forest_shapes': sorted(used), 'materials': materials, 'half': half,
@@ -166,6 +207,97 @@ def cut(mesh, half):
                 used, inverse = np.unique(sel.ravel(), return_inverse=True)
                 c = np.array([(i + 0.5) * CELL - half, (j + 0.5) * CELL - half, 0.0], dtype=np.float32)
                 out.setdefault((i, j), {})[material] = (pos[used] - c, nrm[used], uv[used], inverse.reshape(-1, 3))
+    return out
+
+
+class Shaped:
+    """The ground as the level shows it: the DEM, with each road level across (its height that of
+    its centre line, so it sits on a little embankment or in a cutting), the change blended over
+    the next 6 m, a few centimetres of bumps on lawns and yards, and lake beds dug in."""
+
+    def __init__(self, terrain, st, water, cell=8.0):
+        import shapely
+        from streets import lines_of
+        self.t, self.st, self.water, self.cell = terrain, st, water, cell
+        pts = []
+        for geom, tags, w in st.roads:
+            for seg in lines_of(geom.intersection(st.square.buffer(20))):
+                n = max(2, int(seg.length / 2) + 1)
+                for k in range(n):
+                    p = seg.interpolate(k / (n - 1), normalized=True)
+                    pts.append((p.x, p.y, w / 2))
+        self.p = np.array(pts) if pts else np.zeros((0, 3))
+        self.h = terrain.at(self.p[:, 0], self.p[:, 1]) if len(pts) else np.zeros(0)
+        try:
+            from scipy.spatial import cKDTree
+            self.tree = cKDTree(self.p[:, :2]) if len(self.p) else None
+        except ImportError:
+            self.tree = None
+        self.grid = {}
+        for i, (x, y, _) in enumerate(self.p):
+            self.grid.setdefault((int(x // cell), int(y // cell)), []).append(i)
+        self.lawn = st.square.difference(st.carriage.buffer(3)).difference(st.pavement.buffer(1))
+        shapely.prepare(self.lawn)
+
+    def at(self, x, y):
+        import shapely
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        dem = self.t.at(x, y)
+        out = dem.copy()
+        if len(self.p) and self.tree is not None:
+            bd, best_all = self.tree.query(np.column_stack([x, y]), k=1)
+            d = bd - self.p[best_all, 2]
+            k = np.clip((10.0 - d) / 6.0, 0, 1)
+            k = k * k * (3 - 2 * k)
+            out = dem * (1 - k) + self.h[best_all] * k
+        elif len(self.p):
+            cx, cy = np.floor(x / self.cell).astype(int), np.floor(y / self.cell).astype(int)
+            for i in range(len(x)):
+                best, bd = -1, 1e18
+                for gx in (cx[i] - 1, cx[i], cx[i] + 1):
+                    for gy in (cy[i] - 1, cy[i], cy[i] + 1):
+                        for j in self.grid.get((gx, gy), ()):
+                            d = (self.p[j, 0] - x[i]) ** 2 + (self.p[j, 1] - y[i]) ** 2
+                            if d < bd:
+                                best, bd = j, d
+                if best < 0:
+                    continue
+                d = math.sqrt(bd) - self.p[best, 2]          # metres past the road's edge
+                if d <= 4.0:
+                    k = 1.0
+                elif d < 10.0:
+                    k = (10.0 - d) / 6.0
+                    k = k * k * (3 - 2 * k)
+                else:
+                    continue
+                out[i] = dem[i] * (1 - k) + self.h[best] * k
+        bumps = (np.sin(x * 0.37 + np.cos(y * 0.23) * 2) * np.cos(y * 0.41 + np.sin(x * 0.19) * 2)) * 0.08
+        inside = shapely.contains_xy(self.lawn, x, y)
+        return out + np.where(inside, bumps, 0.0)
+
+    def beds(self, mesh):
+        """Dig the ground down under lakes (after the drape: their surface is at an absolute height)."""
+        import shapely
+        for w in self.water:
+            for part in mesh.parts.values():
+                for a in part.pos:
+                    inside = shapely.contains_xy(w['poly'].buffer(-1.0), a[:, 0], a[:, 1])
+                    a[inside, 2] = np.minimum(a[inside, 2], w['z'] - 1.2)
+
+
+def nav_roads(st, ground):
+    """Road centre lines for the level's AI graph: points (x, y, z) every ~10 m, width, one way."""
+    out = []
+    from streets import lines_of
+    for geom, tags, w in st.roads:
+        if tags.get('highway') in ('track',) or tags.get('service') in ('parking_aisle',):
+            continue
+        for seg in lines_of(geom.intersection(st.square.buffer(-1))):
+            n = max(2, int(seg.length / 10) + 1)
+            pts = [seg.interpolate(k / (n - 1), normalized=True) for k in range(n)]
+            out.append({'pts': [[round(p.x, 2), round(p.y, 2), round(float(ground(p.x, p.y)) + 0.05, 2)] for p in pts],
+                        'width': round(w, 1), 'oneway': tags.get('oneway') == 'yes', 'kind': tags.get('highway')})
     return out
 
 

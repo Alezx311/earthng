@@ -156,10 +156,20 @@ def build(item, mesh, rng, entrances=(), ground=None, shops=()):
         for i in range(len(pts)):
             mesh.wall(t['facade'], pts[i], pts[(i + 1) % len(pts)], base, base + height, tile=tile)
     roof = poly
-    mesh.flat(t['roof'], roof, base + height, tile=4.0)
-    # walls from the lowest corner up; the uphill side's plinth is under the ground
-    if kind not in ('house', 'garage', 'church') and poly.area > 40:
-        parapet(mesh, poly, base + height, 0.6 if levels > 3 else 0.35)
+    shape = tags.get('roof:shape') or ('gabled' if kind == 'house' else 'flat')
+    colour = ROOF_COLOUR.get(tags.get('roof:colour', '').lower())
+    roof_mat = colour or t['roof']
+    if shape in ('gabled', 'hipped', 'half-hipped', 'pyramidal', 'gambrel') and poly.area < 900:
+        pitched(mesh, poly, base + height, shape, roof_mat, t['facade'])
+    elif shape in ('dome', 'onion', 'round') and poly.area < 900:
+        c = poly.centroid
+        r = math.sqrt(poly.area / math.pi)
+        mesh.flat(roof_mat, roof, base + height, tile=4.0)
+        mesh.blob('dome_gold' if shape == 'onion' else roof_mat, c.x, c.y, base + height, r * 0.9, r * 0.9, r * 0.8, detail=2)
+    else:
+        mesh.flat(roof_mat, roof, base + height, tile=4.0)
+        if kind not in ('house', 'garage', 'church') and poly.area > 40:
+            parapet(mesh, poly, base + height, 0.6 if levels > 3 else 0.35)
     if kind in ('tower16', 'panel9') and poly.area > 300:
         # a lift and stair housing on the roof
         c = poly.centroid
@@ -174,6 +184,54 @@ def build(item, mesh, rng, entrances=(), ground=None, shops=()):
         dome(mesh, poly, base + height, rng)
     return {'id': item['id'], 'type': kind, 'levels': levels, 'height': round(height, 1),
             'area': round(poly.area), 'triangles': mesh.triangles() - before}
+
+
+ROOF_COLOUR = {'red': 'roof_red', 'brown': 'roof_red', 'green': 'roof_green', 'grey': 'roof_metal', 'gray': 'roof_metal',
+               'blue': 'roof_blue', 'darkred': 'roof_red', 'maroon': 'roof_red'}
+
+
+def pitched(mesh, poly, z, shape, material, wall_material):
+    """A pitched roof over the footprint's oriented rectangle: a ridge along the long side
+    (gabled: gable walls at the ends; hipped: the ridge shortened, four slopes; pyramidal: an apex)."""
+    rect = poly.minimum_rotated_rectangle
+    pts = list(rect.exterior.coords)[:4]
+    e = max(range(4), key=lambda i: math.dist(pts[i], pts[(i + 1) % 4]))
+    a, b = pts[e], pts[(e + 1) % 4]
+    c_, d = pts[(e + 2) % 4], pts[(e + 3) % 4]
+    length, width = math.dist(a, b), math.dist(b, c_)
+    rise = min(width * 0.45, 3.5)
+    ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+    m1 = ((a[0] + d[0]) / 2, (a[1] + d[1]) / 2)          # the middle of the short side at a
+    m2 = ((b[0] + c_[0]) / 2, (b[1] + c_[1]) / 2)
+    inset = 0.0 if shape == 'gabled' else (width / 2 if shape != 'pyramidal' else length / 2) * (0.5 if shape == 'half-hipped' else 1)
+    r1 = (m1[0] + ux * inset, m1[1] + uy * inset, z + rise)
+    r2 = (m2[0] - ux * inset, m2[1] - uy * inset, z + rise)
+    A, B, C, D = (a[0], a[1], z), (b[0], b[1], z), (c_[0], c_[1], z), (d[0], d[1], z)
+    # orientation: a b c d is counter-clockwise or not; make the slopes face out either way
+    ccw = ((b[0] - a[0]) * (c_[1] - a[1]) - (b[1] - a[1]) * (c_[0] - a[0])) > 0
+    def tri_or_quad(p, q, r, s=None):
+        pts3 = [p, q, r] + ([s] if s else [])
+        if not ccw:
+            pts3 = pts3[::-1]
+        if len(pts3) == 4:
+            mesh.quad(material, *pts3, uv=[(x / 3, y / 3) for x, y, _ in pts3])
+        else:
+            n = np.cross(np.subtract(pts3[1], pts3[0]), np.subtract(pts3[2], pts3[0]))
+            n = n / (np.linalg.norm(n) or 1)
+            mesh.add(material, pts3, [n] * 3, [(x / 3, y / 3) for x, y, _ in pts3], [(0, 1, 2)])
+    tri_or_quad(A, B, r2, r1)                 # the long slope over a-b
+    tri_or_quad(C, D, r1, r2)                 # the long slope over c-d
+    if inset > 0.01:
+        tri_or_quad(B, C, r2)
+        tri_or_quad(D, A, r1)
+    else:
+        # gable walls (in the wall's material)
+        for p, q, r in ((B, C, r2), (D, A, r1)):
+            pts3 = [p, q, r] if ccw else [q, p, r]
+            n = np.cross(np.subtract(pts3[1], pts3[0]), np.subtract(pts3[2], pts3[0]))
+            n = n / (np.linalg.norm(n) or 1)
+            mesh.add(wall_material, pts3, [n] * 3, [(0, 0), (1, 0), (0.5, 0.4)], [(0, 1, 2)])
+    mesh.flat(material, poly, z - 0.02, tile=4.0)      # the ceiling under it, closes the box
 
 
 def main_angle(ring):
