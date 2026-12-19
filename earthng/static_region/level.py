@@ -178,7 +178,7 @@ def write(job, run, library):
     top = [{'class': 'SimGroup', '__parent': 'MissionGroup', 'name': 'Sky', 'persistentId': stable_id(name, 'Sky')},
            {'class': 'SimGroup', '__parent': 'MissionGroup', 'name': 'region', 'persistentId': stable_id(name, 'region')},
            {'class': 'SpawnSphere', '__parent': 'MissionGroup', 'name': 'spawn_default', 'dataBlock': 'SpawnSphereMarker',
-            'persistentId': stable_id(name, 'spawn'), 'position': [round(spawn['pos'][0], 2), round(spawn['pos'][1], 2), 0.8],
+            'persistentId': stable_id(name, 'spawn'), 'position': [round(spawn['pos'][0], 2), round(spawn['pos'][1], 2), round(spawn['pos'][2] + 0.8, 2)],
             'rotationMatrix': [math.cos(h), -math.sin(h), 0, math.sin(h), math.cos(h), 0, 0, 0, 1], 'radius': 2},
            {'class': 'Forest', '__parent': 'MissionGroup', 'name': 'theForest', 'persistentId': stable_id(name, 'forest'),
             'lodReflectScalar': 2},

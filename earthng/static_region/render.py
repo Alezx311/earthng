@@ -113,15 +113,15 @@ def main():
     heading = math.radians(index['spawn']['heading'])
     for view in args.views.split(','):
         if view == 'street':
-            cam.location = (spawn[0], spawn[1], 1.7)
+            cam.location = (spawn[0], spawn[1], spawn[2] + 1.7)
             cam.rotation_euler = (math.radians(88), 0, heading - math.pi / 2)
             cam.data.lens = 22
         elif view == 'air':
-            cam.location = (spawn[0] - 260 * math.cos(heading + 0.6), spawn[1] - 260 * math.sin(heading + 0.6), 170)
+            cam.location = (spawn[0] - 260 * math.cos(heading + 0.6), spawn[1] - 260 * math.sin(heading + 0.6), spawn[2] + 170)
             cam.rotation_euler = (math.radians(58), 0, heading + 0.6 - math.pi / 2)
             cam.data.lens = 24
         elif view == 'side':
-            cam.location = (spawn[0], spawn[1], 1.7)
+            cam.location = (spawn[0], spawn[1], spawn[2] + 1.7)
             cam.rotation_euler = (math.radians(86), 0, heading)
             cam.data.lens = 22
         scene.render.filepath = str(args.run / f'render_{view}.png')

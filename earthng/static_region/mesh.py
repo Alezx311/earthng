@@ -74,9 +74,24 @@ class Mesh:
         self.quad(material, (x0, y0, z0), (x1, y1, z0), (x1, y1, z1), (x0, y0, z1),
                   uv=[(ua, va), (ub, va), (ub, vb), (ua, vb)])
 
-    def flat(self, material, polygon, z, tile=4.0, up=True, offset=(0.0, 0.0)):
-        """A horizontal polygon (shapely, holes allowed) at height z; UV planar in metres / tile."""
-        for poly in polygons(polygon):
+    def flat(self, material, polygon, z, tile=4.0, up=True, offset=(0.0, 0.0), grid=None):
+        """A horizontal polygon (shapely, holes allowed) at height z; UV planar in metres / tile.
+        grid: cut it into cells of that many metres first, so it can follow the ground's relief."""
+        pieces = polygons(polygon)
+        if grid and pieces:
+            import shapely
+            from shapely.geometry import box as sbox
+            out = []
+            for poly in pieces:
+                x0, y0, x1, y1 = poly.bounds
+                xs = np.arange(math.floor(x0 / grid) * grid, x1, grid)
+                ys = np.arange(math.floor(y0 / grid) * grid, y1, grid)
+                cells = shapely.box(*[a.ravel() for a in np.meshgrid(xs, ys)], *[a.ravel() + grid for a in np.meshgrid(xs, ys)])
+                cut = shapely.intersection(cells, poly)
+                for g in cut:
+                    out.extend(polygons(g))
+            pieces = out
+        for poly in pieces:
             if poly.area < 0.01:
                 continue
             tris = constrained_delaunay_triangles(poly)
@@ -159,6 +174,12 @@ class Mesh:
         # spherical UV would seam; planar in metres reads well on foliage
         uv = np.column_stack([(v[:, 0] + v[:, 2] * 0.5) / tile, (v[:, 1] + v[:, 2] * 0.5) / tile])
         self.add(material, v, n, uv, faces)
+
+    def drape(self, height):
+        """Lift every vertex by the ground's height under it (height: f(x, y) -> z, vectorised)."""
+        for part in self.parts.values():
+            for a in part.pos:
+                a[:, 2] += height(a[:, 0], a[:, 1]).astype(np.float32)
 
     def merge(self, other, offset=(0, 0, 0), yaw=0.0, scale=1.0):
         """Another mesh (a kit piece made at the origin) placed here: turned, scaled, moved."""

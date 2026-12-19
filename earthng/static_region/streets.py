@@ -83,21 +83,22 @@ class Streets:
         self._inside_building = prep(self.buildings)
 
     # ------------------------------------------------------------------ surfaces
-    def surfaces(self, ground, report):
-        """The flat world: carriageway, raised pavements with kerbs, verges, land use, the rest."""
-        ground.flat('asphalt_road', self.carriage, 0.0, tile=6.0)
-        ground.flat('pavement_tiles', self.pavement, KERB, tile=2.0)
-        ground.flat('grass_verge', self.verge, KERB, tile=4.0)
+    def surfaces(self, ground, report, grid=None):
+        """The ground: carriageway, raised pavements with kerbs, verges, land use, the rest. grid: cut
+        into cells so the relief can bend it (the caller drapes it)."""
+        ground.flat('asphalt_road', self.carriage, 0.0, tile=6.0, grid=grid)
+        ground.flat('pavement_tiles', self.pavement, KERB, tile=2.0, grid=grid)
+        ground.flat('grass_verge', self.verge, KERB, tile=4.0, grid=grid)
         raised = unary_union([self.pavement, self.verge])
         self.kerbs(ground, raised)
         used = unary_union([self.carriage, raised, self.buildings])
         zones = self.landuse()
         for material, area in zones:
             part = area.difference(used).intersection(self.square)
-            ground.flat(material, part, 0.02, tile=4.0)
+            ground.flat(material, part, 0.02, tile=4.0, grid=grid)
             used = used.union(part)
         rest = self.square.difference(used)
-        ground.flat('grass_yard', rest, 0.0, tile=4.0)
+        ground.flat('grass_yard', rest, 0.0, tile=4.0, grid=grid)
         report['surfaces'] = {'carriage_m2': round(self.carriage.area), 'pavement_m2': round(self.pavement.area),
                               'verge_m2': round(self.verge.area), 'buildings_m2': round(self.buildings.area)}
 
@@ -175,7 +176,7 @@ class Streets:
                 if k % 2:
                     continue
                 cx, cy = p.x + nx * off, p.y + ny * off
-                mesh.box('road_paint', cx, cy, 0.005, 4.0, 0.5, 0.01, yaw=ang, tile=1.0)
+                mesh.box('road_paint', cx, cy, 0.012, 4.0, 0.5, 0.01, yaw=ang, tile=1.0)
 
     # ------------------------------------------------------------------ things that stand
     def furniture(self, props, forest, report, entrances):
@@ -492,4 +493,4 @@ def dash_line(mesh, line, offset, width, dash, gap):
             if L < 0.3:
                 continue
             ang = math.atan2(pb.y - pa.y, pb.x - pa.x)
-            mesh.box('road_paint', (pa.x + pb.x) / 2, (pa.y + pb.y) / 2, 0.004, L, width, 0.008, yaw=ang, tile=1.0)
+            mesh.box('road_paint', (pa.x + pb.x) / 2, (pa.y + pb.y) / 2, 0.012, L, width, 0.008, yaw=ang, tile=1.0)

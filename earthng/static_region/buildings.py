@@ -106,7 +106,7 @@ def ccw(ring):
     return pts if area > 0 else pts[::-1]
 
 
-def build(item, mesh, rng, entrances=()):
+def build(item, mesh, rng, entrances=(), ground=None):
     """One building into mesh. Returns a summary row (type, levels, height, triangles)."""
     poly = footprint(item)
     if poly is None:
@@ -123,6 +123,13 @@ def build(item, mesh, rng, entrances=()):
         base = float(tags.get('min_height', 0))
     except ValueError:
         base = 0.0
+    sink = 0.0
+    if ground is not None:
+        xs, ys = np.array(poly.exterior.coords).T
+        hs = ground(xs, ys)
+        # the building stands on its lowest corner; the plinth goes down to meet the slope
+        base += float(hs.min())
+        sink = float(hs.max() - hs.min())
     before = mesh.triangles()
     ring = ccw(poly.exterior)
     floor_h = (height - 0.6) / max(levels, 1) if kind not in ('mall', 'church', 'garage') else height / max(levels, 1)
@@ -131,6 +138,11 @@ def build(item, mesh, rng, entrances=()):
     across, up = REPEAT.get(kind, (4, 3))
     tile = (t['bay'] * across, floor_h * up if up else height)
     plinth = 0.9 if t['plinth'] and kind not in ('pavilion', 'garage') else 0.0
+    if sink > 0.05:
+        # on a slope: a plinth (or the facade's own lowest band) from below the lowest corner
+        for i in range(len(ring)):
+            p0, p1 = ring[i], ring[(i + 1) % len(ring)]
+            mesh.wall(t['plinth'] or t['facade'], p0, p1, base - 0.3, base + 0.01, tile=(2.0, 1.0))
     u = 0.0
     for i in range(len(ring)):
         p0, p1 = ring[i], ring[(i + 1) % len(ring)]
@@ -145,6 +157,7 @@ def build(item, mesh, rng, entrances=()):
             mesh.wall(t['facade'], pts[i], pts[(i + 1) % len(pts)], base, base + height, tile=tile)
     roof = poly
     mesh.flat(t['roof'], roof, base + height, tile=4.0)
+    # walls from the lowest corner up; the uphill side's plinth is under the ground
     if kind not in ('house', 'garage', 'church') and poly.area > 40:
         parapet(mesh, poly, base + height, 0.6 if levels > 3 else 0.35)
     if kind in ('tower16', 'panel9') and poly.area > 300:

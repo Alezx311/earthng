@@ -30,6 +30,16 @@ def build(job, run):
     rng = np.random.default_rng(job.get('seed', 20261219))
     meshes = {k: Mesh() for k in LAYERS}
     report = {}
+    import dem
+    try:
+        terrain = dem.Ground(f.frame, half, run.parent.parent / 'dem') if job.get('relief', True) else dem.Flat()
+        report['relief'] = {'source': 'Terrarium z15' if job.get('relief', True) else 'flat',
+                            'base_m': round(terrain.base, 1), 'span_m': round(terrain.span, 1)}
+    except Exception as error:
+        print(f'relief: none ({error}); the ground is flat')
+        terrain = dem.Flat()
+        report['relief'] = {'source': f'flat ({error})'}
+    grid = 8.0 if terrain.span > 0.5 else None
     st = Streets(f, half, rng)
     # buildings: those whose footprint is mostly inside the square
     entrances_by_building = {}
@@ -42,14 +52,14 @@ def build(job, run):
         if poly is None or poly.intersection(square).area < poly.area * 0.5:
             continue
         near = [e['xy'] for e in entrances if poly.exterior.distance(Point(e['xy'])) < 1.5]
-        row = B.build(item, meshes['buildings'], rng, entrances=near)
+        row = B.build(item, meshes['buildings'], rng, entrances=near, ground=terrain.at if grid else None)
         if row:
             rows.append(row)
             polys.append(poly)
             entrances_by_building[item['id']] = near
     st.set_buildings(polys)
     report['buildings'] = summary(rows)
-    st.surfaces(meshes['ground'], report)
+    st.surfaces(meshes['ground'], report, grid=grid)
     st.markings(meshes['paint'])
     entrance_points = [p for near in entrances_by_building.values() for p in near]
     if not entrance_points:
@@ -60,6 +70,12 @@ def build(job, run):
                 entrance_points.append((c.x, c.y))
     forest = []
     st.furniture(meshes['props'], forest, report, entrance_points)
+    if grid:
+        for layer in ('ground', 'paint', 'props'):
+            meshes[layer].drape(terrain.at)
+        for item in forest:
+            x, y, z = item['pos']
+            item['pos'] = (x, y, z + float(terrain.at(x, y)))
     out = run / 'work' / 'geometry'
     out.mkdir(parents=True, exist_ok=True)
     files = []
@@ -91,8 +107,10 @@ def build(job, run):
     tris['forest (instanced)'] = forest_tris
     materials = sorted({m for mesh in list(meshes.values()) + [shapes[k] for k in used]
                         for m, p in mesh.parts.items() if p.tri})
+    spawn = spawn_point(st)
+    spawn['pos'][2] = float(terrain.at(spawn['pos'][0], spawn['pos'][1]))
     (out / 'index.json').write_text(json.dumps({'files': files, 'forest_shapes': sorted(used), 'materials': materials, 'half': half,
-                                                 'spawn': spawn_point(st)}, indent=1), encoding='utf8')
+                                                 'spawn': spawn}, indent=1), encoding='utf8')
     top_view(f, st, polys, rows, half, run / 'preview_top.png')
     report.update(triangles=tris, total_triangles=sum(tris.values()), materials=materials, files=len(files),
                   seconds=round(time.perf_counter() - started, 1))
