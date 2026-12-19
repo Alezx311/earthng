@@ -22,6 +22,13 @@ jobs:
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+          case "$VAST_HOST" in *@*|*' '*|ssh\ *) echo "VAST_HOST has extra text in it (user@, spaces or a whole command)";; esac
+          case "$VAST_HOST" in *.vast.ai) echo "VAST_HOST is a Vast proxy host";; *) echo "VAST_HOST is not a *.vast.ai name";; esac
+          case "$VAST_PORT" in ''|*[!0-9]*) echo "VAST_PORT is not a plain number";; *) echo "VAST_PORT is a number";; esac
+          for i in 1 2 3 4 5 6 7 8; do
+            ssh -p "$VAST_PORT" -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@"$VAST_HOST" true 2>/tmp/err && break
+            echo "try $i: $(tail -1 /tmp/err)"; sleep 20
+          done
           ssh -p "$VAST_PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@"$VAST_HOST" "STOP=$STOP bash -s" <<'REMOTE'
           nvidia-smi --query-gpu=name,memory.total,utilization.gpu,memory.used --format=csv
           df -h / /workspace 2>/dev/null; nvcc --version 2>/dev/null | tail -1; ls -d /usr/local/cuda* 2>/dev/null
