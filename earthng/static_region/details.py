@@ -536,3 +536,35 @@ def water(st, f, ground_mesh, count, ground):
         found.append({'poly': poly, 'z': level})
         count('water surfaces')
     return found
+
+
+def puddles(st, f, paint, count):
+    """Puddles after rain: dark glossy shapes on yard asphalt, parking and dirt (low spots are not
+    known from the coarse relief, so by chance, more on worn surfaces)."""
+    import shapely
+    rng = st.rng
+    worn = [Polygon(i['xy']).buffer(0) for i in f.tagged('amenity', ('parking',), kinds=('areas',))]
+    worn += [g.buffer(2.5) for g, t, w in st.roads if t.get('highway') == 'service']
+    area = unary_union(worn).intersection(st.square) if worn else None
+    if area is None or area.is_empty:
+        return
+    n = int(area.area / 220)
+    x0, y0, x1, y1 = area.bounds
+    xs, ys = rng.uniform(x0, x1, n * 3), rng.uniform(y0, y1, n * 3)
+    ok = shapely.contains_xy(area, xs, ys)
+    for x, y in list(zip(xs[ok], ys[ok]))[:n]:
+        r = float(rng.uniform(0.6, 2.2))
+        blob = Point(x, y).buffer(r, quad_segs=4)
+        blob = shapely.affinity.scale(blob, float(rng.uniform(0.6, 1.6)), 1.0)
+        paint.flat('puddle', blob, 0.02 + (KERB if st.height_at((x, y)) > 0.1 else 0), tile=2.0)
+        count('puddles')
+
+
+def junk(st, props, count, sites):
+    """Now and then an old sofa or a cupboard left by the bins."""
+    rng = st.rng
+    for (x, y) in sites:
+        if rng.random() < 0.3:
+            props.box('sofa', x + 2.5, y - 1.5, 0.05, 1.9, 0.85, 0.45, yaw=float(rng.uniform(0, 3)))
+            props.box('sofa', x + 2.5, y - 1.85, 0.45, 1.9, 0.2, 0.45, yaw=float(rng.uniform(0, 3)))
+            count('old furniture by bins')

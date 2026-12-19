@@ -47,7 +47,7 @@ def build(job, run):
     shop_points = [p for p in f.points if p['tags'].get('shop') or p['tags'].get('amenity') in
                    ('pharmacy', 'cafe', 'restaurant', 'bank', 'atm', 'post_office', 'clinic', 'dentist', 'pub', 'fast_food')]
     rows, polys = [], []
-    from shapely.geometry import Point, box as sbox
+    from shapely.geometry import Point, Polygon, box as sbox
     square = sbox(-half, -half, half, half)
     parts = [i for i in f.tagged('building:part', None, kinds=('areas',)) if 'building' not in i['tags']]
     part_polys = [p for p in (B.footprint(i) for i in parts) if p is not None]
@@ -101,6 +101,10 @@ def build(job, run):
     details.bins_near(st, f, meshes['props'], count)
     details.cables(st, meshes['buildings'], count, polys, rows, ground_fn)
     water = details.water(st, f, meshes['ground'], count, ground_fn)
+    details.puddles(st, f, meshes['paint'], count)
+    sites = [i['xy'] if isinstance(i['xy'][0], (int, float)) else Polygon(i['xy']).centroid.coords[0]
+             for i in f.tagged('amenity', ('waste_disposal', 'recycling'), kinds=('points', 'areas'))]
+    details.junk(st, meshes['props'], count, sites)
     meshes['paint'].merge(st.litter)
     for w in water:
         meshes['water'].flat('water_surface', w['poly'], w['z'], tile=8.0)

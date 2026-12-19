@@ -176,6 +176,8 @@ def build(item, mesh, rng, entrances=(), ground=None, shops=()):
         mesh.box('facade_plaster', c.x, c.y, base + height, 5.5, 4.0, 2.6, yaw=main_angle(ring), tile=2.0)
     if t['balconies'] and levels >= 4:
         balconies(mesh, ring, base, plinth, floor_h, levels, t['bay'], t['balconies'], rng)
+    if kind in ('panel9', 'tower16', 'brick5') and rng.random() < 0.35:
+        patches(mesh, ring, base, height, rng)
     for e in entrances:
         canopy(mesh, ring, e, base)
     for k, sp in enumerate(shops):
@@ -277,15 +279,59 @@ def balconies(mesh, ring, base, plinth, floor_h, levels, bay, share, rng):
             along = start + (k + 0.5) * bay
             cx, cy = x0 + dx * along + nx * 0.6, y0 + dy * along + ny * 0.6
             yaw = math.atan2(dy, dx)
-            glazed = rng.random() < 0.7
+            stack = rng.random()
             for f in range(1, levels):
                 z = base + plinth + f * floor_h - 0.15
                 mesh.box('balcony_slab', cx, cy, z, bay * 0.86, 1.2, 0.14, yaw=yaw)
-                # the front: a solid lower panel, a glazed upper part (most Kyiv balconies are closed in)
                 fx, fy = cx + nx * 0.58, cy + ny * 0.58
-                mesh.box('balcony_front', fx, fy, z + 0.14, bay * 0.86, 0.06, 1.0, yaw=yaw)
-                if glazed:
+                # each flat chose its own: most Kyiv balconies are glazed, some open with a railing,
+                # a few open with a solid front; the top floor's often has a canopy
+                kind = rng.random()
+                if stack < 0.25:
+                    kind = 0.95                          # an open stack, as built
+                if kind < 0.65:
+                    mesh.box('balcony_front', fx, fy, z + 0.14, bay * 0.86, 0.06, 1.0, yaw=yaw)
                     mesh.box('balcony_glass', fx, fy, z + 1.14, bay * 0.86, 0.04, floor_h - 1.3, yaw=yaw, top=False)
+                elif kind < 0.85:
+                    mesh.box('balcony_front', fx, fy, z + 0.14, bay * 0.86, 0.06, 1.0, yaw=yaw)
+                else:
+                    mesh.box('metal_grey', fx, fy, z + 1.1, bay * 0.86, 0.05, 0.05, yaw=yaw)
+                    rail(mesh, fx, fy, z + 0.14, bay * 0.86, yaw)
+                if f == levels - 1 and rng.random() < 0.5:
+                    mesh.box('roof_metal', cx + nx * 0.1, cy + ny * 0.1, z + floor_h - 0.1, bay * 0.9, 1.4, 0.05, yaw=yaw)
+                if rng.random() < 0.06:
+                    # laundry on a line along an open balcony
+                    mesh.box('laundry', fx - nx * 0.3, fy - ny * 0.3, z + 0.9, bay * 0.6, 0.02, 0.6, yaw=yaw, top=False)
+
+
+def rail(mesh, x, y, z, width, yaw):
+    """An open balcony's railing: a cut-out sheet of bars, both sides."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    a = (x - c * width / 2, y - s * width / 2)
+    b = (x + c * width / 2, y + s * width / 2)
+    mesh.quad('fence_bars_grey', (a[0], a[1], z), (b[0], b[1], z), (b[0], b[1], z + 1.0), (a[0], a[1], z + 1.0),
+              uv=[(0, 1), (1, 1), (1, 0), (0, 0)])
+    mesh.quad('fence_bars_grey', (b[0], b[1], z), (a[0], a[1], z), (a[0], a[1], z + 1.0), (b[0], b[1], z + 1.0),
+              uv=[(1, 1), (0, 1), (0, 0), (1, 0)])
+
+
+def patches(mesh, ring, base, height, rng):
+    """Insulation put up flat by flat: light plaster rectangles, 1-3 bays by 1-2 floors, a few
+    centimetres proud of the wall."""
+    for i in range(len(ring)):
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L < 10:
+            continue
+        dx, dy = (x1 - x0) / L, (y1 - y0) / L
+        nx, ny = dy, -dx
+        for _ in range(int(rng.integers(0, 4))):
+            w = 3.0 * int(rng.integers(1, 4))
+            h = 2.8 * int(rng.integers(1, 3))
+            t = rng.uniform(w / 2, max(w / 2 + 0.1, L - w / 2))
+            z = base + 2.8 * int(rng.integers(1, max(2, int(height / 2.8) - 1)))
+            cx, cy = x0 + dx * t + nx * 0.05, y0 + dy * t + ny * 0.05
+            mesh.box(rng.choice(['insulation_plaster', 'insulation_peach']), cx, cy, z, w, 0.08, h, yaw=math.atan2(dy, dx), tile=3.0)
 
 
 def canopy(mesh, ring, point, base):

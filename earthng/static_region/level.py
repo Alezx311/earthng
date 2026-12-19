@@ -25,7 +25,7 @@ from scene import load  # noqa: E402
 
 TEX_SIZE = {'patina': 1024, 'flux': 1024}
 ALPHA = {'leaf_card', 'needle_card', 'grass_cutout', 'net_cutout', 'cage_cutout', 'grate_cutout', 'rail_rings', 'fence_bars_blue', 'fence_bars_green', 'fence_bars_grey', 'fence_bars_dark'}
-TRANSLUCENT = {'shelter_glass': 0.35, 'water_surface': 0.75}
+TRANSLUCENT = {'shelter_glass': 0.35, 'water_surface': 0.75, 'puddle': 0.8}
 METAL = {'metal_grey': 0.6, 'metal_blue': 0.3, 'metal_green': 0.3, 'metal_dark': 0.4, 'dome_gold': 1.0, 'rail_rings': 0.6, 'door': 0.4, 'iron_cast': 0.6, 'iron_grate': 0.6}
 
 SKY_FALLBACK = [
@@ -184,6 +184,19 @@ def write(job, run, library):
             'lodReflectScalar': 2},
            # a big plane under everything, so nothing falls through a gap at the edge
            ]
+    # the AI's road graph: an invisible decal road along each road's centre line (BeamNG builds its
+    # navigation graph from DecalRoads that are drivable; road_invisible is the game's own material)
+    roads_file = geo_dir / 'roads.json'
+    if roads_file.exists():
+        for k, road in enumerate(json.loads(roads_file.read_text(encoding='utf8'))):
+            nodes = [[p[0], p[1], p[2], road['width']] for p in road['pts']]
+            if len(nodes) < 2:
+                continue
+            objects.append({'class': 'DecalRoad', '__parent': 'region', 'persistentId': stable_id(name, 'road', k),
+                            'name': f'sr_road_{k}', 'material': 'road_invisible', 'drivability': 1,
+                            'oneWay': bool(road['oneway']), 'improvedSpline': True, 'overObjects': True,
+                            'autoLanes': True, 'textureLength': 5, 'breakAngle': 3, 'renderPriority': 9,
+                            'distanceFade': [1000, 1000], 'nodes': nodes, 'position': nodes[0][:3]})
     main = root / 'main'
     (main / 'MissionGroup' / 'Sky').mkdir(parents=True)
     (main / 'MissionGroup' / 'region').mkdir()
