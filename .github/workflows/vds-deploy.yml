@@ -50,4 +50,4 @@ jobs:
           git push --force vds:/srv/earthng/repo.git "$(git rev-parse HEAD):refs/heads/deploy"
           echo "deploying $(git log --oneline -1)"
       - name: Checkout, packages and native tools (setup-app.sh)
-        run: ssh vds 'bash /srv/earthng/app/cloud/server/setup-app.sh 2>&1 | tail -40; git -C /srv/earthng/app log --oneline -1'
+        run: ssh vds 'bash /srv/earthng/setup-app.sh 2>&1 | tail -40; git -C /srv/earthng/app log --oneline -1'
