@@ -17,13 +17,16 @@ jobs:
           VAST_HOST: ${{ secrets.VAST_HOST }}
           VAST_PORT: ${{ secrets.VAST_PORT }}
           VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
-          STOP: '1'
+          STOP: '0'
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh -p "$VAST_PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@"$VAST_HOST" "STOP=$STOP bash -s" <<'REMOTE'
-          nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv
+          nvidia-smi --query-gpu=name,memory.total,utilization.gpu,memory.used --format=csv
+          df -h / /workspace 2>/dev/null; nvcc --version 2>/dev/null | tail -1; ls -d /usr/local/cuda* 2>/dev/null
+          python3 -c "import torch;print('torch', torch.__version__, torch.version.cuda)" 2>/dev/null
+          ls /workspace/lab/runs 2>/dev/null | head
           df -h /workspace | tail -1
           for r in $(ls -dt /workspace/lab/runs/* | head -1); do
             echo "run $r"; cat $r/stages.json 2>/dev/null; echo; grep "^=== STAGE" $r/log.txt
