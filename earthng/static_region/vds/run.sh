@@ -14,23 +14,22 @@ cd "$CODE"
 JOB=earthng/static_region/vds/job.json
 cat "$JOB"
 
-# Python: the newest 3.10+ the machine has, else a standalone one through uv (no root needed)
-PY=""
-for c in python3.13 python3.12 python3.11 python3.10 python3; do
-  if command -v "$c" >/dev/null && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then PY=$(command -v "$c"); break; fi
-done
+# Python: the app's own environment when it has what we need (numpy, shapely 2.1+, Pillow: the
+# pack builder's requirements), else one of our own made with uv (no root, no python3-venv needed)
+APPPY=/srv/earthng/app/.venv/bin/python
 VENV=$BASE/venv
-if [ ! -x "$VENV/bin/python" ]; then
-  if [ -n "$PY" ] && "$PY" -m venv "$VENV" 2>/dev/null; then :; else
-    echo "no usable python venv: installing uv"
-    curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$BASE/uv" sh
+CHECK='import numpy, shapely, PIL; from shapely import constrained_delaunay_triangles'
+if [ -x "$APPPY" ] && "$APPPY" -c "$CHECK" 2>/dev/null; then
+  PYTHON=$APPPY
+else
+  if ! [ -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -c "$CHECK" 2>/dev/null; then
+    rm -rf "$VENV"
+    if ! [ -x "$BASE/uv/uv" ]; then curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$BASE/uv" UV_NO_MODIFY_PATH=1 sh; fi
     "$BASE/uv/uv" venv --python 3.12 "$VENV"
+    "$BASE/uv/uv" pip install -q --python "$VENV/bin/python" numpy "shapely>=2.1" pillow
   fi
+  PYTHON=$VENV/bin/python
 fi
-REQ="numpy shapely>=2.1 pillow"
-if ! "$VENV/bin/python" -c 'import numpy, shapely, PIL; from shapely import constrained_delaunay_triangles' 2>/dev/null; then
-  if [ -x "$VENV/bin/pip" ]; then "$VENV/bin/pip" install -q $REQ; else "$BASE/uv/uv" pip install -q --python "$VENV/bin/python" $REQ; fi
-fi
-"$VENV/bin/python" -c 'import numpy, shapely, PIL, sys; print("python", sys.version.split()[0], "numpy", numpy.__version__, "shapely", shapely.__version__)'
+"$PYTHON" -c 'import numpy, shapely, PIL, sys; print("python", sys.executable, sys.version.split()[0], "numpy", numpy.__version__, "shapely", shapely.__version__)'
 export PYTHONUNBUFFERED=1 PYTHONUTF8=1
-"$VENV/bin/python" earthng/static_region/region.py --job "$JOB" --run "$RUN" --library "$BASE/library"
+"$PYTHON" earthng/static_region/region.py --job "$JOB" --run "$RUN" --library "$BASE/library"
