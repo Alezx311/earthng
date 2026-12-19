@@ -184,6 +184,19 @@ class TownGroundTests(unittest.TestCase):
         # a wall stays a wall
         self.assertEqual(self.gen.fenceKind(self.table({'barrier': 'wall'}), 7, region, .1)[0], 'fence_wall')
 
+    def test_an_untagged_building_takes_the_floors_of_its_kind_and_size(self):
+        h = lambda tags, area: self.gen.buildingHeight(self.table({'height': 9}), self.table(tags), area, 1)
+        # a block of flats of 800 m2 was three floors of the pack: five by Ukraine's table
+        self.assertAlmostEqual(h({'building': 'apartments'}, 800), 5 * 3.1)
+        self.assertAlmostEqual(h({'building': 'apartments'}, 2000), 9 * 3.1)
+        self.assertAlmostEqual(h({'building': 'school'}, 1000), 2 * 3.1)
+        # tagged levels win
+        self.assertEqual(h({'building': 'apartments', 'building:levels': '16'}, 800), 9)
+        # among the tile's own flats: their median from 400 m2
+        tile = self.table([flats(0, 0, 50, 14), flats(0, 40, 50, 14), flats(0, 80, 50, 14)])
+        self.assertEqual(self.gen.flatsMedian(tile), 9)
+        self.assertIsNone(self.gen.flatsMedian(self.table([flats(0, 0, 50, 14)])))
+
     def test_two_tiles_agree_on_their_edge(self):
         # a door's line across the tiles' edge at x = 500
         block = flats(470, 220, 20, 14)

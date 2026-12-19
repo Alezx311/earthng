@@ -3241,7 +3241,7 @@ class GeneratorTests(unittest.TestCase):
         corners = self.wall_corners(pair)
         self.assertFalse(on_seam(corners))
         # a lower neighbour: the taller wall only from the neighbour's top up, in bare brick
-        step = self.build([{'buildings': [block('a', 100, 100, 130, 112, 15), block('b', 130, 100, 160, 112, 9)]}],
+        step = self.build([{'buildings': [block('a', 100, 100, 130, 112, 15), block('b', 130, 100, 160, 112, 9, **{'building:levels': '3'})]}],
                           terrainStep=100)[1]
         seam = on_seam(self.wall_corners(step))
         self.assertTrue(seam)

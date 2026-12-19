@@ -50,7 +50,7 @@ ROOT = HERE.parent
 SRC = ROOT / 'data' / 'fal' / 'pin'
 OUT = ROOT / 'data' / 'pin-art'
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/pin_lib.lua'
-VERSION = '2'           # change whenever a file this module cooks or draws changes
+VERSION = '3'           # change whenever a file this module cooks or draws changes
 DIR = 'art/pins'        # the models' folder in the level
 MAT = 'e2r_pin_'
 
@@ -247,11 +247,19 @@ FRONTS = {
            'shop with an anthracite frame, a sofa, an armchair and a floor lamp; a jeweller and optician with a black '
            'and gold frame, small lit stands of watches, rings and spectacles; a toy shop with a yellow frame, teddy '
            'bears, toy cars, balloons and coloured blocks.', ('hardware', 'furniture', 'jewelry', 'toys')),
+    # what a Kyiv block's ground floor holds most beside groceries and chemists (19.12, Pryluzhna)
+    'fd': (_FRONTS + 'a pet shop with a bright green frame, bags of pet food stacked on shelves, a bird cage, fish tanks '
+           'and pet toys; a wine and spirits shop with a dark burgundy frame, rows of wine and spirit bottles on '
+           'lit wooden shelves; a greengrocer with a dark green frame, wooden crates of apples, oranges, tomatoes, '
+           'cucumbers and cabbages stacked behind the glass; a household and cosmetics drugstore with a white and '
+           'light blue frame, bright shelves of shampoo bottles, detergents, toothpaste and soap.',
+           ('pet', 'alcohol', 'greengrocer', 'chemist')),
 }
 # the value of shop= (or amenity=) -> a class of the sheets above
 FRONT_TAGS = {
-    'clothes': ('clothes', 'boutique', 'fashion', 'fashion_accessories', 'tailor', 'fabric', 'second_hand', 'sports'),
-    'shoes': ('shoes', 'bag', 'leather'),
+    'clothes': ('clothes', 'boutique', 'fashion', 'fashion_accessories', 'tailor', 'fabric', 'second_hand', 'sports',
+                'dry_cleaning', 'laundry'),
+    'shoes': ('shoes', 'bag', 'leather', 'shoe_repair'),
     'beauty': ('hairdresser', 'beauty', 'cosmetics', 'perfumery', 'tattoo'),
     'florist': ('florist',),
     'electronics': ('electronics', 'mobile_phone', 'computer', 'appliance', 'hifi', 'telecommunication', 'photo'),
@@ -260,14 +268,19 @@ FRONT_TAGS = {
     'books': ('books', 'stationery', 'newsagent', 'copyshop', 'art'),
     'hardware': ('hardware', 'paint', 'houseware', 'trade', 'electrical', 'bathroom_furnishing'),
     'furniture': ('furniture', 'interior_decoration', 'bed', 'kitchen', 'carpet', 'curtain', 'lighting'),
-    'jewelry': ('jewelry', 'optician', 'watches'),
-    'toys': ('toys', 'baby_goods', 'gift', 'games'),
+    'jewelry': ('jewelry', 'optician', 'watches', 'pawnbroker', 'money_lender'),
+    'toys': ('toys', 'baby_goods', 'gift', 'games', 'variety_store'),
+    'pet': ('pet', 'veterinary', 'pet_grooming'),
+    'alcohol': ('alcohol', 'wine', 'beverages'),
+    'greengrocer': ('greengrocer', 'farm', 'frozen_food', 'health_food', 'spices', 'tea', 'coffee'),
+    'chemist': ('chemist', 'medical_supply', 'herbalist', 'household_linen'),
 }
 FRONT_PX, FRONT_COLS = 512, 4       # a bay a cell, as fast_storefront's
 # the fascia a named shop of a class writes its name on: a plain sign's cell of the brands' atlas
 # (generator.lua BLD.SHOP.service: 64 charcoal, 66 blue, 68 green, 69 navy, 70 brown)
 FRONT_BANDS = {'clothes': 64, 'shoes': 69, 'beauty': 64, 'florist': 68, 'electronics': 66, 'bakery': 70,
-               'butcher': 70, 'books': 68, 'hardware': 64, 'furniture': 64, 'jewelry': 64, 'toys': 66}
+               'butcher': 70, 'books': 68, 'hardware': 64, 'furniture': 64, 'jewelry': 64, 'toys': 66,
+               'pet': 68, 'alcohol': 70, 'greengrocer': 68, 'chemist': 66}
 
 # --- pictures for the info stands ------------------------------------------------------------------
 PICTURE_STYLE = (' Every illustration is a square card of cream-coloured paper with a thin dark brown line border, and '

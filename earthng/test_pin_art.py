@@ -295,9 +295,11 @@ class PinArtScene(test_pins.PinScene):
                   pin('deep', 70, 'shop_map', y=70, shop='toys', e2r_in='yes')]
         scene = self.build([{'roads': [STREET], 'buildings': [block], 'points': points}], pinArt=True)
         glass = self.corners(scene, 'e2rf_pin_front')
-        self.assertEqual(len(self.near(glass, 55, 84, 4)), 2 * QUAD, 'the florist: a door and a window')
-        self.assertEqual(len(self.near(glass, 85, 84, 5)), 2 * QUAD, 'the bookshop')
-        self.assertEqual(len(glass), 4 * QUAD, 'none for a kiosk, none for a shop inside a mall')
+        # a shop holds a unit of the ground floor (BLD.SHOP.part.unit: 9-16 m), three to five 3 m bays
+        florist, books = len(self.near(glass, 55, 84, 9)) // QUAD, len(self.near(glass, 85, 84, 9)) // QUAD
+        self.assertTrue(3 <= florist <= 5, f'the florist: a door and its windows ({florist})')
+        self.assertTrue(3 <= books <= 5, f'the bookshop ({books})')
+        self.assertEqual(len(glass), (florist + books) * QUAD, 'none for a kiosk, none for a shop inside a mall')
         self.assertTrue(all(p[1] > 83.9 for p in glass), 'on the wall to the street')
         # the named one writes its name over its front; the nameless one keeps the wall
         letters = self.corners(scene, 'e2rf_glyphs')

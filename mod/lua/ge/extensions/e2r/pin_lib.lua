@@ -82,8 +82,8 @@ return {
   -- the shop fronts' atlas (kind pin_front): class k has cells 2k (its window) and 2k + 1 (its door);
   -- classes: the value of shop= or amenity= -> k
   fronts = {art = '/e2r_stream/fast-art/v10/real/pin_front.color.dds', cols = 4, rows = 8, classes = {
-    clothes = 0, boutique = 0, fashion = 0, fashion_accessories = 0, tailor = 0, fabric = 0, second_hand = 0, sports = 0,
-    shoes = 1, bag = 1, leather = 1,
+    clothes = 0, boutique = 0, fashion = 0, fashion_accessories = 0, tailor = 0, fabric = 0, second_hand = 0, sports = 0, dry_cleaning = 0, laundry = 0,
+    shoes = 1, bag = 1, leather = 1, shoe_repair = 1,
     hairdresser = 2, beauty = 2, cosmetics = 2, perfumery = 2, tattoo = 2,
     florist = 3,
     electronics = 4, mobile_phone = 4, computer = 4, appliance = 4, hifi = 4, telecommunication = 4, photo = 4,
@@ -92,11 +92,15 @@ return {
     books = 7, stationery = 7, newsagent = 7, copyshop = 7, art = 7,
     hardware = 8, paint = 8, houseware = 8, trade = 8, electrical = 8, bathroom_furnishing = 8,
     furniture = 9, interior_decoration = 9, bed = 9, kitchen = 9, carpet = 9, curtain = 9, lighting = 9,
-    jewelry = 10, optician = 10, watches = 10,
-    toys = 11, baby_goods = 11, gift = 11, games = 11,
+    jewelry = 10, optician = 10, watches = 10, pawnbroker = 10, money_lender = 10,
+    toys = 11, baby_goods = 11, gift = 11, games = 11, variety_store = 11,
+    pet = 12, veterinary = 12, pet_grooming = 12,
+    alcohol = 13, wine = 13, beverages = 13,
+    greengrocer = 14, farm = 14, frozen_food = 14, health_food = 14, spices = 14, tea = 14, coffee = 14,
+    chemist = 15, medical_supply = 15, herbalist = 15, household_linen = 15,
   },
   -- bands: class k -> the plain sign whose colour the fascia of a named shop takes (BLD.SHOP.service)
-  bands = {[0] = 64, [1] = 69, [2] = 64, [3] = 68, [4] = 66, [5] = 70, [6] = 70, [7] = 68, [8] = 64, [9] = 64, [10] = 64, [11] = 66,}},
+  bands = {[0] = 64, [1] = 69, [2] = 64, [3] = 68, [4] = 66, [5] = 70, [6] = 70, [7] = 68, [8] = 64, [9] = 64, [10] = 64, [11] = 66, [12] = 68, [13] = 70, [14] = 68, [15] = 66,}},
   -- the info stands' pictures (kind pin_picture): a mark's cell in poi_marks -> its card, counted from 0
   pictures = {art = '/e2r_stream/fast-art/v10/real/pin_picture.color.dds', cols = 8, aspect = 0.73, rows = 4, cards = {[35] = 0, [47] = 1, [58] = 2, [12] = 3, [41] = 4, [56] = 5, [11] = 6, [20] = 7, [29] = 8, [42] = 9, [15] = 10, [33] = 11, [31] = 12, [50] = 13, [8] = 14, [14] = 15, [38] = 16, [28] = 17, [61] = 18, [27] = 19, [52] = 20, [45] = 21, [49] = 22, [36] = 23, [60] = 24, [25] = 25, [55] = 26, [18] = 27, [48] = 28, [3] = 29,}},
 }

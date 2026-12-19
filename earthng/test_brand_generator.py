@@ -169,14 +169,15 @@ class BrandGeneratorTests(unittest.TestCase):
         self.assertEqual(len(fronts), 2)
         self.assertEqual(round(self.normal(fronts[0])[1]), 1)       # the street wall
         zs = [p[2] - base for t in fronts for p in t]
-        self.assertTrue(2.42 <= min(zs) and max(zs) <= 3.06)        # a tower's fascia hangs under its visor
+        self.assertTrue(2.2 - 1e-6 <= min(zs) and max(zs) <= 3.1 + 1e-6)   # a tower's fascia hangs under its visor
         fascia = self.flat(scene, 12, 2)
         xs = [p[0] for t in fascia for p in t]
-        self.assertAlmostEqual(max(xs) - min(xs), 6, places=3)      # two bays round the sign
+        width = max(xs) - min(xs)
+        self.assertTrue(9 - 1e-6 <= width <= 16 + 1e-6, width)     # a unit of the ground floor
         self.assertTrue(all(abs(p[1] - 80.07) < 1e-3 for t in fascia for p in t))
         glass = self.corners(scene, 'e2rf_storefront')
-        self.assertEqual(len(glass), 2 * 2)
-        self.assertAlmostEqual(max(p[2] for t in glass for p in t) - base, 2.42 - .1, places=3)   # under the stripe
+        self.assertEqual(len(glass), 2 * math.floor(width / 3 + .5))                 # whole bays over the unit
+        self.assertAlmostEqual(max(p[2] for t in glass for p in t) - base, 2.2 - .1, places=3)   # under the stripe
 
     def test_unknown_convenience_store_reads_produkty_but_supermarket_nothing(self):
         building = {'id': 'b', 'height': 15, 'tags': {'building': 'apartments'},

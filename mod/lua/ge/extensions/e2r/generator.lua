@@ -8178,6 +8178,41 @@ BLD.shops = {industrial = true, warehouse = true, factory = true, commercial = t
 -- 377 of Hatne's 392 buildings). Such a guess is made again from the use and the footprint:
 -- outbuildings by use, small houses one floor (a quarter of the 140-260 m2 ones two), 260-450
 -- m2 two floors, small shops and workshops one tall floor; anything bigger keeps the pack's.
+-- Floors of a building OSM gives no height or levels, by its use and footprint: the median of
+-- Ukraine's 1.08 million that have levels (OSM 1.12.2026; heights/fit.py: within a floor or a
+-- quarter for 93 % of 100 000 held out, the pack's flat three floors for 14 %). {up to m2, floors}
+-- rows, the last floors past the last row. Blocks of flats from 400 m2 take the median of the
+-- tile's own (BLD.flatsLevels, at least `least` of them): 65 % against the table's 50 %.
+BLD.LEVELS = {least = 3, from = 400,
+  apartments = {{150, 2}, {250, 2}, {400, 3}, {600, 4}, {1400, 5}, 9}, dormitory = {{400, 3}, 5},
+  school = {{250, 1}, {1400, 2}, 3}, kindergarten = {{250, 1}, 2}, hospital = {{250, 1}, {900, 2}, {2500, 3}, 5},
+  office = {{100, 1}, {400, 2}, {900, 3}, 4}, commercial = {{250, 1}, {1400, 2}, 3}, retail = {{1400, 1}, 2},
+  industrial = {{400, 1}, 2}, public = {{250, 1}, 2}, university = {{400, 2}, {1400, 3}, 4}, college = {{400, 2}, 3},
+  hotel = {{250, 2}, {900, 4}, 6}, civic = {{250, 1}, 2}, government = {{250, 2}, 3}}
+BLD.LEVELS.residential = BLD.LEVELS.apartments
+BLD.FLATS = {apartments = true, residential = true, dormitory = true}
+
+-- The median levels of the tile's blocks of flats of BLD.LEVELS.from m2 and more, nil under least
+function BLD.flatsMedian(buildings)
+  local L, got = BLD.LEVELS, {}
+  for _, building in ipairs(buildings or NONE) do
+    local tags = building.tags or NONE
+    local levels = BLD.FLATS[tags.building or ''] and tonumber(tags['building:levels'])
+    if levels and levels >= 1 and building.rings and building.rings[1] then
+      local ring = building.rings[1]
+      local area = 0
+      for k = 1, #ring do
+        local p, q = ring[k], ring[k % #ring + 1]
+        area = area + p[1] * q[2] - q[1] * p[2]
+      end
+      if math.abs(area) / 2 >= L.from then got[#got + 1] = levels end
+    end
+  end
+  if #got < L.least then return nil end
+  table.sort(got)
+  return got[math.floor(#got / 2) + 1]
+end
+
 function BLD.height(building, tags, area, h)
   local height = building.height or number(tags.height, number(tags['building:levels'], 3) * 3)
   local b = tags.building or 'yes'
@@ -8188,6 +8223,14 @@ function BLD.height(building, tags, area, h)
   end
   if tags.height or tags['building:levels'] or height ~= BLD.guessed then return height end
   if BLD.low[b] then return BLD.low[b] end
+  local rows = BLD.LEVELS[b]
+  if rows then
+    if BLD.FLATS[b] and area >= BLD.LEVELS.from and BLD.flatsLevels then return BLD.flatsLevels * BLD.floor end
+    for _, row in ipairs(rows) do
+      if type(row) == 'number' then return row * BLD.floor end
+      if area < row[1] then return row[2] * BLD.floor end
+    end
+  end
   if b == 'yes' or b == 'residential' or BLD.houses[b] then
     if area < 30 and not BLD.houses[b] then return 2.6 end
     -- a region's houses have an upper floor as often as its styles say (houses.lua): a British
@@ -12063,7 +12106,12 @@ BLD.SHOP = {cols = 4, rows = 32, fuel = 32, grocery = 33, swatch = {34, 36, 38},
   -- top (BLD.canopy: 3.2 m) and the sills of the floor above (3.96 m). A tower's visor is higher
   -- (3.5 m, from `tall` m up) and the fascia hangs `under` it. Its stretch is whole bays round
   -- the sign and `margin`, at least two, a name given at most `most` m.
-  part = {low = 3.25, high = 3.93, tall = 22, under = {2.42, 3.06}, margin = 1.6, most = 18, accent = .1},
+  part = {low = 2.85, high = 3.93, tall = 22, under = {2.2, 3.1}, margin = 1.6, most = 18, accent = .1,
+    -- a shop holds a stretch of the ground floor as wide as a unit (unit: least and most m, by
+    -- hash), a supermarket or a department store more (big); two on one wall share it (Kyiv's
+    -- towers: a fascia over the whole of a shop's windows, 1.1 m tall, not a 0.7 m plate over two)
+    unit = {9, 16}, big = {supermarket = 30, department_store = 24, doityourself = 24, hardware = 18, furniture = 20,
+      electronics = 18, mall = 30}},
   letters = .72,        -- a name's height over the fascia's
   homes = {apartments = true, residential = true, house = true, dormitory = true, hotel = true},
   depth = .22, out = .08, street = 8,
@@ -12335,7 +12383,8 @@ function BLD.shopSites(shops, lists, rect, scene, ground, segmentBins, pause)
     if cell then
       local key = math.floor(p[1] / 100) * 65536 + math.floor(p[2] / 100)
       shops.points[key] = shops.points[key] or {}
-      table.insert(shops.points[key], {pos = p, cell = cell, kind = poi.kind, name = BLD.shopName(poi.tags), class = BLD.shopClass(poi.tags)})
+      table.insert(shops.points[key], {pos = p, cell = cell, kind = poi.kind, name = BLD.shopName(poi.tags), class = BLD.shopClass(poi.tags),
+        shop = (poi.tags or NONE).shop})
       any = true
     end
     -- a pin with a sign (BLD.PIN.signs) and a name: its name in letters, never a word of ours
@@ -12735,8 +12784,19 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
       if not BLD.shopBranded(poi.cell) then chars, size = BLD.signFit(poi.name, math.min(length, P.most) - .6, (z1 - z0) * S.letters) end
       if chars or not poi.plain or poi.front then
       local bay = BLD.FRONT.bay
-      local span = math.min(length, bay * math.max(2, math.ceil(((chars and #chars * size * BLD.PLATE.aspect or h * aspect) + P.margin) / bay)))
+      local least = math.min(length, bay * math.max(2, math.ceil(((chars and #chars * size * BLD.PLATE.aspect or h * aspect) + P.margin) / bay)))
+      local unit = P.big[poi.shop or ''] or P.unit[1] + hash((poi.name or '') .. floor(x) .. ':' .. floor(y)) % (P.unit[2] - P.unit[1] + 1)
+      local span = math.min(length, math.max(least, unit))
       local s = math.max(span / 2, math.min(length - span / 2, bestT * length))
+      -- the stretch keeps clear of another shop's on the same wall (its own at least `least`)
+      best.used = best.used or {}
+      local lo, hi = 0, length
+      for _, u in ipairs(best.used) do
+        if u[2] <= s then lo = math.max(lo, u[2]) elseif u[1] >= s then hi = math.min(hi, u[1]) end
+      end
+      local s0, s1 = math.max(lo, s - span / 2), math.min(hi, s + span / 2)
+      if s1 - s0 >= least then span, s = s1 - s0, (s0 + s1) / 2 end
+      best.used[#best.used + 1] = {s - span / 2, s + span / 2}
       local under = z0
       -- a nameless shop keeps the wall over its front: the front's own blank fascia is its sign
       if chars or not poi.plain then
@@ -15776,6 +15836,8 @@ local YARD = {cell = {red = 0, yellow = 1, blue = 2, green = 3, orange = 4, wood
   -- parallel bays along a driveway: one every carStep m, the car's side carGap m off its edge
   carStep = 5.7, carGap = .95, carsMax = 360, lampStep = 34, railH = .75,
   railings = {'railing_blue', 'railing_green', 'railing_dark'}, bench = BENCH[1],
+  lawnRail = {height = .55, off = .45, step = 2, least = 6, share = 55, gap = 26,
+    ways = {footway = true, path = true, pedestrian = true}},
   driveways = {service = true, living_street = true}}
 
 -- A light: pole, housing and visors in the tile's decor, each lens dark there and once more lit
@@ -18271,7 +18333,10 @@ function YARD.build(ctx)
                     end
                   end
                   if ok then
-                    parkedCar(ctx.decor, x, y, ctx.ground(x, y) + .02, yaw, math.floor(h / 100) % 8)
+                    -- a fal model's copy where the planet has them (the old box car otherwise)
+                    if not (ctx.parkedStatic and ctx.parkedStatic(x, y, ctx.ground(x, y) + .02, yaw, h, true)) then
+                      parkedCar(ctx.decor, x, y, ctx.ground(x, y) + .02, yaw, math.floor(h / 100) % 8)
+                    end
                     ctx.cars[#ctx.cars + 1] = {x, y, yaw}
                     done = true
                     YARD.reserve(reserved, {x - c * 2.2, y - sn * 2.2}, {x + c * 2.2, y + sn * 2.2}, 1)
@@ -18287,6 +18352,59 @@ function YARD.build(ctx)
       pause()
     end
   end
+
+  -- 3b. Lawn railings: Kyiv's yards fence their lawns from the footpaths with a knee-high railing
+  -- (YARD.lawnRail: height, offset from the path's edge, sample step, shortest run, share of runs,
+  -- a gap every `gap` m). A run stops at a crossing path, a door, a car, a road or a wall.
+  local LR = YARD.lawnRail
+  for index, line in ipairs(lists.lines) do
+    local tags = line.tags or NONE
+    if line.kind == 'path' and pathOnGround(tags) and LR.ways[tags.highway or ''] and BOX.touches(line.points, rect, 2) then
+      local id = tostring(line.id or index):gsub('[^%w_]', '_')
+      local seed = hash('lawnrail' .. id)
+      local railing = YARD.railings[seed % #YARD.railings + 1]
+      local off = (tonumber(tags.width) or 2) / 2 + .2 + LR.off
+      for _, side in ipairs({1, -1}) do
+        local run, runs = {}, {}
+        local walked = 0
+        local function close()
+          if #run >= 2 and (#run - 1) * LR.step >= LR.least then runs[#runs + 1] = run end
+          run = {}
+        end
+        for k = 1, #line.points - 1 do
+          local p, q = line.points[k], line.points[k + 1]
+          local length = math.sqrt((q[1] - p[1]) ^ 2 + (q[2] - p[2]) ^ 2)
+          if length > .3 then
+            local ux, uy = (q[1] - p[1]) / length, (q[2] - p[2]) / length
+            local nx, ny = -uy * side, ux * side
+            for t = (k == 1 and 1.5 or 0), length - (k == #line.points - 1 and 1.5 or 0), LR.step do
+              local x, y = p[1] + ux * t + nx * off, p[2] + uy * t + ny * off
+              walked = walked + LR.step
+              local ok = x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] and yard(x, y)
+                and free(x, y) and not onRoad(x, y, .4) and not inBuilding(x, y, 1)
+                and math.floor(walked / LR.gap) == math.floor((walked + LR.step * 1.5) / LR.gap)
+              if ok then run[#run + 1] = {x, y} else close() end
+            end
+          end
+        end
+        close()
+        for r, pts in ipairs(runs) do
+          if ihash(seed, side + 2, r, 13) % 100 < LR.share then
+            for m = 1, #pts - 1 do
+              local x0, y0, x1, y1 = pts[m][1], pts[m][2], pts[m + 1][1], pts[m + 1][2]
+              local g0, g1 = ctx.ground(x0, y0) - .04, ctx.ground(x1, y1) - .04
+              local u0 = (m - 1) * LR.step
+              ctx.scene.polygon(railing, {{x0, y0, g0, u0, 0}, {x1, y1, g1, u0 + LR.step, 0},
+                {x1, y1, g1 + LR.height, u0 + LR.step, 1}, {x0, y0, g0 + LR.height, u0, 1}}, false)
+            end
+            YARD.reserve(reserved, pts[1], pts[#pts], .5)
+            count = count + 1
+          end
+        end
+      end
+    end
+  end
+  pause()
 
   -- 4. Playgrounds: sand, a piece of the kit on each free 5.5 m slot inside, benches round the
   -- edge looking in, a hedge on the sides that face a road
@@ -21715,6 +21833,7 @@ local function build(cells, i, j, options)
   if BLD.tour then look = BLD.TOUR.look(look, BLD) end
   BLD.packBlock = BLD.blockOf(options.country)
   BLD.hsNow = BLD.houseScope(options, look)
+  BLD.flatsLevels = BLD.flatsMedian(lists.buildings)
   BLD.neutral = BLD.neutralSigns(lists, options.country)
   BLD.PIN.info.off = options.poiInfo == false
   -- the country's road signs (signstyle.lua): by the pack, else where the tile is
@@ -26280,11 +26399,12 @@ local function build(cells, i, j, options)
   end
   mark('lines')
   -- a parked car as a Forest copy of a fal model (options.parkedShapes, ROADS.PARK.static of the
-  -- bays) and its box in the collision; false: the bay stays free for the game's own cars
+  -- bays, every yard car with `always`) and its box in the collision; false: the bay stays free
+  -- for the game's own cars
   tune.parkedN = 0
-  tune.parkedStatic = function(x, y, z, yaw, h)
+  tune.parkedStatic = function(x, y, z, yaw, h, always)
     local shapes = options.parkedShapes
-    if not shapes or #shapes == 0 or h % 100 >= ROADS.PARK.static then return false end
+    if not shapes or #shapes == 0 or not always and h % 100 >= ROADS.PARK.static then return false end
     tune.parkedN = tune.parkedN + 1
     -- (an item's yaw turns the other way round from the frame's angle, as the rails')
     static('pk_' .. tune.parkedN, shapes[math.floor(h / 100) % #shapes + 1], x, y, z, -yaw)
@@ -27004,7 +27124,7 @@ local function build(cells, i, j, options)
     local yardCtx = {rect = rect, scene = scene, decor = sceneDecor, ground = ground, drapeRings = drapeRings,
       put = put, lists = lists, strips = strips, segmentBins = segmentBins, reserved = reserved,
       spacing = options.propSpacing or 0, parkedCars = options.parkedCars, lift = lift, pause = pause, have = VEG.have, lamp = LAMP, containers = containers,
-      doors = {}, plays = {}, detail = options.detail}
+      doors = {}, plays = {}, detail = options.detail, parkedStatic = tune.parkedStatic}
     -- options.yard == false leaves the yards as the street furniture left them (A/B benches)
     if options.yard ~= false then reserved = YARD.build(yardCtx) end
     -- the places furnished by rule (YARD.scatter: pitches, cemeteries, fields, hedges, piers);
@@ -28625,7 +28745,7 @@ function M.resumeBuild(co)
   if ctx then
     ROADS.leftHand, ROADS.waters = ctx.leftHand, ctx.waters
     BLD.packBlock, BLD.city, BLD.face, BLD.faces = ctx.packBlock, ctx.city, ctx.face, ctx.faces
-    BLD.hsNow = ctx.hsNow
+    BLD.hsNow, BLD.flatsLevels = ctx.hsNow, ctx.flatsLevels
     BLD.plane, BLD.bare, BLD.report = ctx.plane, ctx.bare, ctx.report
     BLD.probe, BLD.onroad = ctx.probe, ctx.onroad
     BLD.smallPlan, BLD.frameOf, BLD.smallWall, BLD.smallRoof = ctx.smallPlan, ctx.frameOf, ctx.smallWall, ctx.smallRoof
@@ -28637,7 +28757,7 @@ function M.resumeBuild(co)
     ctx = ctx or {}
     ctx.leftHand, ctx.waters = ROADS.leftHand, ROADS.waters
     ctx.packBlock, ctx.city, ctx.face, ctx.faces = BLD.packBlock, BLD.city, BLD.face, BLD.faces
-    ctx.hsNow = BLD.hsNow
+    ctx.hsNow, ctx.flatsLevels = BLD.hsNow, BLD.flatsLevels
     ctx.plane, ctx.bare, ctx.report = BLD.plane, BLD.bare, BLD.report
     ctx.probe, ctx.onroad = BLD.probe, BLD.onroad
     ctx.smallPlan, ctx.frameOf, ctx.smallWall, ctx.smallRoof = BLD.smallPlan, BLD.frameOf, BLD.smallWall, BLD.smallRoof
@@ -28763,4 +28883,5 @@ end
 -- an arch through a house and the wall of supporters (earthng/test_arches.py, test_supporters.py)
 M.ARCH, M.wallPlan, M.supportersWall = BLD.ARCH, BLD.wallPlan, BLD.supportersWall
 M.fenceKind = BLD.fenceKind
+M.buildingHeight, M.flatsMedian = BLD.height, BLD.flatsMedian
 return M
