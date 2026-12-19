@@ -1,0 +1,109 @@
+name: GPU lab on Vast.ai
+# A push to a gpu/** branch runs earthng/gpu_lab on the rented GPU box, the same way the static
+# region runs on the VDS: the branch's code goes to /workspace/lab/code/<sha>, run.sh starts in the
+# background, this job follows its log, then renders the models on this runner and prints the report
+# and contact sheets into the log. The box is billed by the hour: the job does nothing on it but the
+# experiment, and the report says how long the GPU was busy.
+# Secrets: VAST_HOST, VAST_PORT (the box's SSH address), VDS_SSH_KEY (the same key, its public half
+# added to the box), HF_TOKEN (optional, only for gated model downloads).
+on:
+  push:
+    branches: ['gpu/**']
+    paths:
+      - 'earthng/gpu_lab/**'
+      - '.github/workflows/vast-lab.yml'
+permissions:
+  contents: read
+concurrency:
+  group: vast-lab
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secrets present
+        id: secrets
+        env:
+          VAST_HOST: ${{ secrets.VAST_HOST }}
+          VAST_PORT: ${{ secrets.VAST_PORT }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+        run: |
+          ok=1
+          for name in VAST_HOST VAST_PORT VDS_SSH_KEY; do
+            if [ -z "${!name}" ]; then echo "::notice::secret $name is not set yet, nothing to run"; ok=0; else echo "$name: set"; fi
+          done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+      - name: SSH
+        if: steps.secrets.outputs.ok == '1'
+        env:
+          VAST_HOST: ${{ secrets.VAST_HOST }}
+          VAST_PORT: ${{ secrets.VAST_PORT }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf 'Host vast\n  HostName %s\n  Port %s\n  User root\n  IdentityFile ~/.ssh/id_ed25519\n  StrictHostKeyChecking accept-new\n  ServerAliveInterval 30\n  ServerAliveCountMax 6\n  BatchMode yes\n' "$VAST_HOST" "$VAST_PORT" > ~/.ssh/config
+          ssh vast 'touch ~/.no_auto_tmux; echo connected as $(whoami) on $(hostname); nvidia-smi --query-gpu=name,memory.total --format=csv,noheader'
+      - name: Code to the box
+        if: steps.secrets.outputs.ok == '1'
+        run: |
+          git archive --format=tar HEAD earthng/gpu_lab \
+            | ssh vast "rm -rf /workspace/lab/code/${GITHUB_SHA} && mkdir -p /workspace/lab/code/${GITHUB_SHA} && tar -x -C /workspace/lab/code/${GITHUB_SHA}"
+      - name: Start the experiment
+        if: steps.secrets.outputs.ok == '1'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          printf '%s\n' "$HF_TOKEN" | ssh vast "bash /workspace/lab/code/${GITHUB_SHA}/earthng/gpu_lab/start.sh ${GITHUB_SHA}"
+      - name: Follow the log
+        if: steps.secrets.outputs.ok == '1'
+        run: |
+          RUN=/workspace/lab/runs/${GITHUB_SHA}
+          seen=0
+          while true; do
+            n=$(ssh vast "wc -l < $RUN/log.txt" 2>/dev/null || echo "$seen")
+            if [ "$n" -gt "$seen" ]; then ssh vast "sed -n '$((seen + 1)),${n}p' $RUN/log.txt" || true; seen=$n; fi
+            if ssh vast "grep -q '^=== LAB DONE' $RUN/log.txt" 2>/dev/null; then
+              ssh vast "sed -n '$((seen + 1)),\$p' $RUN/log.txt" || true
+              break
+            fi
+            if ! ssh vast "pgrep -f 'gpu_lab/run.sh' >/dev/null"; then
+              echo "::warning::the experiment stopped without finishing"; ssh vast "tail -n 40 $RUN/log.txt" || true; break
+            fi
+            sleep 30
+          done
+      - name: Bring back the results
+        if: always() && steps.secrets.outputs.ok == '1'
+        run: |
+          RUN=/workspace/lab/runs/${GITHUB_SHA}
+          mkdir -p back
+          ssh vast "cd $RUN && tar -cf - report.json gpu.csv results 2>/dev/null" | tar -x -C back || true
+          du -sh back || true
+      - name: Pictures of the models (Blender on this runner, CPU)
+        if: always() && steps.secrets.outputs.ok == '1'
+        run: |
+          python3 -m venv /tmp/bpy && /tmp/bpy/bin/pip -q install bpy pillow
+          sudo apt-get install -y -q libxi6 libxkbcommon0 libsm6 libgl1 libxfixes3 libxrender1 >/dev/null 2>&1 || true
+          /tmp/bpy/bin/python earthng/gpu_lab/render_glb.py back/results pics | grep -E 'wrote|could not' || true
+          /tmp/bpy/bin/python earthng/gpu_lab/sheet.py back/results pics back earthng/gpu_lab/lab.json || true
+      - name: Report into the log
+        if: always() && steps.secrets.outputs.ok == '1'
+        run: |
+          cd back
+          [ -f report.json ] && { echo "=== FILE report.json"; cat report.json; echo; echo "=== END report.json"; }
+          python3 - <<'PY'
+          import base64, pathlib
+          for p in sorted(pathlib.Path('.').glob('lab_*.jpg')):
+              print(f'=== B64 {p.name}'); print(base64.b64encode(p.read_bytes()).decode()); print(f'=== END {p.name}')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.secrets.outputs.ok == '1'
+        with:
+          name: gpu-lab-${{ github.sha }}
+          path: |
+            back/
+            pics/
+          retention-days: 14

@@ -1,0 +1,21 @@
+{
+ "stages": ["probe", "flux", "trellis", "hunyuan"],
+ "objects": {
+  "bus_shelter": "a Kyiv city bus stop shelter, galvanised steel frame, glass side panels, flat roof",
+  "kiosk": "a small street kiosk in Kyiv, white and blue sandwich panels, a serving window with shutters",
+  "bench": "a park bench with green painted wooden slats and cast iron legs",
+  "dumpster": "a green metal municipal waste container with a hinged lid, 1.1 cubic metres, on small wheels",
+  "swing": "a Soviet-era playground swing, painted steel A-frame, wooden seat on chains",
+  "statue": "an abstract bronze sculpture of a bird on a granite plinth, original design",
+  "generator": "a portable petrol generator in a black steel tube frame, red body",
+  "atm": "a free-standing cash machine with a screen and keypad, grey steel body, no logos"
+ },
+ "textures": {
+  "facade_panel_9": "wall of a 1970s Soviet prefabricated concrete panel apartment block, light grey panels with dark joints, a regular grid of windows, orthographic close crop, wall fills the frame, no sky",
+  "pavement_tiles": "grey concrete paving bricks seen from above, slightly dirty joints, a few fallen leaves, seamless texture, flat light",
+  "asphalt_road": "worn dark grey asphalt seen from above, fine aggregate, slight cracks, seamless texture, flat light",
+  "grass_yard": "short city lawn grass in autumn seen from above, yellowing patches and fallen leaves, seamless texture, flat light"
+ },
+ "faces": 20000,
+ "texture_size": 1024
+}
