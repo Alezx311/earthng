@@ -578,7 +578,7 @@ PLANTS = [
     S('oleander', 'med', 'an oleander bush with pink flowers'),
     S('agave', 'med', 'a large agave plant'),
     S('prickly_pear', 'med', 'a prickly pear cactus'),
-    S('bougainvillea', 'med', 'a bougainvillea with magenta-free deep red flowers climbing'),
+    S('bougainvillea', 'med', 'a bougainvillea with deep pink flowers climbing'),
     S('yucca', 'usa', 'a yucca plant with a flower spike'),
     S('sagebrush', 'usa', 'a grey-green sagebrush'),
     S('tumbleweed', 'usa', 'a dry tumbleweed'),
@@ -598,12 +598,12 @@ cls('plant', 'object', (1024, 1024), 6, PLANTS,
     lambda s, r: f"Photograph of {s['text']}, the whole plant seen from the side at eye level, every leaf sharp.")
 
 PICTURES = [
-    S('mural_geometric', 'any', 'an abstract painting of large overlapping geometric shapes in bright colours', WIDE),
-    S('mural_nature', 'any', 'a flat graphic painting of a forest with birds painted in a flat graphic style'),
-    S('mural_sea', 'any', 'a flat graphic painting of waves and fish in blue and white', WIDE),
+    S('mural_geometric', 'any', 'an abstract flat graphic illustration of large overlapping geometric shapes in bright colours', WIDE),
+    S('mural_nature', 'any', 'a flat graphic illustration of a forest with birds'),
+    S('mural_sea', 'any', 'a flat graphic illustration of waves and fish in blue and white', WIDE),
     S('mural_soviet', 'eeu', 'a Soviet-era mosaic of abstract suns, wheat and geometric rays in small coloured tiles'),
-    S('mural_flowers', 'eeu', 'a flat graphic painting of large folk-style flowers in red, black and yellow'),
-    S('mural_city', 'any', 'a flat graphic painting of a stylised city skyline at sunset', WIDE),
+    S('mural_flowers', 'eeu', 'a flat graphic illustration of large folk-style flowers in red, black and yellow'),
+    S('mural_city', 'any', 'a flat graphic illustration of a stylised city skyline at sunset', WIDE),
     S('poster_concert', 'any', 'an abstract colourful photograph of stage lights'),
     S('poster_food', 'any', 'one appetising photograph of a burger and fries on a plain backdrop'),
     S('poster_coffee', 'any', 'one photograph of a cup of coffee and beans on a plain backdrop'),
@@ -622,6 +622,11 @@ cls('picture', 'full', (896, 1152), 8, PICTURES,
                  f"edge: no paper, no frame, no border, no wall, no surroundings.")
 
 
+# Pink and purple flowers melt into a magenta background: these are asked on cyan.
+ON_CYAN = {('plant', key) for key in ('heather', 'lilac', 'hydrangea', 'hollyhock', 'flowerbed', 'lavender', 'oleander',
+                                      'bougainvillea')}
+
+
 def jobs():
     """Every job, round by round."""
     out = []
@@ -635,9 +640,15 @@ def jobs():
                 seed = int(hashlib.sha1(ident.encode()).hexdigest()[:8], 16)
                 r = random.Random(seed)
                 w, h = s.get('size') or c['size']
+                prompt = c['make'](s, r) + STYLE.get(name, STYLE.get(c['kind'], ''))
+                back = 'magenta' if c['kind'] == 'object' else None
+                if (name, s['key']) in ON_CYAN:
+                    back = 'cyan'
+                    prompt = (prompt.replace('pure magenta #FF00FF', 'pure cyan #00FFFF')
+                              .replace('is magenta or pink', 'is cyan or turquoise'))
                 out.append({'id': ident, 'class': name, 'kind': c['kind'], 'key': s['key'], 'region': s['region'],
-                            'k': k, 'seed': seed, 'w': w, 'h': h, 'metres': s.get('metres'),
-                            'prompt': c['make'](s, r) + STYLE.get(name, STYLE.get(c['kind'], ''))})
+                            'k': k, 'seed': seed, 'w': w, 'h': h, 'metres': s.get('metres'), 'back': back,
+                            'prompt': prompt})
     return out
 
 
