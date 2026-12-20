@@ -18,23 +18,16 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / 'data' / 'library2d'
 sys.path.insert(0, str(ROOT / 'earthng'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-FACES = {
-    'cond': 'ui/common/Roboto/static/Roboto_Condensed-Bold.ttf',
-    'sans': 'ui/common/Noto_Sans/static/NotoSans-ExtraBold.ttf',
-    'slab': 'ui/common/Roboto_Slab/static/RobotoSlab-Bold.ttf',
-    'display': 'ui/common/RussoOne-Regular.ttf',
-    'play': 'ui/common/Play-Bold.ttf',
-    'narrow': 'ui/common/Noto_Sans/static/NotoSans_ExtraCondensed-Bold.ttf',
-}
 # A traditional front (painted timber, stone) takes a slab serif in capitals, a modern one a sans.
 CLASSIC = {'brit', 'med'}
-NARROWER = {'sans': 'cond', 'slab': 'cond', 'display': 'cond', 'play': 'cond', 'cond': 'narrow'}
+NARROWER = {'sans': 'cond', 'slab': 'cond', 'display': 'cond', 'play': 'cond', 'cond': 'narrow'}   # narrow: the last
 # The letters on a light fascia, by trade; cream or gold on a dark one.
 INK = {'pharmacy': (0, 120, 84), 'grocery': (176, 30, 36), 'supermarket': (176, 30, 36), 'bakery': (120, 66, 30),
        'cafe': (84, 52, 34), 'restaurant': (120, 28, 30), 'butcher': (150, 24, 30), 'flowers': (150, 40, 100),
@@ -42,11 +35,6 @@ INK = {'pharmacy': (0, 120, 84), 'grocery': (176, 30, 36), 'supermarket': (176, 
        'optician': (30, 90, 140), 'jewellery': (90, 70, 30), 'post': (190, 40, 30), 'electronics': (20, 90, 170)}
 CREAM, GOLD, CHARCOAL = (244, 238, 222), (214, 178, 96), (38, 40, 44)
 PX_M = 150                       # of a scene
-
-
-def game_font(face, size):
-    import fast_art
-    return ImageFont.truetype(str(Path(fast_art.game_dir()) / FACES[face]), size)
 
 
 def cut(path):
@@ -91,7 +79,7 @@ def fascia(front):
             continue
         end = y
         while (end + 1 < int(.55 * H) and flat[end + 1] and np.abs(tone[end + 1] - tone[end]).max() < 7
-               and np.abs(tone[end + 1] - tone[y]).max() < 44):       # a light gradient down the board is one band
+               and np.abs(tone[end + 1] - tone[y]).max() < 72):       # the cornice's shadow fading down the board is one band
             end += 1
         if end - y >= .05 * H and (best is None or end - y > best[1] - best[0]):
             best = (y, end)
@@ -101,7 +89,9 @@ def fascia(front):
     y0, y1 = best
     colour = np.median(rgb[y0:y1 + 1, c0:c1].reshape(-1, 3), axis=0)
     band = rgb[y0:y1 + 1]
-    same = (np.abs(np.median(band, axis=0) - colour).max(1) < 26) & (lum[y0:y1 + 1].std(0) < 14)
+    # a column belongs to the board while it follows the board's own profile down (its gradient included)
+    away = np.abs(band - np.median(band[:, c0:c1], axis=1)[:, None, :]).max(2)
+    same = (away.mean(0) < 14) & (np.percentile(away, 90, axis=0) < 34)
     gap = max(2, int(.03 * W))                                     # a stain or a joint does not end the board
     x0 = x1 = W // 2
     while x0 > 0 and same[max(0, x0 - gap):x0].any():
@@ -133,28 +123,15 @@ def luminance(rgb):
 
 
 def letters(text, face, height, room, track=.04):
-    """(mask, face used): the name as the game would lay it: a glyph after a glyph by its advance,
-    `track` of the height between them, the cap height `height`, narrowed or shrunk to `room`."""
-    while True:
-        size = 40
-        font = game_font(face, size)
-        cap = font.getbbox('Н')[3] - font.getbbox('Н')[1]
-        font = game_font(face, max(8, round(size * height / cap)))
-        gap = track * height
-        width = sum(font.getlength(ch) for ch in text) + gap * (len(text) - 1)
-        if width <= room or face not in NARROWER or face == 'narrow':
-            break
+    """(opacity, face used): the name laid from the face's atlas (signfont) as the game would lay it,
+    the capitals `height` px tall; a line too long for `room` takes a narrower face, then shrinks."""
+    import signfont
+    while signfont.width(text, face, height, track) > room and face in NARROWER:
         face = NARROWER[face]
-    if width > room:
-        height *= room / width
-        return letters(text, face, height, room * 1.001, track)
-    top, bottom = font.getbbox('ÀЇр')[1], font.getbbox('ÀЇр')[3]
-    mask = Image.new('L', (int(width) + 8, bottom - top + 8), 0)
-    d, x = ImageDraw.Draw(mask), 4.0
-    for ch in text:
-        d.text((x, 4 - top), ch, font=font, fill=255)
-        x += font.getlength(ch) + gap
-    return mask.crop(mask.getbbox()), face
+    wide = signfont.width(text, face, height, track)
+    if wide > room:
+        height *= room / wide
+    return signfont.lay(text, face, height, track), face
 
 
 def name_on(front, band, name, trade, region, ink=None):
@@ -260,15 +237,103 @@ SHOPS = [
 ]
 
 
-def front_of(trade, region):
+def front_of(trade, region, skip=0):
     """The first front of the library for this trade and region that is not painted the
     background's colour and has a fascia."""
-    for path in sorted((LIB / 'raw' / 'front').glob(f'front-{trade}_{region}-*.png')):
+    for path in sorted((LIB / 'raw' / 'front').glob(f'front-{trade}_{region}-*.png'))[skip:]:
         front, inside = cut(path)
+        whole = Image.open(path).size
+        if inside >= .06 or front.width * front.height < .2 * whole[0] * whole[1]:
+            continue                                               # painted the background's colour, or cut to a fragment
         band = fascia(front)
-        if inside < .06 and band:
+        if band:
             return path, front, band
     return None, None, None
+
+
+def glazing(front, band):
+    """Opacity of what shines at night: the glass and the goods behind it, found as the busy part
+    of the front below its fascia (frames, riser and fascia are flat)."""
+    a = np.asarray(front)
+    lum = (a[..., :3].astype(np.float32) @ np.array((.299, .587, .114), np.float32))
+    mean = cv2.blur(lum, (15, 15))
+    busy = np.sqrt(np.maximum(cv2.blur(lum * lum, (15, 15)) - mean * mean, 0)) > 9
+    dark = lum < .55 * max(60., luminance(band[4]))               # an empty pane is dark next to a light frame
+    m = ((busy | dark) & (a[..., 3] > 200)).astype(np.uint8)
+    m[:band[3] + 4] = 0
+    m[int(.93 * m.shape[0]):] = 0
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    return Image.fromarray(cv2.GaussianBlur(m * 255, (0, 0), 1.5))
+
+
+def street(shops, kind='panel_tile', floors=3, night=False):
+    """A row of shops along the ground floor of one house, each as wide as its own front, and the
+    floors over them. At night: the glass and the lit letters shine, the rest is in the dusk."""
+    tall, floor, ground, gap = 3.3, 2.8, .25, .7
+    parts = []
+    for trade, region, name, network, skip in shops:
+        path, front, band = front_of(trade, region, skip)
+        if not front:
+            continue
+        ink = None
+        if network:
+            front, band = tint(front, band, network[0])
+            ink = network[1]
+        lit = np.asarray(glazing(front, band)).astype(float)
+        rgb = np.asarray(front)[..., :3].astype(int)
+        pale = (rgb.min(2) > 175) & (rgb.max(2) - rgb.min(2) < 30)  # a white frame is lit from behind, it does not shine
+        lit = Image.fromarray((lit * np.where(cv2.dilate(pale.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0, .3, 1.)).astype(np.uint8))
+        signed, _ = name_on(front, band, name, trade, region, ink)
+        text = Image.fromarray((np.abs(np.asarray(signed).astype(int) - np.asarray(front)).max(2) > 24).astype(np.uint8) * 255)
+        k = tall * PX_M / front.height
+        size = (round(front.width * k), round(front.height * k))
+        parts.append([im.resize(size, Image.LANCZOS) for im in (signed, lit, text)])
+    W = sum(p[0].width for p in parts) + round(gap * PX_M) * (len(parts) + 1)
+    H = round((tall + .5 + floors * floor + ground) * PX_M)
+    out = wall(kind, (W, H))
+    glow = Image.new('RGB', (W, H), (0, 0, 0))
+    ImageDraw.Draw(out).rectangle((0, H - round(ground * PX_M), W, H), fill=(118, 116, 112))
+    windows = sorted((LIB / 'raw' / 'window').glob('window-panel*-0*.png')) or sorted((LIB / 'raw' / 'window').glob('window-*-00.png'))
+    win, _ = cut(windows[0])
+    kw = 1.5 * PX_M / win.height
+    win = win.resize((round(win.width * kw), round(win.height * kw)), Image.LANCZOS)
+    step = 3.2 * PX_M
+    for f in range(floors):
+        y = round((.65 + f * floor) * PX_M)
+        for n in range(int(W / step)):
+            x = round((n + .5) * step + (W - int(W / step) * step) / 2 - win.width / 2)
+            out.paste(win, (x, y), win)
+            if (n * 7 + f * 3) % 5 < 2:                          # some rooms are lit
+                room = Image.new('RGB', win.size, (255, 196, 120))
+                glow.paste(room, (x, y), win.getchannel('A').point(lambda v: v // 3))
+    x = round(gap * PX_M)
+    for signed, lit, text in parts:
+        at = (x, H - round(ground * PX_M) - signed.height)
+        halo = Image.new('L', out.size, 0)
+        halo.paste(signed.getchannel('A'), (at[0] + round(.03 * PX_M), at[1] + round(.07 * PX_M)))
+        out.paste((0, 0, 0), (0, 0), halo.filter(ImageFilter.GaussianBlur(.07 * PX_M)).point(lambda v: round(v * .42)))
+        out.paste(signed, at, signed)
+        glow.paste(signed.convert('RGB'), at, lit)
+        glow.paste(Image.new('RGB', signed.size, (255, 246, 230)), at, text)        # the letters are lit
+        x += signed.width + round(gap * PX_M)
+    if not night:
+        return out
+    day, g = np.asarray(out).astype(float), np.asarray(glow).astype(float)
+    spill = np.asarray(glow.filter(ImageFilter.GaussianBlur(.5 * PX_M))).astype(float)
+    dusk = day * (.16, .18, .25) + spill * day / 255 * .9 + g * 1.15
+    return Image.fromarray(np.clip(dusk, 0, 255).astype(np.uint8))
+
+
+STREET = [
+    # trade, region, name, a network's colours, which of the trade's fronts
+    ('grocery', 'eeu', 'Продукти 24', None, 0),
+    ('pharmacy', 'eeu', 'Аптека', None, 1),
+    ('bakery', 'eeu', 'Хліб та булочки', None, 0),
+    ('supermarket', 'eeu', 'АТБ', ((19, 69, 151), (255, 255, 255)), 0),
+    ('flowers', 'eeu', 'Квіти', None, 0),
+    ('cafe', 'eeu', "Кава з собою", None, 1),
+]
 
 
 def main():
@@ -306,6 +371,8 @@ def main():
     for k, im in enumerate(pairs):
         sheet.paste(im, ((k % 2) * (w + 12), (k // 2) * (h + 12)))
     sheet.save(out / 'shops-before-after.jpg', quality=90)
+    for night in (False, True):
+        street(STREET, night=night).save(out / f"shops-street{'-night' if night else ''}.jpg", quality=90)
     (out / 'shops.json').write_text(json.dumps(notes, ensure_ascii=False, indent=1), encoding='utf8')
     print(len(cells), 'shops,', sum(1 for n in notes if not n.get('front')), 'without a front')
 

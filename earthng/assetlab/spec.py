@@ -549,7 +549,9 @@ def mark(s, r):
             f"clearly visible and large, spreading over about two thirds of the frame.")
 
 
-cls('mark', 'decal', (1024, 1024), 8, MARKS, mark)
+# Three wordings gave the same: a mark comes small and drawn (a ring for a tyre mark, a square for a patch),
+# so the rounds already made are the last; marks are to be taken from whole worn surfaces instead.
+cls('mark', 'decal', (1024, 1024), 1, MARKS, mark)
 
 COVERS = [
     S('manhole_round', 'any', 'a round cast-iron manhole cover with a pattern of raised squares, with its ring frame'),
