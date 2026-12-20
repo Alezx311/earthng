@@ -7,16 +7,31 @@ points use the installed offline map catalog. Gold marks your chosen map destina
 its straight-line distance. When the destination is behind the camera, an arrow at the
 edge keeps it visible. The location and navigation text appears below the compass.
 
-The map itself is in two places: the game's own minimap in the corner of the screen,
-which EarthNG widens and fills with points of interest, and the atlas on **M**. Settings
-are in the **EarthNG** tab of the pause menu.
+The map itself is in two places: the night panel in the lower left corner, which takes
+the place of the game's minimap, and the atlas on **M**. Both draw in one look (see [Look](#look)). Settings are in the **EarthNG** tab of the pause menu. Jobs at the wheel
+(taxi, courier and the rest) are in [MISSIONS.md](MISSIONS.md).
 
-## The game's minimap
+## The night panel
 
-The stock minimap shows about 200 m across at rest and 350 m at speed. On an EarthNG
-level it shows three times as much by default. **Minimap range** in the pause menu's
-EarthNG tab sets it: as the game, ×2, ×3 or ×5. The game's own easing by speed stays,
-and a road keeps a readable width however far the minimap sees.
+The panel is a rectangle of about 300×205 px at 1080p, in the corner the game's minimap
+uses, scaled with the screen. The car stands at the bottom centre, two thirds down, with
+the road ahead above it; north is the small disc in the corner. While a route is followed
+a banner of 44–46 px runs across the top: the next manoeuvre, its distance in large
+figures and the street (two lines at most). In free driving there is no banner and no
+empty figures. The states the banner can say instead are: finding the route, finding a new
+one, no road graph here, too far from the road, no road under the car, no route, an error,
+arrived. When the destination is off the panel, a pointer at the edge shows its direction.
+A chip in the lower left corner gives the metres to the current target (with a job's icon
+while a job runs).
+
+**Minimap** in **Pause → EarthNG → Settings → Look** switches between this panel
+(**EarthNG's panel**) and **The game's own** minimap. The choice is EarthNG's own: the
+game's `minimapMode` setting is never written. With the stock minimap the panel is gone
+and the game's app is shown again; leaving the level puts it back in either case.
+
+**Minimap range** sets how far either sees: as the game, ×2, ×3 (the default) or ×5. The
+game's own easing by speed stays, and a road keeps a readable width however far the map
+sees.
 
 Points of interest round the car are drawn as round markers in the colour of their
 group (blue for the driver's services, brown for sights, red for transport and so on),
@@ -29,7 +44,26 @@ a pointer.
 `minimap.lua` does this without replacing a file of the game: it wraps the scale the
 minimap asks its vehicles module for and the scale its roads module draws with, and
 draws the markers through the minimap's `onDrawOnMinimap` hook. The wraps are put back
-when the level is left.
+when the level is left. `navpanel.lua` draws the night panel in an ImGui window that takes
+no input, in the rectangle the stock app has on screen (read from its draw transform), and
+hides the stock app only once that rectangle is known.
+
+## Look
+
+One theme serves both maps: **Night** (the default), **Day** and **Contrast**, chosen as
+**Map theme** in **M → Layers → Look** or **Pause → EarthNG → Settings → Look**, each with a
+swatch of its colours. The panel follows the atlas unless **Minimap theme** gives it one of
+its own. **Map imagery** lays the photo under the atlas's roads; a new profile
+starts with it off, and a profile that had chosen it keeps its choice. **Reset the look**
+returns all of these to their defaults.
+
+A change of theme takes effect at once, also during a route: every colour is read again
+from `maptheme.lua`, while the roads, labels and tiles already prepared are kept. The
+night palette: panels `#101A2A`/`#1C2A40`/`#30415B`, text `#F6F8FF`/`#A9B7CB`, accent
+`#BCABFF`; land `#152334`, built `#213248`, green `#1F4241`, water `#103E60`; streets
+`#425774`, avenues `#6C8397`, highways `#97A8B8`; the route `#B7A0FF` about 5 px on an
+8–9 px casing; the car `#72F2FF`. A job's active leg is solid, its later legs dashed, its
+stops numbered.
 
 ## The landing picker
 
@@ -133,10 +167,17 @@ M (the game's own big-map binding, or the key itself) opens `worldmap.lua`: the 
 on one screen instead of the stock 3D big map, which shows only the loaded tiles. The game
 pauses while it is open (a switch in the panel; a game the player paused stays paused).
 
-- **Side panel.** **Places** contains the pack and category selectors, search and
-  lists. **Place card** keeps the selected place and its actions. **Layers** holds
-  map imagery, landing coverage, pause and detailed marker filters. While a route is
-  followed its distance and next turn stand at the top with **Cancel the route**.
+- **Tabs and the card.** The bar along the top has four tabs: **Places** (the pack and
+  category selectors, search, lists and the selected place's card), **Missions** (jobs at
+  the wheel, see [MISSIONS.md](MISSIONS.md); the count of offers stands on the tab),
+  **Route** (the stops of the route followed, their order, **Cancel the route**) and
+  **Layers** (imagery, landing coverage, pause, marker filters and **Look**). The tab's
+  content is a floating card of 320–360 px on the left; ‹ folds it to a button. A click on
+  the card never reaches the map under it. The atlas opens on the car at street scale, or,
+  with a route or a job, on all of it; while a job runs or its summary waits, it opens on
+  **Missions**.
+- **Controls.** On the right: zoom in and out, north up, the whole route or the selection,
+  the car. The scale bar and the data credits stand at the bottom.
 - **Filters.** Groups (car, transport, stay, shops and food, money, health, sights, nature,
   water, civic) with their colour and point count; `+` opens a group's categories, each with its
   own switch and count. With `poi_tags.tsv` the broad categories split into finer kinds told by

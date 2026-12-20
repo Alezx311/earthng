@@ -5,7 +5,8 @@ Start with the [player README](../README.md). Repository instructions are in [AG
 | Guide | Topic |
 | --- | --- |
 | [READY_MAPS.md](READY_MAPS.md) | Ready-to-install country packs |
-| [MAP.md](MAP.md) | Offline map, world map and search |
+| [MAP.md](MAP.md) | Offline map, world map and search, the night panel, the look of both maps |
+| [MISSIONS.md](MISSIONS.md) | Jobs at the wheel on real places: taxi, courier, sightseeing, food, ambulance, patrol |
 | [WORLD_EDITOR.md](WORLD_EDITOR.md) | Placing and saving custom objects in BeamNG |
 | [PACK_EDITS.md](PACK_EDITS.md) | Editing packs: roads, buildings, ground, zones, own models, style packs, sharing |
 | [API.md](API.md) | The `earthng` extension for other mods: road, speed limit, place, route, places nearby, hooks |

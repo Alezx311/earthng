@@ -351,7 +351,9 @@ inner = function(env, theme, im, vp)
   local py = max(vp.Pos.y + 4, bottom - ph)
   local radius = 10 * k
   -- the window: no inputs, no background, only for its draw list in the main viewport
-  v.pos.x, v.pos.y, v.size.x, v.size.y = px, py, pw, ph
+  -- (the window reaches over the panel too: a job's summary is drawn there; it takes no input)
+  local over = 62 * k
+  v.pos.x, v.pos.y, v.size.x, v.size.y = px, py - over, pw + 4 * k, ph + over + 4 * k
   if im.SetNextWindowViewport then im.SetNextWindowViewport(vp.ID) end
   im.SetNextWindowPos(v.pos, im.Cond_Always, v.zero)
   im.SetNextWindowSize(v.size, im.Cond_Always)
@@ -360,7 +362,7 @@ inner = function(env, theme, im, vp)
   im.SetWindowFontScale(1)
   base = im.GetFontSize() or 13
   local st = env.state
-  local routing = st and st.state ~= 'none'
+  local routing = (st and st.state ~= 'none') or (env.mission and env.mission.words ~= nil)
   local banner = routing and M.BANNER * k or 0
   -- the panel: a shadow, the land, the frame
   v.lo.x, v.lo.y, v.hi.x, v.hi.y = px + 2 * k, py + 3 * k, px + pw + 2 * k, py + ph + 3 * k
@@ -501,8 +503,14 @@ inner = function(env, theme, im, vp)
     local iconS = banner - 2 * pad
     local big, small = 27 * k, 14 * k
     local x = px + pad
-    local state = st.state
-    if state == 'route' and st.turnM then
+    local state = st and st.state or 'none'
+    local mission = env.mission
+    if mission and mission.words then
+      -- a job's stop: what to do there instead of the turn
+      turnIcon(im, dl, 'arrived', x, py + pad, iconS, c.bannerIcon)
+      x = x + iconS + pad
+      textAt(im, dl, small * 1.2, x, py + (banner - small * 1.2) / 2, c.bannerText, mission.words)
+    elseif state == 'route' and st.turnM then
       turnIcon(im, dl, st.turn, x, py + pad, iconS, c.bannerIcon)
       x = x + iconS + pad
       local value, make = metresText(st.turnM, L)
@@ -562,6 +570,17 @@ inner = function(env, theme, im, vp)
   -- the frame over it all
   v.lo.x, v.lo.y, v.hi.x, v.hi.y = px, py, px + pw, py + ph
   im.ImDrawList_AddRect(dl, v.lo, v.hi, c.rule, radius, 0, 1.2)
+  -- a finished job's summary for a while, over the panel (missions.lua hud().toast)
+  if mission and mission.toast then
+    local th = 52 * k
+    v.lo.x, v.lo.y, v.hi.x, v.hi.y = px, py - th - 8 * k, px + pw, py - 8 * k
+    im.ImDrawList_AddRectFilled(dl, v.lo, v.hi, c.panel, radius)
+    im.ImDrawList_AddRect(dl, v.lo, v.hi, c.accent, radius, 0, 1.2)
+    local icon = 18 * k
+    jobIcon(im, dl, mission.role, px + 10 * k, v.lo.y + (th - icon) / 2, icon, c.action, c.actionText)
+    textAt(im, dl, 18 * k, px + 38 * k, v.lo.y + 6 * k, c.text, mission.toast)
+    if mission.toastKey then textAt(im, dl, 14 * k, px + 38 * k, v.lo.y + 29 * k, c.muted, mission.toastKey) end
+  end
 end
 
 return M

@@ -40,6 +40,9 @@ M.compass = NATIVE and require('ge/extensions/e2r/compass') or nil
 -- the world map on M: points of interest, filters, OSM facts on hover (worldmap.lua)
 M.worldmap = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/worldmap')) or nil
 if type(M.worldmap) ~= 'table' then M.worldmap = nil end
+-- jobs at the wheel on the packs' points (missions.lua): offers, the GPS's one owner while one runs
+M.missions = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/missions')) or nil
+if type(M.missions) ~= 'table' then M.missions = nil end
 -- how a map view moves (a real zoom, a thrown map, flights) and the roads on it at every zoom
 M.mapmotion = require('ge/extensions/e2r/mapmotion')
 M.maproads = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/maproads')) or nil
@@ -6807,6 +6810,7 @@ local function drawMap(width, height, view, pick)
     box.n, box.s, box.e, box.w = north, south, east, west
     M.pins.draw(im, dl, S.tiles, z, box, worldToGeo, screen, col, M.brandStyles, planetMap, view.acceptPin, look)
   end
+  if view.planTop then view.planTop(im, dl, zl, r0.x - x0, r0.y - y0, merc, north, west, south, east, zf) end
   if S.marker then
     local mx, my = screen(S.marker.lat, S.marker.lon)
     -- a red pin on the landing point
@@ -7378,6 +7382,12 @@ function LIMIT.bigMapKey()
   S.bigMap = not S.bigMap
 end
 
+-- a job of missions.lua holds the GPS (the player's own routes wait until it ends)
+function LIMIT.missionActive()
+  local m = M.missions
+  return type(m) == 'table' and type(m.active) == 'function' and m.active() or false
+end
+
 -- what the world map (worldmap.lua) may use of this file, made once
 function LIMIT.worldApi()
   if LIMIT.api then return LIMIT.api end
@@ -7397,7 +7407,11 @@ function LIMIT.worldApi()
     start = function() return S.center, S.state == 'driving' and 14 or S.zoom end,
     -- the route followed: its lines for the panel, and dropping it
     route = function() return M.navigator and S.state == 'driving' and M.navigator.lines(L) or nil end,
-    clearRoute = function() if M.navigator then M.navigator.clear() end end,
+    -- (a job's route goes with the job: its Cancel in the Missions tab)
+    clearRoute = function()
+      if M.navigator and not LIMIT.missionActive() then M.navigator.clear() end
+    end,
+    missionActive = function() return LIMIT.missionActive() end,
     canLand = function(lat, lon) return NATIVE and native.at(lat, lon) or nil end,
     land = function(lat, lon)
       setMarker(lat, lon)
@@ -7408,6 +7422,7 @@ function LIMIT.worldApi()
     -- one more point on the route in hand: true, 'full' (the route has its most stops), or false
     addStop = function(lat, lon)
       if not (M.navigator and M.navigator.addStop and S.state == 'driving') then return false end
+      if LIMIT.missionActive() then return false end
       local car, x, y = focus(), native.localPoint(lat, lon)
       if not (car and x) then return false end
       return M.navigator.addStop(x, y, lat, lon, car, lang) and true or 'full'
@@ -7421,6 +7436,7 @@ function LIMIT.worldApi()
     end,
     navigate = function(lat, lon)
       if not (M.navigator and S.state == 'driving') then return false end
+      if LIMIT.missionActive() then return false end
       local car, x, y = focus(), native.localPoint(lat, lon)
       if not (car and x) then return false end
       M.navigator.setDestination(x, y, lat, lon, car, lang)
@@ -7470,6 +7486,48 @@ function LIMIT.worldApi()
   return LIMIT.api
 end
 
+-- missions.lua's view of the world: the GPS, the packs' points, the car (the one driven, not the
+-- camera's focus), what does not count (a free camera, a replay), its file of totals
+function LIMIT.missionsStep()
+  local missions = M.missions
+  if not (type(missions) == 'table' and missions.step and M.navigator) then return end
+  local env = S.missionsEnv
+  if not env then
+    local car, flags = {}, {}
+    env = {
+      index = function() return M.worldmap and M.worldmap.index or nil end,
+      toLocal = function(lat, lon) return native.localPoint(lat, lon) end,
+      toGeo = function(x, y) return native.toGeo(x, y) end,
+      lang = function() return lang end,
+      car = function()
+        local veh = getPlayerVehicle(0)
+        if not veh then return nil end
+        local p, v = veh:getPosition(), veh:getVelocity()
+        car.x, car.y, car.vx, car.vy = p.x, p.y, v.x, v.y
+        car.speed = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+        car.id = veh:getID()
+        car.lat, car.lon = native.toGeo(p.x, p.y)
+        return car
+      end,
+      flags = function()
+        local camera = rawget(_G, 'commands')
+        flags.freeCam = type(camera) == 'table' and type(camera.isFreeCamera) == 'function' and camera.isFreeCamera() or false
+        local replay = rawget(_G, 'core_replay')
+        flags.replay = S.replayPose ~= nil
+          or (type(replay) == 'table' and type(replay.getState) == 'function' and replay.getState() == 'playback') or false
+        return flags
+      end,
+      read = function() return jsonReadFile(missions.FILE) end,
+      write = function(t) jsonWriteFile(missions.FILE, t, true) end,
+    }
+    S.missionsEnv = env
+  end
+  -- (a module swapped in by the developer's loop gets the same view: the table stays, its locals not)
+  if not missions.attached() then missions.attach(env) end
+  env.navigator = M.navigator
+  missions.step(S.now, S.dtSim or 0)
+end
+
 function LIMIT.editStops(what, k)
   local navigator = M.navigator
   if not (navigator and navigator.preview and S.state == 'driving') then return end
@@ -7482,7 +7540,7 @@ function LIMIT.editStops(what, k)
   if not car then return end
   local wm = M.worldmap and M.worldmap.state
   if wm then wm.stopsBusy, wm.stopsFailed = true, false end
-  navigator.cancelPreview(S.stopsPreview)
+  if S.stopsPreview then navigator.cancelPreview(S.stopsPreview) end
   S.stopsPreview = navigator.preview(car.x, car.y, list, lang, function(state, route)
     if wm then wm.stopsBusy = false end
     if state == 'ok' and route then navigator.adopt(route, list, lang, nil)
@@ -8193,6 +8251,7 @@ function LIMIT.poolStop()
 end
 
 function M.onExtensionUnloaded()
+  if M.missions then pcall(M.missions.stop) end
   pcall(M.forestWarmSave); pcall(M.matWarmSave)
   if M.minimap then M.minimap.restore() end
   if M.navpanel then pcall(M.navpanel.restore) end
@@ -8209,6 +8268,7 @@ function M.onExtensionUnloaded()
 end
 
 function M.onClientEndMission()
+  if M.missions then pcall(M.missions.stop) end
   if M.minimap then M.minimap.restore(); M.minimap.clear() end
   if M.navpanel then pcall(M.navpanel.restore); S.navpanelOn = nil end
   if M.services and S.svc then pcall(M.services.stop, S.svc) end
@@ -9503,6 +9563,7 @@ function M.tick(dt)
       M.drivenStep()
       M.poiStep()
       M.serviceStep()
+      LIMIT.missionsStep()
       local tp = timer:stop()
       M.minimapStep()
       local tm = timer:stop()
@@ -10982,8 +11043,11 @@ function M.apiBind()
         if list then for i = 1, #list do visit(list[i]) end end
       end
     end,
+    -- a job of missions.lua holds the GPS: other mods neither set nor clear it meanwhile
+    missionActive = function() return LIMIT.missionActive() end,
     navigate = function(lat, lon)
       if not (M.navigator and S.state == 'driving' and native) then return false end
+      if LIMIT.missionActive() then return false end
       local car, x, y = focus(), native.localPoint(lat, lon)
       if not (car and x) then return false end
       M.navigator.setDestination(x, y, lat, lon, car, lang)

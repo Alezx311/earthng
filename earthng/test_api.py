@@ -51,6 +51,7 @@ HOST = '''
     latin = function(text) return 'L:' .. text end,
     tilePoints = function(visit) for _, rec in ipairs(tilePoints or {}) do visit(rec) end end,
     navigate = function(lat, lon) navigated[#navigated + 1] = {lat, lon}; return true end,
+    missionActive = function() return missionOn == true end,
     hook = function(name, ...) hooks[#hooks + 1] = {name, ...} end})
 '''
 
@@ -150,6 +151,11 @@ class ApiTests(unittest.TestCase):
         self.lua.execute('local r = api.route(true); r.points[1] = 99; r.steps[1].at = 1')
         self.assertEqual(self.lua.eval('nav.route.points[1]'), 0)
         self.assertEqual(self.lua.eval('nav.route.steps[1].at'), 600)
+        # a job at the wheel holds the GPS: no other mod clears it (docs/MISSIONS.md)
+        self.lua.execute('missionOn = true')
+        self.assertFalse(api.clearDestination())
+        self.assertIsNotNone(api.route())
+        self.lua.execute('missionOn = nil')
         self.assertTrue(api.clearDestination())
         self.assertIsNone(api.route())
         # a search that found nothing is told with its reason

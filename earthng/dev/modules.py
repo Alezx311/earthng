@@ -88,6 +88,8 @@ MODULES = {
     'native': _m(C, note='the scheduler and every tile built'),
     'navigation': _m(A),
     'navigator': _m(B, carry=['source'], note='the route in hand is lost'),
+    'missions': _m(B, before='mod.stop()', note='a job under way and the offers are dropped; the totals are read again'),
+    'missionoffers': _m(A, holders=['missions']),
     'navpanel': _m(B, carry=['mode'], before='mod.restore()',
                    note="the game's minimap app is shown again, then hidden when the world next steps"),
 

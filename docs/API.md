@@ -38,8 +38,8 @@ new functions and new fields do not raise it.
 | `earthng.inTunnel()` | `true` in a tunnel, `false` on an open road, `nil` off the roads. |
 | `earthng.place()` | Where the player is. See below. |
 | `earthng.route(withPoints)` | The route in hand, or `nil` without one. See below. |
-| `earthng.setDestination(lat, lon)` | Starts a route from the car to the point. `true` when the search began; its result arrives with `onEarthNGRouteChanged`. |
-| `earthng.clearDestination()` | Drops the route. |
+| `earthng.setDestination(lat, lon)` | Starts a route from the car to the point. `true` when the search began; its result arrives with `onEarthNGRouteChanged`. `false` while a job at the wheel holds the GPS ([MISSIONS.md](MISSIONS.md)). |
+| `earthng.clearDestination()` | Drops the route. `false` while a job at the wheel holds the GPS. |
 | `earthng.driven()` | `{edges, metres}`: the pieces of road the player has driven so far and their length, or `nil` while the player keeps that record off. |
 | `earthng.placesNear(lat, lon, radius, category, most)` | `list, ready`. See below. |
 

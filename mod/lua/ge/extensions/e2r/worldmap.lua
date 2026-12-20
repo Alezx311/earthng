@@ -1167,11 +1167,18 @@ local function drawCardWindow(api, view, x, y, height)
   local theme = themeOf(api, S.style)
   im.SetNextWindowPos(im.ImVec2(x, y), im.Cond_Always)
   local open = S.cardOpen
-  im.SetNextWindowSize(im.ImVec2(open and M.CARD or 44, open and height or 44), im.Cond_Always)
+  -- a short tab's card is as tall as what it says (missions, route); the long lists keep the height
+  local fits = open and (S.tab == 'missions' or S.tab == 'route') and im.SetNextWindowSizeConstraints
+    and im.WindowFlags_AlwaysAutoResize
+  if fits then
+    im.SetNextWindowSizeConstraints(im.ImVec2(M.CARD, 60), im.ImVec2(M.CARD, height))
+  else
+    im.SetNextWindowSize(im.ImVec2(open and M.CARD or 44, open and height or 44), im.Cond_Always)
+  end
   local vp = im.GetMainViewport and im.GetMainViewport()
   if vp and im.SetNextWindowViewport then im.SetNextWindowViewport(vp.ID) end
   local flags = im.WindowFlags_NoTitleBar + im.WindowFlags_NoResize + im.WindowFlags_NoMove + im.WindowFlags_NoCollapse
-    + im.WindowFlags_NoSavedSettings + (im.WindowFlags_NoDocking or 0)
+    + im.WindowFlags_NoSavedSettings + (im.WindowFlags_NoDocking or 0) + (fits and im.WindowFlags_AlwaysAutoResize or 0)
   im.Begin('EarthNG##worldcard', nil, flags)
   if not open then
     if im.Button('›##wunfold', im.ImVec2(28, 28)) then S.cardOpen = true end
@@ -1310,6 +1317,10 @@ function M.draw(api)
     view.planDraw = function(...)
       if api.missions and api.missions.drawPlan and not S.missionsOff then api.missions.drawPlan(api, ...) end
     end
+    -- the plan's numbered stops and names, over the points
+    view.planTop = function(...)
+      if api.missions and api.missions.drawStops and not S.missionsOff then api.missions.drawStops(api, ...) end
+    end
     S.view = view
   end
   view.coverage = S.coverage
@@ -1318,6 +1329,8 @@ function M.draw(api)
   if not S.shown then
     S.shown = true
     -- the car's place when the map opens while driving
+    -- a job under way or its summary: the Missions tab (M is the mission control)
+    if api.missions and api.missions.wantsTab and api.missions.wantsTab() then S.tab, S.cardOpen = 'missions', true end
     -- the car's street at 100 m a bar (zoom 16), or, with a job's plan or a route, all of it
     local car = api.car()
     if car then

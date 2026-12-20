@@ -327,6 +327,39 @@ function M.collect(w, s, e, n, per, enabled, add, pause, pack)
   end
 end
 
+-- Every enabled point in the cells under the box (w, s, e, n) and inside it: add(entry, i). Not
+-- capped by SCAN as collect is (the map's weightiest points): the missions' offers want the
+-- cinema round the corner, not only a district's best. pause() every 512 points looked at.
+function M.walk(w, s, e, n, enabled, add, pause, pack)
+  local G = M.GRID
+  local looked = 0
+  local cy0, cy1 = floor((s + 90) / G), floor((n + 90) / G)
+  local cx0, cx1 = floor((math.max(-180, w) + 180) / G), floor((math.min(180, e) + 180) / G)
+  for _, en in ipairs(entries) do
+    local b = (not pack or en.c.id == pack) and en.ready and en.box
+    if b and b.w <= e and b.e >= w and b.s <= n and b.n >= s then
+      local first, count, order, cat, lat, lon = en.first, en.count, en.order, en.cat, en.lat, en.lon
+      for cy = cy0, cy1 do
+        for cx = cx0, cx1 do
+          local k = cy * LON_CELLS + cx
+          local f = first[k]
+          if f then
+            for t = f, f + count[k] - 1 do
+              local i = order[t]
+              looked = looked + 1
+              if pause and looked % 512 == 0 then pause() end
+              if enabled[cat[i]] then
+                local a, o = lat[i], lon[i]
+                if a >= s and a <= n and o >= w and o <= e then add(en, i) end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 -- the fields of point i's line: name, English name (text positions, no strings made)
 local function fields(text, at)
   local len = #text

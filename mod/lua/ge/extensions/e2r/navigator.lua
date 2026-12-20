@@ -332,6 +332,60 @@ function M.adopt(route, list, lang, owner)
   install(route)
 end
 
+-- Leg k of a route through stops (stopsAt) as a route of its own, prepared: the line between
+-- the stops cut where they stand, its steps and junctions shifted to start at 0. A job's next
+-- leg goes to the GPS from its preview with no second search (missions.lua).
+function M.slice(route, k)
+  local stopsAt = route.stopsAt or {route.length}
+  local from, to = k > 1 and stopsAt[k - 1] or 0, stopsAt[k]
+  if not to or to <= from then return nil end
+  if not route.cum then prepare(route) end
+  local p, cum = route.points, route.cum
+  local n = #cum
+  local scale = cum[n] / math.max(1e-6, route.length)
+  local a, b = from * scale, math.min(cum[n], to * scale)
+  local out = {points = {}, ids = {}, at = {}, steps = {}, length = to - from,
+    time = (route.time or 0) * (to - from) / math.max(1e-6, route.length)}
+  local pts = out.points
+  local function put(x, y)
+    local m = #pts
+    if m >= 2 and pts[m - 1] == x and pts[m] == y then return end
+    pts[m + 1], pts[m + 2] = x, y
+  end
+  local function at(metres)    -- the point on the line at line metres
+    for i = 1, n - 1 do
+      if cum[i + 1] >= metres then
+        local f = (metres - cum[i]) / math.max(1e-9, cum[i + 1] - cum[i])
+        return p[2 * i - 1] + f * (p[2 * i + 1] - p[2 * i - 1]), p[2 * i] + f * (p[2 * i + 2] - p[2 * i])
+      end
+    end
+    return p[2 * n - 1], p[2 * n]
+  end
+  put(at(a))
+  for i = 1, n do
+    if cum[i] > a and cum[i] < b then put(p[2 * i - 1], p[2 * i]) end
+  end
+  put(at(b))
+  if #pts < 4 then put(pts[1] + .01, pts[2]) end
+  for _, step in ipairs(route.steps or {}) do
+    if step.at > from + .5 and step.at <= to + .5 and not step.stop then
+      local copy = {}
+      for key, value in pairs(step) do copy[key] = value end
+      copy.at = step.at - from
+      out.steps[#out.steps + 1] = copy
+    end
+  end
+  for i, id in ipairs(route.ids or {}) do
+    local m = route.at[i]
+    if m >= from - .5 and m <= to + .5 then
+      out.ids[#out.ids + 1], out.at[#out.at + 1] = id, m - from
+    end
+  end
+  out.stopsAt = {out.length}
+  out.graphRevision = route.graphRevision
+  return prepare(out)
+end
+
 -- One more point after the destination in hand: that one becomes a stop on the way and the new
 -- point the destination (STOPS_MOST points at most). Without a route it is a destination.
 -- Returns false when the list is full.
@@ -698,7 +752,8 @@ function M.draw(im, dl, z, ox, oy, merc, col, north, west, south, east, f, look)
       end
     end
   end
-  if d and d.lat and nav.state ~= 'arrived' then
+  -- (a job's stops are numbered by missions.lua over the points)
+  if d and d.lat and nav.state ~= 'arrived' and nav.owner ~= 'mission' then
     local x, y = merc(d.lat, d.lon, z)
     if look.name then destDisc(im, dl, x * f + ox, y * f + oy, look) else flag(im, dl, x * f + ox, y * f + oy, look) end
   end

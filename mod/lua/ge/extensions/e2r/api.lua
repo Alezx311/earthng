@@ -187,6 +187,8 @@ end
 
 function M.clearDestination()
   local nav = M.host and M.host.navigator
+  -- (a job of missions.lua holds the GPS until it ends: docs/MISSIONS.md)
+  if M.host and M.host.missionActive and M.host.missionActive() then return false end
   if nav and nav.clear then nav.clear(); return true end
   return false
 end
