@@ -36,7 +36,7 @@ WALL = (' Seamless tileable material texture photographed perfectly straight-on,
 PLAN = (' Seamless tileable material texture photographed perfectly straight down from directly above, orthographic, '
         'flat even overcast light, no cast shadows, no objects, no text, uniform over the whole image, the same scale '
         'and density from edge to edge. A real photograph, sharp.')
-DECAL = (' Everywhere else the surface is plain, even and uniform in tone. Seen perfectly straight-on, square to the '
+DECAL = (' The rest of the surface is plain and even. Seen perfectly straight-on, square to the '
          'surface, orthographic, no perspective, flat even overcast light, no shadows, nothing else on it, no text. A real '
          'photograph, sharp.')
 FULL = (' Orthographic perfectly frontal view, straight-on, no perspective, flat even overcast daylight. A real '
@@ -531,7 +531,8 @@ def mark(s, r):
     asked alone on white came as studio pictures (a drawn net for cracks, litter laid in a ring)."""
     surface = ('a plain pale grey smooth plastered wall' if s['key'] in ON_WALL
                else 'plain smooth mid-grey asphalt, seen from directly above,')
-    return f"Photograph of {surface} filling the whole frame from edge to edge, with {s['text']} on it."
+    return (f"Photograph of {surface} filling the whole frame from edge to edge, with {s['text']} on it: bold, "
+            f"clearly visible and large, spreading over about two thirds of the frame.")
 
 
 cls('mark', 'decal', (1024, 1024), 8, MARKS, mark)
