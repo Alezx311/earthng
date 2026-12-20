@@ -12,6 +12,7 @@ Kinds of picture: 'object' alone on magenta (cut by the key, as kit_art's sheets
 seamless material, 'decal' dark marks on white (alpha is the darkness), 'full' a whole frame.
 Nothing here asks for words, brands or people: real brands come from data, never from a model.
 """
+import re
 import hashlib
 import json
 import random
@@ -161,8 +162,22 @@ DOORS = [
     S('swahili_carved', 'swahili', 'a carved wooden Zanzibar door with brass studs and a carved lintel'),
     S('swahili_plain', 'swahili', 'a plain painted wooden double door of an East African town house'),
 ]
-cls('door', 'object', TALL, 8, DOORS,
-    lambda s, r: f"Photograph of {s['text']}, complete with its frame, {r.choice(AGE)}.")
+PAINT = ('dark green', 'navy blue', 'oxblood red', 'white', 'black', 'grey-blue', 'cream', 'chocolate brown')
+WOOD = ('dark stained oak', 'natural varnished wood', 'dark brown wood', 'weathered grey wood', 'honey-coloured pine')
+
+
+def door(s, r):
+    """A door with no colour in its text takes the background's: one in five came out magenta."""
+    text = s['text']
+    if not re.search('grey|brown|blue|green|white|anthracite|dark|rusty|glazed|oak|weathered', text):
+        if 'painted' in text:
+            text = text.replace('painted', r.choice(PAINT) + ' painted', 1)
+        else:
+            text += ', its leaves of ' + r.choice(WOOD)
+    return f"Photograph of {text}, complete with its frame, {r.choice(AGE)}."
+
+
+cls('door', 'object', TALL, 8, DOORS, door)
 
 GATES = [
     S('garage_swing', 'eeu', 'double swing steel doors of a Soviet brick garage with a small wicket door'),
