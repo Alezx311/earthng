@@ -26,18 +26,19 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SOURCE = ROOT / 'data' / 'library2d' / 'raw' / 'front'
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/shop_lib.lua'
 CHOSEN = HERE / 'shop_fronts.json'          # what build() packs: written by --lua, so a planet build repeats it
-VERSION = '1'                               # change whenever a front, its place or its fascia changes
+VERSION = '2'                               # change whenever a front, its place or its fascia changes
 SIZE, ROW, GUTTER = 4096, 512, 12
 SMALL = 2048                                # the outlines and the glow: half the colour's size
 WIDEST = 1400                               # px of a front ROW px tall: 2.7 times as wide as tall
 REF = 128
+BOARD = 120                                 # of 255: how strongly a sign board is lit at night, the room being 255
 # how tall a region's front stands, m, where the floor over it leaves the room
 TALL = {'eeu': 3.5, 'ceu': 3.7, 'brit': 3.6, 'med': 3.7, 'usa': 3.9}
 # the regional look of a block of countries (generator.lua BLD.spec); a block not named takes `else`
@@ -277,7 +278,14 @@ def atlas(region, fronts):
             padded.paste(front, (at[0] - box[0], 0))
             colour.paste(spread(padded), box[:2])
             alpha.paste(front.getchannel('A'), at)
-            glow.paste(front.convert('RGB'), at, glazing(front, band))
+            lit = glazing(front, band)
+            # the sign board is lit at night, weaker than the room behind the glass, so that the
+            # shop's name reads on it
+            x0, y0, x1, y1 = v['fascia']
+            board = Image.new('L', front.size, 0)
+            board.paste(BOARD, (x0, y0, x1, y1))
+            lit = ImageChops.lighter(lit, ImageChops.multiply(board, front.getchannel('A')))
+            glow.paste(front.convert('RGB'), at, lit)
     return colour, alpha, glow
 
 

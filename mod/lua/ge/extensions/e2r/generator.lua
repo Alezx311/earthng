@@ -10371,17 +10371,51 @@ function BLD.canopy(scene, a, b, length, base, h, height)
   local reach = height >= 22 and 1.3 or 1.2
   local head = base + (height >= 22 and 3.5 or 3.2)
   local zOut = head - .18
-  local s0, s1 = .35, length - .35
-  local span = s1 - s0
-  scene.polygon('parapet', {wallPoint(a, b, length, s0, .04, head, 0, 0),
-    wallPoint(a, b, length, s1, .04, head, span / 3, 0),
-    wallPoint(a, b, length, s1, reach, zOut, span / 3, reach / 3),
-    wallPoint(a, b, length, s0, reach, zOut, 0, reach / 3)}, true)
-  scene.polygon('parapet', {wallPoint(a, b, length, s0, reach, zOut - .22, 0, 0),
-    wallPoint(a, b, length, s1, reach, zOut - .22, span / 3, 0),
-    wallPoint(a, b, length, s1, reach, zOut, span / 3, .16),
-    wallPoint(a, b, length, s0, reach, zOut, 0, .16)}, false)
+  -- a library shop front has its own fascia at this height: the visor stops at the front and
+  -- goes on past it (20.12, the night style on Podil: the visor ran across three fronts and hid
+  -- their names); a piece under BLD.canopyLeast m is not laid
+  local cuts = {}
+  local ux, uy = (b[1] - a[1]) / length, (b[2] - a[2]) / length
+  for _, e in ipairs(BLD.shopStretches or NONE) do
+    local p, q = e[1], e[2]
+    if math.abs((p[1] - a[1]) * uy - (p[2] - a[2]) * ux) < .5 and math.abs((q[1] - a[1]) * uy - (q[2] - a[2]) * ux) < .5 then
+      local s0, s1 = (p[1] - a[1]) * ux + (p[2] - a[2]) * uy, (q[1] - a[1]) * ux + (q[2] - a[2]) * uy
+      if s0 > s1 then s0, s1 = s1, s0 end
+      if s1 > 0 and s0 < length then cuts[#cuts + 1] = {s0 - .1, s1 + .1} end
+    end
+  end
+  table.sort(cuts, function(x, y) return x[1] < y[1] end)
+  local function piece(s0, s1)
+    local span = s1 - s0
+    if span < BLD.canopyLeast then return end
+    scene.polygon('parapet', {wallPoint(a, b, length, s0, .04, head, 0, 0),
+      wallPoint(a, b, length, s1, .04, head, span / 3, 0),
+      wallPoint(a, b, length, s1, reach, zOut, span / 3, reach / 3),
+      wallPoint(a, b, length, s0, reach, zOut, 0, reach / 3)}, true)
+    scene.polygon('parapet', {wallPoint(a, b, length, s0, reach, zOut - .22, 0, 0),
+      wallPoint(a, b, length, s1, reach, zOut - .22, span / 3, 0),
+      wallPoint(a, b, length, s1, reach, zOut, span / 3, .16),
+      wallPoint(a, b, length, s0, reach, zOut, 0, .16)}, false)
+    if #cuts > 0 then
+      -- the ends are closed, each seen from its side (the winding of BLD.box's end face)
+      scene.polygon('parapet', {wallPoint(a, b, length, s0, .04, head - .22, 0, 0),
+        wallPoint(a, b, length, s0, reach, zOut - .22, reach / 3, 0),
+        wallPoint(a, b, length, s0, reach, zOut, reach / 3, .16),
+        wallPoint(a, b, length, s0, .04, head, 0, .16)}, false)
+      scene.polygon('parapet', {wallPoint(a, b, length, s1, reach, zOut - .22, 0, 0),
+        wallPoint(a, b, length, s1, .04, head - .22, reach / 3, 0),
+        wallPoint(a, b, length, s1, .04, head, reach / 3, .16),
+        wallPoint(a, b, length, s1, reach, zOut, 0, .16)}, false)
+    end
+  end
+  local cursor = .35
+  for _, c in ipairs(cuts) do
+    if c[1] > cursor then piece(cursor, math.min(c[1], length - .35)) end
+    cursor = math.max(cursor, c[2])
+  end
+  piece(cursor, length - .35)
 end
+BLD.canopyLeast = 3
 
 -- Facade details (options.experimentalDetail, city blocks on near tiles): what a photo wall
 -- cannot carry. Downpipes on the outer corners of low brick and plaster blocks (panel and
@@ -10638,6 +10672,10 @@ function BLD.acUnits(scene, a, b, length, along, base, height, kind, h, spans, r
         local clear = true
         for _, span in ipairs(spans or NONE) do
           if s + D.acWidth / 2 > span[1] and s - D.acWidth / 2 < span[2] and z0 < base + BLD.STORE.band + .1 then clear = false end
+        end
+        -- nor on the fascia of a library shop front, which reaches the first floor's sills (BLD.atShop)
+        if clear and f == 1 and BLD.atShop(a[1] + (b[1] - a[1]) / length * s, a[2] + (b[2] - a[2]) / length * s, D.acWidth / 2 + .1) then
+          clear = false
         end
         if clear then
           if not (VEG.city3d and VEG.city3d.aircon(scene.city3d, scene, a, b, length, s, z0)) then
@@ -12482,14 +12520,15 @@ function BLD.shopStretch(a, b, length, s0, s1)
   if list then list[#list + 1] = {wallPoint(a, b, length, s0, 0, 0), wallPoint(a, b, length, s1, 0, 0)} end
 end
 
--- Does a shop's front stand on the wall at (x, y)? Within BLD.shopClear m of its stretch.
+-- Does a shop's front stand on the wall at (x, y)? Within `clear` m of its stretch (BLD.shopClear).
 BLD.shopClear = 2
-function BLD.atShop(x, y)
+function BLD.atShop(x, y, clear)
+  clear = clear or BLD.shopClear
   for _, e in ipairs(BLD.shopStretches or NONE) do
     local a, b = e[1], e[2]
     local dx, dy = b[1] - a[1], b[2] - a[2]
     local t = math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / math.max(1e-6, dx * dx + dy * dy)))
-    if (a[1] + t * dx - x) ^ 2 + (a[2] + t * dy - y) ^ 2 < BLD.shopClear ^ 2 then return true end
+    if (a[1] + t * dx - x) ^ 2 + (a[2] + t * dy - y) ^ 2 < clear ^ 2 then return true end
   end
   return false
 end

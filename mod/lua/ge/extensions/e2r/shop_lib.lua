@@ -4,7 +4,7 @@
 -- {x0, y0, x1, y1} as shares of the front's width from its left and of its height from its foot,
 -- and whether the fascia is pale (dark letters on it).
 return {
-  version = 1,
+  version = 2,
   -- the regional look of a block of countries, and whose atlas a region without one borrows
   blocks = {['postsoviet'] = 'eeu', ['central'] = 'ceu', ['western'] = 'ceu', ['nordic'] = 'ceu', ['british'] = 'brit', ['oceania'] = 'brit', ['mediterranean'] = 'med', ['latin'] = 'med', ['africa'] = 'med', ['middle-east'] = 'med', ['north-america'] = 'usa'},
   other = 'ceu', borrow = {brit = 'ceu'},

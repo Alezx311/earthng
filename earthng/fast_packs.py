@@ -348,6 +348,7 @@ COVER_KINDS = ('meadow', 'farmland', 'orchard', 'vineyard', 'scrub', 'heath', 'w
                'grass_dry', 'grass_lush', 'earth')
 UNPAVED_ROADS = ('road_gravel', 'road_dirt', 'road_track')
 GLOW = {'night': '1.8 1.8 1.8', 'cyber': '2.2 2.2 2.2', 'rain': '1.4 1.4 1.4'}      # emissive gain of lit windows
+DUSK = {'night': '0.55 0.52 0.6 1', 'cyber': '0.45 0.42 0.55 1', 'rain': '0.7 0.7 0.72 1'}     # the base colour of a library shop front
 # Only luminous objects emit. Ambient visibility belongs to the sky/exposure, not
 # to an albedo-as-emission workaround that makes the entire city glow.
 
@@ -443,7 +444,9 @@ def fields(pack, base, real):
             put('pin_front', emissiveMap=f'{base}/real/pin_front.glow.png', emissiveFactor=GLOW[pack])
         for name in list(out):          # the picture library's fronts (shop_art)
             if name.startswith('e2rf_shop_front_'):
-                put(name[5:], emissiveMap=f'{base}/real/{name[5:]}.glow.png', emissiveFactor=GLOW[pack])
+                # a white frame is as dark as its wall in the evening: the lit room and board carry it
+                put(name[5:], emissiveMap=f'{base}/real/{name[5:]}.glow.png', emissiveFactor=GLOW[pack],
+                    baseColorFactor=DUSK[pack])
         put('brand_photo', emissiveMap=f'{base}/real/brand_photo.glow.png', emissiveFactor=GLOW[pack])
     if pack == 'cyber':
         for w in walls:

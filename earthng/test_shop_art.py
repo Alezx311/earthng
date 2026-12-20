@@ -1,4 +1,5 @@
 """Whole shop fronts of the picture library (shop_art.py, shop_lib.lua, generator.lua BLD.libShop)."""
+import importlib.util
 import json
 import unittest
 from pathlib import Path
@@ -69,6 +70,22 @@ class ShopLibrary(unittest.TestCase):
             self.assertEqual(night['emissiveMap'], f'/b/real/{kind}.glow.png')
             self.assertEqual(night['baseColorMap'], fast_art.pack_fields('real', '/b')['e2rf_' + kind]['baseColorMap'],
                              'a photograph in every pack')
+            # by night the frame is dark and the room and the sign board shine
+            real = fast_art.pack_fields('real', '/b')['e2rf_' + kind]
+            self.assertLess(float(night['baseColorFactor'].split()[0]), float(real['baseColorFactor'].split()[0]))
+
+    @unittest.skipUnless(shop_art.ready() and importlib.util.find_spec('cv2'), 'needs the picture library and OpenCV')
+    def test_the_sign_board_is_lit_at_night_weaker_than_the_room(self):
+        # a front with a pale board
+        region, trade, v = next((r, t, v) for r in sorted(FRONTS) for t in sorted(FRONTS[r]) for v in FRONTS[r][t]
+                                if min(v['colour']) > 200)
+        glow = shop_art.atlas(region, {trade: [v]})[2]
+        x0, y0, x1, y1 = v['fascia']
+        at = v['at']
+        board = glow.crop((at[0] + x0 + 8, at[1] + y0 + 8, at[0] + x1 - 8, at[1] + y1 - 8)).convert('L')
+        values = sorted(board.getdata())
+        self.assertGreater(values[len(values) // 2], 70, 'the board shines')
+        self.assertLess(values[-1], shop_art.BOARD + 12, 'weaker than the room')
 
 
 class ShopScene(test_pins.PinScene):
@@ -238,6 +255,35 @@ class ShopAndStairs(unittest.TestCase):
         self.assertFalse(self.h.generator.atShop(130, 140))
         self.build([])
         self.assertFalse(self.h.generator.atShop(130, 112), 'anew every tile')
+
+
+    def test_the_facades_visor_stops_at_a_shops_front(self):
+        # without the kit a long street wall has a concrete visor 3.2 m up along all of it
+        def visor(points):
+            import test_kit
+            road = {'id': 'r', 'width': 8, 'tags': {'highway': 'residential'}, 'points': [[0, 92, 20], [1000, 92, 20]]}
+            cells = [{'buildings': [test_kit.block()], 'roads': [road], 'points': points,
+                      'terrain': {'rect': [0, 0, 1000, 500], 'nx': 2, 'ny': 2, 'heights': [20] * 4}}]
+            scene = self.h.build(cells, 0, 0, maxTrees=0, maxGrass=0, propSpacing=0, kit=False, country='ukraine',
+                                 pinArt=True)[1]
+            tops = [tri for tri in self.h.triangles(scene, 'e2rf_parapet')
+                    if all(abs(p[2] - 23.2) < .25 and p[1] < 100.5 for p in tri)]
+            fronts = [[p[0] for p in tri] for tri in self.h.triangles(scene, 'e2rf_shop_front_eeu')]
+            return tops, fronts
+        whole, none = visor([])
+        self.assertTrue(whole)
+        self.assertFalse(none)
+        self.assertTrue(any(min(p[0] for p in tri) < 115 and max(p[0] for p in tri) > 145 for tri in whole))
+        shop = {'id': 's', 'kind': 'pin', 'pos': [130, 101, 20], 'tags': {'e2r_cat': 'shop_map', 'shop': 'bakery', 'name': 'Shop'}}
+        cut, fronts = visor([shop])
+        self.assertTrue(fronts)
+        x0, x1 = min(min(f) for f in fronts), max(max(f) for f in fronts)
+        self.assertTrue(cut, 'the visor goes on either side of the front')
+        for tri in cut:
+            xs = [p[0] for p in tri]
+            self.assertTrue(max(xs) <= x0 + .01 or min(xs) >= x1 - .01, (xs, x0, x1))
+        self.assertTrue(any(max(p[0] for p in tri) <= x0 + .01 for tri in cut))
+        self.assertTrue(any(min(p[0] for p in tri) >= x1 - .01 for tri in cut))
 
 
 if __name__ == '__main__':
