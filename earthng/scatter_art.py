@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'data' / 'library2d' / 'raw'
 LUA = ROOT / 'mod' / 'lua' / 'ge' / 'extensions' / 'e2r' / 'bits_lib.lua'
-VERSION = '1'                               # change whenever a sheet or its place changes
+VERSION = '2'                               # change whenever a sheet or its place changes
 SIZE, CELL, PXM = 4096, 1024, 512           # the atlas, a sheet, pixels a metre: a sheet is 2 m square
 SMALL = 2048                                # the outlines
 REF = 128
@@ -102,7 +102,7 @@ def stamp():
     for cls in ('scatter', 'cover', 'mark'):
         for path in sorted((SOURCE / cls).glob('*.png')):
             seen.update(f'{path.name}:{path.stat().st_size};'.encode())
-    return f'{VERSION}:{seen.hexdigest()[:12]}'
+    return f'{VERSION}:{SEEN}:{seen.hexdigest()[:12]}'
 
 
 def background(bgr):

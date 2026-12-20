@@ -3,7 +3,7 @@
 -- a sheet is `metres` square; a kerb's sheet is `strips` strips side by side, each `metres` long
 -- and dense at its right edge (u grows toward the kerb).
 return {
-  version = 1,
+  version = 2,
   kind = 'street_bits', art = '/e2r_stream/fast-art/v10/real/street_bits.color.dds',
   metres = 2, strips = 3,
   sheets = {
