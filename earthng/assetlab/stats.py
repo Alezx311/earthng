@@ -28,7 +28,8 @@ CLASS_TITLES = {'window': 'Windows', 'window_night': 'Windows at night', 'door':
                 'front': 'Shop fronts', 'shopwindow': 'Shop window displays', 'signbody': 'Blank signs',
                 'balcony': 'Balconies', 'detail': 'Facade details', 'fence': 'Fences', 'wall': 'Wall materials',
                 'roof': 'Roof materials', 'ground': 'Ground and paving', 'mark': 'Stains and cracks',
-                'cover': 'Manhole covers and drains', 'plant': 'Plants', 'picture': 'Murals and posters'}
+                'cover': 'Manhole covers and drains', 'plant': 'Plants', 'picture': 'Murals and posters',
+                'scatter': 'Small things on the ground', 'street': 'Street and yard surfaces'}
 REGION_TITLES = {'eeu': 'Eastern Europe', 'ceu': 'Central and Western Europe', 'brit': 'Britain',
                  'nordic': 'Nordic countries', 'med': 'Mediterranean', 'usa': 'North America',
                  'swahili': 'East Africa', 'modern': 'Modern buildings', 'any': 'Anywhere'}

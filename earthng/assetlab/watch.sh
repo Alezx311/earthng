@@ -10,7 +10,8 @@ while true; do
     out=$(ssh -o BatchMode=yes -o ConnectTimeout=20 $box 'python3 - <<EOF
 import glob, json, os, shutil, subprocess, time
 rows = [json.loads(l) for f in glob.glob("/workspace/lib/manifest-*.jsonl") for l in open(f, encoding="utf8") if l.strip()]
-jobs = sum(1 for l in open("/workspace/run/queue.jsonl", encoding="utf8") if l.strip())
+made = {r["id"] for r in rows}
+jobs = len(rows) + sum(1 for l in open("/workspace/run/queue.jsonl", encoding="utf8") if l.strip() and json.loads(l)["id"] not in made)
 workers = int(subprocess.run("pgrep -fc \"python3 [w]orker.py\"", shell=True, capture_output=True, text=True).stdout or 0)
 cards = len(subprocess.run("nvidia-smi --query-gpu=index --format=csv,noheader", shell=True, capture_output=True, text=True).stdout.split())
 age = int(time.time() - max(r["at"] for r in rows)) if rows else 0

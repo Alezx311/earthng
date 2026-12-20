@@ -640,6 +640,126 @@ cls('picture', 'full', (896, 1152), 8, PICTURES,
 
 
 # Pink and purple flowers melt into a magenta background: these are asked on cyan.
+# Small things lying on the ground, many in a picture and apart from one another: each is cut out and
+# scattered by the generator over pavements, verges and yards (the marks asked on white came laid out in
+# rows like this by themselves, which is exactly what a sheet of separate pieces needs).
+SCATTER = (' They lie on a plain flat solid pure magenta #FF00FF background that shows between and around them. '
+           'Seen perfectly straight down from directly above, orthographic. Every piece lies whole and apart from '
+           'the others, none touching or overlapping, with clear background between them, the pieces spread over '
+           'the whole picture. Flat even overcast daylight, no cast shadow. A real photograph, photorealistic, '
+           'sharp focus. No text, no letters, no numbers, no logos, no labels. Nothing is magenta or pink.')
+SCATTERS = [
+    S('leaf_maple', 'any', 'about twenty fallen autumn maple leaves, yellow, orange and brown, of different sizes'),
+    S('leaf_oak', 'any', 'about twenty dry brown fallen oak leaves, some curled'),
+    S('leaf_birch', 'any', 'about thirty small yellow fallen birch and lime tree leaves'),
+    S('leaf_poplar', 'eeu', 'about twenty fallen poplar and chestnut leaves, yellow-green and brown, some torn'),
+    S('leaf_green', 'any', 'about twenty fresh green leaves torn off by wind, with short twigs'),
+    S('leaf_plane', 'med', 'about fifteen large dry plane tree leaves, brown and ochre'),
+    S('leaf_rot', 'any', 'about twenty dark wet rotting fallen leaves, almost black, flattened'),
+    S('leaf_pile', 'any', 'six small flat heaps of fallen autumn leaves swept together, each heap separate'),
+    S('needles', 'any', 'twelve small bunches of dry brown pine needles and a few pine cones'),
+    S('cones', 'any', 'about fifteen pine and spruce cones, open and closed, brown and grey'),
+    S('twigs', 'any', 'about fifteen broken dry twigs and small branches of different lengths, some with lichen'),
+    S('bark', 'any', 'about twenty pieces of tree bark and wood chips'),
+    S('chestnuts', 'ceu', 'about twenty horse chestnuts, acorns and their split husks'),
+    S('seeds', 'any', 'about thirty maple seeds with wings, linden seeds and catkins'),
+    S('petals', 'any', 'about forty fallen white and pale yellow blossom petals and small fallen flowers'),
+    S('apples', 'eeu', 'about fifteen small fallen apples and pears, some bruised and half rotten'),
+    S('pebbles', 'any', 'about thirty grey, brown and white pebbles and small stones of different sizes'),
+    S('stones', 'any', 'about twelve rough angular grey fieldstones of different sizes, from fist-sized to head-sized'),
+    S('chippings', 'any', 'ten small flat spills of grey crushed stone chippings and grit, each spill separate'),
+    S('sand_drift', 'any', 'eight thin flat drifts of pale sand and dust with soft feathered edges, each separate'),
+    S('soil_clods', 'any', 'about fifteen clods and crumbs of dark dry earth'),
+    S('mud_splat', 'any', 'eight flat dried splats and smears of brown mud, each separate'),
+    S('asphalt_bits', 'any', 'about fifteen broken chunks and crumbs of old black asphalt'),
+    S('brick_bits', 'any', 'about fifteen broken pieces of red brick and bits of grey mortar'),
+    S('concrete_bits', 'any', 'about fifteen broken lumps of grey concrete, some with a bit of rusty wire'),
+    S('glass', 'any', 'about thirty small shards of broken green, brown and clear bottle glass'),
+    S('butts', 'any', 'about twenty-five trodden cigarette ends and burnt matches'),
+    S('caps', 'any', 'about twenty plain metal crown bottle caps and plastic bottle caps, some rusty and flattened'),
+    S('cans', 'any', 'eight crushed and flattened plain aluminium drink cans without any print, dirty'),
+    S('bottles', 'any', 'eight empty plain plastic bottles without labels, crushed and dirty, and a few plain glass bottles'),
+    S('paper', 'any', 'about fifteen crumpled blank scraps of paper, blank torn cardboard and blank paper cups, dirty'),
+    S('bags', 'any', 'eight crumpled plain plastic bags and food wrappers without any print, white, blue and black'),
+    S('rags', 'any', 'eight dirty rags, a lost glove, a piece of rope and a bit of plastic sheet'),
+    S('iron', 'any', 'about twenty rusty nails, bolts, washers, bits of wire and small pieces of scrap iron'),
+    S('planks', 'any', 'eight short weathered grey wooden planks and broken boards, one with a rusty nail'),
+    S('bricks', 'any', 'ten whole and half bricks, red and yellow, old, with mortar on them'),
+    S('tyre_bits', 'any', 'eight torn pieces of black tyre tread and a strip of rubber'),
+    S('hubcaps', 'any', 'four lost plain plastic car wheel covers, grey, scratched and dirty, without any badge'),
+    S('grass_tufts', 'any', 'twelve small tufts of green grass seen from directly above, each tuft separate, its blades spreading out from the middle'),
+    S('grass_dry', 'any', 'twelve small tufts of dry straw-coloured grass seen from directly above, each tuft separate'),
+    S('dandelion', 'any', 'ten dandelion plants seen from directly above, flat rosettes of toothed leaves, some with a yellow flower'),
+    S('plantain', 'any', 'ten broadleaf plantain rosettes and low weeds seen from directly above, flat on the ground'),
+    S('clover', 'any', 'ten small patches of clover and daisies seen from directly above, each patch separate'),
+    S('moss', 'any', 'twelve small cushions of green moss of different shapes, each separate'),
+    S('weeds_crack', 'any', 'ten small weeds and grass blades that grow out of pavement cracks, seen from directly above, each plant separate'),
+    S('nettles', 'eeu', 'eight low clumps of nettles, burdock leaves and goosefoot seen from directly above, each clump separate'),
+    S('mushrooms', 'any', 'about fifteen wild mushrooms seen from directly above, brown and white caps'),
+    S('thistle', 'med', 'eight dry thistles, spiny rosettes and tufts of dry Mediterranean herbs seen from directly above'),
+    S('palm', 'swahili', 'six dry brown fallen palm fronds and a few coconut husks'),
+    S('shells', 'swahili', 'about thirty seashells, bits of white coral and dry seaweed'),
+    S('cactus_bits', 'usa', 'ten dry tumbleweed pieces, dry desert twigs and small pale desert stones'),
+    S('snow_lumps', 'nordic', 'twelve lumps and small flat patches of dirty melting snow with grit on them'),
+    S('puddle_leaves', 'any', 'six small flat dark wet patches of mud with wet leaves pressed into them, each patch separate'),
+    S('feathers', 'any', 'about fifteen grey and white pigeon feathers and a few bread crumbs'),
+]
+cls('scatter', 'object', (1024, 1024), 2, SCATTERS, lambda s, r: f"Photograph of {s['text']}.")
+STYLE['scatter'] = SCATTER
+
+# More of the street and of the yard, as seamless materials (PLAN): what lies between the carriageway and the
+# house, and the same asphalt at different ages, so that one street is not one sheet.
+STREETS = [
+    M('asphalt_sidewalk', 'eeu', 3, 'Old grey asphalt of a pavement, uneven, with fine cracks, sand and small stones pressed into it.'),
+    M('asphalt_sidewalk_patch', 'eeu', 4, 'Old pavement asphalt with patches of newer black asphalt, sealed cracks and a little grass in the cracks.'),
+    M('asphalt_yard', 'eeu', 4, 'Broken old asphalt of a yard with potholes filled with gravel, cracks with grass and dry mud.'),
+    M('asphalt_gravel_edge', 'any', 3, 'Crumbling edge of old asphalt mixed with gravel, sand and dry grass stems.'),
+    M('asphalt_seams', 'any', 5, 'Grey asphalt road surface with long sealed black tar seams and a few round core patches.'),
+    M('asphalt_oil', 'any', 4, 'Grey parking lot asphalt with dark oil stains and tyre marks.'),
+    M('asphalt_dusty', 'med', 4, 'Pale sun-bleached asphalt with fine dust, small cracks and bits of dry leaves.'),
+    M('asphalt_wet_leaves', 'any', 3, 'Dark damp asphalt with scattered small yellow leaves and twigs pressed flat.'),
+    M('asphalt_frost', 'nordic', 4, 'Old asphalt broken by frost, wide cracks, loose chippings and sand left from winter gritting.'),
+    M('asphalt_red', 'ceu', 3, 'Red-brown asphalt of a cycle path, slightly worn, fine aggregate.'),
+    M('concrete_yard', 'eeu', 4, 'Old cast concrete yard surface, cracked into large pieces, weeds in the cracks, rust stains.'),
+    M('concrete_broom', 'usa', 3, 'Pale grey broom-finished concrete with a tooled joint, a few stains and hairline cracks.'),
+    M('concrete_exposed', 'modern', 2, 'Exposed aggregate concrete paving, small rounded pebbles set in grey cement.'),
+    M('paver_old_mix', 'eeu', 3, 'Old pavement of grey concrete paving blocks, some sunken and cracked, sand, moss and small weeds in the wide joints.'),
+    M('paver_red_grey', 'ceu', 2, 'Pavement of small red and anthracite clay pavers laid in running bond, a little moss in the joints.'),
+    M('paver_hex', 'eeu', 2, 'Pavement of old grey hexagonal concrete tiles, chipped corners, grass in the joints.'),
+    M('paver_grass', 'any', 2, 'Parking surface of concrete grass pavers, a grid of square holes filled with grass and earth.'),
+    M('paver_terracotta', 'med', 2, 'Pavement of old terracotta tiles and worn limestone slabs, dusty.'),
+    M('paver_dutch', 'ceu', 2, 'Dutch street of dark red clinker bricks laid in herringbone, worn, sand in the joints.'),
+    M('slab_big_worn', 'eeu', 4, 'Old pavement of large square concrete slabs half a metre across, cracked and tilted, earth and grass in the joints.'),
+    M('granite_kerb_side', 'any', 2, 'Tightly laid rows of long grey granite kerbstones, rough hewn top, dirt in the joints.'),
+    M('gutter_leaves', 'any', 2, 'Road gutter surface: dark asphalt with a layer of sand, wet leaves, small twigs and grit washed together.'),
+    M('gutter_sand', 'any', 2, 'Asphalt at a kerb covered with a thin uneven layer of pale sand, dust and small stones.'),
+    M('dirt_yard', 'eeu', 3, 'Trodden bare grey earth of a yard with small stones, bits of brick, sparse grass and plantain.'),
+    M('dirt_path', 'any', 2, 'Trodden earth footpath surface, hard light brown, small roots and stones showing.'),
+    M('dirt_wet', 'any', 3, 'Dark wet mud with tyre tread prints and small puddles.'),
+    M('dirt_gravel', 'any', 3, 'Earth road surface with gravel pressed into it, brown and grey, a few tufts of grass.'),
+    M('clay_cracked', 'med', 2, 'Dry ochre clay ground with fine cracks, small stones and dry herb stems.'),
+    M('sand_play', 'any', 2, 'Sandpit sand with footprints, small sticks and a few leaves.'),
+    M('gravel_weeds', 'any', 3, 'Grey gravel parking with patches of low weeds, moss and dry leaves.'),
+    M('gravel_coarse', 'any', 2, 'Coarse grey and brown crushed stone with dust between the stones.'),
+    M('bark_mulch', 'modern', 2, 'Brown bark mulch covering a flower bed.'),
+    M('soil_bed', 'any', 2, 'Dark crumbly garden soil of a flower bed with small stones and a few dry leaves.'),
+    M('soil_roots', 'any', 3, 'Bare compacted earth under a tree with roots showing, dry leaves and twigs.'),
+    M('lawn_dandelions', 'any', 3, 'Green lawn grass with dandelion leaves, yellow dandelion flowers and clover, seen from directly above.'),
+    M('lawn_daisies', 'ceu', 3, 'Short green lawn with many small white daisies, seen from directly above.'),
+    M('lawn_dry', 'med', 3, 'Dry yellowed summer lawn with bare patches of dusty earth, seen from directly above.'),
+    M('lawn_leaves', 'any', 3, 'Green lawn grass partly covered with yellow and brown fallen leaves, seen from directly above.'),
+    M('lawn_tall', 'any', 3, 'Unmown tall green grass with seed heads, yarrow and plantain, seen from directly above.'),
+    M('lawn_moss', 'nordic', 3, 'Mossy lawn, moss and short grass mixed, a few small leaves, seen from directly above.'),
+    M('roadside_weeds', 'any', 3, 'Roadside verge of dusty low grass, wormwood, burdock leaves and bits of litter, seen from directly above.'),
+    M('roadside_gravel_grass', 'any', 3, 'Road shoulder of grey gravel and sand with sparse dusty grass growing through, seen from directly above.'),
+    M('verge_dry', 'med', 3, 'Dry roadside earth with pale stones, dry grass and thistle stems, seen from directly above.'),
+    M('field_edge', 'any', 3, 'Field margin of wild grass with chamomile, cornflowers and clover, seen from directly above.'),
+    M('tram_paving', 'ceu', 3, 'Granite setts between tram rails, dark, oily and dusty, regular rows.'),
+    M('manhole_asphalt_ring', 'any', 3, 'Asphalt road surface with rough patched repairs of darker asphalt of irregular shapes and sealed cracks around them.'),
+]
+cls('street', 'tile', (1024, 1024), 2, STREETS, lambda s, r: s['text'])
+STYLE['street'] = PLAN
+
 ON_CYAN = {('plant', key) for key in ('heather', 'lilac', 'hydrangea', 'hollyhock', 'flowerbed', 'lavender', 'oleander',
                                       'bougainvillea')}
 
