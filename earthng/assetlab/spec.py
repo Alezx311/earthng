@@ -239,8 +239,22 @@ FRONT_LOOK = {
     'usa': 'an American main street storefront: big plate glass in aluminium frames, a recessed glass door, a transom, a plain blank sign band above',
 }
 FRONTS = [S(f'{t}_{g}', g, f"the front of {text}, {look}") for t, text in TRADES.items() for g, look in FRONT_LOOK.items()]
-cls('front', 'object', (1344, 768), 4, FRONTS,
-    lambda s, r: f"Photograph of {s['text']}. Every sign, fascia and sticker is blank and bare, {r.choice(AGE)}.")
+# Its colour said: a front with no colour took the magenta of the background (a third of them).
+JOINERY = {
+    'eeu': ('white', 'light grey', 'beige', 'dark grey', 'white'),
+    'ceu': ('anthracite grey', 'dark green', 'cream', 'black', 'dark blue', 'white'),
+    'brit': ('dark green', 'navy blue', 'black', 'burgundy red', 'cream', 'grey-blue', 'mustard yellow'),
+    'med': ('dark green', 'dark brown', 'black', 'cream', 'faded blue'),
+    'usa': ('black', 'dark bronze', 'white', 'brick red', 'forest green', 'navy blue'),
+}
+
+
+def front(s, r):
+    return (f"Photograph of {s['text']}. Its frames, joinery and fascia are {r.choice(JOINERY[s['region']])}. "
+            f"Every sign, fascia and sticker is blank and bare, {r.choice(AGE)}.")
+
+
+cls('front', 'object', (1344, 768), 4, FRONTS, front)
 cls('shopwindow', 'full', WIDE, 5, [S(t, 'any', text) for t, text in TRADES.items()],
     lambda s, r: f"Photograph through one large clean shop window of {s['text']}; the glass pane fills the whole "
                  f"picture from edge to edge, the room behind is evenly lit, a faint reflection of the street on the glass.")
