@@ -215,6 +215,13 @@ class Paving(test_road_seat.RoadSeatTests):
                     names.add(mesh.material[5:])
         return names
 
+    def test_a_post_soviet_towns_sidewalks_are_block_paving_and_old_asphalt(self):
+        # (test_road_seat's, with the library: Britain has flagstones of its own, not the game's slab)
+        self.assertEqual(self.paving('secondary', country='ukraine'), {'sidewalk_tile'})
+        self.assertEqual(self.paving('residential', country='ukraine'), {'sidewalk_asphalt'})
+        self.assertEqual(self.paving('secondary', country='united-kingdom'), {'pave_york'})
+        self.assertEqual(self.paving('secondary', country='ukraine', realStyle=False), {'sidewalk'})
+
     def test_the_table_is_the_modules_and_names_only_its_kinds(self):
         self.assertEqual((LUA / 'paving_lib.lua').read_text(encoding='utf8'), paving_art.lua_text(),
                          'run earthng/paving_art.py --lua')
@@ -280,10 +287,19 @@ class Paving(test_road_seat.RoadSeatTests):
         self.assertNotIn(('square', 'paved'), town)
         self.assertGreater(town.get(('path', 'pave_hex'), 0), 4)
         self.assertNotIn(('path', 'footway'), town)
-        # a car park and a path of earth stay what they were
-        self.assertGreater(town.get(('park', 'paved'), 0), 20)
+        # a car park is asphalt with oil drops; other paved ground (an apron) concrete slabs; a path of earth stays
+        self.assertGreater(town.get(('park', 'pave_lot'), 0), 20)
+        self.assertNotIn(('park', 'paved'), town)
         self.assertNotIn(('park', 'pave_plate'), town)
         self.assertGreater(town.get(('earth', 'trodden'), 0), 4)
+        works = {'id': 'w', 'kind': 'paved', 'tags': {'aeroway': 'apron'}, 'rings': park['rings']}
+        platform = {'id': 'pl', 'kind': 'paved', 'tags': {'railway': 'platform'}, 'rings': park['rings']}
+        for area, kind in ((works, 'pave_slabs'), (platform, 'paved')):
+            seen = {}
+            for part in self.build([self.cell(areas=[area])], country='ukraine')[:2]:
+                seen.update(self.materials_of(part, 305, 305, 375, 355))
+            self.assertGreater(seen.get(kind, 0), 20, (area['tags'], seen))
+        self.assertGreater(kinds(country='california').get(('park', 'pave_lot'), 0), 20)
         # another land's own
         self.assertGreater(kinds(look={'block': 'central'}).get(('square', 'pave_tram'), 0), 20)
         self.assertGreater(kinds(country='netherlands').get(('path', 'pave_dutch'), 0), 4)

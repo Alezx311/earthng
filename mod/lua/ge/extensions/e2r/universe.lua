@@ -75,7 +75,7 @@ M.list = {
       pave_usa = 'snow', pave_flag = 'snow', pave_york = 'snow', pave_calcada = 'snow', pave_brick = 'snow',
       pave_granite = 'snow', pave_block = 'snow', pave_square = 'snow', pave_slab = 'snow',
       pave_plate = 'snow', pave_hex = 'snow', pave_mix = 'snow', pave_tram = 'snow', pave_dutch = 'snow',
-      pave_redgrey = 'snow', pave_terra = 'snow',
+      pave_redgrey = 'snow', pave_terra = 'snow', pave_lot = 'snow', pave_conc = 'snow', pave_slabs = 'snow',
       paved = 'snow_edge', ballast = 'snow_edge', beach = 'snow', wetland = 'snow', orchard = 'snow', vineyard = 'snow',
       bare_ground = 'snow',
       mark = false, mark_yellow = false, edge_grass = false, edge_dirt = false, track = false,

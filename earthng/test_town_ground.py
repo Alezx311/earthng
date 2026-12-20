@@ -197,6 +197,39 @@ class TownGroundTests(unittest.TestCase):
         self.assertEqual(self.gen.flatsMedian(tile), 9)
         self.assertIsNone(self.gen.flatsMedian(self.table([flats(0, 0, 50, 14)])))
 
+    def test_a_car_parks_paving_stays_when_the_block_holds_the_tile(self):
+        # (21.12) the whole ground triangles of a paved area were in the land's objects, hidden once
+        # the block held the tile: a car park was the block's bare earth in the game
+        lot = {'id': 'lot', 'kind': 'paved', 'tags': {'amenity': 'parking'}, 'rings': [rect(200, 200, 330, 300)]}
+        n, step = 61, 25
+        cells = [dict(roads=[], junctions=[], buildings=BLOCKS, areas=[TOWN, lot], lines=[], points=[],
+                      terrain=dict(rect=[-250, -250, 1250, 1250], nx=n, ny=n, heights=[SEA + 120] * (n * n)))]
+        opts = dict(tileSize=500, seaLevel=SEA, latitude=50.5, maxTrees=0, maxGrass=0, maxRocks=0, geo=GEO,
+                    groundBlock=True, relief=False)
+        road = self.gen.build(self.table(cells), 0, 0, self.table(opts))[0]
+        kept = hidden = 0
+        for item in road['items'].values():
+            for mesh in (item['meshes'] or self.lua.table()).values():
+                if mesh.material != 'e2rf_paved':
+                    continue
+                verts, faces = mesh.verts, mesh.faces
+                for f in range(1, len(faces) + 1, 3):
+                    pts = [verts[faces[f + d].v + 1] for d in range(3)]
+                    cx = sum(p.x for p in pts) / 3 + item.pos[1]
+                    cy = sum(p.y for p in pts) / 3 + item.pos[2]
+                    if 205 < cx < 325 and 205 < cy < 295:
+                        if item.land:
+                            hidden += 1
+                        else:
+                            kept += 1
+        self.assertEqual(hidden, 0)
+        self.assertGreater(kept, 20)
+        # and the block lies under the paving, bare: not a lawn over it
+        squares = self.grid(BLOCKS, areas=[TOWN, lot])
+        inside = [f for (x, y), f in squares.items() if 210 < x < 320 and 210 < y < 290]
+        self.assertGreater(len(inside), 500)
+        self.assertLess(sum(f in (GRASS, LUSH, MOWN) for f in inside) / len(inside), .02)
+
     def test_two_tiles_agree_on_their_edge(self):
         # a door's line across the tiles' edge at x = 500
         block = flats(470, 220, 20, 14)

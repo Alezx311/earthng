@@ -6123,14 +6123,17 @@ function ROADS.YARD.region(block, country, options)
   local id = tostring(country or '')
   Y.pave = Y.lib.countries[id] or Y.lib.countries[id:match('^[^-]+') or ''] or Y.lib.blocks[tostring(block or '')]
 end
--- A pedestrian square's own paving (the region's third), or nil: the area's cover as it is. A car
--- park, a works' yard and a platform are no squares.
+-- A paved area's own paving, or nil: the area's cover as it is. A pedestrian square takes the
+-- region's third, a car park its fifth (asphalt with oil drops), other paved ground its sixth
+-- (concrete: a works' yard, a station's, an apron); a platform keeps its slab (SCATTER.platform).
 function ROADS.YARD.square(area)
   local Y = ROADS.YARD
   local tags = area.tags or NONE
-  if not (Y.pave and Y.pave[3]) or area.kind ~= 'paved' then return nil end
-  if tags.highway == 'pedestrian' or tags.place == 'square' or tags.leisure == 'plaza' then return Y.pave[3] end
-  return nil
+  if not Y.pave or area.kind ~= 'paved' then return nil end
+  if tags.highway == 'pedestrian' or tags.place == 'square' or tags.leisure == 'plaza' then return Y.pave[3] or nil end
+  if tags.railway == 'platform' or tags.public_transport == 'platform' then return nil end
+  if tags.amenity == 'parking' then return Y.pave[5] or nil end
+  return Y.pave[6] or nil
 end
 function ROADS.YARD.paving(tags, town)
   local Y = ROADS.YARD
@@ -15451,7 +15454,27 @@ VEG.paving = {under = .05, crown = .08, drop = .25, corners = {{-1, -1}, {1, -1}
 -- prototype of 29.11): `flag` of a bare square in a lawn patch's samples, `paved` m it lies lower
 -- within `pad` m of the drawn asphalt, `slope` the steepest a square's plane is given. `drawn`:
 -- the covers that are still draped as meshes (the rest is the block's layers).
-VEG.groundBlock = {flag = 4096, paved = .06, pad = 1.5, slope = 1.5, drawn = {paved = true, ballast = true, water = true}}
+VEG.groundBlock = {flag = 4096, paved = .06, pad = 1.5, slope = 1.5, drawn = {paved = true, ballast = true, water = true},
+  -- (21.12) the claims whose whole ground triangles stay the lattice's when the block holds the
+  -- tile: they were in the land's objects, hidden with them, and the block drew its bare earth
+  -- there; a car park, a square, a station's yard were brown earth in the game (est4, Troieshchyna).
+  -- The block lies `paved` m under them as under the asphalt (hardAt in the samples' asphalt).
+  hard = {paved = true}}
+-- whether the lattice's ground triangle under (x, y) is claimed whole by a hard cover (drapeRings'
+-- key, the half by the cell's diagonal as drapeRings splits it)
+function VEG.groundBlock.hardAt(claims, flip, nodeKey, step, x, y)
+  local gx, gy = floor(x / step), floor(y / step)
+  local cx, cy = gx * step, gy * step
+  local key = ((gx + 32768) * 65536 + gy + 32768) * 2
+  local half
+  if flip[nodeKey(gx, gy)] == 1 then
+    half = (x - cx) + (y - cy) >= step and 0 or 1
+  else
+    half = (x - cx) >= (y - cy) and 0 or 1
+  end
+  local held = claims[key + half]
+  return held ~= nil and VEG.groundBlock.hard[held] == true
+end
 -- The ground's fine relief (options.terrainDetail; terrain.lua, terrainlab 1.12). The lattice's
 -- step is 12.5 m and a pack's DEM 25-30 m: nothing shorter than 25 m is in the ground. The block
 -- that is the land itself (options.groundBlock) has a square every 2 m, and each takes the
@@ -16146,8 +16169,10 @@ function VEG.groundRasters(o, x0, y0, n, step, pause)
       local z = height(x, y)
       local k = r * w + c
       if z then R.z[k], R.hz[k] = z, 1 end
-      -- (on the drawn asphalt: 0, the distance transform below fills the rest)
+      -- (on the drawn asphalt: 0, the distance transform below fills the rest; so is the ground of
+      -- a hard claim the lattice keeps, VEG.groundBlock.hard)
       if not pieces and o.onAsphalt(x, y) then R.asphalt[k] = 0 end
+      if o.hardAt and o.hardAt(x, y) then R.asphalt[k] = 0 end
     end
     if pause then pause() end
   end
@@ -26347,8 +26372,10 @@ local function build(cells, i, j, options)
         kindA, kindB = bio.landCell(x0, y0, x1, y1, kindA, kindB, a, b, c, d)
       end
       if kindA ~= true then
-        roads.polygon(kindA, {a, b, c}, true)
-        roads.polygon(kindB, {a, c, d}, true)
+        -- (a hard claim's whole triangle stays when the block holds the tile: VEG.groundBlock.hard)
+        local G = roads.land and VEG.groundBlock.hard
+        ;(G and G[claims[gkey] or ''] and roads.landWas[1] or roads.polygon)(kindA, {a, b, c}, true)
+        ;(G and G[claims[gkey + 1] or ''] and roads.landWas[1] or roads.polygon)(kindB, {a, c, d}, true)
       end
     end
     pause()
@@ -26512,7 +26539,8 @@ local function build(cells, i, j, options)
       onAsphalt = function(x, y) return ROADS.onAsphaltIn(asphaltBins, x, y) end, asphaltPieces = asphalt, segments = segments,
       paths = VEG.pathSegments(lists.lines, rect, VEG.GRID.trackReach + 4), built = options.townGround ~= false and builtAt or nil,
       edges = options.turf and VEG.roadEdges(strips, rect, tune, pause) or nil, fine = tune.fine, seat = tune.seat ~= 0,
-      kit = tune.kitBins, sea = sea, rule = bio.rule and tune.fine and true or nil}
+      kit = tune.kitBins, sea = sea, rule = bio.rule and tune.fine and true or nil,
+      hardAt = next(claims) and function(x, y) return VEG.groundBlock.hardAt(claims, tune.flip, nodeKey, step, x, y) end or nil}
     -- (VEG.townGround: people's lines and the fences' feet in a town)
     if tune.gridO.built then
       tune.gridO.wear, tune.gridO.fences, tune.gridO.plays, tune.gridO.crowns = VEG.townWear(lists, rect, builtAt)

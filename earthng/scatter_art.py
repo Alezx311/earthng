@@ -81,6 +81,7 @@ COVER_KIND, COVER_SIZE, COVER_CELL = 'street_covers', 2048, 512
 COVERS = (('manhole', 'manhole_old', 3, .7), ('manhole', 'manhole_concrete', 2, .74), ('manhole', 'manhole_round', 2, .66),
           ('hatch', 'manhole_square', 3, .62), ('hatch', 'plate_steel', 2, .9),
           ('valve', 'valve_cover', 2, .24), ('grate', 'drain_grate', 2, .5))
+SEEN = 12
 # What autumn adds to every sheet (a strip of a kerb's takes a third)
 AUTUMN = (('leaf_maple', 30), ('leaf_oak', 18), ('leaf_birch', 26), ('leaf_poplar', 12), ('leaf_rot', 8), ('leaves', 10))
 AUTUMN_ROAD = (('leaf_maple', 6), ('leaf_birch', 8), ('leaf_rot', 4), ('leaves', 4))     # a carriageway's cars blow them off
@@ -249,7 +250,9 @@ def covers(cache={}):
         out = []
         for group, subject, count, metres in COVERS:
             found = []
-            for path in sorted((SOURCE / 'cover').glob(f'cover-{subject}-*.png')):
+            # (the first SEEN of a subject's pictures: the library still grows, and the best of a
+            # longer list would move the covers' cells, and the table in the mod with them)
+            for path in sorted((SOURCE / 'cover').glob(f'cover-{subject}-*.png'))[:SEEN]:
                 piece, bad = cover(path)
                 if piece is not None:
                     found.append((bad, len(found), piece))
