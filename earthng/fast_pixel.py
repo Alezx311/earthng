@@ -207,7 +207,7 @@ def fields(base):
                    'door_house': 'wall_block', 'plinth_brown': 'paved',
                    'chimney': 'wall_brick_red', 'yard': 'car', 'home_trim': 'car', 'sand': 'trodden', 'railing_blue': 'fence_mesh',
                    'railing_green': 'fence_mesh', 'railing_dark': 'fence_mesh',
-                   'forest_far': 'forest', 'cliff': 'paved'}.get(kind, kind)
+                   'forest_far': 'forest', 'cliff': 'paved', **{k: 'sidewalk' for k in style.PAVE_KINDS}}.get(kind, kind)
         if kind.startswith('wall_'):
             texture = 'wall_' + fast_facade.like(kind[5:])
         elif kind in style.SHEET_KINDS:
@@ -220,6 +220,8 @@ def fields(base):
             f['baseColorMap'] = f'{base}/real/{kind}.color.png'
         if kind in style.SHOP_FRONTS:
             f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png')
+        if kind in ('street_bits', 'street_covers'):    # the real pack's and its seasons' alone
+            f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png', opacityFactor=0)
         if kind == 'mark_yellow':
             f['baseColorFactor'] = '0.95 0.75 0.12 1'
         fast_art.stylised_decal(kind, f)

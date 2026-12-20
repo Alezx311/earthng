@@ -376,6 +376,17 @@ KINDS['patch'] = ('patch', [.17, .17, .18, 1], 'ASPHALT', 1.0, 'strip')
 for _k in ('manhole', 'drain', 'patch'):
     EXTRA[_k] = {'alphaTest': True, 'alphaRef': 77, 'castShadows': False}
     BUILDING_FALLBACK[_k] = None
+# Small things on the ground (generator.lua ROADS.BITS, scatter_art.py): sheets of leaves, grit, litter
+# and weeds cut from the picture library, an atlas cut by its outlines. The autumn pack has its own
+# (the same sheets under fallen leaves); without the library there is no kind.
+import scatter_art as _bits  # noqa: E402
+STREET_BITS = _bits.KINDS if _bits.ready() else ()
+for _k in STREET_BITS:
+    TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'opacityMap': f'{ART}/real/{_k}_o.data.png'}
+for _k in STREET_BITS and ('street_bits', _bits.COVER_KIND):
+    KINDS[_k] = (_k, [1, 1, 1, 1], 'METAL' if _k == _bits.COVER_KIND else 'ASPHALT', 1.0, 'strip')
+    EXTRA[_k] = {'alphaTest': True, 'alphaRef': _bits.REF, 'castShadows': False}
+    BUILDING_FALLBACK[_k] = None
 # The wear of a seated road's asphalt (generator.lua ROADS.covers `worn`), the game's own decal
 # sheets cut by their opacity: a net of cracks and a single long crack (their colour is the
 # asphalt's; darkened, they read as open cracks on ours, which is darker than the game's), and
@@ -1437,6 +1448,19 @@ if _street.ready():
                         'roughnessMap': f'{ART}/real/{_k}.data.png'}
         KINDS[_k] = (_k, [.5, .5, .5, 1], 'ASPHALT', _m, 'plan')
     STREET_KINDS = tuple(_street.MATERIALS)
+
+# A region's own pavements (paving_art: seamless pictures of the library, generator.lua
+# ROADS.YARD.region). Only where the library is.
+import paving_art as _paving
+PAVE_KINDS = ()
+if _paving.ready():
+    for _k, _m in _paving.MATERIALS.items():
+        TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'normalMap': f'{ART}/real/{_k}.normal.png',
+                        'roughnessMap': f'{ART}/real/{_k}.data.png'}
+        KINDS[_k] = (_k, [.55, .55, .52, 1], 'ASPHALT', _m[3], 'plan')
+        if _paving.tint(_k):
+            TINT[_k] = _paving.tint(_k)
+    PAVE_KINDS = tuple(_paving.MATERIALS)
 
 # What a map point looks like (pin_art: fal-made, the sources kept out of Git): the atlas of
 # fronts of street machines and kiosks, the atlas of billboard posters, and plain surfaces for

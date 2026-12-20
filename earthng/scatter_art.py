@@ -1,0 +1,454 @@
+"""Small things on the ground from the picture library (earthng/assetlab): sheets of what lies on a
+pavement, at a kerb and in a yard: leaves, twigs, stones, grit, litter, tufts of grass and weeds.
+
+A `scatter` picture of the library holds many pieces lying apart on a flat colour. Each piece is cut
+out (`pieces`) and the pieces are laid anew, at their true size, into square SHEETS of ground seen from
+above (`compose`): a sheet is one quad for the generator and tens of details for the eye, which a quad
+a leaf could never be. The sheets of one season make an atlas, `street_bits` (summer, the real pack)
+and `street_bits_autumn` (the same cells under fallen leaves, the autumn pack's), cut by their outlines.
+
+    python earthng/scatter_art.py --look out/street      # the cut pieces and the atlases, for the eye
+    python earthng/scatter_art.py --lua                   # bits_lib.lua anew
+"""
+import argparse
+import hashlib
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / 'data' / 'library2d' / 'raw'
+LUA = ROOT / 'mod' / 'lua' / 'ge' / 'extensions' / 'e2r' / 'bits_lib.lua'
+VERSION = '1'                               # change whenever a sheet or its place changes
+SIZE, CELL, PXM = 4096, 1024, 512           # the atlas, a sheet, pixels a metre: a sheet is 2 m square
+SMALL = 2048                                # the outlines
+REF = 128
+STRIPS = 3                                  # a kerb's sheet is three strips side by side, each dense at its right edge
+KINDS = ('street_bits', 'street_bits_autumn', 'street_covers')
+
+# A piece's longer side in metres, by its subject (the middle piece of a picture; the others keep
+# their size against it). `thick`: it stands off the ground and has a shadow.
+METRES = {'leaf_maple': .12, 'leaf_oak': .1, 'leaf_birch': .055, 'leaf_poplar': .1, 'leaf_green': .08, 'leaf_plane': .18,
+          'leaf_rot': .1, 'leaf_pile': .6, 'needles': .16, 'cones': .08, 'twigs': .35, 'bark': .08, 'chestnuts': .04,
+          'seeds': .04, 'petals': .022, 'apples': .06, 'pebbles': .032, 'stones': .25, 'chippings': .22, 'sand_drift': .8,
+          'soil_clods': .06, 'mud_splat': .3, 'asphalt_bits': .1, 'brick_bits': .1, 'concrete_bits': .15, 'glass': .03,
+          'butts': .035, 'caps': .03, 'cans': .12, 'bottles': .25, 'paper': .12, 'bags': .3, 'rags': .3, 'iron': .06,
+          'planks': .7, 'bricks': .2, 'tyre_bits': .35, 'hubcaps': .38, 'grass_tufts': .28, 'grass_dry': .28,
+          'dandelion': .24, 'plantain': .2, 'clover': .3, 'moss': .14, 'weeds_crack': .15, 'nettles': .5,
+          'mushrooms': .06, 'thistle': .35, 'palm': 1.4, 'shells': .05, 'cactus_bits': .4, 'snow_lumps': .4,
+          'puddle_leaves': .6, 'feathers': .08, 'leaves': .1, 'litter': .035}
+THICK = {'stones', 'cans', 'bottles', 'bricks', 'planks', 'concrete_bits', 'brick_bits', 'asphalt_bits', 'cones',
+         'apples', 'chestnuts', 'hubcaps', 'tyre_bits', 'mushrooms', 'pebbles'}
+# The sheets, in the atlas's order (four a row). use: where the generator lays it. A recipe is
+# (subject, pieces a sheet); a kerb's recipe is a strip's.
+SHEETS = (
+    ('kerb', (('chippings', 1), ('pebbles', 14), ('soil_clods', 8), ('asphalt_bits', 4), ('leaf_rot', 3), ('twigs', 1))),
+    ('kerb', (('leaf_oak', 8), ('leaf_green', 10), ('twigs', 2), ('seeds', 14), ('bark', 3), ('pebbles', 6), ('leaf_birch', 8))),
+    ('kerb', (('butts', 14), ('caps', 4), ('paper', 2), ('leaf_rot', 5), ('glass', 7), ('pebbles', 8), ('leaf_green', 4), ('cans', 1))),
+    ('kerb', (('mud_splat', 1), ('puddle_leaves', 1), ('asphalt_bits', 6), ('leaf_rot', 6), ('soil_clods', 8), ('pebbles', 8), ('weeds_crack', 2))),
+    ('walk', (('leaf_birch', 26), ('leaf_green', 14), ('seeds', 24), ('twigs', 3), ('leaf_oak', 5), ('pebbles', 8))),
+    ('walk', (('weeds_crack', 12), ('moss', 14), ('moss_patch', 2), ('grass_tufts', 2), ('dandelion', 2), ('pebbles', 10), ('leaf_green', 6))),
+    ('walk', (('butts', 18), ('caps', 5), ('paper', 3), ('feathers', 4), ('glass', 8), ('gum', 26), ('leaf_green', 8), ('pebbles', 8))),
+    ('walk', (('pebbles', 30), ('chippings', 1), ('soil_clods', 12), ('petals', 60), ('twigs', 2), ('leaf_green', 8))),
+    ('yard', (('grass_tufts', 9), ('dandelion', 6), ('plantain', 6), ('clover', 3), ('nettles', 2), ('pebbles', 12), ('twigs', 2))),
+    ('yard', (('brick_bits', 9), ('concrete_bits', 6), ('asphalt_bits', 9), ('bricks', 1), ('iron', 5), ('stones', 2), ('pebbles', 14), ('weeds_crack', 4))),
+    ('yard', (('twigs', 9), ('bark', 10), ('cones', 8), ('needles', 8), ('planks', 1), ('leaf_green', 12), ('moss', 5), ('grass_tufts', 2))),
+    ('yard', (('cans', 3), ('caps', 6), ('bags', 1), ('paper', 4), ('butts', 14), ('rags', 1), ('glass', 9), ('grass_tufts', 3), ('weeds_crack', 5))),
+    ('road', (('tar_seal', 2), ('asphalt_bits', 5), ('pebbles', 6))),
+    ('road', (('tyre', 2), ('pebbles', 8), ('leaf_rot', 2), ('asphalt_bits', 3))),
+    ('road', (('mud_tracks', 2), ('soil_clods', 12), ('pebbles', 8))),
+    ('road', (('tar_seal', 1), ('asphalt_bits', 8), ('pebbles', 10), ('leaf_rot', 3), ('leaf_green', 3))),
+)
+# the sheets (from 0) of what the woods and fields drop as well: an earth path takes only these
+WILD = {4, 7, 8, 10}
+# Marks of the library's `mark` class, drawn dark on white: cut by their ink, not by their outline
+MARKS = {'tar_seal': 1.7, 'tyre': 1.9, 'mud_tracks': 1.9, 'moss_patch': .3, 'gum': .03}
+METRES.update(MARKS)
+SOLID = {'glass', 'caps', 'cans', 'bricks', 'brick_bits', 'concrete_bits', 'asphalt_bits', 'stones', 'pebbles', 'apples', 'chestnuts', 'hubcaps'}
+ALONG = {'tyre', 'mud_tracks'}              # lie along the road, never across it
+# a mark's colour drawn toward the asphalt's dark (colour, share): rubber and tar are no black paint
+TONE = {'tyre': ((44, 44, 46), .7), 'tar_seal': ((26, 26, 28), .6), 'gum': ((150, 148, 140), .5)}
+# The covers' atlas: sixteen cells a metre square, a cover in the middle of each.
+# (group, subject, how many looks, the cover's longer side in metres)
+COVER_KIND, COVER_SIZE, COVER_CELL = 'street_covers', 2048, 512
+COVERS = (('manhole', 'manhole_old', 3, .7), ('manhole', 'manhole_concrete', 2, .74), ('manhole', 'manhole_round', 2, .66),
+          ('hatch', 'manhole_square', 3, .62), ('hatch', 'plate_steel', 2, .9),
+          ('valve', 'valve_cover', 2, .24), ('grate', 'drain_grate', 2, .5))
+# What autumn adds to every sheet (a strip of a kerb's takes a third)
+AUTUMN = (('leaf_maple', 30), ('leaf_oak', 18), ('leaf_birch', 26), ('leaf_poplar', 12), ('leaf_rot', 8), ('leaves', 10))
+AUTUMN_ROAD = (('leaf_maple', 6), ('leaf_birch', 8), ('leaf_rot', 4), ('leaves', 4))     # a carriageway's cars blow them off
+# A subject asked on white before the scatter class stands in for one not drawn yet
+ALSO = {'leaf_maple': ('mark', 'mark-leaves'), 'leaves': ('mark', 'mark-leaves'), 'litter': ('mark', 'mark-litter'),
+        'butts': ('mark', 'mark-litter')}
+
+
+def ready():
+    return (SOURCE / 'scatter').is_dir() and LUA.exists()
+
+
+def stamp():
+    """What the built atlases answer to: the version and the pictures they are cut from. The library
+    still grows, and a new picture of a cover moves the others in the atlas (the table in the mod
+    goes with it: test_scatter_art)."""
+    seen = hashlib.sha1()
+    for cls in ('scatter', 'cover', 'mark'):
+        for path in sorted((SOURCE / cls).glob('*.png')):
+            seen.update(f'{path.name}:{path.stat().st_size};'.encode())
+    return f'{VERSION}:{seen.hexdigest()[:12]}'
+
+
+def background(bgr):
+    """Mask of the flat colour a picture's things lie on: what is like the picture's rim and joined
+    to it. Magenta and cyan are told by hue, white and grey by nearness to the rim's colour."""
+    import cv2
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    rim = np.concatenate([hsv[:10].reshape(-1, 3), hsv[-10:].reshape(-1, 3), hsv[:, :10].reshape(-1, 3),
+                          hsv[:, -10:].reshape(-1, 3)])
+    bh, bs, bv = np.median(rim[:, 0]), np.median(rim[:, 1]), np.median(rim[:, 2])
+    if bs > 90:
+        like = (np.abs((h - bh + 90) % 180 - 90) < 14) & (s > .4 * bs) & (v > 50)
+    else:
+        like = (s < bs + 28) & (np.abs(v - bv) < 26)
+    like = like.astype(np.uint8)
+    count, labels = cv2.connectedComponents(like, connectivity=4)
+    edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+    # a pocket of the colour shut inside a piece (between a twig's forks) is background too when large
+    back = np.isin(labels, edge[edge > 0]) & (like > 0)
+    sizes = np.bincount(labels.ravel())
+    pockets = np.isin(labels, np.where(sizes > 60)[0][1:]) & (like > 0)
+    return back | pockets, bs > 90, bh
+
+
+def pieces(path, least=.0006, most=.5, whole=False):
+    """The separate things of a scatter picture as RGBA images, their colour kept clean of the
+    background at the rim. least, most: a piece's share of the picture's area."""
+    import cv2
+    bgr = cv2.imread(str(path))
+    if bgr is None:
+        return []
+    back, vivid, hue = background(bgr)
+    solid = (~back).astype(np.uint8)
+    solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
+    area = bgr.shape[0] * bgr.shape[1]
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    if vivid:
+        # the background seen through glass and thrown onto white plastic: its grey, not its colour
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV).astype(int)
+        tinted = (np.abs((hsv[..., 0] - hue + 90) % 180 - 90) < 20) & (hsv[..., 1] > 12)
+        grey = rgb.max(axis=2, keepdims=True) * .92
+        rgb = np.where(tinted[..., None], grey, rgb).astype(np.uint8)
+    else:
+        tinted = np.zeros(bgr.shape[:2], bool)
+    out = []
+    for k in range(1, count):
+        x, y, w, h, n = stats[k]
+        if n < least * area or n > most * area or x == 0 or y == 0 or x + w >= bgr.shape[1] or y + h >= bgr.shape[0]:
+            continue                                    # dust, a merged heap, or a piece cut by the picture's edge
+        pad = 3
+        x0, y0, x1, y1 = max(0, x - pad), max(0, y - pad), min(bgr.shape[1], x + w + pad), min(bgr.shape[0], y + h + pad)
+        mask = (labels[y0:y1, x0:x1] == k).astype(np.uint8)
+        mask = cv2.erode(mask, np.ones((3, 3), np.uint8), iterations=1 if vivid else 2)
+        if mask.sum() < least * area * .5:
+            continue
+        # clear glass and plastic are the background itself: no piece. Nor is a splinter of a solid thing.
+        if (tinted[y0:y1, x0:x1] & (mask > 0)).sum() > .5 * mask.sum() or (whole and mask.sum() < .45 * mask.size):
+            continue
+        alpha = cv2.GaussianBlur(mask * 255, (0, 0), .8)
+        colour = rgb[y0:y1, x0:x1].copy()
+        # the background's colour bleeds into the rim: take the rim's colour from inside the piece
+        inner = cv2.erode(mask, np.ones((5, 5), np.uint8))
+        if inner.any():
+            blur = cv2.blur(colour.astype(np.float32) * inner[..., None], (9, 9))
+            weight = cv2.blur(inner.astype(np.float32), (9, 9))[..., None]
+            near = blur / np.maximum(weight, 1e-4)
+            rim = (inner == 0) & (weight[..., 0] > .02)
+            colour = np.where(rim[..., None], near, colour).astype(np.uint8)
+        out.append(Image.fromarray(np.dstack([colour, alpha]), 'RGBA'))
+    return out
+
+
+def ink(path, key):
+    """The separate marks of a picture drawn dark on white, as RGBA: what differs from the paper,
+    near strokes joined into one mark (a tyre's track is hundreds of tread blocks)."""
+    import cv2
+    bgr = cv2.imread(str(path))
+    if bgr is None:
+        return []
+    rim = np.concatenate([bgr[:8].reshape(-1, 3), bgr[-8:].reshape(-1, 3), bgr[:, :8].reshape(-1, 3), bgr[:, -8:].reshape(-1, 3)])
+    paper = np.median(rim, axis=0)
+    # (the paper is unevenly lit: a blurred picture of it is the local white)
+    local = cv2.GaussianBlur(np.where((np.abs(bgr.astype(int) - paper).max(axis=2) < 30)[..., None], bgr, paper).astype(np.float32), (0, 0), 25)
+    far = np.abs(bgr.astype(np.float32) - local).max(axis=2)
+    alpha = np.clip((far - 22) / 30, 0, 1)
+    joined = cv2.dilate((alpha > .5).astype(np.uint8), np.ones((15, 15), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+    if key in TONE:
+        colour, share = TONE[key]
+        rgb = rgb * (1 - share) + np.array(colour, np.float32) * share
+    out, area = [], bgr.shape[0] * bgr.shape[1]
+    for k in range(1, count):
+        x, y, w, h, n = stats[k]
+        if n < .0004 * area or n > .6 * area:
+            continue
+        a = alpha[y:y + h, x:x + w] * (labels[y:y + h, x:x + w] == k)
+        if (a > .5).sum() < .00015 * area or (key == 'tar_seal' and max(w, h) < 2.5 * min(w, h)):
+            continue                                # dust; a whole grid of seals drawn as one (a single line is long and narrow)
+        out.append(Image.fromarray(np.dstack([rgb[y:y + h, x:x + w], a * 255]).astype(np.uint8), 'RGBA'))
+    return out
+
+
+def cover(path):
+    """A cover photographed from above on a flat colour, as (RGBA, how much of it the background's
+    colour tints). What shows through its holes is the dark of the pit, not the road."""
+    import cv2
+    bgr = cv2.imread(str(path))
+    if bgr is None:
+        return None, 1
+    back, vivid, _ = background(bgr)
+    solid = cv2.morphologyEx((~back).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    contours, _ = cv2.findContours(solid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None, 1
+    outer = max(contours, key=cv2.contourArea)
+    x, y, w, h = cv2.boundingRect(outer)
+    if x <= 1 or y <= 1 or x + w >= bgr.shape[1] - 1 or y + h >= bgr.shape[0] - 1 or cv2.contourArea(outer) < .05 * bgr.shape[0] * bgr.shape[1]:
+        return None, 1                              # cut by the picture's edge, or not a cover
+    hull = np.zeros(bgr.shape[:2], np.uint8)
+    cv2.drawContours(hull, [outer], -1, 1, -1)
+    hull = cv2.erode(hull, np.ones((3, 3), np.uint8), iterations=2)
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV).astype(int)
+    rim = np.concatenate([hsv[:10].reshape(-1, 3), hsv[-10:].reshape(-1, 3)])
+    hue = np.median(rim[:, 0])
+    tinted = (np.abs((hsv[..., 0] - hue + 90) % 180 - 90) < 24) & (hsv[..., 1] > 45) & (hull > 0)
+    holes = tinted & (hsv[..., 1] > 150) & (hsv[..., 2] > 120)
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+    grey = rgb.mean(axis=2, keepdims=True)
+    rgb = np.where(tinted[..., None], grey * .9, rgb)                   # a reflection of the background: its grey
+    rgb = np.where(holes[..., None], np.array([16, 15, 14], np.float32), rgb)
+    alpha = cv2.GaussianBlur(hull * 255, (0, 0), 1)
+    piece = Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8), 'RGBA').crop((x, y, x + w, y + h))
+    # (how round or square it stands: a cover seen at a slant is a trapezium)
+    fill = cv2.contourArea(outer) / max(1, w * h)
+    slant = abs(w - h) / max(w, h)
+    return piece, float(tinted.sum() - holes.sum()) / max(1, hull.sum()) + (0 if fill > .7 else 1) + slant * .3
+
+
+def covers(cache={}):
+    """The covers of the atlas in its cells' order: (group, RGBA or None, metres)."""
+    if 'list' not in cache:
+        out = []
+        for group, subject, count, metres in COVERS:
+            found = []
+            for path in sorted((SOURCE / 'cover').glob(f'cover-{subject}-*.png')):
+                piece, bad = cover(path)
+                if piece is not None:
+                    found.append((bad, len(found), piece))
+            found.sort(key=lambda e: e[:2])
+            for k in range(count):
+                out.append((group, found[k][2] if k < len(found) else None, metres))
+        cache['list'] = out
+    return cache['list']
+
+
+def cover_atlas():
+    """(colour, outline) of the covers' atlas."""
+    import shop_art
+    rgba = Image.new('RGBA', (COVER_SIZE, COVER_SIZE), (0, 0, 0, 0))
+    for index, (_, piece, metres) in enumerate(covers()):
+        if piece is None:
+            continue
+        scale = metres * COVER_CELL / max(piece.size)
+        p = piece.resize((max(2, round(piece.width * scale)), max(2, round(piece.height * scale))), Image.LANCZOS)
+        cx, cy = index % 4 * COVER_CELL + COVER_CELL // 2, index // 4 * COVER_CELL + COVER_CELL // 2
+        rgba.paste(p, (cx - p.width // 2, cy - p.height // 2), p)
+    return shop_art.spread(rgba), rgba.getchannel('A')
+
+
+def stock(key, cache={}):
+    """Every cut piece of a subject, from all its pictures, in the pictures' order."""
+    if key not in cache:
+        found = []
+        for path in sorted((SOURCE / 'scatter').glob(f'scatter-{key}-*.png')):
+            found.extend(pieces(path, whole=key in SOLID))
+        if not found and key in MARKS:
+            for path in sorted((SOURCE / 'mark').glob(f'mark-{key}-*.png')):
+                found.extend(ink(path, key))
+        if not found and key in ALSO:
+            for path in sorted((SOURCE / ALSO[key][0]).glob(ALSO[key][1] + '*.png')):
+                found.extend(pieces(path))
+        if found:
+            # the middle piece is the subject's size; the others keep theirs against it, within reason
+            mid = sorted(max(p.size) for p in found)[len(found) // 2]
+            found = [(p, min(2., max(.5, max(p.size) / mid))) for p in found]
+        cache[key] = found
+    return cache[key]
+
+
+def lay(sheet, shade, key, count, r, box, dense):
+    """Lays `count` pieces of a subject into box (x0, y0, x1, y1) of the sheet; dense: toward the
+    box's right edge (a kerb's strip: what the wind and the water bring lies against the kerb)."""
+    found = stock(key)
+    if not found:
+        return 0
+    x0, y0, x1, y1 = box
+    for _ in range(count):
+        piece, rel = found[r.randrange(len(found))]
+        side = METRES.get(key, .1) * rel * r.uniform(.85, 1.15) * PXM
+        scale = side / max(piece.size)
+        p = piece.resize((max(2, round(piece.width * scale)), max(2, round(piece.height * scale))), Image.LANCZOS)
+        p = p.rotate(r.choice((0, 180)) + r.uniform(-3, 3) if key in ALONG else r.uniform(0, 360), Image.BICUBIC, expand=True)
+        if r.random() < .5:
+            p = p.transpose(Image.FLIP_LEFT_RIGHT)
+        if p.width >= x1 - x0 - 4 or p.height >= y1 - y0 - 4:
+            continue
+        if dense:
+            x = x1 - p.width - 2 - int((x1 - x0 - p.width - 4) * r.random() ** 2.2)
+        else:
+            x = r.randint(x0 + 2, x1 - p.width - 2)
+        y = r.randint(y0 + 2, y1 - p.height - 2)
+        if key in THICK:
+            # what stands off the ground darkens it beside itself
+            a = np.asarray(p.getchannel('A'))
+            under = Image.fromarray(a)
+            d = min(4, max(2, round(side * .03)))
+            shade.paste(Image.new('RGBA', p.size, (34, 34, 36, 255)), (x + d, y + d), under)
+        sheet.paste(p, (x, y), p)
+    return count
+
+
+def compose(index, autumn):
+    """Sheet `index` of SHEETS as (RGBA of the pieces, RGBA of their shadows)."""
+    use, recipe = SHEETS[index]
+    r = random.Random(int(hashlib.sha1(f'{VERSION}:{index}:{int(autumn)}'.encode()).hexdigest()[:8], 16))
+    sheet = Image.new('RGBA', (CELL, CELL), (0, 0, 0, 0))
+    shade = Image.new('RGBA', (CELL, CELL), (0, 0, 0, 0))
+    boxes = [(k * CELL // STRIPS, 0, (k + 1) * CELL // STRIPS, CELL) for k in range(STRIPS)] if use == 'kerb' else [(0, 0, CELL, CELL)]
+    for box in boxes:
+        # the large pieces first, the small ones lie on them
+        plan = list(recipe) + ([(k, max(1, n // len(boxes))) for k, n in (AUTUMN_ROAD if use == 'road' else AUTUMN)] if autumn else [])
+        for key, count in sorted(plan, key=lambda e: -METRES.get(e[0], .1)):
+            lay(sheet, shade, key, count, r, box, use == 'kerb')
+    return sheet, shade
+
+
+def atlas(autumn=False):
+    """(colour, outline) of a season: the sheets four a row, their shadows under the pieces."""
+    import shop_art
+    rgba = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    for index in range(len(SHEETS)):
+        sheet, shade = compose(index, autumn)
+        at = (index % 4 * CELL, index // 4 * CELL)
+        rgba.paste(shade, at, shade)
+        rgba.paste(sheet, at, sheet)
+    return shop_art.spread(rgba), rgba.getchannel('A')
+
+
+def build(r):
+    """The atlases, flipped like every sheet of the planet so v grows upward. Without the library
+    there is no file."""
+    if not ready():
+        return False
+    flip = Image.FLIP_TOP_BOTTOM
+    for kind, autumn in zip(KINDS, (False, True)):
+        colour, alpha = atlas(autumn)
+        colour.transpose(flip).save(r / f'{kind}.color.png')
+        alpha.resize((SMALL, SMALL), Image.LANCZOS).convert('RGB').transpose(flip).save(r / f'{kind}_o.data.png')
+    colour, alpha = cover_atlas()
+    colour.transpose(flip).save(r / f'{COVER_KIND}.color.png')
+    alpha.convert('RGB').transpose(flip).save(r / f'{COVER_KIND}_o.data.png')
+    (r / 'street_bits.version').write_text(stamp())
+    return True
+
+
+def lua_text():
+    """bits_lib.lua: where each sheet lies in the atlas and what it is for."""
+    rows = []
+    for index, (use, _) in enumerate(SHEETS):
+        u0, v1 = index % 4 / 4, 1 - index // 4 / 4
+        wild = ', wild = true' if index in WILD else ''
+        rows.append(f"    {{use = '{use}', uv = {{{u0:g}, {v1 - .25:g}, {u0 + .25:g}, {v1:g}}}{wild}}},")
+    groups = {}
+    for index, (group, piece, metres) in enumerate(covers()):
+        if piece is None:
+            continue
+        scale = metres / max(piece.size)
+        w, h = piece.width * scale + .04, piece.height * scale + .04           # (metres, with a rim for the mips)
+        cu, cv = (index % 4 + .5) / 4, 1 - (index // 4 + .5) / 4
+        groups.setdefault(group, []).append(
+            f"      {{size = {{{w:.3f}, {h:.3f}}}, uv = {{{cu - w / 8:.4f}, {cv - h / 8:.4f}, {cu + w / 8:.4f}, {cv + h / 8:.4f}}}}},")
+    cover_rows = []
+    for group in sorted(groups):
+        cover_rows += [f'    {group} = {{', *groups[group], '    },']
+    return '\n'.join([
+        '-- Generated by earthng/scatter_art.py --lua: do not edit.',
+        '-- Sheets of small things on the ground (leaves, grit, litter, weeds) in the atlas street_bits:',
+        '-- a sheet is `metres` square; a kerb\'s sheet is `strips` strips side by side, each `metres` long',
+        '-- and dense at its right edge (u grows toward the kerb).',
+        'return {',
+        f'  version = {VERSION},',
+        f"  kind = 'street_bits', art = '/e2r_stream/fast-art/v10/real/street_bits.color.dds',",
+        f'  metres = {CELL / PXM:g}, strips = {STRIPS},',
+        '  sheets = {',
+        *rows,
+        '  },',
+        '  -- covers in the asphalt and the pavement, from above, in the atlas street_covers: size in metres',
+        f"  coverKind = '{COVER_KIND}',",
+        '  covers = {',
+        *cover_rows,
+        '  },',
+        '}',
+        ''])
+
+
+def look(out):
+    """Contact sheets of the cut pieces, a class of things a sheet, and the atlases on asphalt's grey."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    keys = sorted({k for _, recipe in SHEETS for k, _ in recipe} | {k for k, _ in AUTUMN})
+    for old in out.glob('pieces-*.jpg'):
+        old.unlink()
+    missing = []
+    for key in keys:
+        found = stock(key)
+        if not found:
+            missing.append(key)
+            continue
+        sheet = Image.new('RGB', (1600, 500), (96, 96, 98))
+        x = y = row = 0
+        for p, _ in found:
+            p = p.resize((max(1, p.width // 2), max(1, p.height // 2)), Image.LANCZOS)
+            if x + p.width > sheet.width:
+                x, y, row = 0, y + row + 6, 0
+            if y + p.height > sheet.height:
+                break
+            sheet.paste(p, (x, y), p)
+            x, row = x + p.width + 6, max(row, p.height)
+        sheet.save(out / f'pieces-{key}.jpg', quality=88)
+    for kind, made in (('street_bits', atlas(False)), ('street_bits_autumn', atlas(True)), (COVER_KIND, cover_atlas())):
+        colour, alpha = made
+        ground = Image.new('RGB', colour.size, (96, 96, 98))
+        ground.paste(colour, (0, 0), alpha.point(lambda v: 255 if v >= REF else 0))
+        ground.resize((2048, 2048), Image.LANCZOS).save(out / f'{kind}.jpg', quality=88)
+    print('no pictures yet:', ', '.join(missing) or 'none')
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    p.add_argument('--look', help='write contact sheets of the cut pieces and the atlases into this folder')
+    p.add_argument('--lua', action='store_true', help='write bits_lib.lua')
+    a = p.parse_args()
+    if a.look:
+        look(a.look)
+    if a.lua:
+        LUA.write_text(lua_text(), encoding='utf8', newline='\n')
+        print(LUA)

@@ -412,6 +412,14 @@ def procedural(root):
                                  '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
                                  ALL, ['e2r_stream/fast-art/*/real/shop_front_*'],
                                  'earthng/shop_art.py build', [], 'data/library2d is kept out of Git; no text, brands or people asked'),
+        'fast-art/street-bits': ('ai-generated', 'Sheets of small things on the ground (leaves, grit, litter, weeds) composed of '
+                                 'pieces cut from the picture library (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
+                                 ALL, ['e2r_stream/fast-art/*/real/street_bits*'],
+                                 'earthng/scatter_art.py build', [], 'data/library2d is kept out of Git; no text, brands or people asked'),
+        'fast-art/paving': ('ai-generated', "Regional pavements: seamless pictures of the picture library "
+                            '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab) with normals read off them',
+                            ALL, ['e2r_stream/fast-art/*/real/pave_*'],
+                            'earthng/paving_art.py build', [], 'data/library2d is kept out of Git'),
         'fast-art/type': ('third-party-font', "Shop-sign letters rendered from the game-installed Noto Sans, Roboto Condensed, "
                           'Roboto Slab (OFL / Apache 2.0) and Russo One (OFL)',
                           ALL, ['e2r_stream/fast-art/*/real/type_*'],

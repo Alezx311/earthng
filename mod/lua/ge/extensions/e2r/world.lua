@@ -1060,7 +1060,7 @@ end
 -- in one shape of the warm-up (a TSStatic, the way the tiles draw them, not a ProceduralMesh).
 LIMIT.matWarm = {max = 320, dir = '/temp/e2r_warm/',
   fixed = {'^e2rf_fade_', '^e2rf_cut_', '^e2rf_ruts', '^e2rf_crack', '^e2rf_edge_', '^e2rf_manhole$', '^e2rf_patch$',
-    '^e2rf_wear$', '^e2rf_drain$', '^e2rf_mark$', '^e2rf_mark_yellow$',
+    '^e2rf_wear$', '^e2rf_drain$', '^e2rf_mark$', '^e2rf_mark_yellow$', '^e2rf_street_bits$', '^e2rf_street_covers$',
     -- the far tiles' wall families (tileshapes.lua PALETTE): every far tile's files draw with them
     '^e2rf_fv_'}}
 -- a shape of one quad per material to warm (nil when none): the profile's met ones, most met

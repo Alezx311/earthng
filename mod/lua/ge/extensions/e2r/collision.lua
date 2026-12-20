@@ -35,6 +35,7 @@ local QUIET = {road = {}, scene = {}}
 -- (and the field tracks' ruts, generator.lua ROADS.ruts: the bed under them collides)
 for _, kind in ipairs({'mark', 'mark_yellow', 'edge_grass', 'edge_dirt', 'manhole', 'drain', 'patch',
     'crack_net', 'crack_line', 'wear',   -- a seated road's wear (generator.lua ROADS.covers)
+    'street_bits', 'street_covers',      -- and the small things and covers lying on it (ROADS.BITS)
     'ruts_dirt', 'ruts_two', 'ruts_gravel', 'ruts_dry'}) do
   QUIET.road['e2rf_' .. kind], QUIET.scene['e2rf_' .. kind] = true, true
 end

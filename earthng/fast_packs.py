@@ -515,6 +515,11 @@ def fields(pack, base, real):
         put('water', baseColorFactor=_colour((.3, .38, .45)), roughnessFactor=.12)
         for w in walls:
             put('wall_' + w, baseColorFactor='0.92 0.94 1 1')
+    if pack == 'winter' and 'e2rf_street_bits' in out:
+        put('street_bits', opacityFactor=0)         # under the snow
+    if pack in DUSK and 'e2rf_street_bits' in out:
+        put('street_bits', baseColorFactor=DUSK[pack])
+        put('street_covers', baseColorFactor=DUSK[pack])
     if pack == 'autumn':
         for kind in GROUND_KINDS:
             if kind in style.MACRO:
@@ -530,6 +535,10 @@ def fields(pack, base, real):
         put('footway', baseColorMap=f'{art}/paving.color.png', normalMap=f'{art}/paving.normal.png')
         for w in walls:
             put('wall_' + w, baseColorFactor='1 0.97 0.92 1')
+        # the small things on the ground lie under fallen leaves (scatter_art's autumn atlas)
+        if 'e2rf_street_bits' in out:
+            put('street_bits', baseColorMap=f'{base}/real/street_bits_autumn.color.png',
+                opacityMap=f'{base}/real/street_bits_autumn_o.data.png')
         # the decal's grass is summer green and no tint turns it the autumn sheet's orange
         # (2.5 times the red): the dirt shoulder stays, the grass edge goes
         put('edge_grass', opacityFactor=0)

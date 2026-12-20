@@ -78,6 +78,7 @@ local COVER_SCALE = {ground = 96, forest = 24, park = 24, meadow = 96, orchard =
   scrub = 24, heath = 24, glacier = 24, farmland = 32, vineyard = 12, bare_rock = 12, cliff = 40,
   scree = 12, beach = 12, wetland = 12, bare_ground = 12, ballast = 4,
   road = 30, road_major = 30, road_worn = 30, footway_asphalt = 30, road_sett = 3,
+  footway = 3,   -- a footpath's hexagonal paving: half a metre a stone (6 m a repeat drew them a metre wide)
   sidewalk_tile = 2.4, sidewalk_asphalt = 3,   -- a town's walking surfaces (street_art.MATERIALS)
   -- the climate's open ground (biome.lua): photo sheets of fast_photo.GROUND_M
   desert = 24, dune = 24, steppe = 24, dry_grass = 24, tundra = 24, alpine = 24, snow = 24, snow_edge = 24,
@@ -6106,9 +6107,36 @@ ROADS.YARD = {built = .08, houses = .5, width = {service = 5.5, driveway = 4.5, 
 -- the rest; the game's concrete slabs anywhere else, and where the planet was built without
 -- these sheets (street_art: fal-made, their sources are not in Git).
 ROADS.YARD.main = {primary = true, secondary = true, tertiary = true, trunk = true}
+-- Elsewhere a region's own paving from the picture library (paving_lib.lua, earthng/paving_art.py),
+-- by the look's block of countries or the country itself: Y.pave = {main street, the rest}, set by
+-- ROADS.YARD.region for the tile being built.
+function ROADS.YARD.region(block, country, options)
+  local Y = ROADS.YARD
+  Y.pave = nil
+  if options and options.streetPaving == false then return end
+  if Y.lib == nil then
+    local ok, lib = pcall(require, 'ge/extensions/e2r/paving_lib')
+    Y.lib = ok and type(lib) == 'table' and lib.blocks and (not FS or FS:fileExists(lib.art)) and lib or false
+    for kind, metres in pairs(Y.lib and Y.lib.metres or NONE) do COVER_SCALE[kind] = metres end
+  end
+  if not Y.lib then return end
+  local id = tostring(country or '')
+  Y.pave = Y.lib.countries[id] or Y.lib.countries[id:match('^[^-]+') or ''] or Y.lib.blocks[tostring(block or '')]
+end
+-- A pedestrian square's own paving (the region's third), or nil: the area's cover as it is. A car
+-- park, a works' yard and a platform are no squares.
+function ROADS.YARD.square(area)
+  local Y = ROADS.YARD
+  local tags = area.tags or NONE
+  if not (Y.pave and Y.pave[3]) or area.kind ~= 'paved' then return nil end
+  if tags.highway == 'pedestrian' or tags.place == 'square' or tags.leisure == 'plaza' then return Y.pave[3] end
+  return nil
+end
 function ROADS.YARD.paving(tags, town)
   local Y = ROADS.YARD
-  if not town then return 'sidewalk' end
+  if not town then
+    return Y.pave and Y.pave[Y.main[(LINKLESS[tags.highway or ''])] and 1 or 2] or 'sidewalk'
+  end
   if Y.art == nil then
     Y.art = not FS or FS:fileExists('/e2r_stream/fast-art/v10/real/sidewalk_tile.color.dds') or false
   end
@@ -10870,6 +10898,84 @@ end
 -- crack along the middle or a lane's seam, a stretch worn through to the stone. The game's own
 -- decal sheets, 1 x 4 (the single crack 1 x 32), drawn where the game has them (wearPresent).
 -- Everything lies on the surface as it leans and crowns (strip.edge), not on its profile.
+-- Small things on the ground (bits_lib.lua, earthng/scatter_art.py): sheets of leaves, grit, litter and
+-- weeds from the picture library, one quad a sheet and tens of details in it. At a kerb a strip of a
+-- kerb's sheet lies in the gutter every `kerbStep` m (by chance `kerb`); a pavement has a sheet in every
+-- slot of its width (by chance `walk`); a yard's driveway has a yard's sheet at its edges and a street's
+-- asphalt a pavement's sheet now and then (`road`, by the road's class). options.streetBits = false: none.
+-- share: the player's quality over every share (options.streetBitsShare, 0..1.5), set for the tile being built
+ROADS.BITS = {share = 1, kerbStep = 2.6, kerb = .6, walk = .7, yardStep = 3.4, yard = .5, roadStep = 6.5, hatch = .09,
+  road = {service = .5, living_street = .45, residential = .35, unclassified = .3, tertiary = .14, secondary = .06},
+  over = 1.75, walkLift = .006, least = .9,
+  -- draped over the ground: along a footpath (`path` of its slots) and at the foot of a building's
+  -- walls (`wall` of the slots of a wall no shorter than wallLeast), groundLift over the land
+  pathStep = 2.2, path = .3, wallStep = 2.4, wall = .25, wallLeast = 2.5, wallWide = 1.2, wallMost = 3000, groundLift = .055,
+  -- and over a paved square, a car park or a yard's bare earth: a strip in `area` of the cells of a
+  -- lattice of areaStep (fewer where an area alone would take more than areaMost)
+  areaStep = 6, area = .3, areaMost = 500, flat = .008}
+
+-- The library, or false where the mod or the planet's art has none
+function ROADS.bitsLib(options)
+  if options and options.streetBits == false then return false end
+  if ROADS.bitsFound == nil then
+    local ok, lib = pcall(require, 'ge/extensions/e2r/bits_lib')
+    ROADS.bitsFound = ok and type(lib) == 'table' and lib.sheets and (not FS or FS:fileExists(lib.art)) and lib or false
+    if ROADS.bitsFound then
+      lib.by = {kerb = {}, walk = {}, yard = {}, road = {}, wild = {}}
+      for _, sheet in ipairs(lib.sheets) do
+        local list = lib.by[sheet.use]
+        if list then list[#list + 1] = sheet end
+        if sheet.wild then lib.by.wild[#lib.by.wild + 1] = sheet end
+      end
+      -- a use's sheets side by side in one row of the atlas: a strip as long as all of them
+      lib.rows = {}
+      for use, list in pairs(lib.by) do
+        local row = use ~= 'wild' and use ~= 'kerb' and #list > 1 and {list[1].uv[1], list[1].uv[2], list[1].uv[3], list[1].uv[4], n = #list}
+        for k = 2, row and #list or 0 do
+          local uv = list[k].uv
+          if math.abs(uv[2] - row[2]) > 1e-9 or math.abs(uv[4] - row[4]) > 1e-9 or math.abs(uv[1] - row[3]) > 1e-9 then row = nil; break end
+          row[3] = uv[3]
+        end
+        if row then lib.rows[use] = row end
+      end
+    end
+  end
+  return ROADS.bitsFound
+end
+
+-- A strip of a use's row of the atlas (its sheets side by side: four make 8 m): `long` m along the
+-- row by `wide` m of its height, anywhere in the row, either way round by r. Returns the row's u
+-- at the strip's start and v at its one side, then u at its end and v at the other, and the
+-- strip's length and width as they fit; nil where the atlas has no whole row for the use. One quad
+-- of a strip covers what four sheets did: a tile's time goes by its triangles (street_census.py).
+function ROADS.bitsStrip(lib, use, long, wide, r)
+  local row = lib.rows[use]
+  if not row then return nil end
+  local m = lib.metres
+  long, wide = math.min(long, m * row.n), math.min(wide, m)
+  local du, dv = (row[3] - row[1]) * long / (m * row.n), (row[4] - row[2]) * wide / m
+  local ua = row[1] + ((row[3] - row[1]) - du) * ((math.floor(r / 8) % 32) / 31)
+  local va = row[2] + ((row[4] - row[2]) - dv) * ((math.floor(r / 256) % 16) / 15)
+  local ub, vb = ua + du, va + dv
+  if r % 2 == 1 then ua, ub = ub, ua end
+  if math.floor(r / 2) % 2 == 1 then va, vb = vb, va end
+  return ua, va, ub, vb, long, wide
+end
+
+-- The corners' uv of sheet `sheet` for a quad `across` by `along` m (each at most the sheet's side):
+-- the sheet's own scale, a part of it where the quad is smaller, one of eight looks by r.
+-- Returns u0, v0, u1, v1 and whether u and v change places (a quarter turn).
+function ROADS.bitsUV(lib, sheet, across, along, r)
+  local uv, m = sheet.uv, lib.metres
+  local du, dv = (uv[3] - uv[1]) * math.min(1, across / m), (uv[4] - uv[2]) * math.min(1, along / m)
+  local u0 = uv[1] + ((uv[3] - uv[1]) - du) * ((math.floor(r / 8) % 16) / 15)
+  local v0 = uv[2] + ((uv[4] - uv[2]) - dv) * ((math.floor(r / 128) % 16) / 15)
+  local u1, v1 = u0 + du, v0 + dv
+  if r % 2 == 1 then u0, u1 = u1, u0 end
+  if math.floor(r / 2) % 2 == 1 then v0, v1 = v1, v0 end
+  return u0, v0, u1, v1
+end
+
 ROADS.COVERS = {manholeStep = 55, drainStep = 38, clear = 7, manhole = .82, drain = {.42, .95},
   patchStep = 23, patchChance = .5,
   classes = {residential = true, tertiary = true, secondary = true, primary = true, unclassified = true,
@@ -10878,15 +10984,16 @@ ROADS.COVERS = {manholeStep = 55, drainStep = 38, clear = 7, manhole = .82, drai
   netStep = 19, lineStep = 29, wornStep = 37,
   wear = {service = {.6, .5, .45}, living_street = {.5, .45, .35}, residential = {.45, .4, .25}, unclassified = {.4, .4, .25},
     tertiary = {.3, .35, .12}, secondary = {.2, .3, .06}, primary = {.12, .25, .04}, trunk = {.05, .15, 0}}}
-function ROADS.covers(strips, rect, lift, decor, pause, patches, worn)
+function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
   local C = ROADS.COVERS
+  local B = ROADS.BITS
   for n, strip in ipairs(strips) do
     local tags, points, dist = strip.tags, strip.points, strip.dist
     local class = LINKLESS[tags.highway or '']
     local yard = worn and class == 'service' and tags.service ~= 'parking_aisle'
     local wear = worn and worn.maps and C.wear[class]
     if strip.surface and strip.grade <= 1 and #points >= 2 and not (strip.road and strip.road.track)
-        and ((C.classes[class] and strip.hw >= 2.5) or (yard and strip.hw >= 1.5) or wear) then
+        and ((C.classes[class] and strip.hw >= 2.5) or (yard and strip.hw >= 1.5) or wear or (bits and B.road[class])) then
       local total, start, seed = dist[#dist], strip.start or 0, hash(tostring(strip.road.id or n))
       local hw = strip.hw
       local function place(step, phase, put)
@@ -10907,7 +11014,7 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn)
       -- A quad `along` by `across` m round the point: a patch lies between the paint and the
       -- covers, the wear under both; none of them fights another for depth. Where the strip
       -- twists along the chord the quad clears the fold of its two triangles (as the paint).
-      local over = {wear = .6, crack_net = .75, crack_line = .9, patch = 1.25}
+      local over = {wear = .6, crack_net = .75, crack_line = .9, patch = 1.25, street_bits = B.over}
       -- Chord by chord along the strip: a crack 11 m long laid as one quad off the chord of its
       -- middle stood 5 cm over the road where the grade changed under it.
       local function quad(kind, k, f, len, off, along, across, u0, v0, u1, v1)
@@ -10957,10 +11064,30 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn)
       local covers = town and ((C.classes[class] and hw >= 2.5) or (yard and hw >= 1.5))
       local manholeStep = yard and C.yard.manholeStep or C.manholeStep
       if covers and hw >= 2 then
+        local lids = bits and bits.covers
         place(manholeStep, seed % manholeStep, function(m, k, f, len)
-          -- the round cover: the upper right quarter of the sheet
-          quad('manhole', k, f, len, hw * .45 * (m % 2 == 0 and 1 or -1), C.manhole, C.manhole, .5, 0, 1, .5)
+          local set = lids and lids.manhole
+          if set and #set > 0 then
+            -- a cover of the picture library: one of several looks, the street keeps to two of them
+            local c = set[1 + (seed + ihash(seed, m, 8, 109) % 2) % #set]
+            quad(bits.coverKind, k, f, len, hw * .45 * (m % 2 == 0 and 1 or -1), c.size[2], c.size[1], c.uv[1], c.uv[2], c.uv[3], c.uv[4])
+          else
+            -- the round cover: the upper right quarter of the sheet
+            quad('manhole', k, f, len, hw * .45 * (m % 2 == 0 and 1 or -1), C.manhole, C.manhole, .5, 0, 1, .5)
+          end
         end)
+        -- and between the manholes a valve's small cap, a hatch or a second manhole (the library's)
+        if lids then
+          place(manholeStep, (seed + manholeStep * .43) % manholeStep, function(m, k, f, len)
+            local r = ihash(seed, m, 9, 113)
+            local set = r % 5 < 2 and lids.valve or r % 5 < 3 and lids.hatch or r % 5 < 4 and lids.manhole or nil
+            if set and #set > 0 then
+              local c = set[1 + math.floor(r / 8) % #set]
+              local off = hw * (.12 + (math.floor(r / 64) % 60) / 100) * (math.floor(r / 4096) % 2 == 0 and 1 or -1)
+              quad(bits.coverKind, k, f, len, off, c.size[2], c.size[1], c.uv[1], c.uv[2], c.uv[3], c.uv[4])
+            end
+          end)
+        end
       end
       if covers and patches then
         local step, chance = yard and C.yard.patchStep or C.patchStep, yard and C.yard.patchChance or C.patchChance
@@ -10984,6 +11111,68 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn)
             end
           end
         end)
+      end
+      if bits then
+        local kerbs = strip.walk.kerb or NONE
+        -- a sheet wholly on the chord it falls on, where the chord is as long: one quad, no cut at
+        -- the chord's end (half of this layer's triangles along a street were such cuts)
+        local function fit(f, len, along)
+          if len < along then return f end
+          return math.max(along / 2 / len, math.min(1 - along / 2 / len, f))
+        end
+        -- the gutter: a strip of a kerb's sheet against every kerb, its dense edge at the kerb
+        if #bits.by.kerb > 0 then
+          local wide = bits.metres / bits.strips
+          place(B.kerbStep, (seed * 3 + 2) % B.kerbStep, function(m, k, f, len)
+            for _, side in ipairs({1, -1}) do
+              if hw >= 1.5 and ((strip.walk[k] or NONE)[side] or (kerbs[k] or NONE)[side]) then
+                local r = ihash(seed, m, side + 2, 97)
+                if r % 1000 < B.kerb * B.share * 1000 then
+                  local sheet = bits.by.kerb[1 + math.floor(r / 1000) % #bits.by.kerb]
+                  local uv, n = sheet.uv, math.floor(r / 9000) % bits.strips
+                  local u0 = uv[1] + (uv[3] - uv[1]) * n / bits.strips
+                  local u1 = u0 + (uv[3] - uv[1]) / bits.strips
+                  local v0, v1 = uv[2], uv[4]
+                  if r % 2 == 1 then v0, v1 = v1, v0 end
+                  if side < 0 then u0, u1 = u1, u0 end          -- u grows toward the kerb
+                  quad('street_bits', k, fit(f, len, bits.metres), len, (hw - wide / 2 - .02) * side, bits.metres, wide, u0, v0, u1, v1)
+                end
+              end
+            end
+          end)
+        end
+        -- a yard's driveway: what a yard gathers at the asphalt's edges
+        if yard and #bits.by.yard > 0 then
+          place(B.yardStep, (seed * 19 + 4) % B.yardStep, function(m, k, f, len)
+            local r = ihash(seed, m, 5, 101)
+            if r % 1000 < B.yard * B.share * 1000 then
+              local sheet = bits.by.yard[1 + math.floor(r / 1000) % #bits.by.yard]
+              local across = math.min(bits.metres, hw * .9)
+              local u0, v0, u1, v1 = ROADS.bitsUV(bits, sheet, across, bits.metres, math.floor(r / 16))
+              quad('street_bits', k, fit(f, len, bits.metres), len, (hw - across / 2 - .02) * (r % 2 == 0 and 1 or -1), bits.metres, across, u0, v0, u1, v1)
+            end
+          end)
+        end
+        -- the carriageway itself: a pavement's sheet (grit, a few leaves, a little litter) now and then
+        local chance = B.road[class]
+        local onRoad = #bits.by.road > 0 and bits.by.road or bits.by.walk
+        if chance and #onRoad > 0 and hw >= 1.2 then
+          place(B.roadStep, (seed * 23 + 9) % B.roadStep, function(m, k, f, len)
+            local r = ihash(seed, m, 6, 103)
+            if r % 1000 < chance * B.share * 1000 then
+              local sheet = onRoad[1 + math.floor(r / 1000) % #onRoad]
+              -- (on one side of the crown where a side is as wide as the sheet: no cut along the ridge)
+              local across = hw >= bits.metres + .2 and bits.metres or math.min(bits.metres, hw * 1.6)
+              local u0, v0, u1, v1 = ROADS.bitsUV(bits, sheet, across, bits.metres, math.floor(r / 16))
+              local room = math.max(0, hw - across / 2 - .1)
+              local off = ((math.floor(r / 4096) % 101) / 50 - 1) * room
+              if hw >= bits.metres + .2 then
+                off = (across / 2 + .05 + (hw - across - .15) * (math.floor(r / 4096) % 101) / 100) * (r % 2 == 0 and 1 or -1)
+              end
+              quad('street_bits', k, fit(f, len, bits.metres), len, off, bits.metres, across, u0, v0, u1, v1)
+            end
+          end)
+        end
       end
       if wear then
         -- a lane's middle on a road of two lanes and more, the road's own on a narrow one
@@ -11023,6 +11212,204 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn)
     end
     if n % 16 == 0 then pause() end
   end
+end
+
+-- Sheets on one chord of a pavement: `paved` is its quad (inner edge at the first chord end, outer
+-- there, outer and inner at the next), `wide` m across and `long` m along. A slot as long as the
+-- sheet is wide, each with its own chance and look.
+function ROADS.walkBits(lib, decor, rect, paved, wide, long, seed)
+  local B = ROADS.BITS
+  local list = lib.by.walk
+  if #list == 0 or wide < B.least or long < B.least then return end
+  local across = math.min(wide, lib.metres)
+  local slots = math.max(1, math.floor(long / across))
+  local span = long / slots
+  local z = ROADS.CURB.height + B.walkLift
+  local p1, p2, p3, p4 = paved[1], paved[2], paved[3], paved[4]
+  -- (t along the chord, c across from the kerb)
+  local function at(t, c, u, v)
+    local ax, ay, az = p1[1] + (p4[1] - p1[1]) * t, p1[2] + (p4[2] - p1[2]) * t, (p1[3] or 0) + ((p4[3] or 0) - (p1[3] or 0)) * t
+    local bx, by, bz = p2[1] + (p3[1] - p2[1]) * t, p2[2] + (p3[2] - p2[2]) * t, (p2[3] or 0) + ((p3[3] or 0) - (p2[3] or 0)) * t
+    return {ax + (bx - ax) * c, ay + (by - ay) * c, az + (bz - az) * c + z, u, v}
+  end
+  local c0 = (wide - across) / 2 / wide
+  local c1 = c0 + across / wide
+  -- a hatch or a valve's cap in the paving, under what lies on it
+  local lids = lib.covers
+  local h = ihash(seed, 0, 11, 127)
+  if lids and h % 1000 < B.hatch * 1000 * math.min(3, long / 4) then
+    local set = h % 3 == 0 and lids.valve or lids.hatch
+    local c = set and set[1 + math.floor(h / 8) % math.max(1, #set)]
+    if c and c.size[1] < wide - .2 and c.size[2] < long - .2 then
+      local t = (c.size[2] / 2 + .1 + (long - c.size[2] - .2) * (math.floor(h / 64) % 100) / 100) / long
+      local m = (c.size[1] / 2 + .1 + (wide - c.size[1] - .2) * (math.floor(h / 8192) % 100) / 100) / wide
+      local dt, dc = c.size[2] / 2 / long, c.size[1] / 2 / wide
+      z = ROADS.CURB.height + B.walkLift * .5
+      local a, b, d, e = at(t - dt, m - dc, c.uv[1], c.uv[2]), at(t - dt, m + dc, c.uv[3], c.uv[2]),
+        at(t + dt, m + dc, c.uv[3], c.uv[4]), at(t + dt, m - dc, c.uv[1], c.uv[4])
+      if boundsTouch(rect, {math.min(a[1], b[1], d[1], e[1]), math.min(a[2], b[2], d[2], e[2]),
+          math.max(a[1], b[1], d[1], e[1]), math.max(a[2], b[2], d[2], e[2])}) then
+        decor.polygon(lib.coverKind, {a, b, d, e}, 'flat')
+      end
+      z = ROADS.CURB.height + B.walkLift
+    end
+  end
+  -- strips along the chord, as long as the row where the chord is
+  local reach = lib.rows.walk and lib.metres * lib.rows.walk.n or lib.metres
+  slots = math.max(1, math.floor(long / reach + .5))
+  span = long / slots
+  for i = 0, slots - 1 do
+    local r = ihash(seed, i, 7, 107)
+    if r % 1000 < B.walk * B.share * 1000 then
+      local along = math.min(span, reach)
+      local t0 = (i * span + (span - along) / 2) / long
+      local t1 = t0 + along / long
+      local a, b, c, d
+      local ua, va, ub, vb = ROADS.bitsStrip(lib, 'walk', along, across, math.floor(r / 16))
+      if ua then
+        a, b, c, d = at(t0, c0, ua, va), at(t0, c1, ua, vb), at(t1, c1, ub, vb), at(t1, c0, ub, va)
+      else
+        local sheet = list[1 + math.floor(r / 1000) % #list]
+        along = math.min(along, lib.metres)
+        t1 = t0 + along / long
+        local u0, v0, u1, v1 = ROADS.bitsUV(lib, sheet, across, along, math.floor(r / 16))
+        a, b, c, d = at(t0, c0, u0, v0), at(t0, c1, u1, v0), at(t1, c1, u1, v1), at(t1, c0, u0, v1)
+      end
+      if boundsTouch(rect, {math.min(a[1], b[1], c[1], d[1]), math.min(a[2], b[2], c[2], d[2]),
+          math.max(a[1], b[1], c[1], d[1]), math.max(a[2], b[2], c[2], d[2])}) then
+        decor.polygon(lib.kind, {a, b, c, d}, 'flat')
+      end
+    end
+  end
+end
+
+-- Sheets along one piece of a footpath from a to b, `wide` m: put = tune.drapeSheet of the build.
+-- An earth path takes only what the woods and fields drop (the sheets marked wild).
+function ROADS.pathBits(lib, put, a, b, wide, seed, earth)
+  local B = ROADS.BITS
+  local list = earth and lib.by.wild or lib.by.walk
+  local dx, dy = b[1] - a[1], b[2] - a[2]
+  local long = math.sqrt(dx * dx + dy * dy)
+  if #list == 0 or wide < B.least or long < B.least then return end
+  dx, dy = dx / long, dy / long
+  local across = math.min(wide, lib.metres)
+  -- a paved path: strips as long as the row; an earth one: a sheet at a time of the wild ones
+  local reach = not earth and lib.rows.walk and lib.metres * lib.rows.walk.n or nil
+  local slots = math.max(1, reach and math.floor(long / reach + .5) or math.floor(long / B.pathStep))
+  local span = long / slots
+  for i = 0, slots - 1 do
+    local r = ihash(seed, i, 12, 137)
+    if r % 1000 < B.path * B.share * 1000 then
+      local t = (i + .5) * span
+      if reach then
+        local ua, va, ub, vb, along = ROADS.bitsStrip(lib, 'walk', span, across, math.floor(r / 16))
+        -- (the sheet's u runs across what it is laid along: the strip is laid along its own width)
+        put(lib.kind, a[1] + dx * t, a[2] + dy * t, -dy, dx, across, along, ua, va, ub, vb, B.groundLift)
+      else
+        local sheet = list[1 + math.floor(r / 1000) % #list]
+        local along = math.min(span, lib.metres)
+        local u0, v0, u1, v1 = ROADS.bitsUV(lib, sheet, across, along, math.floor(r / 16))
+        put(lib.kind, a[1] + dx * t, a[2] + dy * t, dx, dy, along, across, u0, v0, u1, v1, B.groundLift)
+      end
+    end
+  end
+end
+
+-- Sheets over a mapped area (a pedestrian square, a car park, a yard): on the world's own lattice, so
+-- two tiles lay the same sheet where it crosses their edge. within(rings, x, y): inside the area.
+function ROADS.areaBits(lib, put, area, rect, within, cover)
+  local B = ROADS.BITS
+  local tags = area.tags or NONE
+  local parking = tags.amenity == 'parking' or area.kind == 'parking'
+  local use = cover == 'yard' and 'yard' or (parking and lib.rows.road and 'road') or 'walk'
+  local row = lib.rows[use]
+  if not row then return end
+  local box = ringBounds(area.rings)
+  local step = B.areaStep
+  local x0, x1 = math.max(box[1], rect[1] - 1.5), math.min(box[3], rect[3] + 1.5)
+  local y0, y1 = math.max(box[2], rect[2] - 1.5), math.min(box[4], rect[4] + 1.5)
+  if x0 >= x1 or y0 >= y1 then return end
+  local chance = math.min(B.area * B.share, B.areaMost / math.max(1, (x1 - x0) * (y1 - y0) / (step * step))) * 1000
+  local long, wide = lib.metres * row.n, lib.metres
+  for gy = math.ceil(y0 / step), math.floor(y1 / step) do
+    for gx = math.ceil(x0 / step), math.floor(x1 / step) do
+      local r = ihash(gx, gy, 13, 149)
+      if r % 1000 < chance then
+        local cx = gx * step + ((math.floor(r / 1000) % 61) / 100 - .3)
+        local cy = gy * step + ((math.floor(r / 61000) % 61) / 100 - .3)
+        local turn = (math.floor(r / 7) % 360) * math.pi / 180
+        local dx, dy = math.cos(turn), math.sin(turn)
+        -- a strip as long as the row where it fits whole, half of it where not, a single sheet
+        -- at a narrow place: its middle and its four corners lie in the area
+        for _, len in ipairs({long, long / 2, wide}) do
+          local hx, hy, wx, wy = dx * len / 2, dy * len / 2, -dy * wide / 2, dx * wide / 2
+          if not within(area.rings, cx, cy) then break end
+          if within(area.rings, cx + hx + wx, cy + hy + wy) and within(area.rings, cx - hx - wx, cy - hy - wy)
+              and within(area.rings, cx + hx - wx, cy + hy - wy) and within(area.rings, cx - hx + wx, cy - hy + wy) then
+            -- (a car park takes a pavement's strip now and then: not every bay has a tyre's mark)
+            local from = parking and r % 3 == 0 and lib.rows.walk and 'walk' or use
+            local ua, va, ub, vb = ROADS.bitsStrip(lib, from, len, wide, math.floor(r / 16))
+            put(lib.kind, cx, cy, -dy, dx, wide, len, ua, va, ub, vb, B.groundLift)
+            break
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Sheets at the foot of the walls of the buildings of a tile ({rings, bounds} each): what gathers
+-- and grows where nobody walks. taken(x, y): another building stands there.
+function ROADS.wallBits(lib, put, buildings, taken, pause)
+  local B = ROADS.BITS
+  local list = lib.by.yard
+  if #list == 0 then return 0 end
+  local reach = lib.rows.yard and lib.metres * lib.rows.yard.n or nil
+  local laid = 0
+  for index, building in ipairs(buildings) do
+    local ring = building.rings[1]
+    local n, area = #ring, 0
+    for k = 1, n do
+      local p, q = ring[k], ring[k % n + 1]
+      area = area + p[1] * q[2] - q[1] * p[2]
+    end
+    -- (a ring that runs anticlockwise has its inside on the left)
+    local out = area > 0 and -1 or 1
+    local seed = hash(string.format('%.1f:%.1f', ring[1][1], ring[1][2]))
+    for k = 1, n do
+      local p, q = ring[k], ring[k % n + 1]
+      local dx, dy = q[1] - p[1], q[2] - p[2]
+      local long = math.sqrt(dx * dx + dy * dy)
+      if long >= B.wallLeast and laid < B.wallMost then
+        dx, dy = dx / long, dy / long
+        local nx, ny = -dy * out, dx * out
+        -- (strips as long as the row along a long wall)
+        local slots = math.max(1, reach and math.floor(long / reach + .5) or math.floor(long / B.wallStep))
+        local span = long / slots
+        for i = 0, slots - 1 do
+          local r = ihash(seed, k, i, 139)
+          if r % 1000 < B.wall * B.share * 1000 then
+            local t = (i + .5) * span
+            local cx, cy = p[1] + dx * t + nx * (B.wallWide / 2 + .04), p[2] + dy * t + ny * (B.wallWide / 2 + .04)
+            if not taken(cx + nx * .2, cy + ny * .2) then
+              if reach then
+                local ua, va, ub, vb, along = ROADS.bitsStrip(lib, 'yard', span, B.wallWide, math.floor(r / 16))
+                put(lib.kind, cx, cy, -dy, dx, B.wallWide, along, ua, va, ub, vb, B.groundLift)
+              else
+              local sheet = list[1 + math.floor(r / 1000) % #list]
+              local along = math.min(span, lib.metres)
+              local u0, v0, u1, v1 = ROADS.bitsUV(lib, sheet, B.wallWide, along, math.floor(r / 16))
+              put(lib.kind, cx, cy, dx, dy, along, B.wallWide, u0, v0, u1, v1, B.groundLift)
+              end
+              laid = laid + 1
+            end
+          end
+        end
+      end
+    end
+    if index % 16 == 0 then pause() end
+  end
+  return laid
 end
 
 -- True when a carriageway (not a yard driveway) passes within r metres of (x, y).
@@ -22453,6 +22840,13 @@ local function build(cells, i, j, options)
     tune.fillet, tune.cluster, tune.densePress, tune.walkFill = 0, 0, 0, 0
     tune.zebraMouth, tune.zebraTop, tune.navLanes = 0, 0, 0
   end
+  -- the small things on the ground (ROADS.BITS) are the real pack's, on seated roads near the car
+  -- (a field, not a local: build() is at its limit of them)
+  ROADS.bitsNow = tune.seat ~= 0 and tune.wear ~= 0 and tune.bits ~= 0 and visualRoads and ROADS.bitsLib(options) or nil
+  ROADS.BITS.share = math.max(0, math.min(1.5, tonumber(options.streetBitsShare) or 1))
+  -- and so is a region's own paving (ROADS.YARD.paving)
+  if tune.seat ~= 0 then ROADS.YARD.region(postsoviet and 'postsoviet' or look.block or BLD.packBlock, options.country, options)
+  else ROADS.YARD.pave = nil end
   local lift, step = tune.roadLift, tune.terrainStep
   options.usedStep = step     -- (the ground lattice this build took, for the benches and tests)
   -- Arcs for the plan corners, before the ground, the junction mouths, the strips or the navgraph
@@ -25103,8 +25497,23 @@ local function build(cells, i, j, options)
                 if visualRoads then ROADS.curbSlab(roads.polygon, 'curb', subtract(band, near, true), band, {[4] = true}, nil, lists.onAsphalt) end
               end
               if visualRoads and walk > curb then
-                ROADS.curbSlab(roads.polygon, ROADS.YARD.paving(strip.tags, tune.seat ~= 0 and postsoviet),
-                  subtract(paved, near, true), paved, {[4] = curb <= 0}, nil, lists.onAsphalt)
+                local paving = ROADS.YARD.paving(strip.tags, tune.seat ~= 0 and postsoviet)
+                -- a region's paving (ROADS.YARD.region) is laid along its street, not by the compass:
+                -- u along the kerb from the strip's own distance, v across the pavement
+                local metres = ROADS.YARD.pave and ROADS.YARD.lib.metres[paving]
+                if metres then
+                  local u0 = strip.dist[k] / metres % 1
+                  local u1, v1 = u0 + (strip.dist[k + 1] - strip.dist[k]) / metres, (walk - curb) / metres
+                  paved[1][4], paved[1][5], paved[2][4], paved[2][5] = u0, 0, u0, v1
+                  paved[3][4], paved[3][5], paved[4][4], paved[4][5] = u1, v1, u1, 0
+                end
+                local whole = subtract(paved, near, true)
+                ROADS.curbSlab(roads.polygon, paving, whole, paved, {[4] = curb <= 0}, nil, lists.onAsphalt)
+                -- what lies on the pavement (ROADS.BITS), where the chord's slab is whole
+                if ROADS.bitsNow and not distant and #whole == 1 and #whole[1] == 4 then
+                  ROADS.walkBits(ROADS.bitsNow, roadDecor, rect, paved, walk - curb, strip.dist[k + 1] - strip.dist[k],
+                    hash(tostring(strip.road and strip.road.id or 0)) + k * 131 + sign)
+                end
               end
             end
           end
@@ -25253,12 +25662,79 @@ local function build(cells, i, j, options)
       pause()
     end
   end
+  -- A sheet of small things draped the same way (ROADS.BITS): a rectangle `along` by `across` m
+  -- round (cx, cy), its length along the unit (dx, dy); u runs across it, v along. Each corner
+  -- of a piece has its place in the sheet by where it lies.
+  -- (a field of tune, not a local: build() is at its limit of them)
+  tune.drapeSheet = function(kind, cx, cy, dx, dy, along, across, u0, v0, u1, v1, above)
+    local hx, hy, wx, wy = dx * along / 2, dy * along / 2, -dy * across / 2, dx * across / 2
+    local poly = {{cx - hx + wx, cy - hy + wy}, {cx - hx - wx, cy - hy - wy}, {cx + hx - wx, cy + hy - wy}, {cx + hx + wx, cy + hy + wy}}
+    local x0, x1 = math.max(math.min(poly[1][1], poly[2][1], poly[3][1], poly[4][1]), rect[1]), math.min(math.max(poly[1][1], poly[2][1], poly[3][1], poly[4][1]), rect[3])
+    local y0, y1 = math.max(math.min(poly[1][2], poly[2][2], poly[3][2], poly[4][2]), rect[2]), math.min(math.max(poly[1][2], poly[2][2], poly[3][2], poly[4][2]), rect[4])
+    if x0 >= x1 or y0 >= y1 then return end
+    -- flat ground under all of it (a square, a yard, a street's pavement: most of a town): one
+    -- quad. The middle and the middles of its sides lie within `flat` of the corners' plane, so
+    -- the lattice's folds under it are no deeper; the cut along every fold was two thirds of
+    -- this layer's triangles and most of its time (street_census.py, Podil)
+    if x1 - x0 > 0 and poly[1][1] >= rect[1] and poly[1][1] <= rect[3] and poly[1][2] >= rect[2] and poly[1][2] <= rect[4]
+        and poly[2][1] >= rect[1] and poly[2][1] <= rect[3] and poly[2][2] >= rect[2] and poly[2][2] <= rect[4]
+        and poly[3][1] >= rect[1] and poly[3][1] <= rect[3] and poly[3][2] >= rect[2] and poly[3][2] <= rect[4]
+        and poly[4][1] >= rect[1] and poly[4][1] <= rect[3] and poly[4][2] >= rect[2] and poly[4][2] <= rect[4] then
+      local z1, z2 = ground(poly[1][1], poly[1][2]), ground(poly[2][1], poly[2][2])
+      local z3, z4 = ground(poly[3][1], poly[3][2]), ground(poly[4][1], poly[4][2])
+      local flat = ROADS.BITS.flat
+      local level = math.abs(z1 + z3 - z2 - z4) < 2 * flat and math.abs(ground(cx, cy) - (z1 + z2 + z3 + z4) / 4) < flat
+          and math.abs(ground(cx - hx, cy - hy) - (z1 + z2) / 2) < flat and math.abs(ground(cx + hx, cy + hy) - (z3 + z4) / 2) < flat
+          and math.abs(ground(cx + wx, cy + wy) - (z1 + z4) / 2) < flat and math.abs(ground(cx - wx, cy - wy) - (z2 + z3) / 2) < flat
+      -- (a strip is long across: every metre of its two long sides too)
+      if level and across > 3 then
+        for n = 1, math.floor(across) - 1 do
+          local t = n / math.floor(across)
+          if t ~= .5 and (math.abs(ground(poly[2][1] + (poly[1][1] - poly[2][1]) * t, poly[2][2] + (poly[1][2] - poly[2][2]) * t) - (z2 + (z1 - z2) * t)) >= flat
+              or math.abs(ground(poly[3][1] + (poly[4][1] - poly[3][1]) * t, poly[3][2] + (poly[4][2] - poly[3][2]) * t) - (z3 + (z4 - z3) * t)) >= flat) then
+            level = false
+            break
+          end
+        end
+      end
+      if level then
+        -- (the collector's quad: no clipping, one normal, four corners of two triangles)
+        roadDecor.quad(kind, {poly[1][1], poly[1][2], z1 + above, u1, v0}, {poly[2][1], poly[2][2], z2 + above, u0, v0},
+          {poly[3][1], poly[3][2], z3 + above, u0, v1}, {poly[4][1], poly[4][2], z4 + above, u1, v1})
+        return
+      end
+    end
+    for gy = floor(y0 / step), math.ceil(y1 / step) - 1 do
+      for gx = floor(x0 / step), math.ceil(x1 / step) - 1 do
+        local px, py = gx * step, gy * step
+        local piece = clip(poly, {math.max(px, rect[1]), math.max(py, rect[2]), math.min(px + step, rect[3]), math.min(py + step, rect[4])})
+        if #piece >= 3 and math.abs(area2(piece)) > 2e-4 then
+          local upper, lower2
+          if tune.flip[nodeKey(gx, gy)] == 1 then upper, lower2 = split(piece, px + step, py, px, py + step, true)
+          else upper, lower2 = split(piece, px, py, px + step, py + step, true) end
+          for _, half in ipairs({upper, lower2}) do
+            if #half >= 3 and math.abs(area2(half)) > 2e-4 then
+              local out = {}
+              for n, q in ipairs(half) do
+                local ex, ey = q[1] - cx, q[2] - cy
+                out[n] = {q[1], q[2], ground(q[1], q[2]) + above,
+                  u0 + (u1 - u0) * ((ex * -dy + ey * dx) / across + .5), v0 + (v1 - v0) * ((ex * dx + ey * dy) / along + .5)}
+              end
+              roadDecor.polygon(kind, out, 'flat')
+            end
+          end
+        end
+      end
+    end
+  end
   -- A big area (a square, a forest): bands of one sweep, aligned to the lattice rows, cut by
   -- column and diagonal. Sweeping the whole polygon alone gave hundreds of long slivers.
   local claims = {}
   -- claimsOnly (options.groundBlock): the lattice's whole triangles take the cover, and its
   -- pieces are not drawn: the block's layers are the cover over its own ground
-  local function drapeRings(kind, rings, above, land, claimsOnly)
+  -- look: the material a paved cover is drawn in (a square's own paving); its claim stays `kind`
+  tune.claimLook = {}
+  local function drapeRings(kind, rings, above, land, claimsOnly, look)
     local box = ringBounds(rings)
     local x0, x1 = math.max(box[1], rect[1]), math.min(box[3], rect[3])
     local y0, y1 = math.max(box[2], rect[2]), math.min(box[4], rect[4])
@@ -25313,7 +25789,7 @@ local function build(cells, i, j, options)
       if rank and filled[key] > full - 1e-2 then
         -- the whole ground triangle: drawn in this material instead of grass
         local held = claims[key]
-        if not held or CLAIM[held] > rank then claims[key] = kind end
+        if not held or CLAIM[held] > rank then claims[key] = kind; tune.claimLook[key] = look end
       elseif not claimsOnly then
         for _, half in ipairs(pieces[key]) do
           local out = {}
@@ -25326,6 +25802,7 @@ local function build(cells, i, j, options)
           -- water is a WaterBlock (placeWater), not a textured sheet on the bed; `land`: an edge
           -- that stays grass is the ground's land sheet already (VEG.land)
           local surface = kind ~= 'water' and surfaceKind(cx / #half, cy / #half, kind)
+          if look and surface == kind then surface = look end
           -- (a field's or a meadow's edge over ground in real colour: the ground has its colour)
           if surface and not (land and VEG.land.kinds[surface])
               and not (bio.s2 and VEG.real.kindOf(bio.s2, surface, builtAt(cx / #half, cy / #half))) then
@@ -25580,7 +26057,7 @@ local function build(cells, i, j, options)
   -- (a seated road's asphalt has its covers, patches and wear on every near tile: ROADS.covers)
   if visualRoads and not distant and (options.experimentalDetail or (tune.seat ~= 0 and tune.wear ~= 0)) and coversPresent() then
     ROADS.covers(strips, rect, lift, roadDecor, pause, patchesPresent(),
-      tune.seat ~= 0 and tune.wear ~= 0 and {maps = DECAL.wearPresent()} or nil)
+      tune.seat ~= 0 and tune.wear ~= 0 and {maps = DECAL.wearPresent()} or nil, ROADS.bitsNow or nil)
   end
   if visualRoads and not distant then
     -- (tune.lean: what is laid on a leaning road leans with it, ROADS.FALL)
@@ -25693,7 +26170,11 @@ local function build(cells, i, j, options)
       -- (a yard's pieces of earth and weeds at its edge are the ground's own land too)
       local cover = FIELD.of(area, FIELD.yard(area, RAIL.cover(area)))
       drapeRings(cover, area.rings, .025, (kind == 'meadow' or cover == 'yard') and not bio.landOff,
-        options.groundBlock and not VEG.groundBlock.drawn[kind])
+        options.groundBlock and not VEG.groundBlock.drawn[kind], cover == 'paved' and ROADS.YARD.square(area) or nil)
+      -- what lies on a square, a car park or a yard's earth (ROADS.BITS)
+      if ROADS.bitsNow and (cover == 'paved' or cover == 'yard') then
+        ROADS.areaBits(ROADS.bitsNow, tune.drapeSheet, area, rect, inside, cover)
+      end
     end
     pause()
   end
@@ -25847,6 +26328,9 @@ local function build(cells, i, j, options)
       local kindA = surfaceKind(tx, ty, claims[gkey] or backgroundKind(tx, ty))
       tx, ty = (a[1] + c[1] + d[1]) / 3, (a[2] + c[2] + d[2]) / 3
       local kindB = surfaceKind(tx, ty, claims[gkey + 1] or backgroundKind(tx, ty))
+      -- (a square's own paving, drapeRings' look)
+      if kindA == 'paved' and tune.claimLook[gkey] then kindA = tune.claimLook[gkey] end
+      if kindB == 'paved' and tune.claimLook[gkey + 1] then kindB = tune.claimLook[gkey + 1] end
       -- claimed water: the WaterBlock is the surface; the lattice is only the bed under it
       if kindA == 'water' then kindA = WATER.bed end
       if kindB == 'water' then kindB = WATER.bed end
@@ -26906,9 +27390,16 @@ local function build(cells, i, j, options)
         local na, nb = starts and starts[index], ends and ends[index]
         if na and nb then
           local material = ROADS.pathMaterial(tags)
+          -- (a paved path in a town: the region's own stones, ROADS.YARD.region)
+          if material == 'footway' and ROADS.YARD.pave and ROADS.YARD.pave[4] then material = ROADS.YARD.pave[4] end
           local poly = {{a[1] + na[1], a[2] + na[2]}, {a[1] - na[1], a[2] - na[2]}, {b[1] - nb[1], b[2] - nb[2]},
             {b[1] + nb[1], b[2] + nb[2]}}
           drape(material, poly, .04)
+          -- and what lies on it (ROADS.BITS)
+          if ROADS.bitsNow then
+            ROADS.pathBits(ROADS.bitsNow, tune.drapeSheet, a, b, number(tags.width, 2), hash(tostring(line.id or index)) + index * 131,
+              material == 'trodden')
+          end
         end
         if index % 32 == 0 then pause() end
       end
@@ -26971,6 +27462,8 @@ local function build(cells, i, j, options)
       end
       return false
     end
+    -- what gathers and grows at the foot of the walls (ROADS.BITS)
+    if ROADS.bitsNow then ROADS.wallBits(ROADS.bitsNow, tune.drapeSheet, occupied, buildingAt, pause) end
     for _, area in ipairs(lists.areas) do
       local tags = area.tags or {}
       -- an underground or rooftop car park keeps its cars off the ground above it
@@ -29297,6 +29790,8 @@ end
 local okEdits, editsModule = pcall(require, 'ge/extensions/e2r/edits')
 M.editStats = nil
 local okStyles, stylepack = pcall(require, 'ge/extensions/e2r/stylepack')
+-- the shares of the small things on a street (ROADS.BITS): a census sets them to weigh each part
+M.streetBits = ROADS.BITS
 function M.build(cells, i, j, options)
   -- the style packs' styles of houses into this VM's houses.lua (the same in GE and a worker)
   if options and options.styles and okStyles and BLD.hs then stylepack.install(options.styles, BLD.hs) end

@@ -2064,6 +2064,15 @@ local function buildTile(key, wanted)
       turf = realStyle ~= false and package.loaded['ge/extensions/e2r/turf'] ~= nil
         and package.loaded['ge/extensions/e2r/turf'].active() or false,
       vergeSheet = realStyle ~= false and M.vergeSheet ~= false or nil,
+      -- the small things on asphalt, pavements, paths and at the foot of walls, the library's covers
+      -- (generator.lua ROADS.BITS) and a region's own paving (ROADS.YARD.region), where the planet's
+      -- art has them: M.streetBits = false and M.streetPaving = false switch them off
+      streetBits = M.streetBits ~= false and roadDetail, streetPaving = M.streetPaving ~= false,
+      -- how much of it by the player's quality: the street props' spacing is its measure (12 m at
+      -- Balanced: all of it; 30 m at Potato: four tenths; 6 m at OASIS: half as much again)
+      -- (no street props at all is the player's layer switch, no word on quality)
+      streetBitsShare = M.streetBitsShare or ((tonumber(density('propSpacing')) or 0) > 0
+        and 12 / math.max(8, math.min(30, tonumber(density('propSpacing')))) or 1),
       -- the roadside from the game's own ready-made pieces (roadside.lua: 0.41's kit; M.roadsideKit
       -- the player's switch, E2R_ROADSIDE the console's)
       roadsideKit = realStyle ~= false and M.roadsideWanted() or nil,

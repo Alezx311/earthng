@@ -58,6 +58,8 @@ MODULES = {
     'tour_names_lib': _m(DATA, True, holders=['generator']),
     'type_lib': _m(DATA, True, holders=['generator']),
     'shop_lib': _m(DATA, True, holders=['generator']),
+    'bits_lib': _m(DATA, True, holders=['generator']),
+    'paving_lib': _m(DATA, True, holders=['generator']),
     'flora': _m(A, True),
     'flow': _m(A),
     'gc': _m(B, before='mod.step(false)', note="the collector's step is the game's until the next landing"),
