@@ -158,6 +158,35 @@ class WidgetTests(unittest.TestCase):
         other = shown(lua.table_from({'area': 'kyiv', 'packageBox': lua.table_from([30.2, 50.2, 30.8, 50.6])}))
         self.assertEqual(other.split(','), ['Оболонь', 'Поділ', 'Хрещатик', 'Печерськ', 'Голосіїв', 'Біличі', 'Ірпінь', 'Бровари'])
 
+    def test_atlas_covers_the_strip_and_the_street_line(self):
+        # The compass strip and the street line are ImGui windows of their own: once they held
+        # focus (a restart at 2520x1080) they stood over the open atlas. Not drawn while it is open.
+        lua = LuaRuntime()
+        lua.execute('''
+          ui_imgui = setmetatable({ArrayChar=function() return {} end}, {__index=function() return function() end end})
+          require=function() return {} end
+          hptimer=function() return {stopAndReset=function() return 1 end, stop=function() return 1 end} end''')
+        src = (Path(__file__).resolve().parents[1] / 'mod/lua/ge/extensions/e2r/world.lua').read_text(encoding='utf8').replace('local NATIVE = true', 'local NATIVE = false')
+        lua.globals().mod = load_world(lua, src)
+        drawn = lua.eval('''function(bigMap)
+          local function up(fn, name)
+            for i=1,100 do local n,v=debug.getupvalue(fn,i); if n==name then return v end end
+          end
+          local draw, S = up(mod.onUpdate, 'drawWindow'), up(mod.tick, 'S')
+          local LIMIT = up(draw, 'LIMIT')
+          local calls = {}
+          S.state, S.bigMap, S.location, S.pickerOpen = 'driving', bigMap, {street = 'A'}, false
+          mod.compassDraw = function() calls[#calls+1] = 'compass'; return 40 end
+          mod.location = {draw = function(_, _, _, off) calls[#calls+1] = 'line@' .. tostring(off) end}
+          mod.poicard, mod.navigator = nil, nil
+          LIMIT.navpanelDraw = function() return false end
+          LIMIT.notices = function() end
+          draw()
+          return table.concat(calls, ',')
+        end''')
+        self.assertEqual(drawn(False), 'compass,line@40')
+        self.assertEqual(drawn(True), '')
+
     def native_widget(self, basemap=True, browser=False):
         """world.lua in native mode with the real planetMap, a fake native and the built base map."""
         import json

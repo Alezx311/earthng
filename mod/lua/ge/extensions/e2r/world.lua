@@ -7627,10 +7627,13 @@ end
 
 local function drawWindow()
   if test and test.clean then return end   -- a clean screen for recorded video
-  M.compassOffset = M.compassDraw()
+  -- The atlas covers the screen and names the street in its own top bar. The strip and the line
+  -- are windows of their own: once they took focus (a restart at 2520x1080, 20.12) they stood
+  -- over the atlas, so they are not drawn while it is open.
+  M.compassOffset = not S.bigMap and M.compassDraw() or 0
   -- the corner panel (navpanel.lua) says the next turn itself: the line at the top keeps the street
   local panel = LIMIT.navpanelDraw()
-  if M.location and S.location and S.state == 'driving' and not S.locationOff then
+  if M.location and S.location and S.state == 'driving' and not S.locationOff and not S.bigMap then
     M.location.draw(im, S.location, not panel and M.navigator and M.navigator.lines(L) or nil, M.compassOffset)
   end
   if M.poicard and S.poi and S.state == 'driving' and not S.poiCardOff and not S.bigMap and not S.pickerOpen then

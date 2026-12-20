@@ -352,7 +352,7 @@ inner = function(env, theme, im, vp)
   local radius = 10 * k
   -- the window: no inputs, no background, only for its draw list in the main viewport
   -- (the window reaches over the panel too: a job's summary is drawn there; it takes no input)
-  local over = 62 * k
+  local over = 72 * k
   v.pos.x, v.pos.y, v.size.x, v.size.y = px, py - over, pw + 4 * k, ph + over + 4 * k
   if im.SetNextWindowViewport then im.SetNextWindowViewport(vp.ID) end
   im.SetNextWindowPos(v.pos, im.Cond_Always, v.zero)
@@ -572,14 +572,14 @@ inner = function(env, theme, im, vp)
   im.ImDrawList_AddRect(dl, v.lo, v.hi, c.rule, radius, 0, 1.2)
   -- a finished job's summary for a while, over the panel (missions.lua hud().toast)
   if mission and mission.toast then
-    local th = 52 * k
+    local th = 58 * k
     v.lo.x, v.lo.y, v.hi.x, v.hi.y = px, py - th - 8 * k, px + pw, py - 8 * k
     im.ImDrawList_AddRectFilled(dl, v.lo, v.hi, c.panel, radius)
     im.ImDrawList_AddRect(dl, v.lo, v.hi, c.accent, radius, 0, 1.2)
     local icon = 18 * k
     jobIcon(im, dl, mission.role, px + 10 * k, v.lo.y + (th - icon) / 2, icon, c.action, c.actionText)
-    textAt(im, dl, 18 * k, px + 38 * k, v.lo.y + 6 * k, c.text, mission.toast)
-    if mission.toastKey then textAt(im, dl, 14 * k, px + 38 * k, v.lo.y + 29 * k, c.muted, mission.toastKey) end
+    textAt(im, dl, 22 * k, px + 38 * k, v.lo.y + 6 * k, c.text, mission.toast)
+    if mission.toastKey then textAt(im, dl, 16 * k, px + 38 * k, v.lo.y + 33 * k, c.muted, mission.toastKey) end
   end
 end
 
