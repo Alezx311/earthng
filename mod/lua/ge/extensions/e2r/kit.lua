@@ -765,8 +765,10 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   local doors = {}
   if nb > 0 and not shopFloor then
     for i = 1, nb do
-      if cols[i] == 'S' then
-        local sa = margin + (i - 1) * bw
+      local sa = margin + (i - 1) * bw
+      -- a shop's front on the stair's bay (plan.shopAt, the generator's): the bay keeps its stair
+      -- windows, the shop's own door is the way in
+      if cols[i] == 'S' and not (plan.shopAt and plan.shopAt(W.ax + dx * (sa + bw / 2), W.ay + dy * (sa + bw / 2))) then
         doors[i] = {M.entrance(W, sa, sa + bw, gk, gm, z0)}
       end
     end

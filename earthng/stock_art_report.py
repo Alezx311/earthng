@@ -67,6 +67,9 @@ COPY_SITES = (
     ('earthng/fast_art.py', 'glyph_art', 'font', 'planet (e2r_stream/fast-art/*/real/glyphs.*)',
      "renders address-plate letters from the game's ui/common/Noto_Sans_Mono font (OFL, shipped with "
      'the game) into an atlas that the distributable planet carries'),
+    ('earthng/type_art.py', 'build', 'font', 'planet (e2r_stream/fast-art/*/real/type_*)',
+     "renders shop-sign letters from the game's ui/common Noto Sans, Roboto Condensed, Roboto Slab and "
+     'Russo One fonts (OFL / Apache 2.0, shipped with the game) into atlases that the distributable planet carries'),
 )
 # Where a Python module's stock paths end up. (artifact, note)
 PY_TARGETS = {

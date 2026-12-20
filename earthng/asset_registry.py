@@ -408,6 +408,14 @@ def procedural(root):
         'fast-art/glyphs': ('third-party-font', 'Address-plate letters rendered from the game-installed Noto Sans Mono (OFL)',
                             ALL, ['e2r_stream/fast-art/*/real/glyphs*', 'e2r_stream/fast-art/*/pixel/glyphs*'],
                             'earthng/fast_art.py glyph_art', [], 'the font file is read from the BeamNG install'),
+        'fast-art/shop-fronts': ('ai-generated', 'Whole shop fronts by trade and region from the picture library '
+                                 '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
+                                 ALL, ['e2r_stream/fast-art/*/real/shop_front_*'],
+                                 'earthng/shop_art.py build', [], 'data/library2d is kept out of Git; no text, brands or people asked'),
+        'fast-art/type': ('third-party-font', "Shop-sign letters rendered from the game-installed Noto Sans, Roboto Condensed, "
+                          'Roboto Slab (OFL / Apache 2.0) and Russo One (OFL)',
+                          ALL, ['e2r_stream/fast-art/*/real/type_*'],
+                          'earthng/type_art.py build', [], 'the font files are read from the BeamNG install'),
         'fast-art/fence': ('procedural', 'PO-2 fence sheet from the panelka_fence set', ALL,
                            ['e2r_stream/fast-art/*/real/fence_po2*'], 'earthng/fast_art.py build',
                            ['texture-library-unrecorded/panelka_fence'], 'panelka_fence has no source record'),

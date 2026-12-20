@@ -346,6 +346,25 @@ KINDS['tour_names_dark'] = ('tour_names', [.03, .03, .035, 1], 'METAL', 1.0, 'wa
 TOUR_NAMES_REF = 110
 for _kind in ('tour_names', 'tour_names_dark'):
     EXTRA[_kind] = {'alphaTest': True, 'alphaRef': TOUR_NAMES_REF, 'castShadows': False}
+# The letters of shop signs (type_art.py, generator.lua BLD.TYPE): a proportional face an atlas, each
+# light (on a coloured band) and dark (on a pale fascia); their white is the plates' glyphs.color.
+import shop_art as _shop
+# Whole shop fronts of the picture library by region (shop_art.py, generator.lua BLD.libFront), cut by
+# their outlines, lit by night like storefront's. Only where the library is there.
+SHOP_FRONTS = tuple(f'shop_front_{_r}' for _r in _shop.regions()) if _shop.ready() else ()
+for _kind in SHOP_FRONTS:
+    TEXTURES[_kind] = {'baseColorMap': f'{ART}/real/{_kind}.color.png', 'opacityMap': f'{ART}/real/{_kind}_o.data.png'}
+    KINDS[_kind] = (_kind, [1, 1, 1, 1], 'METAL', 1.0, 'wall')
+    EXTRA[_kind] = {'alphaTest': True, 'alphaRef': _shop.REF, 'castShadows': False}
+import type_art as _type
+TYPE_REF = 110
+TYPE_KINDS = {}
+for _face in _type.FACES:
+    TEXTURES[f'type_{_face}'] = {'baseColorMap': f'{ART}/real/glyphs.color.png', 'opacityMap': f'{ART}/real/type_{_face}_o.data.png'}
+    for _kind, _rgb in ((f'type_{_face}', [.96, .96, .94, 1]), (f'type_{_face}_dark', [.03, .03, .035, 1])):
+        KINDS[_kind] = (f'type_{_face}', _rgb, 'METAL', 1.0, 'wall')
+        EXTRA[_kind] = {'alphaTest': True, 'alphaRef': TYPE_REF, 'castShadows': False}
+        TYPE_KINDS[_kind] = _rgb
 # covers in the asphalt (generator.lua ROADS.covers): the Italy manhole sheet and the grid
 # drain, cut by their opacity like the lines; drawn only where the game has these maps
 TEXTURES['manhole'] = _maps('/assets/materials/baked_props/italy_ground_parts', 't_manhole_01_decal', 'b', 'nm', 'r', 'ao', 'o')
@@ -491,6 +510,7 @@ TINT['glyphs_dark'] = [.03, .03, .035, 1]
 TINT['glyphs_red'] = [.72, .08, .06, 1]
 TINT['poi_marks_dark'] = [.03, .03, .035, 1]
 TINT['tour_names_dark'] = [.03, .03, .035, 1]
+TINT.update({_k: _v for _k, _v in TYPE_KINDS.items() if _k.endswith('_dark')})
 TINT.update({_k: [_c / 255 for _c in _rgb] + [1] for _k, _rgb in RAILINGS.items()})
 # Lines as East Coast paints them. The edge grass tint was set from linear means but acts as an
 # sRGB factor (_factor below); in game it sits at .9 of the verge, so it stays. The dirt edge is

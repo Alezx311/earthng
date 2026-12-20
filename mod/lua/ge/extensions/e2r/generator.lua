@@ -10422,9 +10422,20 @@ BLD.SHOPSIGN = {letter = .48, minLetter = .2, pad = .08, out0 = .03, out1 = .10,
   colours = {'paint_red', 'plate', 'pipe'}}
 -- A name set in the glyphs: its characters and the letter height that fits `room` m, at most
 -- `letter`, or nil when too long, too small or mostly outside the atlas.
-function BLD.signFit(name, room, letter)
+function BLD.signFit(name, room, letter, face)
   local S, P = BLD.SHOPSIGN, BLD.PLATE
   if not name or name == '' then return nil end
+  local lib = BLD.typeLib()
+  if lib then
+    local chars = BLD.typeChars(lib, name, face or BLD.typeFace(name))
+    if not chars then return nil end
+    -- a line too long for its room takes the narrower face before a smaller letter
+    local narrow = chars.width * letter > room and lib.narrower[chars.face]
+    if narrow then chars = BLD.typeChars(lib, name, narrow) or chars end
+    local size = math.min(letter, room / chars.width)
+    if size < S.minLetter then return nil end
+    return chars, size
+  end
   local chars = BLD.glyphs(name)
   local unknown = 0
   for _, g in ipairs(chars) do if g < 0 then unknown = unknown + 1 end end
@@ -10435,9 +10446,105 @@ function BLD.signFit(name, room, letter)
   return chars, size
 end
 
--- The letters centred at c along the wall, standing on z, `out` m before it
-function BLD.signLetters(scene, a, b, length, c, chars, size, z, out)
+-- How long a fitted name runs along the wall, m
+function BLD.signWidth(chars, size)
+  return (chars.width or #chars * BLD.PLATE.aspect) * size
+end
+
+-- A shop's own name is set in a proportional face where the planet has them (earthng/type_art.py,
+-- type_lib.lua; 20.12, the user: the signs' font is poor): one of `faces` by the name, a letter
+-- moving the line on by its own advance and `track` of the letter's cell. An older art folder
+-- without the atlases, or options.typeArt = false, keeps the plates' monospace glyphs.
+BLD.TYPE = {faces = {'sans', 'display', 'cond', 'slab'}, track = .02}
+function BLD.typeLib()
+  if BLD.typeFound == nil then
+    local ok, lib = pcall(require, 'ge/extensions/e2r/type_lib')
+    lib = ok and type(lib) == 'table' and type(lib.faces) == 'table' and lib or nil
+    BLD.typeFound = lib and (not FS or FS:fileExists(lib.art)) and lib or false
+  end
+  return BLD.typeFound
+end
+
+function BLD.typeFace(name)
+  local F = BLD.TYPE.faces
+  return F[hash(tostring(name)) % #F + 1]
+end
+
+-- The glyphs of a name in a face: their cells (0-based; -1 draws nothing: a space, or a letter
+-- the face lacks) with the face and the line's width in letter cells, or nil when the name is
+-- empty, too long or mostly of letters the face lacks. A letter outside the atlas is set as its
+-- base letter (BLD.FOLD), as on the plates.
+local typeIndex, typeFold
+function BLD.typeChars(lib, name, face)
+  local UTF8 = '[%z\1-\127\194-\244][\128-\191]*'
+  if not typeIndex then
+    typeIndex, typeFold = {}, {}
+    local k = 0
+    for ch in lib.glyphs:gmatch(UTF8) do typeIndex[ch], k = k, k + 1 end
+    for base, letters in pairs(BLD.FOLD) do
+      for ch in letters:gmatch(UTF8) do
+        if not typeIndex[ch] then typeFold[ch] = base end
+      end
+    end
+  end
+  local F = lib.faces[face]
+  if not F then return nil end
+  local adv, track = F.adv, BLD.TYPE.track
+  local space = adv[typeIndex[' '] + 1]
+  local out, width, unknown, spaces = {face = face}, 0, 0, 0
+  local function put(ch)
+    local g = ch ~= ' ' and typeIndex[ch] or -1
+    local step = g >= 0 and adv[g + 1] or 0
+    if step <= 0 then
+      if ch == ' ' then spaces = spaces + 1 else unknown = unknown + 1 end
+      g, step = -1, space
+    end
+    out[#out + 1] = g
+    width = width + step + track
+  end
+  for ch in tostring(name):gmatch(UTF8) do
+    local base = typeFold[ch]
+    if base then
+      for b in base:gmatch('.') do put(b) end
+    else
+      put(ch)
+    end
+  end
+  if #out == 0 or #out > BLD.SHOPSIGN.longest or unknown > #out / 4 then return nil end
+  out.width = width - track
+  return out
+end
+
+-- The letters centred at c along the wall, standing on z, `out` m before it; `ink` 'dark' for
+-- letters on a pale board. A name fitted in a face (BLD.signFit) goes by its glyphs' advances,
+-- its capitals in the middle of the letter's height.
+function BLD.signLetters(scene, a, b, length, c, chars, size, z, out, ink)
   local P = BLD.PLATE
+  local lib = chars.face and BLD.typeLib()
+  if lib then
+    local F, per = lib.faces[chars.face], lib.perRow
+    local adv, track = F.adv, BLD.TYPE.track
+    local space = adv[typeIndex[' '] + 1]
+    local kind = 'type_' .. chars.face .. (ink == 'dark' and '_dark' or '')
+    local zq = z + size * (.5 - F.base - F.cap / 2)
+    local l = c - chars.width * size / 2
+    for _, g in ipairs(chars) do
+      local step = (g >= 0 and adv[g + 1] or space) * size
+      if g >= 0 then
+        local col, row = g % per, math.floor(g / per)
+        local u0, u1 = col / per, (col + 1) / per
+        local v0, v1 = 1 - (row + 1) / per, 1 - row / per
+        local m = l + step / 2
+        scene.polygon(kind, {wallPoint(a, b, length, m - size / 2, out, zq, u0, v0),
+          wallPoint(a, b, length, m + size / 2, out, zq, u1, v0),
+          wallPoint(a, b, length, m + size / 2, out, zq + size, u1, v1),
+          wallPoint(a, b, length, m - size / 2, out, zq + size, u0, v1)}, false)
+      end
+      l = l + step + track * size
+    end
+    return
+  end
+  local kind = ink == 'dark' and 'glyphs_dark' or 'glyphs'
   local cw = size * P.aspect
   local text, pad = #chars * cw, (size - cw) / 2
   for i, g in ipairs(chars) do
@@ -10446,7 +10553,7 @@ function BLD.signLetters(scene, a, b, length, c, chars, size, z, out)
       local u0, u1 = col / P.perRow, (col + 1) / P.perRow
       local v0, v1 = 1 - (row + 1) / P.perRow, 1 - row / P.perRow
       local l = c - text / 2 + (i - 1) * cw
-      scene.polygon('glyphs', {wallPoint(a, b, length, l - pad, out, z, u0, v0),
+      scene.polygon(kind, {wallPoint(a, b, length, l - pad, out, z, u0, v0),
         wallPoint(a, b, length, l + cw + pad, out, z, u1, v0),
         wallPoint(a, b, length, l + cw + pad, out, z + size, u1, v1),
         wallPoint(a, b, length, l - pad, out, z + size, u0, v1)}, false)
@@ -10459,7 +10566,7 @@ function BLD.storeFront(scene, a, b, length, span, upper, top, base, bins)
   local s0, s1 = span[1], span[2]
   local chars, size = BLD.signFit(span.name, s1 - s0 - .4 - 2 * S.pad, S.letter)
   if chars then
-    local text, h = #chars * size * P.aspect, size + 2 * S.pad
+    local text, h = BLD.signWidth(chars, size), size + 2 * S.pad
     local w = math.min(s1 - s0 - .4, math.max(text + 2 * S.pad, (s1 - s0) * S.wide))
     local z0 = upper - h - S.strip
     local c = (s0 + s1) / 2
@@ -12358,6 +12465,146 @@ function BLD.shopFront(scene, a, b, length, s0, s1, z0, z1, base, class)
   end
 end
 
+-- Whole shop fronts of the picture library (shop_lib.lua, earthng/shop_art.py): a front photographed
+-- with its own blank fascia, by what the shop sells and where in the world it is. `least` the lowest
+-- such a front stands (lower, its door is a hatch), `side` the wall left clear beside it, `cap` the
+-- share of the fascia's height its capitals take, `fill` the share of its width a name may take,
+-- `mark` the share of its height a network's lightbox takes, `tint` of every `of` shops paint
+-- their board the colour of their trade (a street of the same white boards is one shop repeated).
+BLD.LIB = {least = 2.9, side = .15, cap = .5, fill = .88, mark = .86, out = .06, tint = 2, of = 5}
+
+-- Where the tile's shop fronts stand: the stretch of its wall each took (BLD.shopStretches, anew
+-- every tile), so no stair's door or porch is put before a shop's glass (BLD.atShop: the kit's
+-- entrances, the yards' porches). 20.12, Podil: a block on a square had three stairs and three
+-- shops, each shop under a stair's portal.
+function BLD.shopStretch(a, b, length, s0, s1)
+  local list = BLD.shopStretches
+  if list then list[#list + 1] = {wallPoint(a, b, length, s0, 0, 0), wallPoint(a, b, length, s1, 0, 0)} end
+end
+
+-- Does a shop's front stand on the wall at (x, y)? Within BLD.shopClear m of its stretch.
+BLD.shopClear = 2
+function BLD.atShop(x, y)
+  for _, e in ipairs(BLD.shopStretches or NONE) do
+    local a, b = e[1], e[2]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local t = math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / math.max(1e-6, dx * dx + dy * dy)))
+    if (a[1] + t * dx - x) ^ 2 + (a[2] + t * dy - y) ^ 2 < BLD.shopClear ^ 2 then return true end
+  end
+  return false
+end
+
+-- The library, or false where the mod or the planet's art has none (options.shopArt = false: off)
+function BLD.shopLib()
+  if BLD.libFound == nil then
+    local ok, lib = pcall(require, 'ge/extensions/e2r/shop_lib')
+    BLD.libFound = ok and type(lib) == 'table' and type(lib.regions) == 'table' and lib or false
+    BLD.libRegions = {}
+  end
+  return BLD.libFound
+end
+
+-- What a shop sells, as the library names it: a key of a region's fronts, or nil
+function BLD.libTrade(tags)
+  local lib = BLD.shopLib()
+  if not lib or not tags then return nil end
+  return lib.shop[tags.shop or ''] or lib.amenity[tags.amenity or '']
+end
+
+-- The fronts of the pack's part of the world, or nil where the planet has no atlas for it
+function BLD.libRegion()
+  local lib = BLD.shopLib()
+  if not lib then return nil end
+  local block = BLD.packBlock or ''
+  local found = BLD.libRegions[block]
+  if found == nil then
+    local name = lib.blocks[block] or lib.other
+    if not lib.regions[name] then name = lib.borrow[name] or '' end
+    local R = lib.regions[name]
+    found = R and (not FS or FS:fileExists(R.art)) and {fronts = R.fronts, tall = R.tall, kind = 'shop_front_' .. name} or false
+    BLD.libRegions[block] = found
+  end
+  return found or nil
+end
+
+-- A shop point's front from the library on its wall, near t of the wall's length: the front whole,
+-- at its own proportions, standing on the pavement, and the shop's name (a network's lightbox, a
+-- plain shop's mark) on the front's own fascia. Returns true and the middle and width of what it
+-- took of the wall; true alone where other shops left no room (the shop goes without a sign);
+-- false where the library has no front for it or the wall is too short or low for any.
+function BLD.libShop(scene, wall, t, poi, base, top, z1, ground)
+  local R = poi.trade and BLD.libRegion()
+  local list = R and R.fronts[poi.trade]
+  if not list then return false end
+  local L = BLD.LIB
+  local a, b, length = wall.a, wall.b, wall.length
+  local narrow = list[1]
+  for _, f in ipairs(list) do if f.aspect < narrow.aspect then narrow = f end end
+  if (length - 2 * L.side) / narrow.aspect < L.least then return false end
+  -- the free stretch nearest the point that takes the narrowest front
+  wall.used = wall.used or {}
+  table.sort(wall.used, function(p, q) return p[1] < q[1] end)
+  local at, want, g0, g1, away = 0, t * length, nil, nil, nil
+  local function gap(lo, hi)
+    if (hi - lo - 2 * L.side) / narrow.aspect < L.least then return end
+    local d = want < lo and lo - want or want > hi and want - hi or 0
+    if not away or d < away then g0, g1, away = lo, hi, d end
+  end
+  for _, u in ipairs(wall.used) do
+    if u[1] > at then gap(at, u[1]) end
+    at = math.max(at, u[2])
+  end
+  if length > at then gap(at, length) end
+  if not g0 then return true end
+  local room = g1 - g0 - 2 * L.side
+  local floorAt = BLD.frontFloor(a, b, length, math.max(g0, math.min(g1, want)), base, ground)
+  local tall = math.min(R.tall, z1 + math.min(floorAt - base, math.max(0, top - .2 - z1)) - floorAt)
+  if tall < L.least then return false end
+  -- its own front of the trade's (a street of bakeries is not one bakery over and over), the
+  -- next one that fits, else the narrowest as tall as the room lets it
+  local first, front = hash((poi.name or poi.id or '') .. ':' .. floor(poi.pos[1]) .. ':' .. floor(poi.pos[2])) % #list, nil
+  for k = 0, #list - 1 do
+    local f = list[(first + k) % #list + 1]
+    if tall * f.aspect <= room then front = f break end
+  end
+  if not front then front, tall = narrow, room / narrow.aspect end
+  local width = tall * front.aspect
+  local s = math.max(g0 + L.side + width / 2, math.min(g1 - L.side - width / 2, want))
+  local s0, zt, uv = s - width / 2, floorAt + tall, front.uv
+  wall.used[#wall.used + 1] = {s0 - L.side, s0 + width + L.side}
+  BLD.shopStretch(a, b, length, s0, s0 + width)
+  scene.polygon(R.kind, {wallPoint(a, b, length, s0, L.out, floorAt, uv[1], uv[2]),
+    wallPoint(a, b, length, s0 + width, L.out, floorAt, uv[3], uv[2]),
+    wallPoint(a, b, length, s0 + width, L.out, zt, uv[3], uv[4]), wallPoint(a, b, length, s0, L.out, zt, uv[1], uv[4])}, false)
+  -- the fascia: the name in letters, dark on a pale board; a network's colour over the board and
+  -- its lightbox on that; a nameless plain shop's mark
+  local F = front.fascia
+  local bw, bh = (F[3] - F[1]) * width, (F[4] - F[2]) * tall
+  local bs, bz = s0 + (F[1] + F[3]) / 2 * width, floorAt + (F[2] + F[4]) / 2 * tall
+  local branded = BLD.shopBranded(poi.cell)
+  local chars, size
+  if not branded then
+    local lib = BLD.typeLib()
+    local face = lib and BLD.typeFace(poi.name)
+    chars, size = BLD.signFit(poi.name, bw * L.fill, lib and bh * L.cap / lib.faces[face].cap or bh * .8, face)
+  end
+  if chars then
+    local tinted = hash('board:' .. tostring(poi.name)) % L.of < L.tint
+    if tinted then
+      BLD.shopBand(scene, a, b, length, bs - bw / 2, bs + bw / 2, bz - bh / 2, bz + bh / 2, L.out + .015, BLD.shopFlat(poi.cell, 2))
+    end
+    BLD.signLetters(scene, a, b, length, bs, chars, size, bz - size / 2, L.out + .03, front.pale and not tinted and 'dark' or nil)
+  elseif branded or not poi.plain then
+    local mark, aspect = BLD.shopMark(poi.cell)
+    if branded then
+      BLD.shopBand(scene, a, b, length, bs - bw / 2, bs + bw / 2, bz - bh / 2, bz + bh / 2, L.out + .015, BLD.shopFlat(poi.cell, 2))
+    end
+    local h = math.min(bh * L.mark, bw * L.fill / aspect)
+    if h >= .25 then BLD.shopSign(scene, a, b, length, bs, h * aspect, bz - h / 2, bz + h / 2, mark) end
+  end
+  return true, s, width
+end
+
 -- A quad of brand_photo over s0..s1 and z0..z1 of a wall, `out` m in front of it, over a uv box
 function BLD.shopPhoto(scene, a, b, length, s0, s1, z0, z1, out, uv)
   scene.polygon('brand_photo', {wallPoint(a, b, length, s0, out, z0, uv[1], uv[4]),
@@ -12448,7 +12695,7 @@ function BLD.shopSites(shops, lists, rect, scene, ground, segmentBins, pause)
       local key = math.floor(p[1] / 100) * 65536 + math.floor(p[2] / 100)
       shops.points[key] = shops.points[key] or {}
       table.insert(shops.points[key], {pos = p, cell = cell, kind = poi.kind, name = BLD.shopName(poi.tags), class = BLD.shopClass(poi.tags),
-        shop = (poi.tags or NONE).shop})
+        shop = (poi.tags or NONE).shop, trade = BLD.libTrade(poi.tags)})
       any = true
     end
     -- a pin with a sign (BLD.PIN.signs) and a name: its name in letters, never a word of ours
@@ -12462,12 +12709,15 @@ function BLD.shopSites(shops, lists, rect, scene, ground, segmentBins, pause)
     end
     -- a mapped shop the planet has a front for (BLD.shopClass: clothes, flowers, books...): the
     -- wordless front of what it sells on the wall nearest it, its own name over it where it has one
+    -- so has one of a trade the picture library has whole fronts of (BLD.libTrade)
     local class = not name and p and poi.kind == 'pin' and not (poi.tags or NONE).e2r_in and BLD.shopClass(poi.tags)
-    if class and class >= BLD.FRONT.more then
+    local trade = class and BLD.libRegion() and BLD.libTrade(poi.tags) or nil
+    if class and (class >= BLD.FRONT.more or trade) then
       local key = math.floor(p[1] / 100) * 65536 + math.floor(p[2] / 100)
       shops.points[key] = shops.points[key] or {}
-      table.insert(shops.points[key], {pos = p, cell = BLD.pinLib.fronts.bands[class - BLD.FRONT.more] or BLD.SHOP.more,
-        kind = 'pin', name = BLD.pinName(poi.tags), id = tostring(poi.id), class = class, plain = true, front = true})
+      table.insert(shops.points[key], {pos = p, cell = class >= BLD.FRONT.more and BLD.pinLib.fronts.bands[class - BLD.FRONT.more] or BLD.SHOP.more,
+        kind = 'pin', name = BLD.pinName(poi.tags), id = tostring(poi.id), class = class, plain = true, front = class >= BLD.FRONT.more,
+        trade = trade})
       any = true
     end
   end
@@ -12842,13 +13092,20 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
     local z0, z1 = base + (height >= P.tall and P.under[1] or P.low), math.min(base + (height >= P.tall and P.under[2] or P.high), top - .2)
     if z1 - z0 < .6 then z0 = math.max(base + 2.4, z1 - .7) end
     local h = best and math.min((z1 - z0) * (aspect == 1 and 1.1 or .85), (best.length - .4) / aspect) or 0
-    if h >= .4 then
+    -- a whole front of the picture library where the planet has one for the shop's trade
+    local lib, libS, libW = false, nil, nil
+    if best then lib, libS, libW = BLD.libShop(scene, best, bestT, poi, base, top, z1, ground) end
+    if libS and style.pylon == 'arches' then
+      BLD.shopPoleSign(scene, wallPoint(best.a, best.b, best.length, libS - libW / 2, 0, 0),
+        wallPoint(best.a, best.b, best.length, libS + libW / 2, 0, 0), libW, rings, ground, segmentBins)
+    end
+    if not lib and h >= .4 then
       local a, b, length = best.a, best.b, best.length
       local chars, size
       if not BLD.shopBranded(poi.cell) then chars, size = BLD.signFit(poi.name, math.min(length, P.most) - .6, (z1 - z0) * S.letters) end
       if chars or not poi.plain or poi.front then
       local bay = BLD.FRONT.bay
-      local least = math.min(length, bay * math.max(2, math.ceil(((chars and #chars * size * BLD.PLATE.aspect or h * aspect) + P.margin) / bay)))
+      local least = math.min(length, bay * math.max(2, math.ceil(((chars and BLD.signWidth(chars, size) or h * aspect) + P.margin) / bay)))
       local unit = P.big[poi.shop or ''] or P.unit[1] + hash((poi.name or '') .. floor(x) .. ':' .. floor(y)) % (P.unit[2] - P.unit[1] + 1)
       local span = math.min(length, math.max(least, unit))
       local s = math.max(span / 2, math.min(length - span / 2, bestT * length))
@@ -12861,6 +13118,7 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
       local s0, s1 = math.max(lo, s - span / 2), math.min(hi, s + span / 2)
       if s1 - s0 >= least then span, s = s1 - s0, (s0 + s1) / 2 end
       best.used[#best.used + 1] = {s - span / 2, s + span / 2}
+      BLD.shopStretch(a, b, length, s - span / 2, s + span / 2)
       -- the fascia over the shop's own floor (19.12: on a slope the ground at the shop stood a metre
       -- over the building's foot, the front under a fascia from the foot was too low to draw and
       -- Silpo's and Watsons' bands hung over a bare wall)
@@ -17627,8 +17885,8 @@ function BLD.pinPylonFit(name)
   end
   if not lines then return nil end
   local most = 0
-  for _, line in ipairs(lines) do most = math.max(most, #line) end
-  return math.max(P.least, most * size * BLD.PLATE.aspect + 2 * P.pad) / 2, lines, size
+  for _, line in ipairs(lines) do most = math.max(most, BLD.signWidth(line, size)) end
+  return math.max(P.least, most + 2 * P.pad) / 2, lines, size
 end
 
 -- A name pylon at x, y, z: two posts, a board 2w wide in the cell's colour with the name's lines
@@ -18068,6 +18326,19 @@ YARD.kitOrder = {'swing', 'slide', 'sandpit', 'carousel', 'climber', 'springer',
 YARD.PORCH = {wide = 1.5, deep = 1.5, rise = .3, step = .32, low = .45, doorW = .72, doorH = 2.35,
   canopy = {wide = 1.65, reach = 1.75, under = 2.62, slab = .14, sheet = .04, lip = .2},
   posts = 45, rails = 70, rail = .9}
+-- A mapped door that is a shop's: tagged so, or within YARD.shopNear m of a shop's point
+YARD.shopNear = 4
+function YARD.shopDoor(door, shops)
+  local tag = (door.tags or NONE).entrance
+  if tag == 'shop' then return true end
+  if tag == 'staircase' or tag == 'home' then return false end
+  local x, y = door.pos[1], door.pos[2]
+  for _, p in ipairs(shops) do
+    if (p[1] - x) ^ 2 + (p[2] - y) ^ 2 < YARD.shopNear ^ 2 then return true end
+  end
+  return false
+end
+
 function YARD.porch(mesh, x, y, z, ux, uy, out, h, door)
   local c, P, C = YARD.cell, YARD.PORCH, YARD.PORCH.canopy
   local T = SOLID.frame(x, y, z, math.atan2(uy, ux))
@@ -18263,10 +18534,12 @@ function YARD.build(ctx)
       if area.kind == 'playground' then playgrounds[#playgrounds + 1] = entry end
     end
   end
-  local doors, surveyedLamps = {}, {}
+  local doors, surveyedLamps, shopsAt = {}, {}, {}
   for _, point in ipairs(lists.points) do
     local p = point.pos
     if p and p[1] > halo[1] and p[1] < halo[3] and p[2] > halo[2] and p[2] < halo[4] then
+      -- a shop, a cafe, a bank in the block: the door mapped beside it is its own (YARD.shopDoor)
+      if point.kind ~= 'entrance' and ((point.tags or NONE).shop or BLD.libTrade(point.tags)) then shopsAt[#shopsAt + 1] = p end
       if point.kind == 'lamp' then
         -- a mapped yard lamp stands for the driveway's own (one every 34 m)
         YARD.reserve(surveyedLamps, {p[1] - .001, p[2]}, {p[1] + .001, p[2]}, 14)
@@ -18342,15 +18615,24 @@ function YARD.build(ctx)
           end
           if not street then
             -- doors on this wall: mapped ones, else the benches' every 25 m; a porch at each
-            local gaps = {}
+            -- (a shop's own mapped door has no stair's porch, and a wall whose mapped doors are all
+            -- shops' gets none by the 25 m rule either)
+            local gaps, mapped = {}, false
             for _, door in ipairs(doors) do
               local dx, dy = door.pos[1] - p[1], door.pos[2] - p[2]
               local s, o = dx * ux + dy * uy, dx * nx + dy * ny
-              if s > 1.5 and s < length - 1.5 and math.abs(o) < 1.5 then gaps[#gaps + 1] = s end
+              if s > 1.5 and s < length - 1.5 and math.abs(o) < 1.5 then
+                mapped = true
+                if not YARD.shopDoor(door, shopsAt) then gaps[#gaps + 1] = s end
+              end
             end
-            if #gaps == 0 then
+            if #gaps == 0 and not mapped then
               local m = math.max(1, math.floor(length / 25))
               for g = 1, m do gaps[#gaps + 1] = (g - .5) * length / m end
+            end
+            -- no stair's porch before a shop's front on this wall
+            for g = #gaps, 1, -1 do
+              if BLD.atShop(p[1] + ux * gaps[g], p[2] + uy * gaps[g]) then table.remove(gaps, g) end
             end
             table.sort(gaps)
             -- the block's door and plinth pictures (BLD.pinLib.fronts: doors, plinths): mostly one
@@ -24541,6 +24823,13 @@ local function build(cells, i, j, options)
   if options.ownCells ~= nil then BLD.cellsFound = options.ownCells and true or false end
   -- the map points' art and monuments (pin_lib): the same
   if options.pinArt ~= nil then BLD.pinArtFound = BLD.pinLib and options.pinArt and true or false end
+  -- the shop signs' faces (type_lib): false keeps the plates' monospace glyphs
+  if options.shopArt ~= nil then
+    if not options.shopArt then BLD.libFound = false elseif not BLD.libFound then BLD.libFound = nil end
+  end
+  if options.typeArt ~= nil then
+    if not options.typeArt then BLD.typeFound = false elseif not BLD.typeFound then BLD.typeFound = nil end
+  end
   if options.pinModels ~= nil then BLD.pinModelsFound = BLD.pinLib and options.pinModels and true or false end
   if options.pinArt ~= nil then
     local have = BLD.pinLib and options.pinArt and true or false
@@ -26067,6 +26356,7 @@ local function build(cells, i, j, options)
   -- Shops and fuel stations (BLD.SHOP): the mapped points by bin, the buildings their sites
   -- hold, the roofs over pumps, the pylons
   local shops = {points = {}, own = {}, info = {}, roofs = {}, venue = {}, stands = {}}
+  BLD.shopStretches = {}
   if decor and not distant then BLD.shopSites(shops, lists, rect, scene, ground, segmentBins, pause) end
   shops.links = decor and options.experimentalShopfront and not options.far and BLD.shopLinks(lists, options, pause) or nil
   -- hidden walls between adjoining buildings (BLD.cover); far tiles draw boxes and keep them.
@@ -26221,6 +26511,7 @@ local function build(cells, i, j, options)
       -- the kit's facade instead of the photo wall and what is hung on it (canopies, AC, balconies)
       BLD.kitPlan = not dress and not open and not lifted and not shopWalls and not doors and not BLD.plane and not distant and not BLD.smallPlan
         and BLD.kitFor(building, tags, rings, height, footprint, h, look.block or BLD.packBlock, options, rect, ground, segmentBins) or nil
+      if BLD.kitPlan then BLD.kitPlan.shopAt = BLD.atShop end      -- no stair's entrance under a shop's front
       local detailed = options.experimentalDetail and BLD.city and not options.far
       BLD.report = type(options.detailReport) == 'table' and options.detailReport or nil
       local acRoom = BLD.DETAIL.acMax
@@ -29009,6 +29300,9 @@ M.BRANDS = SOLID.BRANDS
 M.serviceOf = BLD.serviceOf
 -- the glyph cells of a text (test_facade_details.py)
 M.glyphs = BLD.glyphs
+-- a shop's name fitted in a face of the type library (test_type_art.py)
+M.signFit, M.signWidth, M.TYPE = BLD.signFit, BLD.signWidth, BLD.TYPE
+M.LIB, M.libTrade, M.libRegion, M.atShop = BLD.LIB, BLD.libTrade, BLD.libRegion, BLD.atShop
 M.PIN = BLD.PIN
 M.pinCell, M.pinPoster, M.pinModel = BLD.pinCell, BLD.pinPoster, BLD.pinModel
 M.shopClass = BLD.shopClass

@@ -29,6 +29,8 @@ import kit_art
 import poi_art
 import street_art
 import tour_names_art
+import type_art
+import shop_art
 import fast_photo as photo
 import fast_style as style
 
@@ -127,6 +129,8 @@ FLAT = {   # kind: (toon colour, model colour)
 FLAT.update({k: (tuple(round(c * 255) for c in style.KINDS[k][1][:3]), (222, 222, 222)) for k in style.SHEET_KINDS})
 # the lands of the open ground are the ground in a flat pack
 FLAT.update({k: FLAT['ground'] for k in style.MACRO})
+# shop signs' letters (type_art), light and dark like the plates'
+FLAT.update({k: FLAT['glyphs_dark' if k.endswith('_dark') else 'glyphs'] for k in style.TYPE_KINDS})
 BASE_PACKS = ('real', 'toon', 'model', 'synth')
 PACKS = BASE_PACKS + ('pixel',) + fast_packs.PACKS
 LABELS = {'real': 'Реальний', 'toon': 'Мультяшний', 'model': 'Макет', 'synth': 'Синтвейв', 'pixel': 'Ретро-місто', **fast_packs.LABELS}
@@ -553,6 +557,8 @@ def _pack_fields(pack, base, toned=True):
         if kind in ('brand_sign', 'brand_photo', 'storefront', 'pin_front'):
             f['baseColorMap'] = f'{base}/real/{kind}.color.png'
             f['baseColorFactor'] = '1 1 1 1'
+        if kind in style.SHOP_FRONTS:           # the library's fronts are photographs in every pack, cut by their outlines
+            f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png', baseColorFactor='1 1 1 1')
         if pack != 'real':
             stylised_decal(kind, f)
         if pack == 'real' and toned:
@@ -816,6 +822,14 @@ def prebuild(distributable=False):
         stamp = shared / 'real' / 'flags.version'
         if (not stamp.exists() or stamp.read_text() != flag_art.VERSION) and flag_art.build(shared / 'real'):
             to_dds(shared / 'real')
+        # and the picture library's shop fronts (shop_art, generator.lua BLD.libFront)
+        stamp = shared / 'real' / 'shop_front.version'
+        if (not stamp.exists() or stamp.read_text() != shop_art.VERSION) and shop_art.build(shared / 'real'):
+            to_dds(shared / 'real')
+        # and the shop signs' own faces (type_art, generator.lua BLD.TYPE)
+        stamp = shared / 'real' / 'type.version'
+        if (not stamp.exists() or stamp.read_text() != type_art.VERSION) and type_art.build(shared / 'real'):
+            to_dds(shared / 'real')
         # and the world tour's town signs (tour_names_art, generator.lua SIGNS.drawTown)
         stamp = shared / 'real' / 'tour_names.version'
         if (not stamp.exists() or stamp.read_text() != tour_names_art.VERSION) and tour_names_art.build(shared / 'real'):
@@ -912,6 +926,8 @@ def build(r, game_assets=True):
     poi_art.build(r / 'real')
     flag_art.build(r / 'real')
     tour_names_art.build(r / 'real')
+    type_art.build(r / 'real')
+    shop_art.build(r / 'real')
     # the PO-2 concrete fence: one 2.5 m x 2 m slab... laid over a 2.5 m repeat, the slab in the
     # lower 0.8 of it (fences are 2 m tall), upside down like the facades
     slab = Image.open(photo.TEXTURES / 'panelka_fence/albedo.jpg').convert('RGB')
@@ -1017,7 +1033,11 @@ MIP_REFS = {'chainlink_o.data.png': style.CHAINLINK_MIP_REF, 'line_o.data.png': 
             # and the points of interest's pictograms, for the same reason
             'poi_marks_o.data.png': style.POI_MARKS_REF,
             # and the world tour's town signs, drawn whole (tour_names_art)
-            'tour_names_o.data.png': style.TOUR_NAMES_REF}
+            'tour_names_o.data.png': style.TOUR_NAMES_REF,
+            # and the shop signs' faces (type_art)
+            **{f'type_{face}_o.data.png': style.TYPE_REF for face in type_art.FACES},
+            # and the outlines of the library's shop fronts (shop_art)
+            **{f'{kind}_o.data.png': shop_art.REF for kind in style.SHOP_FRONTS}}
 # The yard atlas (generator.lua YARD.cell keeps the same order): playground paint, wood, metal,
 # sand, container screens and the yellow of the hemisphere bollards.
 YARD_COLOURS = [(196, 52, 40), (236, 188, 40), (46, 108, 186), (62, 148, 70), (228, 118, 40), (146, 104, 62),

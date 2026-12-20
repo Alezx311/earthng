@@ -441,6 +441,9 @@ def fields(pack, base, real):
         put('storefront', emissiveMap=f'{base}/real/storefront.glow.png', emissiveFactor=GLOW[pack])
         if 'e2rf_pin_front' in out:     # the planet's own shop fronts (pin_art.fronts)
             put('pin_front', emissiveMap=f'{base}/real/pin_front.glow.png', emissiveFactor=GLOW[pack])
+        for name in list(out):          # the picture library's fronts (shop_art)
+            if name.startswith('e2rf_shop_front_'):
+                put(name[5:], emissiveMap=f'{base}/real/{name[5:]}.glow.png', emissiveFactor=GLOW[pack])
         put('brand_photo', emissiveMap=f'{base}/real/brand_photo.glow.png', emissiveFactor=GLOW[pack])
     if pack == 'cyber':
         for w in walls:

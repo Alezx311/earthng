@@ -36,8 +36,8 @@ CLASSES = {
     'prop': (.70, .28, .28, .60, .45, False),
 }
 # glass towers (their colour is the sky they mirror), signs, paint, lights, water and snow keep theirs
-SKIP = re.compile(r'(^wall_off_|glass|windows|^wall_shop_|roof_gold|lens|glyph|plate|paint_red|^mark|brand|'
-                  r'^car$|wire|water|sign|fascia|snow|glacier|^farmap_|^col_|storefront|^pin_front$|^pin_picture$)')
+SKIP = re.compile(r'(^wall_off_|glass|windows|^wall_shop_|roof_gold|lens|glyph|^type_|plate|paint_red|^mark|brand|'
+                  r'^car$|wire|water|sign|fascia|snow|glacier|^farmap_|^col_|storefront|^pin_front$|^shop_front_|^pin_picture$)')
 RULES = (
     ('crop', re.compile(r'^farmland')),
     # (not a wood's floor: it lies in the canopy's shade, lit by the sky alone, and under the

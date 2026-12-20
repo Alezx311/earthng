@@ -9,7 +9,7 @@ the game can: one quad a letter from a proportional font with the letter's own a
 pass of the same letters as a soft shadow, the letters' colour picked against the fascia's. A
 network's fascia is tinted to its colour with the photograph's own shading kept.
 
-The faces are the open fonts the game ships (ui/common): no font file is added to the mod.
+The faces are the planet's own (earthng/type_art.py): the open fonts the game ships in ui/common.
 """
 import hashlib
 import json
@@ -24,10 +24,10 @@ ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / 'data' / 'library2d'
 sys.path.insert(0, str(ROOT / 'earthng'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from shop_art import cut, fascia, glazing    # the game's atlas of fronts is cut and measured the same way  # noqa: E402
 
 # A traditional front (painted timber, stone) takes a slab serif in capitals, a modern one a sans.
 CLASSIC = {'brit', 'med'}
-NARROWER = {'sans': 'cond', 'slab': 'cond', 'display': 'cond', 'play': 'cond', 'cond': 'narrow'}   # narrow: the last
 # The letters on a light fascia, by trade; cream or gold on a dark one.
 INK = {'pharmacy': (0, 120, 84), 'grocery': (176, 30, 36), 'supermarket': (176, 30, 36), 'bakery': (120, 66, 30),
        'cafe': (84, 52, 34), 'restaurant': (120, 28, 30), 'butcher': (150, 24, 30), 'flowers': (150, 40, 100),
@@ -35,76 +35,6 @@ INK = {'pharmacy': (0, 120, 84), 'grocery': (176, 30, 36), 'supermarket': (176, 
        'optician': (30, 90, 140), 'jewellery': (90, 70, 30), 'post': (190, 40, 30), 'electronics': (20, 90, 170)}
 CREAM, GOLD, CHARCOAL = (244, 238, 222), (214, 178, 96), (38, 40, 44)
 PX_M = 150                       # of a scene
-
-
-def cut(path):
-    """(RGBA, share of the object that has the background's colour) of an object photographed on a
-    flat colour: only the background joined to the picture's edge is removed, so a pane or a panel
-    of the same colour inside the object stays."""
-    bgr = cv2.imread(str(path))
-    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV).astype(int)
-    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    edge = np.concatenate([hsv[:12].reshape(-1, 3), hsv[-12:].reshape(-1, 3), hsv[:, :12].reshape(-1, 3),
-                           hsv[:, -12:].reshape(-1, 3)])
-    bh, bs = np.median(edge[:, 0]), np.median(edge[:, 1])
-    like = ((np.abs((h - bh + 90) % 180 - 90) < 14) & (s > .4 * bs) & (v > 50)).astype(np.uint8)
-    count, labels = cv2.connectedComponents(like, connectivity=4)
-    rim = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
-    back = np.isin(labels, rim[rim > 0]) & (like > 0)
-    solid = (~back).astype(np.uint8)
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
-    if count > 1:                                                  # the object: the largest piece
-        solid = (labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
-    inside = float((like > 0)[solid > 0].mean()) if solid.any() else 1.0
-    solid = cv2.erode(solid, np.ones((3, 3), np.uint8), iterations=2)
-    alpha = cv2.GaussianBlur(solid * 255, (0, 0), 1.0)
-    ys, xs = np.where(alpha > 16)
-    rgba = np.dstack([cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), alpha])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    return Image.fromarray(rgba, 'RGBA'), inside
-
-
-def fascia(front):
-    """(x0, y0, x1, y1, colour) of the blank band near the top of a cut front, or None."""
-    a = np.asarray(front)
-    rgb, alpha = a[..., :3].astype(float), a[..., 3]
-    H, W = alpha.shape
-    lum = rgb @ (.299, .587, .114)
-    c0, c1 = int(.22 * W), int(.78 * W)
-    flat = lum[:, c0:c1].std(1) < 11
-    tone = np.median(rgb[:, c0:c1], axis=1)
-    best, y = None, 0
-    while y < int(.5 * H):
-        if not flat[y] or alpha[y, W // 2] < 250:
-            y += 1
-            continue
-        end = y
-        while (end + 1 < int(.55 * H) and flat[end + 1] and np.abs(tone[end + 1] - tone[end]).max() < 7
-               and np.abs(tone[end + 1] - tone[y]).max() < 72):       # the cornice's shadow fading down the board is one band
-            end += 1
-        if end - y >= .05 * H and (best is None or end - y > best[1] - best[0]):
-            best = (y, end)
-        y = end + 1
-    if not best:
-        return None
-    y0, y1 = best
-    colour = np.median(rgb[y0:y1 + 1, c0:c1].reshape(-1, 3), axis=0)
-    band = rgb[y0:y1 + 1]
-    # a column belongs to the board while it follows the board's own profile down (its gradient included)
-    away = np.abs(band - np.median(band[:, c0:c1], axis=1)[:, None, :]).max(2)
-    same = (away.mean(0) < 14) & (np.percentile(away, 90, axis=0) < 34)
-    gap = max(2, int(.03 * W))                                     # a stain or a joint does not end the board
-    x0 = x1 = W // 2
-    while x0 > 0 and same[max(0, x0 - gap):x0].any():
-        x0 -= 1
-    while x1 < W - 1 and same[x1 + 1:x1 + 1 + gap].any():
-        x1 += 1
-    while x0 < x1 and not same[x0]:
-        x0 += 1
-    while x1 > x0 and not same[x1]:
-        x1 -= 1
-    if x1 - x0 < .35 * W:
-        return None
-    return x0, y0, x1, y1, tuple(int(c) for c in colour)
 
 
 def tint(front, band, colour):
@@ -123,15 +53,15 @@ def luminance(rgb):
 
 
 def letters(text, face, height, room, track=.04):
-    """(opacity, face used): the name laid from the face's atlas (signfont) as the game would lay it,
-    the capitals `height` px tall; a line too long for `room` takes a narrower face, then shrinks."""
-    import signfont
-    while signfont.width(text, face, height, track) > room and face in NARROWER:
-        face = NARROWER[face]
-    wide = signfont.width(text, face, height, track)
+    """(opacity, face used): the name laid from the face's atlas (type_art) as the generator lays
+    it, the capitals `height` px tall; a line too long for `room` takes the narrower face, then shrinks."""
+    import type_art
+    if type_art.width(text, face, height, track) > room and face in type_art.NARROWER:
+        face = type_art.NARROWER[face]
+    wide = type_art.width(text, face, height, track)
     if wide > room:
         height *= room / wide
-    return signfont.lay(text, face, height, track), face
+    return type_art.lay(text, face, height, track), face
 
 
 def name_on(front, band, name, trade, region, ink=None):
@@ -141,7 +71,7 @@ def name_on(front, band, name, trade, region, ink=None):
     classic = region in CLASSIC
     text = name.upper() if classic or len(name) <= 14 else name
     seed = int(hashlib.sha1(name.encode()).hexdigest()[:6], 16)
-    face = 'slab' if classic else ('sans', 'display', 'cond', 'play')[seed % 4]
+    face = 'slab' if classic else ('sans', 'display', 'cond')[seed % 3]
     short = len(text) <= 6
     mask, face = letters(text, face, h * ((.5 if classic else .56) + (.08 if short else 0)), w * .86,
                          (.09 if classic else .04) + (.08 if short else 0))
@@ -249,22 +179,6 @@ def front_of(trade, region, skip=0):
         if band:
             return path, front, band
     return None, None, None
-
-
-def glazing(front, band):
-    """Opacity of what shines at night: the glass and the goods behind it, found as the busy part
-    of the front below its fascia (frames, riser and fascia are flat)."""
-    a = np.asarray(front)
-    lum = (a[..., :3].astype(np.float32) @ np.array((.299, .587, .114), np.float32))
-    mean = cv2.blur(lum, (15, 15))
-    busy = np.sqrt(np.maximum(cv2.blur(lum * lum, (15, 15)) - mean * mean, 0)) > 9
-    dark = lum < .55 * max(60., luminance(band[4]))               # an empty pane is dark next to a light frame
-    m = ((busy | dark) & (a[..., 3] > 200)).astype(np.uint8)
-    m[:band[3] + 4] = 0
-    m[int(.93 * m.shape[0]):] = 0
-    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8))
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
-    return Image.fromarray(cv2.GaussianBlur(m * 255, (0, 0), 1.5))
 
 
 def street(shops, kind='panel_tile', floors=3, night=False):
