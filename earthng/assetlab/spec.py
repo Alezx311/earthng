@@ -9,7 +9,7 @@ balanced whenever the rent ends.
     python spec.py --count               # jobs per class
 
 Kinds of picture: 'object' alone on magenta (cut by the key, as kit_art's sheets are), 'tile' a
-seamless material, 'decal' dark marks on white (alpha is the darkness), 'full' a whole frame.
+seamless material, 'decal' a mark on a plain surface (the decal is its difference from it), 'full' a whole frame.
 Nothing here asks for words, brands or people: real brands come from data, never from a model.
 """
 import re
@@ -36,8 +36,9 @@ WALL = (' Seamless tileable material texture photographed perfectly straight-on,
 PLAN = (' Seamless tileable material texture photographed perfectly straight down from directly above, orthographic, '
         'flat even overcast light, no cast shadows, no objects, no text, uniform over the whole image, the same scale '
         'and density from edge to edge. A real photograph, sharp.')
-DECAL = (' On a plain flat pure white background, seen perfectly straight down from directly above, orthographic, '
-         'flat even light, no shadows, nothing else in the picture, no text.')
+DECAL = (' Everywhere else the surface is plain, even and uniform in tone. Seen perfectly straight-on, square to the '
+         'surface, orthographic, no perspective, flat even overcast light, no shadows, nothing else on it, no text. A real '
+         'photograph, sharp.')
 FULL = (' Orthographic perfectly frontal view, straight-on, no perspective, flat even overcast daylight. A real '
         'photograph, photorealistic, sharp focus. Absolutely no text, no letters, no numbers, no logos, no brand '
         'names, no price tags, no people.')
@@ -501,9 +502,9 @@ for name, subjects, style, rounds in (('wall', WALLS, WALL, 5), ('roof', ROOFS, 
 STYLE = {'object': OBJECT, 'full': FULL, 'decal': DECAL, 'wall': WALL, 'roof': PLAN, 'ground': PLAN}
 
 MARKS = [
-    S('crack_long', 'any', 'one long thin black crack in a road running across the picture'),
-    S('crack_net', 'any', 'a net of fine black alligator cracks'),
-    S('crack_branch', 'any', 'a branching black crack like a river with thin side cracks'),
+    S('crack_long', 'any', 'one long thin crack running across the picture'),
+    S('crack_net', 'any', 'a patch of alligator cracking, a dense network of thin cracks'),
+    S('crack_branch', 'any', 'a branching crack like a river with thin side cracks'),
     S('oil', 'any', 'a dark oil stain with soft blotchy edges, as left under a parked car'),
     S('oil_drips', 'any', 'a trail of small dark oil drips and spots'),
     S('tyre', 'any', 'two parallel black rubber skid marks of tyres'),
@@ -512,17 +513,28 @@ MARKS = [
     S('rain_streak', 'any', 'grey dirt streaks running straight down a wall under a sill'),
     S('soot', 'any', 'a soft cloud of black soot staining spreading upward'),
     S('moss_patch', 'any', 'an irregular patch of dark green moss and algae'),
-    S('damp', 'any', 'a dark rising damp stain with a wavy upper edge along the bottom of the picture'),
-    S('tar_seal', 'any', 'wavy black lines of tar crack sealant on a road'),
-    S('paint_splash', 'any', 'spilled grey paint, one splash with drops'),
-    S('leaves', 'any', 'brown and yellow fallen leaves lying at random where they fell, unevenly scattered, not arranged'),
-    S('litter', 'any', 'cigarette ends, bottle caps and scraps of paper lying at random where they fell, unevenly scattered, not arranged'),
-    S('gum', 'any', 'scattered dark flattened chewing gum spots on a pavement'),
+    S('damp', 'any', 'a dark rising damp stain along the bottom of the wall, its upper edge uneven'),
+    S('tar_seal', 'any', 'wavy black lines of tar crack sealant'),
+    S('paint_splash', 'any', 'a dried spill of white paint with splashes and drops'),
+    S('leaves', 'any', 'a few brown and yellow fallen leaves, dropped far apart, some overlapping'),
+    S('litter', 'any', 'a few cigarette ends, a bottle cap and scraps of paper dropped carelessly, far apart'),
+    S('gum', 'any', 'scattered dark flattened chewing gum spots'),
     S('pothole', 'any', 'the dark ragged outline of a shallow pothole with broken edges and loose stones'),
     S('patch_edge', 'any', 'a dark square asphalt repair patch with a sealed black border'),
     S('mud_tracks', 'any', 'brown muddy tyre tread tracks'),
 ]
-cls('mark', 'decal', (1024, 1024), 8, MARKS, lambda s, r: f"Photograph of {s['text']}.")
+ON_WALL = {'rust_run', 'rain_streak', 'soot', 'moss_patch', 'damp'}
+
+
+def mark(s, r):
+    """A mark where it lies, on a plain surface: the decal is its difference from that surface. Marks
+    asked alone on white came as studio pictures (a drawn net for cracks, litter laid in a ring)."""
+    surface = ('a plain pale grey smooth plastered wall' if s['key'] in ON_WALL
+               else 'plain smooth mid-grey asphalt, seen from directly above,')
+    return f"Photograph of {surface} filling the whole frame from edge to edge, with {s['text']} on it."
+
+
+cls('mark', 'decal', (1024, 1024), 8, MARKS, mark)
 
 COVERS = [
     S('manhole_round', 'any', 'a round cast-iron manhole cover with a pattern of raised squares, with its ring frame'),
@@ -530,7 +542,7 @@ COVERS = [
     S('manhole_square', 'brit', 'a square cast-iron inspection cover with a diamond tread pattern'),
     S('manhole_concrete', 'any', 'a round concrete manhole lid with two lifting holes'),
     S('drain_grate', 'any', 'a rectangular cast-iron storm drain grate with bars'),
-    S('drain_kerb', 'any', 'a long narrow cast-iron channel drain grating'),
+    S('drain_kerb', 'any', 'a short straight section of a narrow cast-iron channel drain grating, lying flat'),
     S('hatch_telecom', 'any', 'a rectangular steel telecom hatch cover with two halves'),
     S('valve_cover', 'any', 'a small round cast-iron water valve cover'),
     S('tree_grate', 'modern', 'a square cast-iron tree grate with a round hole in the middle'),
