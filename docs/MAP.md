@@ -230,7 +230,10 @@ The picker, the landing progress and "Show map" stay in the game window:
 never lets them take focus on appearing and pulls one back whole when it is found
 outside the screen (not while a mouse button is held, not while minimised). While driving
 there is no window of ours. A line low on the screen appears only when it has something to
-say: the edge of a downloaded area, or the world under the car still being built.
+say: the edge of a downloaded area, or the world under the car still being built. The
+compass strip and the street line are not drawn while the atlas is open: they are windows
+of their own and could otherwise stand over it, and the atlas names the street in its top
+bar.
 
 Villages appear as you zoom in, with collision avoidance for labels. The route shown
 is the navigator's own (`navigator.lua`); the minimap draws the part ahead that the
