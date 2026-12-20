@@ -41,7 +41,20 @@
         :disabled="knob.disabled"
         bng-nav-item
         @click="pick(choice.value)"
-      >{{ text(choice.label, lang) }}</button>
+      >
+        <svg v-if="choice.swatch" class="eng-swatch" viewBox="0 0 64 40" aria-hidden="true">
+          <rect width="64" height="40" :fill="choice.swatch.land" />
+          <rect x="3" y="3" width="19" height="13" rx="1" :fill="choice.swatch.built" />
+          <rect x="42" y="24" width="19" height="13" rx="1" :fill="choice.swatch.green" />
+          <rect x="42" y="3" width="19" height="13" rx="1" :fill="choice.swatch.water" />
+          <path d="M0 20H64M32 0V40" :stroke="choice.swatch.street" stroke-width="5" />
+          <path d="M32 40V21H64" fill="none" :stroke="choice.swatch.routeRim" stroke-width="5.5" stroke-linejoin="round" />
+          <path d="M32 40V21H64" fill="none" :stroke="choice.swatch.route" stroke-width="3" stroke-linejoin="round" />
+          <path d="M32 27l-4 7h8z" :fill="choice.swatch.car" stroke="#fff" stroke-width=".8" />
+          <circle cx="58" cy="21" r="3" :fill="choice.swatch.route" stroke="#fff" stroke-width="1" />
+        </svg>
+        <span>{{ text(choice.label, lang) }}</span>
+      </button>
     </div>
     <div v-if="note" class="eng-knob-note">{{ note }}</div>
   </div>

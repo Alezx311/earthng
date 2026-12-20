@@ -18,6 +18,7 @@ local TEXT_EVERY = .5                -- s between refreshes of the widget's line
 -- M.source: native.lua (routing, readBytes, toGeo); tests give their own
 local nav = {state = 'none'}
 local cache = {}
+local revision = 0     -- the route's: a new route, a new state, a stop passed (M.state)
 
 local function timer()
   if hptimer then return hptimer() end
@@ -45,6 +46,7 @@ end
 function M.clear()
   clearRoute()
   nav = {state = 'none'}
+  revision = revision + 1
 end
 
 -- --- the search job -----------------------------------------------------------------------------
@@ -113,59 +115,71 @@ local function join(legs)
 end
 M.join = join
 
+-- The route from (fromX, fromY) through stops, the last being the destination: 'ok', route or the
+-- state of a failure (nograph, noroad, far, noroute). pause() is the caller's frame budget. The
+-- graph is shared (cache): two searches on it run one after the other, never interleaved (the
+-- search's arrays are the graph's own).
+local function findRoute(source, fromX, fromY, stops, lang, avoid, pause)
+  local list = graphsFor(source, fromX, fromY, stops)
+  if #list == 0 then return 'nograph' end
+  local keys = {}
+  for k, item in ipairs(list) do keys[k] = item.key end
+  local key = table.concat(keys, ',')
+  -- the player's roads (edits) go into the graph too: a change of them is another graph
+  local spec = source.routingEdits and source.routingEdits()
+  if spec then key = key .. '|' .. spec.sig end
+  if cache.key ~= key then
+    cache.graph, cache.key = nil, nil
+    local regions = {}
+    for k, item in ipairs(list) do
+      regions[k] = routing.decode(readFile(source, item.path, pause), item.toWorld, pause)
+    end
+    local hidden
+    if spec then
+      local overlay
+      overlay, hidden = routing.overlay(spec, regions)
+      if overlay.n > 0 then regions[#regions + 1] = overlay end
+    end
+    cache.graph, cache.key = routing.graph(regions, pause, hidden), key
+    cache.revision = (cache.revision or 0) + 1
+  end
+  local g = cache.graph
+  local at = routing.nearest(g, fromX, fromY)
+  if not at then return 'noroad' end
+  -- a leg to each stop in turn, the last being the destination
+  local legs = {}
+  for k, stop in ipairs(stops) do
+    pause()
+    local to, gap = routing.nearest(g, stop.x, stop.y)
+    if not to then return 'noroad' end
+    if gap > FAR_M then return 'far' end
+    pause()
+    local leg = routing.route(g, at, to, lang, pause, avoid)
+    if not leg then return 'noroute' end
+    legs[k], at = leg, to
+  end
+  local route = #legs == 1 and legs[1] or join(legs)
+  route.stopsAt = route.stopsAt or {route.length}
+  route.stops = stops
+  route.graphRevision = cache.revision
+  return 'ok', route
+end
+M.findRoute = findRoute
+
 local function startJob(fromX, fromY)
   local lang, source, avoid = nav.lang, M.source, M.avoid
   local stops = {}
   for k, stop in ipairs(nav.stops or {nav.dest}) do stops[k] = stop end
   nav.job = coroutine.create(function(pause)
-    local list = graphsFor(source, fromX, fromY, stops)
-    if #list == 0 then return 'nograph' end
-    local keys = {}
-    for k, item in ipairs(list) do keys[k] = item.key end
-    local key = table.concat(keys, ',')
-    -- the player's roads (edits) go into the graph too: a change of them is another graph
-    local spec = source.routingEdits and source.routingEdits()
-    if spec then key = key .. '|' .. spec.sig end
-    if cache.key ~= key then
-      cache.graph, cache.key = nil, nil
-      local regions = {}
-      for k, item in ipairs(list) do
-        regions[k] = routing.decode(readFile(source, item.path, pause), item.toWorld, pause)
-      end
-      local hidden
-      if spec then
-        local overlay
-        overlay, hidden = routing.overlay(spec, regions)
-        if overlay.n > 0 then regions[#regions + 1] = overlay end
-      end
-      cache.graph, cache.key = routing.graph(regions, pause, hidden), key
-    end
-    local g = cache.graph
-    local at = routing.nearest(g, fromX, fromY)
-    if not at then return 'noroad' end
-    -- a leg to each stop in turn, the last being the destination
-    local legs = {}
-    for k, stop in ipairs(stops) do
-      pause()
-      local to, gap = routing.nearest(g, stop.x, stop.y)
-      if not to then return 'noroad' end
-      if gap > FAR_M then return 'far' end
-      pause()
-      local leg = routing.route(g, at, to, lang, pause, avoid)
-      if not leg then return 'noroute' end
-      legs[k], at = leg, to
-    end
-    local route = #legs == 1 and legs[1] or join(legs)
-    route.stopsAt = route.stopsAt or {route.length}
-    route.stops = stops
-    return 'ok', route
+    return findRoute(source, fromX, fromY, stops, lang, avoid, pause)
   end)
   nav.state = nav.route and 'rerouting' or 'searching'
   nav.textAt = nil
 end
 
--- cumulative metres along the line and the minimap's chunks (lat/lon, a box each)
-local function install(route)
+-- cumulative metres along the line and the maps' chunks (lat/lon, a box each): a route found
+-- for the GPS or for a look only (M.preview)
+local function prepare(route)
   local p, cum = route.points, {0}
   for k = 3, #p - 1, 2 do
     cum[#cum + 1] = cum[#cum] + math.sqrt((p[k] - p[k - 2]) ^ 2 + (p[k + 1] - p[k - 1]) ^ 2)
@@ -188,6 +202,13 @@ local function install(route)
       b[1], b[2], b[3], b[4] = math.min(b[1], lat), math.min(b[2], lon), math.max(b[3], lat), math.max(b[4], lon)
     end
   end
+  return route
+end
+M.prepare = prepare
+
+local function install(route)
+  prepare(route)
+  revision = revision + 1
   nav.route, nav.seg, nav.along, nav.offSince, nav.markersSig, nav.markersAlong = route, 1, 0, nil, nil, nil
   nav.state, nav.textAt = 'route', nil
   nav.reached = 0     -- stops of this route passed
@@ -214,6 +235,7 @@ local function follow(x, y, now)
   if cum[n] - nav.along < ARRIVE_M then
     clearRoute()
     nav.state, nav.arrivedAt, nav.textAt = 'arrived', now, nil
+    revision = revision + 1
     return
   end
   -- A stop on the way is reached within ARRIVE_M along the line: it leaves the list, so a new
@@ -225,6 +247,7 @@ local function follow(x, y, now)
       nav.reached = (nav.reached or 0) + 1
       if nav.stops and #nav.stops > 1 then table.remove(nav.stops, 1) end
       nav.textAt = nil
+      revision = revision + 1
     end
   end
   if nav.off > OFF_M then
@@ -273,12 +296,40 @@ end
 
 -- --- public -------------------------------------------------------------------------------------
 -- a destination at world x, y (lat, lon for the pin); the route starts at the car
-function M.setDestination(x, y, lat, lon, car, lang)
+-- owner: who set it ('mission' for missions.lua; nil: the player by hand, or api.lua). A route
+-- set by anyone else takes the GPS from its owner, who sees it in M.owner().
+function M.setDestination(x, y, lat, lon, car, lang, owner)
   clearRoute()
   local dest = {x = x, y = y, lat = lat, lon = lon}
-  nav = {state = 'none', dest = dest, stops = {dest}, lang = lang}
+  nav = {state = 'none', dest = dest, stops = {dest}, lang = lang, owner = owner}
+  revision = revision + 1
   if not (M.source and M.source.routing) then nav.state = 'nograph'; return end
   startJob(car.x, car.y)
+end
+
+-- A route through several points at once ({{x, y, lat, lon, name}, ...}, the destination last).
+function M.setStops(list, car, lang, owner)
+  clearRoute()
+  local stops = {}
+  for k, p in ipairs(list) do stops[k] = {x = p.x, y = p.y, lat = p.lat, lon = p.lon, name = p.name} end
+  nav = {state = 'none', dest = stops[#stops], stops = stops, lang = lang, owner = owner}
+  revision = revision + 1
+  if #stops == 0 then nav = {state = 'none'}; return end
+  if not (M.source and M.source.routing) then nav.state = 'nograph'; return end
+  startJob(car.x, car.y)
+end
+
+function M.owner() return nav.state ~= 'none' and nav.owner or nil end
+
+-- A route found by M.preview made the GPS's own, without a second search: stops are its points
+-- (the destination last). The route in hand is dropped only now.
+function M.adopt(route, list, lang, owner)
+  clearRoute()
+  local stops = {}
+  for k, p in ipairs(list) do stops[k] = {x = p.x, y = p.y, lat = p.lat, lon = p.lon, name = p.name} end
+  nav = {state = 'none', dest = stops[#stops], stops = stops, lang = lang, owner = owner}
+  if not route.cum then prepare(route) end
+  install(route)
 end
 
 -- One more point after the destination in hand: that one becomes a stop on the way and the new
@@ -312,12 +363,61 @@ function M.setAvoid(avoid)
   if was ~= now and (nav.route or nav.job) then nav.again = true end
 end
 
+-- --- routes for a look only ---------------------------------------------------------------------
+-- A route found without touching the GPS in hand (the missions' offers, docs/MISSIONS.md): from
+-- (fromX, fromY) through stops, done(state, route) once, route prepared as the GPS's (cum, chunks).
+-- One search at a time, after the GPS's own: a preview the GPS's search cut into starts again
+-- (the graph's arrays are shared). Returns the preview's handle for M.cancelPreview.
+local previews, previewSerial = {}, 0
+function M.preview(fromX, fromY, stops, lang, done)
+  previewSerial = previewSerial + 1
+  local p = {id = previewSerial, x = fromX, y = fromY, stops = stops, lang = lang, done = done, avoid = M.avoid}
+  previews[#previews + 1] = p
+  return p.id
+end
+function M.cancelPreview(id)
+  for k = #previews, 1, -1 do
+    if id == nil or previews[k].id == id then table.remove(previews, k) end
+  end
+end
+function M.previewsWaiting() return #previews end
+
+local function previewStep(source)
+  local p = previews[1]
+  if not p then return end
+  if not (source and source.routing) then
+    table.remove(previews, 1)
+    pcall(p.done, 'nograph')
+    return
+  end
+  if not p.job then
+    local stops, lang, avoid = p.stops, p.lang, p.avoid
+    p.job = coroutine.create(function(pause)
+      return findRoute(source, p.x, p.y, stops, lang, avoid, pause)
+    end)
+  end
+  budget = BUDGET_MS
+  frameTimer = timer()
+  local ok, result, route = coroutine.resume(p.job, pauseJob)
+  if not ok or coroutine.status(p.job) == 'dead' then
+    table.remove(previews, 1)
+    if not ok then pcall(p.done, 'error', nil, tostring(result))
+    else pcall(p.done, result, result == 'ok' and prepare(route) or nil) end
+  end
+end
+
 -- one frame: focus() gives the car; now in seconds
 function M.step(focus, now, lang)
-  if nav.state == 'none' then return end
-  if nav.state == 'arrived' and now - (nav.arrivedAt or now) > 6 then nav = {state = 'none'}; return end
+  if nav.state == 'none' then previewStep(M.source); return end
+  if nav.state == 'arrived' and now - (nav.arrivedAt or now) > 6 then
+    nav = {state = 'none'}
+    revision = revision + 1
+    return
+  end
   nav.now, nav.lang = now, lang or nav.lang
   if nav.job then
+    -- (the GPS's search goes first; a preview it interrupts starts again on the same arrays)
+    if previews[1] and previews[1].job then previews[1].job = nil end
     -- standing still the search may take more of the frame (several regions' graphs load first)
     local _, v = focus()
     budget = (v and v.length and v:length() < 1) and BUDGET_STILL_MS or BUDGET_MS
@@ -326,11 +426,15 @@ function M.step(focus, now, lang)
     if not ok then
       nav.job, nav.state, nav.error = nil, 'error', tostring(result)
       clearRoute()
+      revision = revision + 1
     elseif coroutine.status(nav.job) == 'dead' then
       nav.job = nil
       if result == 'ok' then install(route) else clearRoute(); nav.state = result end
+      revision = revision + 1
     end
     nav.textAt = nil
+  elseif previews[1] then
+    previewStep(M.source)
   end
   if nav.again and not nav.job and nav.state ~= 'arrived' then
     -- (what the route keeps away from changed: again from the car)
@@ -350,23 +454,84 @@ local function distance(m, L)
   if m < 1000 then return string.format(L('%d м', '%d m'), math.floor(m / 10 + .5) * 10) end
   return string.format(L('%.1f км', '%.1f km'), m / 1000)
 end
+M.distance = distance
 
-local function turnText(s, L)
-  local t = s.turn
-  if s.ring then return L('на кільце', 'onto the roundabout') end
-  if math.abs(t) < 35 then return L('прямо', 'straight on') end
-  if math.abs(t) > 150 then return L('розворот', 'U-turn') end
-  if t > 0 then return math.abs(t) > 110 and L('різко ліворуч', 'sharp left') or L('ліворуч', 'left') end
-  return math.abs(t) > 110 and L('різко праворуч', 'sharp right') or L('праворуч', 'right')
+-- a step's manoeuvre as a word the maps draw (navpanel.lua turnIcon) and say
+local function turnKind(s)
+  if s.stop then return 'stop' end
+  local t = s.turn or 0
+  if s.ring then return 'ring' end
+  if math.abs(t) < 35 then return 'straight' end
+  if math.abs(t) > 150 then return 'uturn' end
+  if t > 0 then return math.abs(t) > 110 and 'sharpLeft' or 'left' end
+  return math.abs(t) > 110 and 'sharpRight' or 'right'
 end
+M.turnKind = turnKind
 
--- the widget's lines: {main, next} (refreshed every TEXT_EVERY s), or nil without navigation
+local TURN_WORDS = {
+  ring = {'на кільце', 'onto the roundabout'}, straight = {'прямо', 'straight on'}, uturn = {'розворот', 'U-turn'},
+  left = {'ліворуч', 'left'}, sharpLeft = {'різко ліворуч', 'sharp left'}, right = {'праворуч', 'right'},
+  sharpRight = {'різко праворуч', 'sharp right'}, stop = {'зупинка', 'the stop'}, arrive = {'ціль', 'the destination'},
+}
+function M.turnWord(kind, L) local w = TURN_WORDS[kind]; return w and L(w[1], w[2]) or '' end
+
+-- The route in hand as numbers, one table filled in place (no garbage), the same for the atlas,
+-- the panel in the corner, the line at the top and the missions:
+--   revision  moves with a new route, state, stop passed
+--   state     none, searching, rerouting, route, arrived, nograph, far, noroad, noroute, error
+--   leftM, leftS          to the destination (the route's end)
+--   targetM, target       to the current target: the next stop, or the destination; its point
+--   stopsLeft             stops still before the destination
+--   turn, turnM, street   the next manoeuvre ('left'.. 'stop', 'arrive'), metres to it, its street
+--   off, owner, dest, seg
+local st = {revision = -1, state = 'none'}
+function M.state()
+  local now = nav.now or 0
+  if st.revision == revision and st.at == now and st.state == nav.state then return st end
+  st.revision, st.at, st.state = revision, now, nav.state
+  st.owner, st.dest, st.off = nav.owner, nav.dest, nav.off
+  st.leftM, st.leftS, st.targetM, st.target, st.stopsLeft = nil, nil, nil, nil, 0
+  st.turn, st.turnM, st.street, st.ref, st.seg = nil, nil, nil, nil, nav.seg
+  local route = nav.route
+  if not route then
+    if nav.dest then st.target = nav.dest end
+    return st
+  end
+  local total = route.cum[#route.cum]
+  local left = math.max(0, total - (nav.along or 0))
+  st.leftM = left
+  st.leftS = route.time * left / math.max(1, total)
+  local scale = total / math.max(1, route.length)    -- edge metres -> line metres
+  local at, reached = route.stopsAt, nav.reached or 0
+  st.stopsLeft = at and math.max(0, #at - reached - 1) or 0
+  if at and #at - reached > 1 then
+    st.targetM = math.max(0, at[reached + 1] * scale - (nav.along or 0))
+    st.target = nav.stops and nav.stops[1] or nav.dest
+  else
+    st.targetM, st.target = left, nav.dest
+  end
+  for _, step in ipairs(route.steps) do
+    local d = step.at * scale - (nav.along or 0)
+    if d > 5 then
+      st.turn, st.turnM = turnKind(step), d
+      if not step.stop then st.street, st.ref = step.name, step.ref end
+      break
+    end
+  end
+  if not st.turn then st.turn, st.turnM = 'arrive', left end
+  return st
+end
+function M.revision() return revision end
+
+-- the widget's lines: {main, next} (refreshed every TEXT_EVERY s), or nil without navigation;
+-- made from M.state(), as everything else that shows the route
 function M.lines(L)
   if nav.state == 'none' then return nil end
   local now = nav.now or 0
   if nav.lines and nav.textAt and now - nav.textAt < TEXT_EVERY then return nav.lines end
   nav.textAt = now
   local main, nextLine
+  local s = M.state()
   if nav.state == 'searching' or nav.state == 'rerouting' then
     main = nav.state == 'searching' and L('Будую маршрут...', 'Finding the route...') or L('Перебудовую маршрут...', 'Finding a new route...')
   elseif nav.state == 'nograph' then
@@ -379,31 +544,19 @@ function M.lines(L)
     main = L('Помилка маршруту: ', 'Route error: ') .. tostring(nav.error)
   elseif nav.state == 'arrived' then
     main = L('Ви на місці.', 'You have arrived.')
-  elseif nav.route then
-    local route = nav.route
-    local total = route.cum[#route.cum]
-    local left = math.max(0, total - nav.along)
-    main = string.format(L('До цілі %s, ~%d хв', '%s to go, ~%d min'), distance(left, L),
-      math.max(1, math.floor(route.time * left / math.max(1, total) / 60 + .5)))
-    local scale = total / math.max(1, route.length)
-    -- stops still on the way: how far the next one is, and how many
-    local at, reached = route.stopsAt, nav.reached or 0
-    if at and #at - reached > 1 then
+  elseif nav.route and s.leftM then
+    main = string.format(L('До цілі %s, ~%d хв', '%s to go, ~%d min'), distance(s.leftM, L),
+      math.max(1, math.floor(s.leftS / 60 + .5)))
+    if s.stopsLeft > 0 then
       main = string.format(L('До зупинки %s (ще %d) · ', '%s to the stop (%d left) · '),
-        distance(math.max(0, at[reached + 1] * scale - nav.along), L), #at - reached - 1) .. main
+        distance(s.targetM, L), s.stopsLeft) .. main
     end
-    for _, s in ipairs(route.steps) do
-      local d = s.at * scale - nav.along
-      if d > 5 then
-        if s.stop then
-          nextLine = string.format(L('Через %s зупинка', 'In %s, the stop'), distance(d, L))
-        else
-          local what = turnText(s, L)
-          local name = s.name or s.ref
-          nextLine = string.format(L('Через %s %s', 'In %s, %s'), distance(d, L), what) .. (name and (': ' .. name) or '')
-        end
-        break
-      end
+    if s.turn == 'stop' then
+      nextLine = string.format(L('Через %s зупинка', 'In %s, the stop'), distance(s.turnM, L))
+    elseif s.turn ~= 'arrive' then
+      local name = s.street or s.ref
+      nextLine = string.format(L('Через %s %s', 'In %s, %s'), distance(s.turnM, L), M.turnWord(s.turn, L))
+        .. (name and (': ' .. name) or '')
     end
   end
   nav.lines = {main, nextLine}
@@ -421,58 +574,133 @@ function M.info() return nav.state, nav.route, nav.along, nav.dest, nav.stops en
 -- The line on a map at the whole zoom level z: merc(lat, lon, z) -> pixels, stretched by f (the
 -- view's zoom is a real number, mapmotion.lua; nil: 1); ox, oy shift them to the screen.
 -- Pixels are kept per chunk and level, and a point under 6 px from the last drawn one is skipped
--- (every ImVec2 is an engine object).
-function M.draw(im, dl, z, ox, oy, merc, col, north, west, south, east, f)
-  f = f or 1
-  local route = nav.route
-  if route then
-    local line, rim = col(.2, .45, .95, .95), col(1, 1, 1, .9)
-    for pass = 1, 2 do
-      local c, w = pass == 1 and rim or line, pass == 1 and 7 or 4
-      for _, chunk in ipairs(route.chunks) do
-        local b = chunk.box
-        if b[1] <= north and b[3] >= south and b[2] <= east and b[4] >= west then
-          local m = chunk.merc
-          if chunk.zoom ~= z then
-            m = {}
-            local g = chunk.geo
-            for k = 1, #g - 1, 2 do m[k], m[k + 1] = merc(g[k], g[k + 1], z) end
-            chunk.merc, chunk.zoom = m, z
+-- (every ImVec2 is an engine object). dash: the length of a dash and of its gap, px (nil: whole).
+local P0, P1
+local function drawChunks(im, dl, chunks, z, ox, oy, merc, f, colour, width, dash, north, west, south, east)
+  P0, P1 = P0 or im.ImVec2(0, 0), P1 or im.ImVec2(0, 0)
+  local lineTo, stroke = im.ImDrawList_PathLineTo, im.ImDrawList_PathStroke
+  for _, chunk in ipairs(chunks) do
+    local b = chunk.box
+    if b[1] <= north and b[3] >= south and b[2] <= east and b[4] >= west then
+      local m = chunk.merc
+      if chunk.zoom ~= z then
+        m = {}
+        local g = chunk.geo
+        for k = 1, #g - 1, 2 do m[k], m[k + 1] = merc(g[k], g[k + 1], z) end
+        chunk.merc, chunk.zoom = m, z
+      end
+      local px, py = m[1] * f + ox, m[2] * f + oy
+      if not dash then
+        P0.x, P0.y = px, py
+        lineTo(dl, P0)
+        for k = 3, #m - 1, 2 do
+          local x, y = m[k] * f + ox, m[k + 1] * f + oy
+          if k == #m - 1 or (x - px) ^ 2 + (y - py) ^ 2 >= 36 then
+            P0.x, P0.y = x, y
+            lineTo(dl, P0)
+            px, py = x, y
           end
-          local px, py = m[1] * f + ox, m[2] * f + oy
-          local from = im.ImVec2(px, py)
-          for k = 3, #m - 1, 2 do
-            local x, y = m[k] * f + ox, m[k + 1] * f + oy
-            if k == #m - 1 or (x - px) ^ 2 + (y - py) ^ 2 >= 36 then
-              local to = im.ImVec2(x, y)
-              im.ImDrawList_AddLine(dl, from, to, c, w)
-              from, px, py = to, x, y
+        end
+        stroke(dl, colour, 0, width)
+      else
+        -- dashes along the line: on for dash px, off for dash px, carried from piece to piece
+        local on, run = true, 0
+        for k = 3, #m - 1, 2 do
+          local x, y = m[k] * f + ox, m[k + 1] * f + oy
+          local dx, dy = x - px, y - py
+          local len = math.sqrt(dx * dx + dy * dy)
+          local t = 0
+          while len > 0 and t < len do
+            local piece = math.min(dash - run, len - t)
+            if on then
+              P0.x, P0.y = px + dx * t / len, py + dy * t / len
+              P1.x, P1.y = px + dx * (t + piece) / len, py + dy * (t + piece) / len
+              im.ImDrawList_AddLine(dl, P0, P1, colour, width)
             end
+            t, run = t + piece, run + piece
+            if run >= dash then run, on = 0, not on end
           end
+          px, py = x, y
         end
       end
     end
   end
+end
+M.drawChunks = drawChunks
+
+-- the colours the line was drawn with before the themes (maptheme.lua gives the maps their own)
+local OLD_LOOK
+local function oldLook(col)
+  if not OLD_LOOK or OLD_LOOK.col ~= col then
+    OLD_LOOK = {col = col, route = col(.2, .45, .95, .95), routeRim = col(1, 1, 1, .9), routeW = 4, rimW = 7,
+      dest = col(.2, .45, .95), destInk = col(1, 1, 1), pinRim = col(.1, .1, .12), stopFill = col(.2, .45, .95),
+      stopRim = col(1, 1, 1, .95), text = col(1, 1, 1)}
+  end
+  return OLD_LOOK
+end
+
+-- a stop's numbered disc
+local NUM = {}
+for k = 1, 9 do NUM[k] = tostring(k) end
+local function stopDisc(im, dl, x, y, k, look, r)
+  r = r or 8
+  P0 = P0 or im.ImVec2(0, 0)
+  P0.x, P0.y = x, y
+  im.ImDrawList_AddCircleFilled(dl, P0, r + 2, look.stopRim or look.routeRim, 20)
+  im.ImDrawList_AddCircleFilled(dl, P0, r, look.stopFill or look.route, 20)
+  if k and NUM[k] then
+    local size = im.CalcTextSize(NUM[k])
+    P0.x, P0.y = x - size.x / 2, y - size.y / 2
+    im.ImDrawList_AddText1(dl, P0, look.destInk or look.text, NUM[k])
+  end
+end
+M.stopDisc = stopDisc
+
+-- the destination's flag: the pole and a cloth in the route's colour
+local function flag(im, dl, x, y, look)
+  im.ImDrawList_AddLine(dl, im.ImVec2(x, y), im.ImVec2(x, y - 22), look.pinRim, 2.5)
+  im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x, y - 22), im.ImVec2(x + 14, y - 17), im.ImVec2(x, y - 12), look.destInk)
+  im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x + 1, y - 20.5), im.ImVec2(x + 11.5, y - 17), im.ImVec2(x + 1, y - 13.5), look.dest)
+  im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y), 3, look.pinRim)
+end
+M.flag = flag
+
+-- the destination under a theme (maptheme.lua): a disc in its colour with a flag in it, as the
+-- numbered stops are
+local function destDisc(im, dl, x, y, look)
+  local r = 12
+  im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y + 1.5), r + 3, look.routeRim, 24)
+  im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y), r + 2, look.pinRim, 24)
+  im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y), r, look.dest, 24)
+  local ink = look.destInk
+  im.ImDrawList_AddLine(dl, im.ImVec2(x - 3.5, y + 6), im.ImVec2(x - 3.5, y - 6.5), ink, 1.8)
+  im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x - 3, y - 6.5), im.ImVec2(x + 6, y - 3.5), im.ImVec2(x - 3, y - .5), ink)
+end
+M.destDisc = destDisc
+
+-- look: {route, routeRim, routeW, rimW, dest, destInk, pinRim, stopFill, stopRim} engine colours
+-- and widths (maptheme.lua); nil: the old blue line
+function M.draw(im, dl, z, ox, oy, merc, col, north, west, south, east, f, look)
+  f = f or 1
+  look = look or oldLook(col)
+  local route = nav.route
+  if route then
+    drawChunks(im, dl, route.chunks, z, ox, oy, merc, f, look.routeRim, look.rimW, nil, north, west, south, east)
+    drawChunks(im, dl, route.chunks, z, ox, oy, merc, f, look.route, look.routeW, nil, north, west, south, east)
+  end
   local d = nav.dest
-  -- the stops on the way: a white dot with a blue middle each
+  -- the stops on the way: numbered discs in the route's colour
   if nav.state ~= 'arrived' then
-    for _, stop in ipairs(nav.stops or {}) do
+    for k, stop in ipairs(nav.stops or {}) do
       if stop ~= d and stop.lat then
         local x, y = merc(stop.lat, stop.lon, z)
-        x, y = x * f + ox, y * f + oy
-        im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y), 7, col(1, 1, 1, .95))
-        im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y), 4.5, col(.2, .45, .95))
+        stopDisc(im, dl, x * f + ox, y * f + oy, k, look)
       end
     end
   end
   if d and d.lat and nav.state ~= 'arrived' then
     local x, y = merc(d.lat, d.lon, z)
-    x, y = x * f + ox, y * f + oy
-    -- a flag: the pole and a cloth, blue like the line
-    im.ImDrawList_AddLine(dl, im.ImVec2(x, y), im.ImVec2(x, y - 22), col(.1, .1, .12), 2.5)
-    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x, y - 22), im.ImVec2(x + 14, y - 17), im.ImVec2(x, y - 12), col(1, 1, 1))
-    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x + 1, y - 20.5), im.ImVec2(x + 11.5, y - 17), im.ImVec2(x + 1, y - 13.5), col(.2, .45, .95))
-    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y), 3, col(.1, .1, .12))
+    if look.name then destDisc(im, dl, x * f + ox, y * f + oy, look) else flag(im, dl, x * f + ox, y * f + oy, look) end
   end
 end
 

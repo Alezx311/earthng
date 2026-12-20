@@ -348,8 +348,10 @@ class WidgetTests(unittest.TestCase):
           -- no base map here: the map's own picture is not what this test reads
           local planet = up(drawMap, 'planetMap')
           planet.draw, planet.drawLabels = function() end, function() end
+          -- (the route is a path of points stroked once; a dashed leg is lines)
           lines = 0
           ui_imgui.ImDrawList_AddLine = function() lines = lines + 1 end
+          ui_imgui.ImDrawList_PathLineTo = function() lines = lines + 1 end
           S.state, S.now, S.stream, S.pickerOpen = 'driving', 10, {tile = 500}, false
           api = LIMIT.worldApi()
           assert(api.canNavigate())

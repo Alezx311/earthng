@@ -20,6 +20,15 @@
             :off-text="T.off"
             @change="value => world('optionsSet', option.key, value)"
           />
+          <div v-if="list(group.actions).length" class="eng-actions">
+            <button
+              v-for="action in list(group.actions)"
+              :key="action.key"
+              class="eng-action"
+              bng-nav-item
+              @click="world('optionsAction', action.key)"
+            >{{ text(action.label, lang) }}</button>
+          </div>
         </div>
       </div>
     </div>

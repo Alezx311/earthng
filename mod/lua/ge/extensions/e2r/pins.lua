@@ -110,6 +110,7 @@ M.FAR = {peak = true, pass = true, viewpoint = true, castle = true, airfield = t
 
 local LEVELS = 8
 local MAX = 160          -- markers drawn at most (a town centre at z16 had 200 badges: a carpet)
+M.LOOK_MAX = 60        -- the same under a theme of the atlas (maptheme.lua)
 local CELL = 60          -- world-anchored pixels, including breathing room around a badge
 local buckets, counts = {}, {}
 for k = 1, LEVELS do buckets[k], counts[k] = {}, 0 end
@@ -270,14 +271,17 @@ end
 -- The badge of a point at x, y: a circle of radius r in `fill`, white-rimmed over a shadow, with
 -- the mark of its category `cat` ('fuel', 'service_map/pharmacy' ...), else of its style s
 -- (a STYLE entry: letters or a line drawing). Returns r.
-function M.badge(im, dl, cat, s, x, y, r, fill, white, shade)
+-- ink (optional): the mark's colour when it is not the ring's (a theme's dark disc)
+function M.badge(im, dl, cat, s, x, y, r, fill, white, shade, ink)
   vectors(im)
+  local ring = white
+  white = ink or white
   local circle = im.ImDrawList_AddCircleFilled
   local sides = r > 9 and 24 or 16
   C.x, C.y = x, y + 1.6
   circle(dl, C, r + 2.6, shade, sides)
   C.y = y
-  circle(dl, C, r + 1.8, white, sides)
+  circle(dl, C, r + 1.8, ring, sides)
   circle(dl, C, r, fill, sides)
   local mark = icons and cat and icons.category[cat]
   local cell = mark and icons.cells[mark]
@@ -327,7 +331,9 @@ local function pinOrder(a, b)
   return (a.label or '') < (b.label or '')
 end
 
-function M.draw(im, dl, tiles, z, box, toGeo, screen, col, brands, layout, accepts)
+-- look (optional, maptheme.colours): a theme's dark discs with the colour in the mark, names on
+-- its panel, fewer of them (the route over a calm map)
+function M.draw(im, dl, tiles, z, box, toGeo, screen, col, brands, layout, accepts, look)
   local north, south, east, west = box.n, box.s, box.e, box.w
   for k = 1, LEVELS do counts[k] = 0 end
   for _, tile in pairs(tiles) do
@@ -359,12 +365,20 @@ function M.draw(im, dl, tiles, z, box, toGeo, screen, col, brands, layout, accep
   end
   for key in pairs(occupied) do occupied[key] = nil end
   local drawn, white, dark, shade = 0, col(1, 1, 1), col(0.12, 0.12, 0.12), col(0, 0, 0, .30)
+  local plate, ring, most = col(1, 1, 1, .9), white, MAX
+  if look then dark, plate, ring, most = look.text, look.panelSoft, look.rule, M.LOOK_MAX end
+  local function inked(fill)
+    -- the mark in the fill's colour lifted toward white, on the theme's panel
+    if not look then return fill, white end
+    local r, g, b = fill % 256, math.floor(fill / 256) % 256, math.floor(fill / 65536) % 256
+    return look.panel, col(.35 + r / 255 * .65, .35 + g / 255 * .65, .35 + b / 255 * .65)
+  end
   local ox, oy = screen(0, 0)
   local function labelAt(x, y, text)
     local w = widths[text]
     if not w then w = im.CalcTextSize(text).x; widths[text] = w end
     if not layout or layout.place(x - 2, y - 9, x + w + 3, y + 9) then
-      im.ImDrawList_AddRectFilled(dl, im.ImVec2(x - 2, y - 8), im.ImVec2(x + w + 2, y + 8), col(1, 1, 1, .9), 3)
+      im.ImDrawList_AddRectFilled(dl, im.ImVec2(x - 2, y - 8), im.ImVec2(x + w + 2, y + 8), plate, 3)
       im.ImDrawList_AddText1(dl, im.ImVec2(x, y - 7), dark, text)
     end
   end
@@ -373,7 +387,7 @@ function M.draw(im, dl, tiles, z, box, toGeo, screen, col, brands, layout, accep
     for i = #bucket, counts[level] + 1, -1 do bucket[i] = nil end
     table.sort(bucket, pinOrder)
     for i = 1, counts[level] do
-      if drawn >= MAX then return end
+      if drawn >= most then return end
       local poi = bucket[i]
       local x, y = screen(poi.lat, poi.lon)
       local key = math.floor((x - ox) / CELL) * 4194304 + math.floor((y - oy) / CELL)
@@ -385,8 +399,8 @@ function M.draw(im, dl, tiles, z, box, toGeo, screen, col, brands, layout, accep
         if s then
           local g = GROUP[s.group]
           local rgb = brand and brand[3]
-          local fill = rgb and col(rgb[1] / 255, rgb[2] / 255, rgb[3] / 255) or col(g[1], g[2], g[3])
-          M.badge(im, dl, poi.mapCategory or poi.cat, s, x, y, 10, fill, white, shade)
+          local fill, ink = inked(rgb and col(rgb[1] / 255, rgb[2] / 255, rgb[3] / 255) or col(g[1], g[2], g[3]))
+          M.badge(im, dl, poi.mapCategory or poi.cat, s, x, y, look and 9 or 10, fill, ring, shade, ink)
           local label = poi.label
           if s.group == 'nature' and poi.ele then label = label and (label .. ' ' .. poi.ele) or poi.ele end
           if label and z >= (s.labelZoom or 17) then
@@ -396,7 +410,8 @@ function M.draw(im, dl, tiles, z, box, toGeo, screen, col, brands, layout, accep
           local rgb = poi.rgb or (brand and brand[3])
           local c = rgb and col(rgb[1] / 255, rgb[2] / 255, rgb[3] / 255)
             or (poi.kind == 'fuel' and col(0.10, 0.43, 0.70) or col(0.16, 0.55, 0.27))
-          M.badge(im, dl, poi.kind == 'fuel' and 'fuel' or 'shop', nil, x, y, 9, c, white, shade)
+          local fill, ink = inked(c)
+          M.badge(im, dl, poi.kind == 'fuel' and 'fuel' or 'shop', nil, x, y, 9, fill, ring, shade, ink)
           if z >= 17 and (poi.brand or poi.label) then
             labelAt(x + 13, y, poi.label or (brand and brand[2] or poi.brand))
           end

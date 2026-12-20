@@ -38,13 +38,13 @@ function M.attach(catalogModule, pinsModule)
 end
 M.index = index
 
-M.PANEL = 340              -- px: the side panel
 M.FROM = 6                 -- points show from this zoom
 M.ICON_ZOOM = 13           -- from this zoom every kept point is a badge with its mark
 M.DOT_CELL, M.ICON_CELL = 46, 64
 -- markers drawn a frame at most: a dot is three engine calls, a badge four (3000 dots and
 -- 27-40 thousand candidates projected a frame made the zoomed-out map slow, 18.11)
 M.MAX_DOTS, M.MAX_ICONS, M.MAX_LABELS = 300, 170, 36
+M.LOOK_ICONS, M.LOOK_LABELS = 70, 12   -- the same under a theme (maptheme.lua): the route stays readable
 M.PAD = 0.5                -- the collected box: the view and this share of it again on each side
 M.SLICE = 0.002            -- s of collecting a frame (os.clock); the last markers stay meanwhile
 M.LABEL_ZOOM = 15          -- names next to icons from this zoom (or a category's labelZoom)
@@ -91,7 +91,7 @@ local S = {off = {}, open = {}, ptr = {}, browser = {}, coverage = false, points
 M.state = S
 
 function M.openSearch()
-  S.panel, S.browser.focus = 'places', true
+  S.tab, S.cardOpen, S.pick, S.browser.focus = 'places', true, nil, true
 end
 
 -- a category's look: its STYLE (pins.lua), a finer kind with its own shape or letters
@@ -279,13 +279,29 @@ local function textWidth(im, text)
   return w
 end
 
+-- the markers' and the hover card's colours; the card's follow the atlas's theme (M.look)
+M.look = nil
 local function makeColours(col)
+  local t = M.look
   colours = {white = col(1, 1, 1), dark = col(.12, .12, .12), halo = col(1, 1, 1, .92), ring = col(1, .85, .1),
     shade = col(0, 0, 0, .30), labelShade = col(0, 0, 0, .22),
-    pick = col(.86, .15, .12), pickDark = col(.5, .05, .05), cardBg = col(.10, .11, .13, .95), cardRim = col(.45, .70, 1),
-    title = col(1, 1, 1), text = col(.88, .9, .93), muted = col(.62, .65, .70), accent = col(.45, .70, 1), group = {}}
+    pick = col(.86, .15, .12), pickDark = col(.5, .05, .05), cardBg = t and t.panelSoft or col(.10, .11, .13, .95),
+    cardRim = t and t.accent or col(.45, .70, 1),
+    title = t and t.text or col(1, 1, 1), text = t and t.text or col(.88, .9, .93), muted = t and t.muted or col(.62, .65, .70),
+    accent = t and t.accent or col(.45, .70, 1), group = {}, look = t}
   for g, rgb in pairs(pins and pins.GROUP or {}) do colours.group[g] = col(rgb[1], rgb[2], rgb[3]) end
+  -- a theme: the points as dark discs with the category's colour in the mark (they stay under the
+  -- route), names on the theme's panel
+  if t then
+    colours.poiFill, colours.poiRing = t.panel, t.rule
+    colours.halo, colours.dark, colours.labelShade = t.panelSoft, t.text, t.shadow
+    colours.ink = {}
+    for g, rgb in pairs(pins and pins.GROUP or {}) do
+      colours.ink[g] = col(.35 + rgb[1] * .65, .35 + rgb[2] * .65, .35 + rgb[3] * .65)
+    end
+  end
 end
+M.makeColours = makeColours
 
 -- How minor a point may be and still stand as a badge with its mark at a whole zoom level; the
 -- rest of the kept points are ringed dots. From ICON_ZOOM every point is a badge.
@@ -307,8 +323,10 @@ local function overlay(api, dl, screen, z, north, west, south, east, mouse, hove
   if on then collect(zl, west, south, east, north) end
   local icons = zl >= M.ICON_ZOOM
   local topLevel = badgeLevel(zl)
-  local badgeR, dotR = icons and 11 or zl >= 11 and 10 or 9, zl >= 10 and 4.2 or 3.6
+  local themed = colours.ink ~= nil
+  local badgeR, dotR = icons and (themed and 10 or 11) or zl >= 11 and 10 or 9, zl >= 10 and 4.2 or 3.6
   local white, shade, n, badges, dots = colours.white, colours.shade, 0, 0, 0
+  local maxIcons, maxLabels = themed and M.LOOK_ICONS or M.MAX_ICONS, themed and M.LOOK_LABELS or M.MAX_LABELS
   local x0, y0, x1, y1 = r0.x - 14, r0.y - 14, r1.x + 14, r1.y + 14
   -- The shown markers where the map has them now. While a new level is collected the last
   -- level's stay, and a category just switched off is left out.
@@ -316,7 +334,7 @@ local function overlay(api, dl, screen, z, north, west, south, east, mouse, hove
   local E, I, LV = set.e, set.i, set.level
   local place = api.planetMap.place
   for k = 1, on and set.n or 0 do
-    if badges >= M.MAX_ICONS and dots >= M.MAX_DOTS then break end
+    if badges >= maxIcons and dots >= M.MAX_DOTS then break end
     local e, i = E[k], I[k]
     local x, y = screen(e.lat[i], e.lon[i])
     if x >= x0 and x <= x1 and y >= y0 and y <= y1 then
@@ -325,12 +343,16 @@ local function overlay(api, dl, screen, z, north, west, south, east, mouse, hove
       if st then
         local badge = LV[k] <= topLevel
         local r = badge and badgeR or dotR
-        if ((badge and badges < M.MAX_ICONS) or (not badge and dots < M.MAX_DOTS))
+        if ((badge and badges < maxIcons) or (not badge and dots < M.MAX_DOTS))
           and place(x - r - 2, y - r - 2, x + r + 2, y + r + 2) then
           n = n + 1
           drawnX[n], drawnY[n], drawnE[n], drawnI[n], drawnR[n] = x, y, e, i, r
           local fill = colours.group[st.group] or colours.dark
-          if badge then
+          if badge and themed then
+            badges = badges + 1
+            pins.badge(im, dl, index.CATS[cat], st, x, y, r, colours.poiFill, colours.poiRing, shade,
+              colours.ink[st.group] or white)
+          elseif badge then
             badges = badges + 1
             pins.badge(im, dl, index.CATS[cat], st, x, y, r, fill, white, shade)
           else
@@ -346,7 +368,7 @@ local function overlay(api, dl, screen, z, north, west, south, east, mouse, hove
   if zl >= 12 and api.planetMap then
     local lang, labels = api.lang(), 0
     for k = 1, n do
-      if labels >= M.MAX_LABELS then break end
+      if labels >= maxLabels then break end
       local e, i, r = drawnE[k], drawnI[k], drawnR[k]
       local st = styleOf(e.cat[i])
       if r >= 9 and zl >= min(M.LABEL_ZOOM, st.labelZoom or M.LABEL_ZOOM) then
@@ -886,38 +908,155 @@ local function drawPick(api, view)
     motion.flyTo(view, lat, lon, max(view.zoom, 16), S.mapW, S.mapH)
   end
   im.SameLine()
-  if im.Button(L('Скинути вибір', 'Clear selection') .. '##wclear') then S.pick, S.panel = nil, 'places' end
+  if im.Button(L('Скинути вибір', 'Clear selection') .. '##wclear') then S.pick = nil end
 end
 
-local function drawPanel(api, view, width, height)
-  local im, L, theme = api.im, api.L, api.theme()
-  im.BeginChild1('##worldside', im.ImVec2(width, height), true)
-  if S.panel ~= S.lastPanel then im.SetScrollY(0); S.lastPanel = S.panel end
-  im.TextColored(theme.accent, L('Атлас Землі', 'Earth atlas'))
-  local car = api.car()
-  if car and im.Button(L('До авто', 'To the car') .. '##wcar') then
-    view.follow = false
-    motion.flyTo(view, car.lat, car.lon, 15, S.mapW, S.mapH)
+-- --- the layout (docs/MAP.md «Карта на M») ---------------------------------------------------
+-- A bar on top (EarthNG, the tabs, where the car is, close), the map under it on the whole width,
+-- a floating card on the left that folds away, the map's own controls on the right.
+M.TOP = 46                 -- px: the bar
+M.CARD = 344               -- px: the card (320-360 on an ordinary screen)
+M.EDGE = 12                -- px: the card's gap from the bar and the screen's edge
+local TABS = {{'places', 'Місця', 'Places'}, {'missions', 'Місії', 'Missions'}, {'route', 'Маршрут', 'Route'},
+  {'layers', 'Шари', 'Layers'}}
+S.tab, S.cardOpen = 'places', true
+
+-- the look's ImGui colours round the atlas's windows (maptheme.style), on top of api.pushTheme
+local function pushLook(api)
+  local style = api.mapStyle and api.mapStyle()
+  if not style then return 0, nil end
+  local im = api.im
+  for _, c in ipairs(style.colors) do im.PushStyleColor2(c[1], c[2]) end
+  return #style.colors, style
+end
+
+local function themeOf(api, style)
+  local theme = api.theme()
+  if not style then return theme end
+  S.themeCopy = S.themeCopy or {}
+  local t = S.themeCopy
+  for k, v in pairs(theme) do t[k] = v end
+  t.accent, t.muted, t.warn, t.green, t.selected = style.accent, style.muted, style.warn, style.good, style.selected
+  return t
+end
+
+-- a tab or a choice as a button, filled while it is the one in force
+local function choice(api, label, active, width)
+  local im, style = api.im, S.style
+  local pushed = 0
+  if active and style then
+    im.PushStyleColor2(im.Col_Button, style.action)
+    im.PushStyleColor2(im.Col_ButtonHovered, style.action)
+    im.PushStyleColor2(im.Col_Text, style.actionText)
+    pushed = 3
   end
-  if car then im.SameLine() end
-  if im.Button(L('Весь світ', 'Whole world') .. '##wworld') then
-    view.center, view.zoom, view.follow = {lat = 30, lon = 15}, 2, false
+  local hit = im.Button(label, width and im.ImVec2(width, 0) or nil)
+  if pushed > 0 then im.PopStyleColor(pushed) end
+  return hit
+end
+M.choice = choice
+
+-- mercator in units of the world's width (0..1), for fitting a box in the view
+local function mercY(lat)
+  local s = math.sin(math.rad(math.max(-85, math.min(85, lat))))
+  return .5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)
+end
+local function unmercY(y) return math.deg(math.atan(math.sinh(math.pi * (1 - 2 * y)))) end
+
+-- The box (south, west, north, east) in the map's free space: between the card (when it is
+-- open) and the controls on the right, under the bar, over the scale. Eased by mapmotion.
+function M.fitBox(view, south, west, north, east, width, height)
+  local left = S.cardOpen and (M.CARD + 2 * M.EDGE) or M.EDGE
+  local right, top, bottom = 64, 24, 40
+  local freeW, freeH = max(80, width - left - right), max(80, height - top - bottom)
+  local x0, x1 = (west + 180) / 360, (east + 180) / 360
+  local y0, y1 = mercY(north), mercY(south)
+  local dx, dy = max(1e-9, x1 - x0), max(1e-9, y1 - y0)
+  local zoom = math.log(math.min(freeW / (dx * 256), freeH / (dy * 256))) / math.log(2)
+  zoom = max(3, min(17.5, zoom))
+  local scale = 256 * 2 ^ zoom
+  -- the box's middle sits in the free space's middle: the view's centre is shifted by the insets
+  local cx = (x0 + x1) / 2 - ((left - right) / 2) / scale
+  local cy = (y0 + y1) / 2 - ((top - bottom) / 2) / scale
+  motion.flyTo(view, unmercY(cy), cx * 360 - 180, zoom, width, height)
+end
+
+local function topBar(api, view, w)
+  local im, L = api.im, api.L
+  local style = S.style
+  im.BeginChild1('##worldtop', im.ImVec2(w, M.TOP), false, im.WindowFlags_NoScrollbar + im.WindowFlags_NoScrollWithMouse)
+  im.SetCursorPos(im.ImVec2(16, 9))
+  im.SetWindowFontScale(1.25)
+  im.TextColored(style and style.accent or im.ImVec4(.45, .7, 1, 1), 'EarthNG')
+  im.SetWindowFontScale(1)
+  im.SameLine(0, 22)
+  im.SetCursorPosY(im.GetCursorPosY() - 2)
+  for _, t in ipairs(TABS) do
+    local label = L(t[2], t[3])
+    if t[1] == 'missions' and api.missions then
+      local n = api.missions.offerCount and api.missions.offerCount() or 0
+      if n > 0 then label = label .. ' · ' .. n end
+    end
+    if choice(api, label .. '##wtab' .. t[1], S.tab == t[1]) then
+      if S.tab == t[1] then S.cardOpen = not S.cardOpen else S.tab, S.cardOpen = t[1], true end
+    end
+    im.SameLine(0, 4)
   end
-  im.SameLine()
-  if im.Button(L('Закрити', 'Close') .. '##wclose') then api.close() end
-  im.Separator()
-  local function tab(id, label)
-    local active = theme.selected and (S.panel or 'places') == id
-    if active then im.PushStyleColor2(im.Col_Button, theme.selected) end
-    if im.Button(label .. '##w' .. id) then S.panel = id end
-    if active then im.PopStyleColor() end
+  -- where the car is, then close at the right
+  local place = api.place and api.place(true)
+  local closeW = 30
+  if place and place ~= '' then
+    local tw = im.CalcTextSize(place).x
+    local x = w - closeW - 16 - tw
+    if x > im.GetCursorPosX() + 20 then
+      im.SameLine(x)
+      im.TextColored(style and style.muted or im.ImVec4(.7, .7, .7, 1), place)
+    end
   end
-  local route = api.route and api.route()
-  if route then
-    im.TextColored(theme.green or theme.accent, route[1])
-    if route[2] then im.TextWrapped(route[2]) end
-    if im.Button(L('Скасувати маршрут', 'Cancel the route') .. '##wroute') then api.clearRoute() end
+  im.SameLine(w - closeW - 4)
+  if im.Button('×##wclose', im.ImVec2(closeW, 0)) then api.close() end
+  if im.IsItemHovered() then im.SetTooltip(L('Закрити (M, Esc)', 'Close (M, Esc)')) end
+  im.EndChild()
+end
+
+local function drawRouteTab(api, view, theme)
+  local im, L = api.im, api.L
+  local st = api.routeState and api.routeState()
+  if not st or st.state == 'none' then
+    im.TextWrapped(L('Маршруту немає. Виберіть місце на мапі або в «Місцях» і натисніть «Вести сюди».',
+      'No route. Pick a place on the map or in Places and press Navigate here.'))
+  else
+    local lines = api.route and api.route()
+    if lines then
+      im.TextColored(theme.accent, lines[1] or '')
+      if lines[2] then im.TextWrapped(lines[2]) end
+    end
+    if st.leftM then
+      im.TextColored(theme.muted, string.format(L('Шлях %s · ~%d хв', 'Route %s · ~%d min'), api.distance(st.leftM),
+        max(1, floor(st.leftS / 60 + .5))))
+    end
+    -- the stops: numbered, each can move up or go
+    local stops = api.routeStops and api.routeStops() or {}
+    if #stops > 0 then
+      im.Separator()
+      for k, stop in ipairs(stops) do
+        im.TextColored(theme.accent, tostring(k))
+        im.SameLine()
+        im.TextUnformatted(stop.name or string.format('%.5f, %.5f', stop.lat or 0, stop.lon or 0))
+        if #stops > 1 and api.editStops and st.owner == nil then
+          im.SameLine(max(im.GetCursorPosX(), M.CARD - 92))
+          if k > 1 and im.SmallButton('↑##wup' .. k) then api.editStops('up', k) end
+          im.SameLine(M.CARD - 62)
+          if im.SmallButton('×##wdel' .. k) then api.editStops('remove', k) end
+        end
+      end
+    end
+    if S.stopsBusy then im.TextColored(theme.muted, L('Перевіряю новий шлях…', 'Checking the new route…')) end
+    if S.stopsFailed then im.TextColored(theme.warn, L('Новий шлях не знайдено, лишаю попередній', 'No new route found; the old one stays')) end
     im.Separator()
+    if im.Button(L('Показати весь шлях', 'Show the whole route') .. '##wfitroute') and view.onFit then view.onFit(S.mapW, S.mapH, 'route') end
+    im.SameLine()
+    if im.Button(L('Скасувати маршрут', 'Cancel the route') .. '##wroute') then api.clearRoute() end
   end
   -- what a route keeps away from (the same switch as the setting of the pause menu)
   if api.avoidMotorways and api.canNavigate() then
@@ -927,40 +1066,145 @@ local function drawPanel(api, view, width, height)
       api.setAvoidMotorways(S.avoidPtr[0])
     end
   end
-  -- the roads driven so far (driven.lua)
   local driven = api.driven and api.driven()
   if driven and driven.edges > 0 then
     im.TextColored(theme.muted, string.format(L('Проїхано доріг: %.1f км', 'Roads driven: %.1f km'), driven.metres / 1000))
   end
-  tab('places', L('Місця', 'Places'))
-  if S.pick then
-    im.SameLine()
-    tab('card', L('Картка', 'Place card'))
+end
+
+-- three samples of the same crossroads, one per theme; a click puts it on (options.set)
+local function swatch(api, name, x, y, w, h, selected)
+  local im = api.im
+  local dl = im.GetWindowDrawList()
+  local c = api.themeColours(name)
+  local function rect(ax, ay, bx, by, colour, r) im.ImDrawList_AddRectFilled(dl, im.ImVec2(x + ax * w, y + ay * h), im.ImVec2(x + bx * w, y + by * h), colour, r or 0) end
+  rect(0, 0, 1, 1, c.land, 4)
+  rect(.05, .07, .36, .4, c.built, 2)
+  rect(.64, .6, .95, .93, c.green, 2)
+  rect(.64, .07, .95, .4, c.water, 2)
+  im.ImDrawList_AddLine(dl, im.ImVec2(x, y + h * .5), im.ImVec2(x + w, y + h * .5), c.street, h * .12)
+  im.ImDrawList_AddLine(dl, im.ImVec2(x + w * .5, y), im.ImVec2(x + w * .5, y + h), c.street, h * .12)
+  for pass = 1, 2 do
+    local colour, width = pass == 1 and c.routeRim or c.route, pass == 1 and h * .14 or h * .075
+    im.ImDrawList_AddLine(dl, im.ImVec2(x + w * .5, y + h), im.ImVec2(x + w * .5, y + h * .5), colour, width)
+    im.ImDrawList_AddLine(dl, im.ImVec2(x + w * .5, y + h * .5), im.ImVec2(x + w * .92, y + h * .5), colour, width)
   end
-  im.SameLine()
-  tab('layers', L('Шари', 'Layers'))
+  im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x + w * .5, y + h * .62), im.ImVec2(x + w * .44, y + h * .8),
+    im.ImVec2(x + w * .56, y + h * .8), c.car)
+  im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x + w * .92, y + h * .5), h * .07, c.dest)
+  im.ImDrawList_AddRect(dl, im.ImVec2(x - 2, y - 2), im.ImVec2(x + w + 2, y + h + 2), selected and c.accent or c.rule, 5, 0,
+    selected and 2.5 or 1)
+end
+
+local function drawLook(api, theme)
+  local im, L = api.im, api.L
+  if not api.option then return end
+  local themes = {{'night', 'Нічне місто', 'Night city'}, {'day', 'Денна карта', 'Day map'}, {'contrast', 'Високий контраст', 'High contrast'}}
+  local current = api.option('mapTheme')
+  local gap = 8
+  local w = (M.CARD - 32 - 2 * gap) / 3
+  local h = w * .66
+  local at = im.GetCursorScreenPos()
+  for k, t in ipairs(themes) do
+    local x = at.x + (k - 1) * (w + gap)
+    im.SetCursorScreenPos(im.ImVec2(x, at.y))
+    if im.InvisibleButton('##wlook' .. t[1], im.ImVec2(w, h + 22)) then api.setOption('mapTheme', t[1]) end
+    swatch(api, t[1], x, at.y, w, h, current == t[1])
+    local label = L(t[2], t[3])
+    local tw = im.CalcTextSize(label).x
+    local scale = min(1, w / max(1, tw))
+    im.ImDrawList_AddText1(im.GetWindowDrawList(), im.ImVec2(x + max(0, (w - tw) / 2), at.y + h + 4),
+      api.col(1, 1, 1, current == t[1] and 1 or .7), scale < 1 and (label:sub(1, 12) .. '…') or label)
+  end
+  im.SetCursorScreenPos(im.ImVec2(at.x, at.y + h + 26))
+  -- the panel's own theme, the panel or the game's minimap, the photo
+  local mini = api.option('minimapTheme')
+  im.TextColored(theme.muted, L('Мінікарта', 'Minimap'))
+  local function pick(key, value, label)
+    if choice(api, label .. '##wmini' .. key .. value, api.option(key) == value) then api.setOption(key, value) end
+    im.SameLine(0, 4)
+  end
+  pick('minimapTheme', 'inherit', L('Як карта', 'As the map'))
+  for _, t in ipairs(themes) do pick('minimapTheme', t[1], L(t[2], t[3]):match('^(%S+)')) end
+  im.NewLine()
+  pick('earthngMinimap', 'styled', L('Панель EarthNG', "EarthNG's panel"))
+  pick('earthngMinimap', 'stock', L('Стокова', "The game's own"))
+  im.NewLine()
+  if mini == nil then im.NewLine() end
+  if api.photo and im.Checkbox(L('Фотопідкладка', 'Map imagery') .. '##wphoto', ptr(im, 'photo', api.photo())) then
+    api.setPhoto(S.ptr.photo[0])
+  end
+  if im.Button(L('Скинути оформлення', 'Reset the look') .. '##wlookreset') and api.resetLook then api.resetLook() end
+end
+
+local function drawLayersTab(api, view, theme)
+  local im, L = api.im, api.L
+  im.TextColored(theme.accent, L('Вигляд', 'Look'))
+  drawLook(api, theme)
   im.Separator()
-  if S.panel == 'card' and S.pick then
-    drawPick(api, view)
-  elseif S.panel == 'layers' then
-    if api.photo and im.Checkbox(L('Фотопідкладка', 'Map imagery') .. '##wphoto', ptr(im, 'photo', api.photo())) then
-      api.setPhoto(S.ptr.photo[0])
-    end
-    if im.Checkbox(L('Точки інтересу', 'Points of interest') .. '##wpts', ptr(im, 'points', S.points)) then
-      S.points = S.ptr.points[0] and true or false
-    end
-    if im.Checkbox(L('Де можна висадитися', 'Where you can land') .. '##wcov', ptr(im, 'coverage', S.coverage)) then
-      S.coverage = S.ptr.coverage[0] and true or false
-    end
-    if im.Checkbox(L('Пауза, поки відкрита мапа', 'Pause while the map is open') .. '##wpause', ptr(im, 'pause', S.pause)) then
-      S.pause = S.ptr.pause[0] and true or false
-      M.setPause(S.pause)
-    end
-    if S.points and im.CollapsingHeader1(L('Категорії позначок', 'Marker categories') .. '##wfilter') then drawFilters(api) end
-  elseif api.packs then
-    M.drawBrowser(api, view, S.browser, function(p) pickPoint(view, p, p.zoom); S.panel = 'card' end)
+  if im.Checkbox(L('Точки інтересу', 'Points of interest') .. '##wpts', ptr(im, 'points', S.points)) then
+    S.points = S.ptr.points[0] and true or false
   end
-  im.EndChild()
+  if im.Checkbox(L('Де можна висадитися', 'Where you can land') .. '##wcov', ptr(im, 'coverage', S.coverage)) then
+    S.coverage = S.ptr.coverage[0] and true or false
+  end
+  if api.missions and im.Checkbox(L('Місії на мапі', 'Missions on the map') .. '##wmis', ptr(im, 'missions', not S.missionsOff)) then
+    S.missionsOff = not S.ptr.missions[0]
+  end
+  if api.showDriven and im.Checkbox(L('Проїхані дороги', 'Roads driven') .. '##wdriven', ptr(im, 'driven', api.showDriven())) then
+    api.setShowDriven(S.ptr.driven[0])
+  end
+  if im.Checkbox(L('Пауза, поки відкрита мапа', 'Pause while the map is open') .. '##wpause', ptr(im, 'pause', S.pause)) then
+    S.pause = S.ptr.pause[0] and true or false
+    M.setPause(S.pause)
+  end
+  if S.points and im.CollapsingHeader1(L('Категорії позначок', 'Marker categories') .. '##wfilter') then drawFilters(api) end
+end
+
+-- the floating card: the tab's content, a header to fold it
+local function drawCardWindow(api, view, x, y, height)
+  local im, L = api.im, api.L
+  local theme = themeOf(api, S.style)
+  im.SetNextWindowPos(im.ImVec2(x, y), im.Cond_Always)
+  local open = S.cardOpen
+  im.SetNextWindowSize(im.ImVec2(open and M.CARD or 44, open and height or 44), im.Cond_Always)
+  local vp = im.GetMainViewport and im.GetMainViewport()
+  if vp and im.SetNextWindowViewport then im.SetNextWindowViewport(vp.ID) end
+  local flags = im.WindowFlags_NoTitleBar + im.WindowFlags_NoResize + im.WindowFlags_NoMove + im.WindowFlags_NoCollapse
+    + im.WindowFlags_NoSavedSettings + (im.WindowFlags_NoDocking or 0)
+  im.Begin('EarthNG##worldcard', nil, flags)
+  if not open then
+    if im.Button('›##wunfold', im.ImVec2(28, 28)) then S.cardOpen = true end
+    if im.IsItemHovered() then im.SetTooltip(L('Розгорнути картку', 'Unfold the card')) end
+    im.End()
+    return
+  end
+  if S.tab ~= S.lastTab then im.SetScrollY(0); S.lastTab = S.tab end
+  -- the header: the tab's name and fold
+  local title
+  for _, t in ipairs(TABS) do if t[1] == S.tab then title = L(t[2], t[3]) end end
+  if S.tab == 'places' and S.pick then title = L('Картка місця', 'Place card') end
+  im.TextColored(theme.accent, title or '')
+  im.SameLine(M.CARD - 44)
+  if im.SmallButton('‹##wfold') then S.cardOpen = false end
+  if im.IsItemHovered() then im.SetTooltip(L('Згорнути картку', 'Fold the card')) end
+  im.Separator()
+  if S.tab == 'places' then
+    if S.pick then
+      if im.SmallButton(L('← До списку', '← Back to the list') .. '##wback') then S.pick = nil end
+      if S.pick then drawPick(api, view) end
+    elseif api.packs then
+      M.drawBrowser(api, view, S.browser, function(p) pickPoint(view, p, p.zoom); S.tab = 'places' end)
+    end
+  elseif S.tab == 'missions' then
+    if api.missions and api.missions.drawTab then api.missions.drawTab(api, view, theme, M)
+    else im.TextWrapped(L('Місії недоступні', 'Missions are not available')) end
+  elseif S.tab == 'route' then
+    drawRouteTab(api, view, theme)
+  elseif S.tab == 'layers' then
+    drawLayersTab(api, view, theme)
+  end
+  im.End()
 end
 
 -- --- the game's pause -----------------------------------------------------------------------
@@ -1034,56 +1278,99 @@ function M.draw(api)
     view.overlay = function(...) overlay(api, ...) end
     view.acceptPin = acceptsPin
     view.onClick = function(lat, lon, place)
-      S.panel = 'card'
+      S.tab, S.cardOpen = 'places', true
       if place then
         S.pick = {lat = lat, lon = lon, title = place.name, article = place.article, context = place.context}
       elseif S.hoverE then
         local plat, plon = index.position(S.hoverE, S.hoverI)
         S.pick = {e = S.hoverE, i = S.hoverI, lat = plat, lon = plon}
+      elseif api.missions and api.missions.pickAt and api.missions.pickAt(lat, lon, view) then
+        S.tab = 'missions'
       else
         S.pick = {lat = lat, lon = lon, title = api.L('Точка на мапі', 'A point on the map')}
       end
+    end
+    -- the button with the corners: the job's plan, the route, the selection, in that order
+    view.onFit = function(w, h, what)
+      local box = (what == nil or what == 'plan') and api.missions and api.missions.planBox and api.missions.planBox()
+      if not box and what ~= 'plan' then box = api.routeBox and api.routeBox() end
+      if box then
+        M.fitBox(view, box[1], box[2], box[3], box[4], w or S.mapW, h or S.mapH)
+      elseif S.pick then
+        local lat, lon = S.pick.lat, S.pick.lon
+        if S.pick.e then lat, lon = index.position(S.pick.e, S.pick.i) end
+        view.follow = false
+        motion.flyTo(view, lat, lon, max(view.zoom, 16), w or S.mapW, h or S.mapH)
+      end
+    end
+    -- the card and the bar keep the names and the markers off the map's covered part
+    view.reserve = function(place)
+      if S.cardOpen and S.cardBox then place.reserve(S.cardBox[1], S.cardBox[2], S.cardBox[3], S.cardBox[4]) end
+    end
+    view.planDraw = function(...)
+      if api.missions and api.missions.drawPlan and not S.missionsOff then api.missions.drawPlan(api, ...) end
     end
     S.view = view
   end
   view.coverage = S.coverage
   view.noPins = not S.points
+  view.fitTip = api.L('Показати вибране або весь шлях', 'Show the selection or the whole route')
   if not S.shown then
     S.shown = true
     -- the car's place when the map opens while driving
+    -- the car's street at 100 m a bar (zoom 16), or, with a job's plan or a route, all of it
     local car = api.car()
     if car then
-      local _, zoom = api.start()
-      view.center, view.zoom = {lat = car.lat, lon = car.lon}, max(view.zoom, zoom or 13, 13)
+      view.center, view.zoom = {lat = car.lat, lon = car.lon}, 16
+      S.fitOnOpen = true
     end
     if S.pause then M.setPause(true) end
   end
   M.worldRender(false)
-  if not colours then makeColours(api.col) end
+  -- the theme: the map's colours (drawMap), the markers' card, the windows' style
+  local look = api.mapLook and api.mapLook() or nil
+  view.look = look
+  if not colours or colours.look ~= look then M.look = look; makeColours(api.col) end
   local io = im.GetIO()
   local w, h = io.DisplaySize.x, io.DisplaySize.y
   local viewport = im.GetMainViewport and im.GetMainViewport()
   local origin = viewport and viewport.Pos
   if viewport and viewport.Size.x > 0 and viewport.Size.y > 0 then w, h = viewport.Size.x, viewport.Size.y end
+  local ox, oy = origin and origin.x or 0, origin and origin.y or 0
   api.pushTheme()
-  im.SetNextWindowPos(im.ImVec2(origin and origin.x or 0, origin and origin.y or 0), im.Cond_Always)
+  local pushed, style = pushLook(api)
+  S.style = style
+  if api.atlasTheme then api.atlasTheme(nil); api.atlasTheme(themeOf(api, style)) end
+  im.PushStyleVar2(im.StyleVar_WindowPadding, im.ImVec2(0, 0))
+  im.SetNextWindowPos(im.ImVec2(ox, oy), im.Cond_Always)
   im.SetNextWindowSize(im.ImVec2(w, h), im.Cond_Always)
+  -- the map's window stays behind the card (it never comes to the front when clicked)
   local flags = im.WindowFlags_NoTitleBar + im.WindowFlags_NoResize + im.WindowFlags_NoMove + im.WindowFlags_NoCollapse
+    + im.WindowFlags_NoBringToFrontOnFocus + im.WindowFlags_NoScrollbar + im.WindowFlags_NoScrollWithMouse
   api.winguard.begin(im, 'EarthNG##worldmap', flags)
+  im.PopStyleVar()
   local avail = im.GetContentRegionAvail()
-  local panel = min(M.PANEL, max(260, avail.x * .32))
-  drawPanel(api, view, panel, avail.y)
-  im.SameLine()
-  im.BeginGroup()
-  local mapW, mapH = max(1, avail.x - panel - 8), max(1, avail.y)
+  topBar(api, view, avail.x)
+  local mapW, mapH = max(1, avail.x), max(1, h - M.TOP - 4)
   S.mapW, S.mapH = mapW, mapH
-  local r0 = im.GetCursorScreenPos()
-  local r0x, r0y = r0.x, r0.y
-  api.drawMap(mapW, mapH, view)
-  im.EndGroup()
+  if S.fitOnOpen then
+    S.fitOnOpen = nil
+    local box = api.missions and api.missions.planBox and api.missions.planBox() or (api.routeBox and api.routeBox())
+    if box then
+      M.fitBox(view, box[1], box[2], box[3], box[4], mapW, mapH)
+      motion.finish(view)
+      if view.zoom > 16.5 then view.zoom, view.zoomTo, view.zoomSeen = 16.5, 16.5, 16.5 end
+    end
+  end
+  im.SetCursorScreenPos(im.ImVec2(ox, oy + M.TOP))
+  local r0x, r0y = ox, oy + M.TOP
+  local cardH = mapH - 2 * M.EDGE - 34
+  S.cardBox = {r0x + M.EDGE, r0y + M.EDGE, r0x + M.EDGE + (S.cardOpen and M.CARD or 44), r0y + M.EDGE + (S.cardOpen and cardH or 44)}
+  view.scaleLeft = 10
+  api.drawMap(w, mapH, view)
   local lines = hoverCard(api)
   if lines then
-    drawCard(im, im.GetWindowDrawList(), lines, S.hoverX + 18, S.hoverY + 14, r0x + 4, r0y + 4, r0x + mapW - 4, r0y + mapH - 4)
+    drawCard(im, im.GetWindowDrawList(), lines, S.hoverX + 18, S.hoverY + 14, r0x + 4, r0y + 4, r0x + w - 4, r0y + mapH - 4)
   end
   -- keys: Esc clears the search first, then shuts; C - to the car; PageUp/PageDown - zoom
   local typing = io.WantTextInput
@@ -1101,6 +1388,9 @@ function M.draw(api)
     if im.Key_PageDown and im.IsKeyPressed(im.GetKeyIndex(im.Key_PageDown)) then motion.zoomBy(view, -1) end
   end
   im.End()
+  drawCardWindow(api, view, r0x + M.EDGE, r0y + M.EDGE, cardH)
+  if pushed > 0 then im.PopStyleColor(pushed) end
+  if api.atlasTheme then api.atlasTheme(nil) end
   api.popTheme()
 end
 

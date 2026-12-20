@@ -119,6 +119,14 @@ function M.flyTo(view, lat, lon, zoom, width, height)
   view.zoomTo = zoom
 end
 
+-- the flight under way ended at once (a map that opens on its route)
+function M.finish(view)
+  local fly = view.fly
+  if not fly then return end
+  setCenter(view, unmercUnit(fly.bx, fly.by))
+  view.zoom, view.zoomTo, view.zoomSeen, view.fly = fly.z1, fly.z1, fly.z1, nil
+end
+
 -- One frame. Returns true while the view still moves on its own.
 function M.step(view, dt, width, height)
   sync(view)

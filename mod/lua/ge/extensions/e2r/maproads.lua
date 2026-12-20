@@ -217,7 +217,29 @@ end
 -- style[class] = {width, colour, casing width or nil, casing colour}: by drawn level, on the
 -- chart or over a photograph. Colours are made once per look (col: r, g, b, a -> the engine's).
 local looks = {}
+M.theme = nil   -- the atlas's theme colours while it draws (maptheme.colours; world.lua drawMap)
+local function themed(col, level, t)
+  -- 2-6 logical px by class and level, a soft dark edge under the main roads
+  local wide = level >= 16 and 1.7 or level >= 14 and 1.35 or level >= 12 and 1.1 or .9
+  return {
+    {t.highwayW * wide, t.highway, (t.highwayW + 2 * t.roadRimW) * wide, t.rim},
+    {t.avenueW * wide, t.avenue, (t.avenueW + 2 * t.roadRimW) * wide, t.rim},
+    {(t.avenueW - .6) * wide, t.avenue, level >= 13 and (t.avenueW - .6 + 2 * t.roadRimW) * wide or nil, t.rim},
+    {level >= 15 and t.streetW * wide or 1.4, t.street, level >= 15 and (t.streetW + 2 * t.roadRimW) * wide or nil, t.rim},
+    {1, t.street},
+  }
+end
 local function styleOf(col, level, photo)
+  local t = M.theme
+  if t and not photo then
+    local key = t.name .. level
+    local s = looks[key]
+    if s and s.col == t then return s end
+    s = themed(col, level, t)
+    s.col = t
+    looks[key] = s
+    return s
+  end
   local key = (photo and 100 or 0) + level
   local s = looks[key]
   if s then return s end
@@ -541,8 +563,9 @@ function M.raster(im, dl, col, catalog, v, zoom, photo)
   B = B or im.ImVec2(0, 0)
   UV0 = UV0 or im.ImVec2(0, 0)
   UV1 = UV1 or im.ImVec2(1, 1)
-  local rim = photo and col(.06, .05, .03, .62) or col(.30, .16, .02, .50)
-  local body = photo and col(1, .93, .78, 1) or col(1, 1, 1, 1)
+  local t = M.theme
+  local rim = photo and col(.06, .05, .03, .62) or t and t.rim or col(.30, .16, .02, .50)
+  local body = photo and col(1, .93, .78, 1) or t and t.tintRoads or col(1, 1, 1, 1)
   local ox, oy = v.rx - v.x0, v.ry - v.y0
   local loads, drawn = 0, 0
   local image = im.ImDrawList_AddImage

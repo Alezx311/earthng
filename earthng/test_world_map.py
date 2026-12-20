@@ -31,6 +31,10 @@ fakeIm = setmetatable({
   IsKeyPressed = function(k) return keys[k] or false end, GetKeyIndex = function(k) return k end,
   Key_Escape = 'esc', Key_C = 'c', Key_PageUp = 'pgup', Key_PageDown = 'pgdn',
   WindowFlags_NoTitleBar = 1, WindowFlags_NoResize = 2, WindowFlags_NoMove = 4, WindowFlags_NoCollapse = 8,
+  WindowFlags_NoBringToFrontOnFocus = 16, WindowFlags_NoScrollbar = 32, WindowFlags_NoScrollWithMouse = 64,
+  WindowFlags_AlwaysAutoResize = 128, WindowFlags_NoSavedSettings = 256, WindowFlags_NoDocking = 512,
+  BeginChild1 = function() return true end, GetCursorPosY = function() return 0 end,
+  GetCursorPosX = function() return 0 end,
   Cond_Always = 1,
   ImDrawList_AddCircleFilled = count('circle'), ImDrawList_AddRectFilled = count('rect'),
   ImDrawList_AddText1 = function(_, _, _, t) calls.text = (calls.text or 0) + 1; texts[#texts + 1] = t end,
@@ -199,8 +203,9 @@ class WorldMapTests(unittest.TestCase):
     def test_fullscreen_map_follows_main_viewport_desktop_origin(self):
         self.lua.execute('''
           fakeIm.GetMainViewport=function() return {Pos={x=480,y=258},Size={x=1600,y=900}} end
-          fakeIm.SetNextWindowPos=function(p) nextPos=p end
-          fakeIm.SetNextWindowSize=function(p) nextSize=p end
+          -- the map's own window is the first one set; the card comes after it
+          fakeIm.SetNextWindowPos=function(p) nextPos=nextPos or p end
+          fakeIm.SetNextWindowSize=function(p) nextSize=nextSize or p end
         ''')
         self.worldmap.draw(self.api())
         self.assertEqual((self.lua.globals().nextPos.x, self.lua.globals().nextPos.y), (480, 258))

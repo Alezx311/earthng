@@ -66,6 +66,11 @@ font-size:.92em;color:#fff;background:rgba(255,255,255,.1);white-space:nowrap}
 .eng-seg button:hover{background:rgba(255,255,255,.2)}
 .eng-seg button.on{background:var(--bng-orange,#ff6600);font-weight:700}
 .eng-seg button:disabled{cursor:default}
+.eng-seg button .eng-swatch{display:block;width:100%;max-width:6.5em;height:auto;margin:0 auto .3em;border-radius:2px}
+.eng-actions{display:flex;justify-content:flex-end;margin-top:.5em}
+.eng-action{padding:.32em .8em;border:1px solid rgba(255,255,255,.25);border-radius:2px;background:transparent;color:inherit;
+  font:inherit;cursor:pointer}
+.eng-action:hover{background:rgba(255,255,255,.12)}
 .eng-switch{flex:0 0 auto;position:relative;width:2.6em;height:1.4em;border:0;border-radius:.7em;
 background:rgba(255,255,255,.2);cursor:pointer;padding:0;transition:background .12s}
 .eng-switch::after{content:"";position:absolute;top:.2em;left:.2em;width:1em;height:1em;border-radius:50%;
