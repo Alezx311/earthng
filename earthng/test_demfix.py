@@ -6,6 +6,7 @@ real generator through LuaJIT (two summits, the saddle between them on the seam 
 """
 import json
 import math
+import os
 from pathlib import Path
 import random
 import tempfile
@@ -130,6 +131,7 @@ class PatchTests(Lua):
         self.assertLess(np.abs(got - delta).max(), .051)
         self.assertLess(got.min(), -250)      # the negative half survives int16
 
+    @unittest.skipUnless(os.name == 'nt', 'a backslash is a path separator only on Windows')
     def test_a_windows_path_finds_its_data_beside_it(self):
         # (17.12) site_census handed str(Path) with backslashes: the folder was never found and the
         # patch read as nil, so an offline census ran without it while the game had it
