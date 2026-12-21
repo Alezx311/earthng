@@ -412,9 +412,9 @@ class Service:
         return addons.load(self.addons_path)
 
     def chosen_addons(self):
-        """The packs the player wants beside the planet: every one the runtime offers until they choose."""
+        """The packs the player wants beside the planet: addons.DEFAULT until they choose."""
         chosen = self.settings.get('addons')
-        return set(chosen) if isinstance(chosen, list) else set(addons.KNOWN)
+        return set(chosen) if isinstance(chosen, list) else set(addons.DEFAULT)
 
     def addons_state(self, mods=None):
         mods = Path(mods) if mods else self.mods

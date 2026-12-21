@@ -35,9 +35,9 @@
   }
  },
  "summary": {
-  "entries": 79,
+  "entries": 80,
   "byOrigin": {
-   "ai-generated": 6,
+   "ai-generated": 7,
    "cc-by": 1,
    "cc-by-sa": 1,
    "cc0": 1,
@@ -52,15 +52,28 @@
   "incomplete": ["fast-art/fence", "fast-art/glyphs", "house-textures", "kit-textures", "kyiv3d/aircon", "kyiv3d/balcony", "kyiv3d/copycentre", "kyiv3d/entry", "own-textures", "pin-sheets", "pins/abstract_bronze", "pins/abstract_steel", "pins/bust_bronze", "pins/bust_stone", "pins/column", "pins/memorial_stone", "pins/memorial_wall", "pins/obelisk", "pins/shrine_pillar", "pins/shrine_white", "pins/spring_roof", "pins/spring_wall", "pins/statue_man", "pins/statue_woman", "pins/stele", "pins/stone_cross", "pins/well_house", "pins/well_log", "texture-library-unrecorded", "traffic/car_hatch", "traffic/car_hatch_b", "traffic/car_sedan", "traffic/car_sedan_b", "traffic/car_suv", "traffic/car_suv_b", "traffic/car_van", "traffic/car_van_b", "traffic/ped_man_a", "traffic/ped_man_b", "traffic/ped_man_c", "traffic/ped_man_d", "traffic/ped_woman_a", "traffic/ped_woman_b", "traffic/ped_woman_c", "traffic/ped_woman_d"]
  },
  "assets": {
+  "addon/gallery": {
+   "family": "addons",
+   "origin": "ai-generated",
+   "status": "released",
+   "channels": ["beamng-pack"],
+   "title": "earthng_gallery.zip v1.4.0: every picture of the picture library, small (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)",
+   "provenance": "complete",
+   "files": [
+    {"bytes": 105372760, "file": "earthng_gallery.zip", "sha256": "626680c98291da65042eb864b2541441c3a17a50f1e6e43fc23a9870b90376fe", "url": "https://github.com/Alezx311/earthng/releases/download/v1.4.0/earthng_gallery.zip"}
+   ],
+   "outputs": ["art/shapes/earthng/gallery/**"],
+   "source": {"code": "earthng/expo_gallery.py", "note": "data/library2d is kept out of Git"}
+  },
   "addon/polygon": {
    "family": "addons",
    "origin": "procedural",
    "status": "released",
    "channels": ["beamng-pack"],
-   "title": "earthng_polygon.zip v1.1.9",
+   "title": "earthng_polygon.zip v1.4.0",
    "provenance": "complete",
    "files": [
-    {"bytes": 1022271, "file": "earthng_polygon.zip", "sha256": "232e6409c94dc66ac069dfbb35d57a06af118b6e43f4d16686b46bb8007fecf2", "url": "https://github.com/Alezx311/earthng/releases/download/v1.1.9/earthng_polygon.zip"}
+    {"bytes": 3367479, "file": "earthng_polygon.zip", "sha256": "a3d6f7a2ab06bfe1a6a7514635c2bee866ed1e581d1b4830caef807f759f3b02", "url": "https://github.com/Alezx311/earthng/releases/download/v1.4.0/earthng_polygon.zip"}
    ],
    "outputs": [],
    "source": {"catalogue": "earthng/addons.json"}
