@@ -40,6 +40,12 @@ a planet you already have; or copy it into your `mods` folder next to the planet
 yourself. Restart the game and land on the island (48.89° S, 123.36° W). The pause
 menu's EarthNG tab has a generator lab for the whole world or a single tile.
 
+Since 22 December 2026 the release's ZIPs hold a newer island than EarthNG.exe 1.4.0 installs:
+real mountains (a piece of Austria's Hohe Tauern with the Grossglockner High Alpine Road) and an
+exhibition of the picture library to drive through. Take **earthng_planet.zip** and
+**earthng_polygon.zip** together, untick **Proving ground** in EarthNG.exe so that it does not
+put the old island back, and add **earthng_gallery.zip** for the exhibition's last three halls.
+
 **Flora pack.** **earthng_flora.zip** in [release v1.4.0](https://github.com/Alezx311/earthng/releases/tag/v1.4.0)
 puts real species in place of the stock trees: 106 models made with
 [FoliMesh](https://folimesh.com), by natural zone, each species in its own leaf colour.

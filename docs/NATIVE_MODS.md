@@ -15,6 +15,7 @@ mods/
   earthng_ukraine.zip
   earthng_<інший-пакет>.zip
   earthng_polygon.zip      (необов'язково: тестовий полігон)
+  earthng_gallery.zip      (необов'язково: картинки трьох залів виставки на полігоні)
   earthng_flora.zip        (необов'язково: види рослин FoliMesh)
 ```
 

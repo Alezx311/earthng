@@ -9,7 +9,8 @@ in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`
 On the owner's word («давай змінимо файли в релізі»: the site's buttons take
 `releases/latest/download/<file>`, so the files are replaced in place, under the same names).
 Uploaded as `*.new.zip`, checked by GitHub's digest, then the old assets deleted and the new ones
-renamed (22:23 UTC, 21.12). No tag was moved; the branch `feature/polygon-expo` was not pushed.
+renamed (22:23 UTC, 21.12). No tag was moved. The sources went to `master` after it, with the pull request of
+`feature/polygon-expo` (on top of `feature/night-city`, #75).
 
 - `earthng_planet.zip`: 526e6db, 777 449 132 bytes, sha256 5e4b70f6…; the manifest still says
   1.4.0. Against the planet of 21.12: `expo.lua` added, seven Lua modules and the notices changed,
