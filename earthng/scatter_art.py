@@ -82,6 +82,10 @@ COVERS = (('manhole', 'manhole_old', 3, .7), ('manhole', 'manhole_concrete', 2, 
           ('hatch', 'manhole_square', 3, .62), ('hatch', 'plate_steel', 2, .9),
           ('valve', 'valve_cover', 2, .24), ('grate', 'drain_grate', 2, .5))
 SEEN = 12
+# The first pictures of a subject each class is cut from: the library still grows on rented GPUs, and
+# a longer list moves the sheets, the atlas and the table in the mod (test_scatter_art). Raise one
+# with VERSION when the new pictures are wanted.
+FIRST = {'scatter': 6, 'mark': 4, 'cover': SEEN}
 # What autumn adds to every sheet (a strip of a kerb's takes a third)
 AUTUMN = (('leaf_maple', 30), ('leaf_oak', 18), ('leaf_birch', 26), ('leaf_poplar', 12), ('leaf_rot', 8), ('leaves', 10))
 AUTUMN_ROAD = (('leaf_maple', 6), ('leaf_birch', 8), ('leaf_rot', 4), ('leaves', 4))     # a carriageway's cars blow them off
@@ -94,13 +98,24 @@ def ready():
     return (SOURCE / 'scatter').is_dir() and LUA.exists()
 
 
+def seen(cls, pattern):
+    """The pictures of a class that the art is cut from: the first FIRST[cls] of each subject."""
+    out, count = [], {}
+    for path in sorted((SOURCE / cls).glob(pattern)):
+        subject = path.stem.rsplit('-', 1)[0]
+        count[subject] = count.get(subject, 0) + 1
+        if count[subject] <= FIRST[cls]:
+            out.append(path)
+    return out
+
+
 def stamp():
     """What the built atlases answer to: the version and the pictures they are cut from. The library
     still grows, and a new picture of a cover moves the others in the atlas (the table in the mod
     goes with it: test_scatter_art)."""
     seen = hashlib.sha1()
     for cls in ('scatter', 'cover', 'mark'):
-        for path in sorted((SOURCE / cls).glob('*.png')):
+        for path in globals()['seen'](cls, '*.png'):
             seen.update(f'{path.name}:{path.stat().st_size};'.encode())
     return f'{VERSION}:{SEEN}:{seen.hexdigest()[:12]}'
 
@@ -252,7 +267,7 @@ def covers(cache={}):
             found = []
             # (the first SEEN of a subject's pictures: the library still grows, and the best of a
             # longer list would move the covers' cells, and the table in the mod with them)
-            for path in sorted((SOURCE / 'cover').glob(f'cover-{subject}-*.png'))[:SEEN]:
+            for path in seen('cover', f'cover-{subject}-*.png'):
                 piece, bad = cover(path)
                 if piece is not None:
                     found.append((bad, len(found), piece))
@@ -281,13 +296,13 @@ def stock(key, cache={}):
     """Every cut piece of a subject, from all its pictures, in the pictures' order."""
     if key not in cache:
         found = []
-        for path in sorted((SOURCE / 'scatter').glob(f'scatter-{key}-*.png')):
+        for path in seen('scatter', f'scatter-{key}-*.png'):
             found.extend(pieces(path, whole=key in SOLID))
         if not found and key in MARKS:
-            for path in sorted((SOURCE / 'mark').glob(f'mark-{key}-*.png')):
+            for path in seen('mark', f'mark-{key}-*.png'):
                 found.extend(ink(path, key))
         if not found and key in ALSO:
-            for path in sorted((SOURCE / ALSO[key][0]).glob(ALSO[key][1] + '*.png')):
+            for path in seen(ALSO[key][0], ALSO[key][1] + '-*.png'):
                 found.extend(pieces(path))
         if found:
             # the middle piece is the subject's size; the others keep theirs against it, within reason

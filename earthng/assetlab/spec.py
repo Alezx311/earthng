@@ -511,7 +511,7 @@ GROUND = [
     M('moss', 'nordic', 2, 'Thick green moss and lichen covering the ground.'),
     M('pebble_beach', 'any', 2, 'Beach of smooth rounded grey and white pebbles.'),
 ]
-for name, subjects, style, rounds in (('wall', WALLS, WALL, 5), ('roof', ROOFS, PLAN, 4), ('ground', GROUND, PLAN, 5)):
+for name, subjects, style, rounds in (('wall', WALLS, WALL, 8), ('roof', ROOFS, PLAN, 4), ('ground', GROUND, PLAN, 8)):
     cls(name, 'tile', (1024, 1024), rounds, subjects, lambda s, r: s['text'])
 STYLE = {'object': OBJECT, 'full': FULL, 'decal': DECAL, 'wall': WALL, 'roof': PLAN, 'ground': PLAN}
 
@@ -551,7 +551,7 @@ def mark(s, r):
 
 # Three wordings gave the same: a mark comes small and drawn (a ring for a tyre mark, a square for a patch),
 # so the rounds already made are the last; marks are to be taken from whole worn surfaces instead.
-cls('mark', 'decal', (1024, 1024), 1, MARKS, mark)
+cls('mark', 'decal', (1024, 1024), 4, MARKS, mark)
 
 COVERS = [
     S('manhole_round', 'any', 'a round cast-iron manhole cover with a pattern of raised squares, with its ring frame'),
@@ -704,7 +704,7 @@ SCATTERS = [
     S('puddle_leaves', 'any', 'six small flat dark wet patches of mud with wet leaves pressed into them, each patch separate'),
     S('feathers', 'any', 'about fifteen grey and white pigeon feathers and a few bread crumbs'),
 ]
-cls('scatter', 'object', (1024, 1024), 2, SCATTERS, lambda s, r: f"Photograph of {s['text']}.")
+cls('scatter', 'object', (1024, 1024), 6, SCATTERS, lambda s, r: f"Photograph of {s['text']}.")
 STYLE['scatter'] = SCATTER
 
 # More of the street and of the yard, as seamless materials (PLAN): what lies between the carriageway and the
@@ -757,7 +757,7 @@ STREETS = [
     M('tram_paving', 'ceu', 3, 'Granite setts between tram rails, dark, oily and dusty, regular rows.'),
     M('manhole_asphalt_ring', 'any', 3, 'Asphalt road surface with rough patched repairs of darker asphalt of irregular shapes and sealed cracks around them.'),
 ]
-cls('street', 'tile', (1024, 1024), 2, STREETS, lambda s, r: s['text'])
+cls('street', 'tile', (1024, 1024), 6, STREETS, lambda s, r: s['text'])
 STYLE['street'] = PLAN
 
 ON_CYAN = {('plant', key) for key in ('heather', 'lilac', 'hydrangea', 'hollyhock', 'flowerbed', 'lavender', 'oleander',
