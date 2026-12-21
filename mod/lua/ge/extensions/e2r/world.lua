@@ -5792,7 +5792,8 @@ local function applyPack(name)
   S.pack = name
   -- (the engine's grass is the real pack's: turf.lua)
   if detail.turf then detail.turf.setReal(name == 'real'); S.turfSync = true end
-  if native and native.setRealStyle and native.setRealStyle(name == 'real') and applyTune then applyTune(true) end
+  local realSwitched = native and native.setRealStyle and native.setRealStyle(name == 'real')
+  if realSwitched and applyTune then applyTune(true) end
   -- (release 1.3.4) the palette's humid sky and measured bare land are the real pack's: a switch in
   -- or out of it takes the place's colours anew and whole (M.toward kept a key, the crag's, that the
   -- new target lacks, and drifted from real's dark wet rock)
@@ -5862,6 +5863,12 @@ local function applyPack(name)
   result.pack, result.packSwitchMs = name, timer:stop()
   result.packSwitches = result.packSwitches or {}
   table.insert(result.packSwitches, {name, math.floor(tMats), math.floor(result.packSwitchMs)})
+  -- (release 1.3.8) into or out of the real pack the tiles are built again whole, the road too
+  -- (applyTune keeps the road meshes): the lattice land and the paved squares of a road built in
+  -- the pack before stayed, as the block's bare earth in real and as lawn at night. Each tile
+  -- stands until its new one does (LIMIT.stage). Here, after the switch is done: a rebuild before
+  -- the end of applyPack left some tiles of the pack before (style-switch runs, 21.12).
+  if realSwitched and M.tileAgain then M.tileAgain(nil) end
 end
 
 -- --- arrival ------------------------------------------------------------------------------------

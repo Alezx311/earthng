@@ -656,6 +656,27 @@ class TransitionTests(unittest.TestCase):
           assert(sky.fields.elevation=='15' and S.packOrig==nil and S.packsWarm==nil)
         ''')
 
+    def test_a_switch_into_or_out_of_real_builds_the_tiles_again_whole(self):
+        # applyTune keeps the road meshes: the road built in the pack before kept its lattice land
+        # and paved squares (bare earth under the block in real, lawn at night), style-switch 21.12
+        self.lua.execute('''
+          local real = true
+          local fakeNative = {setRealStyle = function(v) local was = real; real = v ~= false; return was ~= real end}
+          local tunes, agains = 0, {}
+          for i = 1, 200 do
+            local n = debug.getupvalue(apply, i)
+            if not n then break end
+            if n == 'native' then debug.setupvalue(apply, i, fakeNative) end
+            if n == 'applyTune' then debug.setupvalue(apply, i, function(force) tunes = tunes + 1 end) end
+          end
+          S.packs.toon = {}
+          mod.tileAgain = function(key) agains[#agains + 1] = key == nil and 'all' or key; return 0 end
+          apply('night'); assert(#agains == 1 and agains[1] == 'all' and tunes == 1, #agains)
+          apply('toon'); assert(#agains == 1, 'a switch between two other packs builds nothing')
+          apply('real'); assert(#agains == 2 and tunes == 2)
+          apply('real'); assert(#agains == 2)
+        ''')
+
     def test_other_driver_is_not_removed_and_older_engine_works(self):
         self.lua.execute('''
           apply('night'); local other=function() end; driver=other
