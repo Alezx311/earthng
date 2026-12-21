@@ -1833,6 +1833,11 @@ function REMOTE.receive(key, job, roadReady, sceneReady)
   return final.road or road, final.scene or scene, final.far, final.nav or nav, final.grass
 end
 
+-- Forward an explicit opt-out to the worker. Nil lets it check the planet's files itself.
+local function artSwitch(name, enabled)
+  if enabled == false or rawget(_G, name) == false then return false end
+end
+
 local function buildTile(key, wanted)
   local r = active.region
   local size = wanted.size or r.data.tileSize
@@ -2068,6 +2073,13 @@ local function buildTile(key, wanted)
       -- (generator.lua ROADS.BITS) and a region's own paving (ROADS.YARD.region), where the planet's
       -- art has them: M.streetBits = false and M.streetPaving = false switch them off
       streetBits = M.streetBits ~= false and roadDetail, streetPaving = M.streetPaving ~= false,
+      -- the picture library's fences, gates and garage doors (generator.lua BLD.FENCE), where the
+      -- planet's art has them: M.fenceArt = false or E2R_FENCES = false keeps the strips
+      fenceArt = artSwitch('E2R_FENCES', M.fenceArt),
+      facade = artSwitch('E2R_FACADE'),
+      wallLib = artSwitch('E2R_WALL_LIB'),
+      plants = artSwitch('E2R_PLANTS'),
+      signArt = artSwitch('E2R_SIGN_ART'),
       -- how much of it by the player's quality: the street props' spacing is its measure (12 m at
       -- Balanced: all of it; 30 m at Potato: four tenths; 6 m at OASIS: half as much again)
       -- (no street props at all is the player's layer switch, no word on quality)

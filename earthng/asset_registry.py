@@ -412,10 +412,25 @@ def procedural(root):
                                  '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
                                  ALL, ['e2r_stream/fast-art/*/real/shop_front_*'],
                                  'earthng/shop_art.py build', [], 'data/library2d is kept out of Git; no text, brands or people asked'),
+        'fast-art/regions': ('ai-generated', 'Regional walls, roofs, facade cells and garden plants from the picture library '
+                             '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
+                             ALL, ['e2r_stream/fast-art/*/real/' + prefix + '*' for prefix in
+                                   ('wl_', 'rl_', 'kit_lib_', 'kit_lit_', 'plant_lib_')],
+                             'earthng/wall_art.py, facade_art.py and plant_art.py build', [], 'data/library2d is kept out of Git'),
+        'fast-art/signs': ('ai-generated', "Awnings, blade signs, blank boards and pavement boards cut from the picture library, "
+                           'shop window displays by trade, murals and wordless posters '
+                           '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
+                           ALL, ['e2r_stream/fast-art/*/real/sign_*'],
+                           'earthng/sign_art.py build', [], 'data/library2d is kept out of Git; no text, brands or people: takes '
+                           'that show any are rejected by eye (sign_art.REJECT)'),
         'fast-art/street-bits': ('ai-generated', 'Sheets of small things on the ground (leaves, grit, litter, weeds) composed of '
                                  'pieces cut from the picture library (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
-                                 ALL, ['e2r_stream/fast-art/*/real/street_bits*'],
+                                 ALL, ['e2r_stream/fast-art/*/real/street_' + k + '*' for k in ('bits', 'marks', 'covers')],
                                  'earthng/scatter_art.py build', [], 'data/library2d is kept out of Git; no text, brands or people asked'),
+        'fast-art/fences': ('ai-generated', 'Fences, gates and garage doors by region, cut from the picture library '
+                            '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
+                            ALL, ['e2r_stream/fast-art/*/real/fence_lib*'],
+                            'earthng/fence_art.py build', [], 'data/library2d is kept out of Git; no text, brands or people asked'),
         'fast-art/paving': ('ai-generated', "Regional pavements: seamless pictures of the picture library "
                             '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab) with normals read off them',
                             ALL, ['e2r_stream/fast-art/*/real/pave_*'],

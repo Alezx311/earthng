@@ -64,14 +64,12 @@ LAND = {
     'Verge': ('west_coast_usa:grass', (96, 96, 66)),
     'Rock': ('ROCK', (120, 118, 114)), 'Rocky': ('RockyDirt', (112, 100, 84)), 'Sand': ('Dirt', (192, 174, 134)),
     'Mud': ('Mud', (78, 66, 52)), 'Scree': ('rocks_large', (128, 124, 116)), 'Worn': ('dirt_grass', (118, 104, 74)),
-    # (19.12, Pryluzhna's photos) a courtyard's mown lawn: the hue of the photos' lawns in the sun
-    # (p03, p11: green over red 1.4, blue under half of it) at the grass layers' value; the trodden
-    # earth of its lines grey-brown, not the meadow's sandy worn ground. Their detail maps are their
-    # own (town_art.py, data/textures/own_town), where they are there.
-    'Town': ('west_coast_usa:grass', (96, 98, 36)), 'Trod': ('dirt_grass', (104, 95, 84)),
+    # Pryluzhna at noon: the grass detail and the blades add yellow-green of their own.
+    # Keep a cooler, muted base under them, with the same soil visible on worn paths.
+    'Town': ('west_coast_usa:grass', (76, 85, 60)), 'Trod': ('dirt_grass', (96, 87, 75)),
 }
 # the layers whose detail maps are town_art.py's, and how strong: colour grain, height, normal, roughness
-OWN_DETAIL = {'Town': (.55, .5, .9, .6), 'Trod': (.7, .8, 1.0, .7)}
+OWN_DETAIL = {'Town': (.36, .5, .9, .6), 'Trod': (.7, .8, 1.0, .7)}
 GAME_CANDIDATES = (
     r'C:\Program Files (x86)\Steam\steamapps\common\BeamNG.drive',
     r'D:\SteamLibrary\steamapps\common\BeamNG.drive',

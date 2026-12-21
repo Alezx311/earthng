@@ -2,15 +2,19 @@
   "schema": "earthng-fleet-v1",
   "note": "The packs the server keeps. Raise `revision` after a change that needs every pack built again (a new cell format, new facts in the cells, new rules of the cut): `python earthng/cloud_fleet.py run` then builds and publishes each one in turn. A pack's own `revision` is added to it, to build that one pack again. `options` are country_fetch.py build's: block, a look slot, local_dem, road_register, landing. Europe is declared whole, smallest source first (the order of this file is the order of the queue): countries as Geofabrik cuts them, Germany by state and France by region, each a pack of its own; no Belarus, no Russia. Then the United States by state with the District of Columbia, smallest source first; no Puerto Rico, no US Virgin Islands. Then everything else that is published (built once by hand or for a request), smallest first, so that the fleet keeps it current too. `builds` says what each revision brought and the version of EarthNG it began with: the site shows a pack of an older revision as waiting for its new build. `--order demand` (cloud/demand.json) builds the most downloaded first instead of the order of this file.",
   "revision": 2,
+  "versions": {
+    "59f16ef": "1.2.0.1", "040ba82": "1.2.0.1", "f24bb2a": "1.2.0.1", "a133c0b": "1.2.0.1", "7fd95b3": "1.2.0.1",
+    "e030a4c": "1.2.5", "3aa09d5": "1.2.5", "faa03ee": "1.2.5", "a010359": "1.2.7", "e6c4b16": "1.3.0"
+  },
   "builds": {
     "1": {"earthng": "1.2.0 to 1.3.0", "since": "2026-12-09",
           "brings": ["Whole countries in the v2 cell format, cut into regional sections",
                      "Road heights solved exactly along each road",
                      "Navigation graph, map detail data and the far view of the country"]},
     "2": {"earthng": "1.4.0", "since": "2026-12-21",
-          "brings": ["Main streets as wide as the sidewalks mapped beside them, two lanes each way where they are",
-                     "OpenStreetMap of the day of the build",
-                     "The index names the version of EarthNG that built each pack"]}
+          "brings": ["Main roads use mapped sidewalks to estimate width and lane count",
+                     "Updated OpenStreetMap data",
+                     "EarthNG 1.4.0 supplies regional facades, street surfaces and plants through the shared planet mod"]}
   },
   "packs": [
     {"place": "monaco"},

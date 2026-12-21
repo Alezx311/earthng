@@ -26,12 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'data' / 'library2d' / 'raw'
 LUA = ROOT / 'mod' / 'lua' / 'ge' / 'extensions' / 'e2r' / 'bits_lib.lua'
-VERSION = '2'                               # change whenever a sheet or its place changes
+VERSION = '3'                               # change whenever a sheet or its place changes
 SIZE, CELL, PXM = 4096, 1024, 512           # the atlas, a sheet, pixels a metre: a sheet is 2 m square
 SMALL = 2048                                # the outlines
 REF = 128
 STRIPS = 3                                  # a kerb's sheet is three strips side by side, each dense at its right edge
-KINDS = ('street_bits', 'street_bits_autumn', 'street_covers')
+KINDS = ('street_bits', 'street_bits_autumn', 'street_covers', 'street_bits_b', 'street_bits_c', 'street_marks')
 
 # A piece's longer side in metres, by its subject (the middle piece of a picture; the others keep
 # their size against it). `thick`: it stands off the ground and has a shadow.
@@ -68,6 +68,53 @@ SHEETS = (
 )
 # the sheets (from 0) of what the woods and fields drop as well: an earth path takes only these
 WILD = {4, 7, 8, 10}
+# 1.4.0: two more atlases of the same layout (a row a use), so a tile's streets are not its
+# neighbour's: a tile takes one atlas by its climate and its own number (generator.lua ROADS.bitsLib).
+# A kerb's sheet may be a zone's own (a third word): it lies only where the tile's climate is that.
+# The second of the temperate lands: what the first has none of (chestnuts, apples, poplar and plane
+# leaves, mushrooms, bottles, hub caps, shreds of tyres), and the lumps a cleared street's snow leaves.
+SHEETS_B = (
+    ('kerb', (('chestnuts', 9), ('leaf_plane', 3), ('leaf_rot', 5), ('twigs', 1), ('pebbles', 10), ('seeds', 10), ('bark', 3))),
+    ('kerb', (('apples', 5), ('leaf_poplar', 9), ('leaf_green', 6), ('soil_clods', 6), ('pebbles', 8), ('twigs', 1))),
+    ('kerb', (('bottles', 1), ('cans', 2), ('bags', 1), ('butts', 10), ('caps', 4), ('glass', 6), ('pebbles', 8), ('leaf_rot', 3))),
+    ('kerb', (('snow_lumps', 5), ('pebbles', 10), ('asphalt_bits', 4), ('chippings', 1)), 'snow'),
+    ('walk', (('leaf_poplar', 14), ('leaf_plane', 4), ('seeds', 20), ('petals', 40), ('twigs', 2), ('pebbles', 8))),
+    ('walk', (('chestnuts', 10), ('leaf_oak', 8), ('feathers', 5), ('gum', 20), ('butts', 8), ('pebbles', 10))),
+    ('walk', (('grass_tufts', 3), ('plantain', 4), ('weeds_crack', 10), ('moss', 10), ('clover', 2), ('soil_clods', 8), ('pebbles', 8))),
+    ('walk', (('sand_drift', 1), ('pebbles', 26), ('chippings', 1), ('caps', 4), ('paper', 2), ('leaf_green', 10), ('glass', 5))),
+    ('yard', (('apples', 9), ('leaf_green', 14), ('twigs', 4), ('grass_tufts', 5), ('dandelion', 4), ('mushrooms', 6), ('bark', 4))),
+    ('yard', (('leaf_pile', 1), ('leaf_rot', 10), ('twigs', 6), ('mushrooms', 8), ('moss', 8), ('cones', 5), ('needles', 5))),
+    ('yard', (('tyre_bits', 2), ('hubcaps', 1), ('bottles', 2), ('rags', 1), ('iron', 6), ('planks', 1), ('grass_dry', 4), ('weeds_crack', 6), ('pebbles', 10))),
+    ('yard', (('nettles', 3), ('thistle', 2), ('grass_dry', 6), ('plantain', 5), ('stones', 2), ('bricks', 1), ('pebbles', 12))),
+    ('road', (('tyre_bits', 2), ('pebbles', 10), ('asphalt_bits', 6), ('glass', 6))),
+    ('road', (('hubcaps', 1), ('chippings', 1), ('pebbles', 8), ('leaf_rot', 3), ('soil_clods', 6))),
+    ('road', (('sand_drift', 1), ('pebbles', 12), ('asphalt_bits', 4), ('twigs', 1))),
+    ('road', (('mud_splat', 1), ('soil_clods', 14), ('pebbles', 8), ('leaf_green', 4))),
+)
+# The warm lands' (the tropics, the dry and the Mediterranean): sand and dry grass for leaves and moss;
+# palm litter and shells at a tropical kerb, bits of cactus and thistles at a dry one.
+SHEETS_C = (
+    ('kerb', (('palm', 1), ('shells', 9), ('sand_drift', 1), ('pebbles', 10), ('leaf_rot', 3), ('seeds', 8)), 'tropic'),
+    ('kerb', (('shells', 14), ('sand_drift', 1), ('palm', 1), ('caps', 3), ('pebbles', 8), ('twigs', 1)), 'tropic'),
+    ('kerb', (('cactus_bits', 2), ('sand_drift', 1), ('pebbles', 12), ('grass_dry', 2), ('stones', 1), ('asphalt_bits', 3)), 'dry'),
+    ('kerb', (('thistle', 1), ('grass_dry', 3), ('sand_drift', 1), ('pebbles', 14), ('chippings', 1), ('cans', 1)), 'dry'),
+    ('walk', (('sand_drift', 1), ('pebbles', 24), ('leaf_plane', 5), ('seeds', 16), ('petals', 30))),
+    ('walk', (('butts', 12), ('caps', 5), ('paper', 3), ('glass', 6), ('pebbles', 12), ('leaf_plane', 3), ('feathers', 3))),
+    ('walk', (('grass_dry', 4), ('weeds_crack', 8), ('pebbles', 16), ('soil_clods', 8), ('twigs', 2))),
+    ('walk', (('sand_drift', 2), ('shells', 6), ('pebbles', 18), ('chippings', 1), ('seeds', 10))),
+    ('yard', (('grass_dry', 9), ('thistle', 2), ('stones', 2), ('pebbles', 14), ('twigs', 3))),
+    ('yard', (('palm', 1), ('leaf_plane', 6), ('twigs', 5), ('bark', 6), ('grass_dry', 4), ('seeds', 10))),
+    ('yard', (('bricks', 1), ('brick_bits', 7), ('concrete_bits', 5), ('bottles', 2), ('cans', 2), ('bags', 1), ('grass_dry', 3), ('pebbles', 10))),
+    ('yard', (('sand_drift', 2), ('stones', 3), ('grass_dry', 5), ('rags', 1), ('planks', 1), ('pebbles', 12))),
+    ('road', (('sand_drift', 2), ('pebbles', 10), ('asphalt_bits', 4))),
+    ('road', (('tyre', 2), ('sand_drift', 1), ('pebbles', 8))),
+    ('road', (('tyre_bits', 1), ('pebbles', 10), ('chippings', 1), ('grass_dry', 1))),
+    ('road', (('tar_seal', 2), ('sand_drift', 1), ('asphalt_bits', 6), ('pebbles', 6))),
+)
+WILD_B, WILD_C = {4, 6, 8, 9}, {4, 6, 8, 9}
+# (the atlas's kind, the climate it lies in, its sheets, its wild ones)
+SETS = (('street_bits', 'temperate', SHEETS, WILD), ('street_bits_b', 'temperate', SHEETS_B, WILD_B),
+        ('street_bits_c', 'warm', SHEETS_C, WILD_C))
 # Marks of the library's `mark` class, drawn dark on white: cut by their ink, not by their outline
 MARKS = {'tar_seal': 1.7, 'tyre': 1.9, 'mud_tracks': 1.9, 'moss_patch': .3, 'gum': .03}
 METRES.update(MARKS)
@@ -77,15 +124,32 @@ ALONG = {'tyre', 'mud_tracks'}              # lie along the road, never across i
 TONE = {'tyre': ((44, 44, 46), .7), 'tar_seal': ((26, 26, 28), .6), 'gum': ((150, 148, 140), .5)}
 # The covers' atlas: sixteen cells a metre square, a cover in the middle of each.
 # (group, subject, how many looks, the cover's longer side in metres)
-COVER_KIND, COVER_SIZE, COVER_CELL = 'street_covers', 2048, 512
-COVERS = (('manhole', 'manhole_old', 3, .7), ('manhole', 'manhole_concrete', 2, .74), ('manhole', 'manhole_round', 2, .66),
+# 1.4.0: twenty-five cells, five a row (a metre is 408 px), and the subjects no rule laid: a kerb's
+# drain and a telecom hatch. `old`: a post-Soviet town's cast iron, laid only there.
+COVER_KIND, COVER_SIZE, COVER_CELL = 'street_covers', 2048, 408
+COVER_COLS = COVER_SIZE // COVER_CELL
+COVERS = (('old', 'manhole_old', 3, .7), ('manhole', 'manhole_concrete', 2, .74), ('manhole', 'manhole_round', 3, .66),
           ('hatch', 'manhole_square', 3, .62), ('hatch', 'plate_steel', 2, .9),
-          ('valve', 'valve_cover', 2, .24), ('grate', 'drain_grate', 2, .5))
-SEEN = 12
+          ('valve', 'valve_cover', 3, .24), ('grate', 'drain_grate', 3, .5), ('kerbdrain', 'drain_kerb', 3, .6),
+          ('telecom', 'hatch_telecom', 3, .8))
+SEEN = 24
+# The marks' atlas (the library's `mark` class: a mark drawn dark on a plain pale surface): sixty-four
+# cells, eight a row, a mark in each, its longer side upright. (subject, how many looks, the mark's
+# longer side in metres). A ground mark lies on asphalt as a flat quad (generator.lua ROADS.MARKS);
+# the last four are a wall's, for a facade to lay (ROADS.MARKS.cell).
+MARK_KIND, MARK_SIZE, MARK_CELL = 'street_marks', 4096, 512
+MARK_COLS = MARK_SIZE // MARK_CELL
+MARK_SHEET = (('crack_branch', 5, 1.7), ('crack_long', 5, 2.6), ('crack_net', 5, 1.6), ('pothole', 5, .8), ('patch_edge', 4, 1.9),
+              ('tar_seal', 4, 2.4), ('oil', 6, .9), ('oil_drips', 4, .8), ('tyre', 5, 2.6), ('puddle_dry', 4, 1.7),
+              ('mud_tracks', 4, 2.4), ('paint_splash', 3, .6),
+              ('damp', 2, 1.6), ('rain_streak', 3, 1.2), ('rust_run', 3, .9), ('soot', 2, 1.2))
+MARK_WALL = {'damp', 'rain_streak', 'rust_run', 'soot'}
+# the asphalt a mark is drawn on: its dark is the asphalt's own grey times the mark's shade of its paper
+MARK_GROUND = (86, 86, 85)
 # The first pictures of a subject each class is cut from: the library still grows on rented GPUs, and
 # a longer list moves the sheets, the atlas and the table in the mod (test_scatter_art). Raise one
 # with VERSION when the new pictures are wanted.
-FIRST = {'scatter': 6, 'mark': 4, 'cover': SEEN}
+FIRST = {'scatter': 12, 'mark': 8, 'cover': SEEN}
 # What autumn adds to every sheet (a strip of a kerb's takes a third)
 AUTUMN = (('leaf_maple', 30), ('leaf_oak', 18), ('leaf_birch', 26), ('leaf_poplar', 12), ('leaf_rot', 8), ('leaves', 10))
 AUTUMN_ROAD = (('leaf_maple', 6), ('leaf_birch', 8), ('leaf_rot', 4), ('leaves', 4))     # a carriageway's cars blow them off
@@ -287,7 +351,62 @@ def cover_atlas():
             continue
         scale = metres * COVER_CELL / max(piece.size)
         p = piece.resize((max(2, round(piece.width * scale)), max(2, round(piece.height * scale))), Image.LANCZOS)
-        cx, cy = index % 4 * COVER_CELL + COVER_CELL // 2, index // 4 * COVER_CELL + COVER_CELL // 2
+        cx, cy = index % COVER_COLS * COVER_CELL + COVER_CELL // 2, index // COVER_COLS * COVER_CELL + COVER_CELL // 2
+        rgba.paste(p, (cx - p.width // 2, cy - p.height // 2), p)
+    return shop_art.spread(rgba), rgba.getchannel('A')
+
+
+def mark(path):
+    """A mark of the library as RGBA, or None: what differs from its plain surface, its colour the
+    asphalt's grey times the mark's shade of that surface (dark multiplies), its longer side upright."""
+    import cv2
+    bgr = cv2.imread(str(path))
+    if bgr is None:
+        return None
+    rim = np.concatenate([bgr[:8].reshape(-1, 3), bgr[-8:].reshape(-1, 3), bgr[:, :8].reshape(-1, 3), bgr[:, -8:].reshape(-1, 3)])
+    paper = np.median(rim, axis=0)
+    plain = np.abs(bgr.astype(int) - paper).max(axis=2) < 30
+    local = cv2.GaussianBlur(np.where(plain[..., None], bgr, paper).astype(np.float32), (0, 0), 25)
+    far = np.abs(bgr.astype(np.float32) - local).max(axis=2)
+    alpha = np.clip((far - 14) / 30, 0, 1)
+    alpha = cv2.GaussianBlur(alpha, (0, 0), 1.2)
+    solid = cv2.dilate((alpha > .5).astype(np.uint8), np.ones((21, 21), np.uint8))
+    if solid.sum() < .004 * solid.size or solid.sum() > .9 * solid.size:
+        return None                                 # nothing drawn, or a picture with no plain surface
+    ys, xs = np.nonzero(solid)
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    shade = np.clip(bgr.astype(np.float32) / np.maximum(local, 1), 0, 1.6)[..., ::-1]
+    rgb = np.clip(shade * np.array(MARK_GROUND, np.float32), 0, 255)
+    piece = Image.fromarray(np.dstack([rgb, alpha * 255]).astype(np.uint8), 'RGBA').crop((x0, y0, x1, y1))
+    return piece.transpose(Image.ROTATE_90) if piece.width > piece.height else piece
+
+
+def marks(cache={}):
+    """The marks of the atlas in its cells' order: (subject, RGBA or None, metres)."""
+    if 'list' not in cache:
+        out = []
+        for subject, count, metres in MARK_SHEET:
+            found = []
+            for path in seen('mark', f'mark-{subject}-*.png'):
+                piece = mark(path)
+                if piece is not None:
+                    found.append(piece)
+            for k in range(count):
+                out.append((subject, found[k] if k < len(found) else None, metres))
+        cache['list'] = out
+    return cache['list']
+
+
+def mark_atlas():
+    """(colour, outline) of the marks' atlas: a mark in the middle of its cell, as large as the cell lets."""
+    import shop_art
+    rgba = Image.new('RGBA', (MARK_SIZE, MARK_SIZE), (0, 0, 0, 0))
+    for index, (_, piece, _) in enumerate(marks()):
+        if piece is None:
+            continue
+        scale = (MARK_CELL - 24) / max(piece.size)
+        p = piece.resize((max(2, round(piece.width * scale)), max(2, round(piece.height * scale))), Image.LANCZOS)
+        cx, cy = index % MARK_COLS * MARK_CELL + MARK_CELL // 2, index // MARK_COLS * MARK_CELL + MARK_CELL // 2
         rgba.paste(p, (cx - p.width // 2, cy - p.height // 2), p)
     return shop_art.spread(rgba), rgba.getchannel('A')
 
@@ -344,10 +463,10 @@ def lay(sheet, shade, key, count, r, box, dense):
     return count
 
 
-def compose(index, autumn):
-    """Sheet `index` of SHEETS as (RGBA of the pieces, RGBA of their shadows)."""
-    use, recipe = SHEETS[index]
-    r = random.Random(int(hashlib.sha1(f'{VERSION}:{index}:{int(autumn)}'.encode()).hexdigest()[:8], 16))
+def compose(index, autumn, sheets=SHEETS, name=''):
+    """Sheet `index` of an atlas's sheets as (RGBA of the pieces, RGBA of their shadows)."""
+    use, recipe = sheets[index][:2]
+    r = random.Random(int(hashlib.sha1(f'{VERSION}:{name}:{index}:{int(autumn)}'.encode()).hexdigest()[:8], 16))
     sheet = Image.new('RGBA', (CELL, CELL), (0, 0, 0, 0))
     shade = Image.new('RGBA', (CELL, CELL), (0, 0, 0, 0))
     boxes = [(k * CELL // STRIPS, 0, (k + 1) * CELL // STRIPS, CELL) for k in range(STRIPS)] if use == 'kerb' else [(0, 0, CELL, CELL)]
@@ -359,12 +478,12 @@ def compose(index, autumn):
     return sheet, shade
 
 
-def atlas(autumn=False):
+def atlas(autumn=False, sheets=SHEETS, name=''):
     """(colour, outline) of a season: the sheets four a row, their shadows under the pieces."""
     import shop_art
     rgba = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
-    for index in range(len(SHEETS)):
-        sheet, shade = compose(index, autumn)
+    for index in range(len(sheets)):
+        sheet, shade = compose(index, autumn, sheets, name)
         at = (index % 4 * CELL, index // 4 * CELL)
         rgba.paste(shade, at, shade)
         rgba.paste(sheet, at, sheet)
@@ -377,8 +496,10 @@ def build(r):
     if not ready():
         return False
     flip = Image.FLIP_TOP_BOTTOM
-    for kind, autumn in zip(KINDS, (False, True)):
-        colour, alpha = atlas(autumn)
+    made = [('street_bits', atlas(False)), ('street_bits_autumn', atlas(True))]
+    made += [(kind, atlas(False, sheets, kind)) for kind, _, sheets, _ in SETS[1:]]
+    made.append((MARK_KIND, mark_atlas()))
+    for kind, (colour, alpha) in made:
         colour.transpose(flip).save(r / f'{kind}.color.png')
         alpha.resize((SMALL, SMALL), Image.LANCZOS).convert('RGB').transpose(flip).save(r / f'{kind}_o.data.png')
     colour, alpha = cover_atlas()
@@ -390,23 +511,45 @@ def build(r):
 
 def lua_text():
     """bits_lib.lua: where each sheet lies in the atlas and what it is for."""
-    rows = []
-    for index, (use, _) in enumerate(SHEETS):
-        u0, v1 = index % 4 / 4, 1 - index // 4 / 4
-        wild = ', wild = true' if index in WILD else ''
-        rows.append(f"    {{use = '{use}', uv = {{{u0:g}, {v1 - .25:g}, {u0 + .25:g}, {v1:g}}}{wild}}},")
+    def sheet_rows(sheets, wild, pad):
+        out = []
+        for index, sheet in enumerate(sheets):
+            u0, v1 = index % 4 / 4, 1 - index // 4 / 4
+            more = (', wild = true' if index in wild else '') + (f", zone = '{sheet[2]}'" if len(sheet) > 2 else '')
+            out.append(f"{pad}{{use = '{sheet[0]}', uv = {{{u0:g}, {v1 - .25:g}, {u0 + .25:g}, {v1:g}}}{more}}},")
+        return out
+    rows = sheet_rows(SHEETS, WILD, '    ')
+    set_rows = [f"    {{kind = '{SETS[0][0]}', zone = '{SETS[0][1]}'}},"]
+    for kind, zone, sheets, wild in SETS[1:]:
+        set_rows += [f"    {{kind = '{kind}', zone = '{zone}', sheets = {{", *sheet_rows(sheets, wild, '      '), '    }},']
     groups = {}
+    cell = COVER_CELL / COVER_SIZE                                              # a cell of the atlas, a metre of the street
     for index, (group, piece, metres) in enumerate(covers()):
         if piece is None:
             continue
         scale = metres / max(piece.size)
         w, h = piece.width * scale + .04, piece.height * scale + .04           # (metres, with a rim for the mips)
-        cu, cv = (index % 4 + .5) / 4, 1 - (index // 4 + .5) / 4
+        cu, cv = (index % COVER_COLS + .5) * cell, 1 - (index // COVER_COLS + .5) * cell
         groups.setdefault(group, []).append(
-            f"      {{size = {{{w:.3f}, {h:.3f}}}, uv = {{{cu - w / 8:.4f}, {cv - h / 8:.4f}, {cu + w / 8:.4f}, {cv + h / 8:.4f}}}}},")
+            f"      {{size = {{{w:.3f}, {h:.3f}}}, uv = {{{cu - w / 2 * cell:.4f}, {cv - h / 2 * cell:.4f}, {cu + w / 2 * cell:.4f}, {cv + h / 2 * cell:.4f}}}}},")
     cover_rows = []
     for group in sorted(groups):
         cover_rows += [f'    {group} = {{', *groups[group], '    },']
+    mark_groups = {}
+    for index, (subject, piece, metres) in enumerate(marks()):
+        if piece is None:
+            continue
+        # (the mark as it lies in its cell: its longer side `metres`, upright)
+        fit = (MARK_CELL - 24) / max(piece.size)
+        pw, ph = piece.width * fit / MARK_SIZE, piece.height * fit / MARK_SIZE
+        cu, cv = (index % MARK_COLS + .5) / MARK_COLS, 1 - (index // MARK_COLS + .5) / MARK_COLS
+        w, h = metres * piece.width / max(piece.size), metres * piece.height / max(piece.size)
+        mark_groups.setdefault(subject, []).append(
+            f"      {{size = {{{w:.3f}, {h:.3f}}}, uv = {{{cu - pw / 2:.4f}, {cv - ph / 2:.4f}, {cu + pw / 2:.4f}, {cv + ph / 2:.4f}}}}},")
+    mark_rows = []
+    for subject, _, _ in MARK_SHEET:
+        if subject in mark_groups:
+            mark_rows += [f'    {subject} = {{', *mark_groups[subject], '    },']
     return '\n'.join([
         '-- Generated by earthng/scatter_art.py --lua: do not edit.',
         '-- Sheets of small things on the ground (leaves, grit, litter, weeds) in the atlas street_bits:',
@@ -419,10 +562,22 @@ def lua_text():
         '  sheets = {',
         *rows,
         '  },',
+        "  -- more atlases of the same layout: a tile takes one by its climate (zone) and its own number; the",
+        "  -- first is the table above. A kerb's sheet with a zone of its own lies only in that climate.",
+        '  sets = {',
+        *set_rows,
+        '  },',
         '  -- covers in the asphalt and the pavement, from above, in the atlas street_covers: size in metres',
+        "  -- (old: a post-Soviet town's cast iron)",
         f"  coverKind = '{COVER_KIND}',",
         '  covers = {',
         *cover_rows,
+        '  },',
+        '  -- marks on asphalt (cracks, sealed seams, potholes, oil, tyres, dried puddles) and on walls (damp, rain',
+        "  -- streaks, rust runs, soot) in the atlas street_marks: a mark's size in metres, its longer side along v",
+        f"  markKind = '{MARK_KIND}', markArt = '/e2r_stream/fast-art/v10/real/{MARK_KIND}.color.dds',",
+        '  marks = {',
+        *mark_rows,
         '  },',
         '}',
         ''])
@@ -432,7 +587,7 @@ def look(out):
     """Contact sheets of the cut pieces, a class of things a sheet, and the atlases on asphalt's grey."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    keys = sorted({k for _, recipe in SHEETS for k, _ in recipe} | {k for k, _ in AUTUMN})
+    keys = sorted({k for _, _, sheets, _ in SETS for sheet in sheets for k, _ in sheet[1]} | {k for k, _ in AUTUMN})
     for old in out.glob('pieces-*.jpg'):
         old.unlink()
     missing = []
@@ -452,7 +607,8 @@ def look(out):
             sheet.paste(p, (x, y), p)
             x, row = x + p.width + 6, max(row, p.height)
         sheet.save(out / f'pieces-{key}.jpg', quality=88)
-    for kind, made in (('street_bits', atlas(False)), ('street_bits_autumn', atlas(True)), (COVER_KIND, cover_atlas())):
+    for kind, made in (('street_bits', atlas(False)), ('street_bits_autumn', atlas(True)), (COVER_KIND, cover_atlas()),
+                       *[(kind, atlas(False, sheets, kind)) for kind, _, sheets, _ in SETS[1:]], (MARK_KIND, mark_atlas())):
         colour, alpha = made
         ground = Image.new('RGB', colour.size, (96, 96, 98))
         ground.paste(colour, (0, 0), alpha.point(lambda v: 255 if v >= REF else 0))

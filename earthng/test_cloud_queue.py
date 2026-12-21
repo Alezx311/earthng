@@ -273,27 +273,25 @@ class Fleet(Case):
         self.assertEqual(places[:4], ['p129', 'p007', 'p000', 'p001'])
         self.assertEqual(len(places), 130)
 
-    def test_after_a_pack_the_replaced_files_are_pruned_only_where_the_machine_says_so(self):
-        import cloud_publish
-        asked = []
-        prune = lambda api, bucket, hours, emit=None: asked.append(hours) or {'malta': {'deleted': ['a'], 'bytes': 2_500_000}}
-        with patch.object(cloud_publish, 'prune', prune):
-            self.assertEqual(cloud_queue.tidy(None, 'packs', lambda _: None, hours=0), 0)
-            self.assertEqual(asked, [])
-            self.assertEqual(cloud_queue.tidy(None, 'packs', lambda _: None, hours=6), 2.5)
-            self.assertEqual(asked, [6])
-        self.assertEqual(cloud_queue.PRUNE_HOURS, 6 if cloud_queue.CLEAN else 0)
-
-    def test_a_store_that_refuses_the_prune_does_not_fail_the_pack(self):
+    def test_pruning_waits_for_the_grace_period_and_retries_a_refusal_even_when_idle(self):
         import cloud
         import cloud_publish
-        said = []
-
-        def refuse(*a, **k):
-            raise cloud.CloudError('HTTP 403')
-        with patch.object(cloud_publish, 'prune', refuse):
-            self.assertEqual(cloud_queue.tidy(None, 'packs', said.append, hours=6), 0)
-        self.assertIn('not pruned', said[0])
+        queue, said = self.queue, []
+        cloud_queue.schedule_prune(queue, 'malta')
+        marker = queue.folder / 'replaced' / 'malta'
+        queue.clock.now = marker.stat().st_mtime
+        with patch.object(cloud_queue, 'PRUNE_HOURS', 6), patch.object(cloud, 'store', return_value=None), \
+                patch.object(cloud, 'resources', return_value={'buckets': [{'name': 'packs'}]}), \
+                patch.object(cloud_publish, 'prune', side_effect=[cloud.CloudError('HTTP 403'), {'malta': {}}]) as prune:
+            cloud_queue.prune_due(queue, said.append)
+            prune.assert_not_called()
+            queue.clock.now += 6 * 3600
+            cloud_queue.prune_due(queue, said.append)
+            self.assertIn('not pruned', said[0])
+            self.assertTrue(marker.exists())
+            cloud_queue.prune_due(queue, said.append)
+            self.assertEqual(prune.call_args.kwargs['only'], {'malta'})
+            self.assertFalse(marker.exists())
 
     def test_cleanup_drops_the_sources_of_one_pack_and_leaves_its_neighbours(self):
         root = Path(self.temp.name) / 'root'

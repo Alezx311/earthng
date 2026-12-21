@@ -22,7 +22,9 @@ M.order = {'mountains', 'desert', 'snow', 'mud', 'jungle'}
 
 -- every asphalt and paving the generator lays, by family
 local PAVED = {'^road$', '^road_major$', '^road_worn$', '^road_.*lane$', '^road_sett$', '^road_broken$'}
-local UNPAVED = {'^road_gravel$', '^road_dirt$', '^road_track$', '^footway$', '^trodden$'}
+local UNPAVED = {'^road_gravel$', '^road_dirt$', '^road_track$', '^footway$', '^trodden$',
+  -- (the picture library's unpaved roads and paths, paving_art.FEEL)
+  '^pave_dirt', '^pave_path$', '^pave_clay$', '^pave_gravel$', '^pave_pea$', '^pave_laterite$', '^pave_coral$', '^pave_sand$'}
 local ROOFS = {'^roof', '^sh_roof', '^kw_bitumen$'}
 -- the open land's sheets and the pairs they pass into one another by (fast_style LANDS)
 local LANDS = {'^ground$', '^meadow$', '^grass_dry$', '^grass_lush$', '^earth$', '^fade_', '^cut_'}
@@ -76,6 +78,11 @@ M.list = {
       pave_granite = 'snow', pave_block = 'snow', pave_square = 'snow', pave_slab = 'snow',
       pave_plate = 'snow', pave_hex = 'snow', pave_mix = 'snow', pave_tram = 'snow', pave_dutch = 'snow',
       pave_redgrey = 'snow', pave_terra = 'snow', pave_lot = 'snow', pave_conc = 'snow', pave_slabs = 'snow',
+      pave_walk = 'snow', pave_walkpatch = 'snow', pave_yard = 'snow', pave_patched = 'snow', pave_cracked = 'snow',
+      pave_red = 'snow', pave_fem = 'snow', pave_cobble = 'snow', pave_fan = 'snow', pave_basalt = 'snow',
+      pave_broom = 'snow', pave_exposed = 'snow', pave_conroad = 'snow', pave_grass = 'snow', pave_rubber = 'snow',
+      pave_sandplay = 'snow', pave_ballast = 'snow', pave_dirt = 'snow', pave_dirtyard = 'snow', pave_path = 'snow',
+      pave_clay = 'snow', pave_gravel = 'snow', pave_pea = 'snow', pave_laterite = 'snow', pave_coral = 'snow', pave_sand = 'snow',
       paved = 'snow_edge', ballast = 'snow_edge', beach = 'snow', wetland = 'snow', orchard = 'snow', vineyard = 'snow',
       bare_ground = 'snow',
       mark = false, mark_yellow = false, edge_grass = false, edge_dirt = false, track = false,

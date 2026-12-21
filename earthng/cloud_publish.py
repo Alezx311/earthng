@@ -29,6 +29,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -121,7 +122,6 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
     already published with exactly these sections (then no index is written), `whole` is the key of
     the country in one file ('' when it is not published: `whole=False`, or only some regions).
     `guide`: the players' field-guide articles to put in the sections (pack_sections.cut)."""
-    published = published or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     work = Path(work)
     result = counted(pack_sections.cut(pack, work, only, emit, guide=guide), work, emit)
     if result['left']:
@@ -146,8 +146,18 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
         if not dry:
             cloud.put(api, bucket, entire['key'], pack, 'immutable')
         total += entire['size']
+    # Start the grace period after the uploads. A large country can take hours to send.
+    published = published or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    country['published'] = published
+    if not dry:
+        files = country['sections'] + ([entire] if entire else [])
+        remote = cloud.listing(api, bucket, f'packs/{country["id"]}/')
+        if not country['sections'] or any(remote.get(f['key']) != f['size'] for f in files):
+            raise ValueError('incomplete upload, keeping the previous country index')
     before = cloud.fetch(api, bucket, 'index.json')
     index = json.loads(before) if before else None
+    if before and (index.get('schema') != SCHEMA or not isinstance(index.get('countries'), list)):
+        raise ValueError('invalid top index')
     listed = next((c for c in (index or {}).get('countries') or [] if c.get('id') == country['id']), None)
     current = cloud.fetch(api, bucket, listed['index']) if listed and listed.get('index') else None
     was = json.loads(current) if current else {}
@@ -160,6 +170,12 @@ def publish(api, bucket, pack, work, only=None, dry=False, published=None, emit=
         own, changed = index_key(country['id'], data), True
         if not dry:
             cloud.put(api, bucket, own, data, 'immutable')
+            if cloud.fetch(api, bucket, own) != data:
+                raise ValueError('uploaded country index failed verification')
+            # A parallel community edit may have updated another country during the upload.
+            latest = cloud.fetch(api, bucket, 'index.json')
+            if latest != before:
+                raise ValueError('catalogue changed during publication, retry on the new index')
             cloud.put(api, bucket, 'index.json', encode(merged(index, country, own, published)), 'index')
     named = {s['key'] for s in country['sections']} | {own} | ({entire['key']} if entire else set())
     stale = sorted(key for key in have if key not in named)
@@ -263,24 +279,30 @@ def prune(api, bucket, hours, only=None, dry=False, emit=print, now=None):
             emit(f'{ident}: its index {listed["index"]} is not in the bucket: nothing pruned')
             continue
         country = json.loads(current)
-        named = {s['key'] for s in country.get('sections') or [] if s.get('key')}
-        if (country.get('whole') or {}).get('key'):
-            named.add(country['whole']['key'])
-        if not named:
+        if (country.get('id') != ident or country.get('schema') != COUNTRY_SCHEMA
+                or index_key(ident, current) != listed['index'] or not country.get('sections')
+                or listed.get('sections') != len(country['sections']) or country.get('whole') != listed.get('whole')):
             continue
+        files = country['sections'] + ([country['whole']] if country.get('whole') else [])
+        named = {s['key'] for s in files}
         named.add(listed['index'])
         have = cloud.listing(api, bucket, f'packs/{ident}/')
-        if not named - {listed['index']} <= set(have):
+        if any(have.get(f['key']) != f['size'] for f in files):
             emit(f'{ident}: the bucket lacks files its index names: nothing pruned')
             continue
         written = cloud.uploaded(api, bucket, f'packs/{ident}/')
         since = now - age
-        stale = sorted(key for key in have if key not in named and (written.get(key) or now) < since)
+        # Restrict cleanup to the two immutable key formats written by this publisher.
+        pattern = re.compile(rf'packs/{re.escape(ident)}/(?:index\.[a-f0-9]{{16}}\.json|[a-f0-9]{{16}}/earthng_{re.escape(ident)}(?:_r-[a-zA-Z0-9_-]+)?\.zip)')
+        stale = sorted(key for key in have if key not in named and pattern.fullmatch(key)
+                       and (written.get(key) or now) < since)
         if not stale:
             continue
         size = sum(have[key] or 0 for key in stale)
         emit(f'{ident}: {"would delete" if dry else "deleting"} {len(stale)} replaced files, {size / 1e6:.1f} MB')
         if not dry:
+            if cloud.fetch(api, bucket, 'index.json') != before:
+                break  # a newer publication may have reused an old section
             for key in stale:
                 cloud.delete(api, bucket, key)
         done[ident] = {'deleted': stale, 'bytes': size}

@@ -30,9 +30,14 @@ import poi_art
 import street_art
 import tour_names_art
 import type_art
+import facade_art as library_facades
+import plant_art
+import fence_art
 import paving_art
+import wall_art
 import scatter_art
 import shop_art
+import sign_art
 import fast_photo as photo
 import fast_style as style
 
@@ -561,7 +566,13 @@ def _pack_fields(pack, base, toned=True):
             f['baseColorFactor'] = '1 1 1 1'
         if kind in style.SHOP_FRONTS:           # the library's fronts are photographs in every pack, cut by their outlines
             f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png', baseColorFactor='1 1 1 1')
-        if kind in ('street_bits', 'street_covers'):    # the small things on the ground are the real pack's and its seasons'
+        if kind in style.SIGN_KINDS:            # so are the signs' bodies, the displays and the pictures (sign_art)
+            f.update(baseColorMap=f'{base}/real/{kind}.color.png', baseColorFactor='1 1 1 1')
+            if kind == 'sign_body':
+                f['opacityMap'] = f'{base}/real/sign_body_o.data.png'
+        if kind in style.FENCE_LIB:             # the library's fences are photographs in every pack, cut by their opacity
+            f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png', baseColorFactor='1 1 1 1')
+        if kind in style.STREET_BITS:    # the small things on the ground are the real pack's and its seasons'
             f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png', baseColorFactor='1 1 1 1')
             if pack != 'real':
                 f['opacityFactor'] = 0
@@ -832,9 +843,25 @@ def prebuild(distributable=False):
         stamp = shared / 'real' / 'shop_front.version'
         if (not stamp.exists() or stamp.read_text() != shop_art.VERSION) and shop_art.build(shared / 'real'):
             to_dds(shared / 'real')
+        for name, library in (('kit_lib', library_facades), ('plant_lib', plant_art)):
+            stamp = shared / 'real' / f'{name}.version'
+            if (not stamp.exists() or stamp.read_text() != library.VERSION) and library.build(shared / 'real'):
+                to_dds(shared / 'real')
+        # and what stands off a shop's wall, its displays, the murals and posters (sign_art, generator.lua BLD.SIGN)
+        stamp = shared / 'real' / 'sign_art.version'
+        if (not stamp.exists() or stamp.read_text() != sign_art.VERSION) and sign_art.build(shared / 'real'):
+            to_dds(shared / 'real')
+        # and the picture library's fences and gates (fence_art, generator.lua BLD.FENCE)
+        stamp = shared / 'real' / 'fence_lib.version'
+        if (not stamp.exists() or stamp.read_text() != fence_art.VERSION) and fence_art.build(shared / 'real'):
+            to_dds(shared / 'real')
         # and a region's own pavements (paving_art, generator.lua ROADS.YARD.region)
         stamp = shared / 'real' / 'paving.version'
         if (not stamp.exists() or stamp.read_text() != paving_art.VERSION) and paving_art.build(shared / 'real'):
+            to_dds(shared / 'real')
+        # and a region's own walls and roofs (wall_art; wall_lib.lua says who builds of what)
+        stamp = shared / 'real' / 'wall_lib.version'
+        if (not stamp.exists() or stamp.read_text() != wall_art.VERSION) and wall_art.build(shared / 'real'):
             to_dds(shared / 'real')
         # and the sheets of small things on the ground (scatter_art, generator.lua ROADS.BITS)
         stamp = shared / 'real' / 'street_bits.version'
@@ -942,8 +969,13 @@ def build(r, game_assets=True):
     tour_names_art.build(r / 'real')
     type_art.build(r / 'real')
     shop_art.build(r / 'real')
+    library_facades.build(r / 'real')
+    plant_art.build(r / 'real')
+    sign_art.build(r / 'real')
     scatter_art.build(r / 'real')
     paving_art.build(r / 'real')
+    fence_art.build(r / 'real')
+    wall_art.build(r / 'real')
     # the PO-2 concrete fence: one 2.5 m x 2 m slab... laid over a 2.5 m repeat, the slab in the
     # lower 0.8 of it (fences are 2 m tall), upside down like the facades
     slab = Image.open(photo.TEXTURES / 'panelka_fence/albedo.jpg').convert('RGB')
@@ -1054,6 +1086,12 @@ MIP_REFS = {'chainlink_o.data.png': style.CHAINLINK_MIP_REF, 'line_o.data.png': 
             **{f'type_{face}_o.data.png': style.TYPE_REF for face in type_art.FACES},
             # and the outlines of the library's shop fronts (shop_art)
             **{f'{kind}_o.data.png': shop_art.REF for kind in style.SHOP_FRONTS},
+            # and of the library's fences and gates (fence_art): a picket's and a bar's share of the texels
+            **{f'{kind}_o.data.png': fence_art.REF for kind in style.FENCE_LIB},
+            **{f'{kind}_o.data.png': library_facades.REF for kind in style.FACADE_KINDS},
+            **{f'{kind}_o.data.png': plant_art.REF for kind in style.PLANT_KINDS},
+            # and of the signs' bodies (sign_art)
+            **({'sign_body_o.data.png': sign_art.REF} if style.SIGN_KINDS else {}),
             # and of the sheets of small things on the ground (scatter_art)
             **{f'{kind}_o.data.png': scatter_art.REF for kind in style.STREET_BITS}}
 # The yard atlas (generator.lua YARD.cell keeps the same order): playground paint, wood, metal,

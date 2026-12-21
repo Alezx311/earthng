@@ -176,6 +176,122 @@ M.styles.med = {
 -- Cells drawn with their open shutters: they lie on the wall at their own size, not in a reveal.
 M.proud = {m_shut_green = true, m_shut_turq = true, w_shutters = true, m_balc_rail = true}
 
+-- The picture library's takes of the cells (facade_lib.lua, earthng/facade_art.py): every subject
+-- photographed many times over, an atlas a regional look. A building draws from one atlas: its
+-- style's own (a panel block is Eastern Europe's wherever it stands: M.HOME), else its block's
+-- look. There a cell's name gives one of its takes by the building's hash, the floor and the
+-- place along the wall, so two flats with `w_sov3` have other curtains; the styles' lists gain
+-- the look's own subjects (M.BY), and a few fittings are hung by rule (a downpipe, a lamp and an
+-- intercom at an entrance, a dish, a flower box, a gas pipe). Where the planet has no such atlas
+-- the kit's own cells are drawn, as before. options.facade says so for a test or a bench;
+-- E2R_FACADE = false in the console is the way back.
+local okFacade, FLIB = pcall(require, 'ge/extensions/e2r/facade_lib')
+if not okFacade or type(FLIB) ~= 'table' or type(FLIB.atlases) ~= 'table' then FLIB = nil end
+M.facade = FLIB
+if FLIB then
+  -- a kit cell with no subject of its own shares another's takes
+  for _, A in pairs(FLIB.atlases) do
+    for name, from in pairs(A.alias or NONE) do
+      if A.cells[from] and not A.cells[name] then A.cells[name] = A.cells[from] end
+    end
+  end
+end
+M.HOME = {panel = 'eeu', brick = 'eeu', stalin = 'eeu', oldtown = 'eeu', british = 'brit', american = 'usa', euro = 'ceu', med = 'med'}
+-- style -> look -> the lists that replace the style's own where the look's atlas is there ('*':
+-- every look without a row). W D T K S F ground: windows as in the style; doors; cards: whole
+-- photographed balconies for a light balcony's front; and the chances of 100 of the fittings.
+M.BY = {
+  panel = {eeu = {dish = 5, pipe = 60}},
+  brick = {eeu = {dish = 5, pipe = 70}},
+  stalin = {eeu = {doors = {'d_flats_old', 'd_old_double', 'd_flats_old'}, cards = {'b_stalin'}, pipe = 80, lamp = 60}},
+  oldtown = {eeu = {cards = {'b_prewar_iron'}, pipe = 80, lamp = 70}},
+  modern = {['*'] = {W = words('w_dark 4 w_square_fixed 1 w_modern3 2 w_office 1 w_pvc_blinds 1'), ground = {'w_dark', 'w_full', 'w_office'},
+    lamp = 30}},
+  low = {
+    eeu = {W = words('w_sov3 3 w_pvc_blinds 3 w_wood_blue 2 w_pvc_brown 2 w_village_carved 1 w_village_shutter 1 w_dacha 1'),
+      doors = {'d_steel_brown', 'd_steel_grey', 'd_house_wood', 'd_house_steel', 'd_basement'}, pipe = 80, gas = 45, dish = 6, lamp = 40},
+    ceu = {W = words('w_ceu_cross 3 w_german 3 w_upvc 3 w_ceu_kasten 1 w_ceu_dutch 1'), S = {'w_ceu_timber'},
+      ground = {'w_ceu_cross', 'w_german', 'w_upvc'}, doors = {'d_ceu_town', 'd_modern', 'd_shop_green'}, pipe = 80, flowers = 12, lamp = 50},
+    nordic = {W = words('w_nordic_red 4 w_nordic_modern 2 w_ceu_cross 2 w_upvc 1'), S = {'w_nordic_modern'},
+      ground = {'w_nordic_red', 'w_ceu_cross'}, doors = {'d_nordic', 'd_modern'}, pipe = 80, lamp = 50},
+    brit = {W = words('w_upvc 3 w_brit_council 3 w_sash22 2'), S = {'w_brit_council'}, ground = {'w_upvc', 'w_brit_council'},
+      doors = {'d_brit_upvc', 'd_uk_red'}, pipe = 80, dish = 8, lamp = 40},
+    med = {W = words('m_shut_brown 3 m_blind 3 w_med_slider 2 w_med_stone 2 w_med_rejas 1 m_small 1'), S = {'m_small'},
+      ground = {'w_med_rejas', 'm_shut_brown', 'm_blind'}, doors = {'md_blue', 'md_metal', 'md_brown'}, pipe = 50, dish = 8, lamp = 40},
+    swahili = {W = words('w_swahili_louvre 4 w_swahili_shutter 2 w_swahili_carved 1 w_med_slider 1'), S = {'w_swahili_louvre'},
+      ground = {'w_swahili_louvre'}, doors = {'d_swahili_plain', 'd_swahili_plain', 'd_swahili_carved', 'md_metal'}, dish = 8},
+    usa = {W = words('w_usa_slider 3 w_usa_tenement 2 w_hung 2 w_usa_ac 1'), S = {'w_usa_slider'}, ground = {'w_usa_tenement', 'w_usa_slider'},
+      doors = {'d_us_white', 'd_usa_steel'}, pipe = 60, lamp = 40},
+  },
+  british = {brit = {T = words('w_sash66 3 w_sash22 4 w_brit_georgian 2 w_upvc 1 w_brit_council 1'), S = {'w_sash22'},
+    ground = {'w_sash22', 'w_sash66', 'w_brit_bay'}, doors = {'d_uk_red', 'd_uk_red', 'd_brit_upvc', 'd_brit_cottage'}, pipe = 90, dish = 6, lamp = 50}},
+  american = {usa = {T = words('w_hung 3 w_usa_tenement 4 w_usa_ac 1 w_sash22 1'), S = {'w_usa_tenement'},
+    ground = {'w_usa_tenement', 'w_hung'}, doors = {'d_brownstone', 'd_brownstone', 'd_us_white'}, pipe = 50, lamp = 60}},
+  euro = {
+    ceu = {T = words('w_paris 3 w_shutters 3 w_german 2 w_ceu_kasten 3 w_ceu_cross 2 w_ceu_dutch 1 w_ceu_flowerbox 1'), S = {'w_german'},
+      ground = {'w_german', 'w_paris', 'w_ceu_kasten'}, doors = {'d_french', 'd_ceu_town', 'd_ceu_dutch', 'd_modern'},
+      cards = {'b_french', 'b_german'}, pipe = 80, flowers = 14, lamp = 60},
+    nordic = {T = words('w_nordic_red 4 w_ceu_cross 3 w_nordic_modern 2 w_ceu_kasten 1'), S = {'w_nordic_modern'},
+      ground = {'w_nordic_red', 'w_ceu_cross'}, doors = {'d_nordic', 'd_ceu_town', 'd_modern'}, cards = {'b_german'}, pipe = 80, lamp = 60},
+  },
+  med = {
+    med = {T = words('m_shut_green 3 m_shut_brown 2 m_blind 2 w_med_stone 2 w_med_rejas 1 w_med_slider 1'), S = {'m_small'},
+      ground = {'m_shut_brown', 'm_blind', 'w_med_rejas'}, doors = {'md_brown', 'md_blue', 'md_portal', 'md_metal'},
+      cards = {'b_med_iron', 'b_prewar_iron'}, pipe = 50, dish = 6, lamp = 60},
+    swahili = {T = words('w_swahili_carved 3 w_swahili_shutter 3 w_swahili_louvre 2 m_shut_brown 1'), S = {'w_swahili_louvre'},
+      ground = {'w_swahili_louvre', 'w_swahili_carved'}, doors = {'d_swahili_carved', 'd_swahili_plain'}, cards = {'b_swahili'}, lamp = 40},
+  },
+}
+-- The atlas of a building of style `name` in a block of countries and its look, or nil: no
+-- library, switched off, or the planet has no such atlas.
+function M.facadeOf(options, name, block)
+  if not FLIB then return nil end
+  options = options or NONE
+  if options.realStyle == false or options.facade == false then return nil end
+  if options.facade == nil and rawget(_G, 'E2R_FACADE') == false then return nil end
+  local look = FLIB.blocks[block or ''] or FLIB.other
+  local home = M.HOME[name or '']
+  if home and FLIB.looks[look] ~= home then look = home end
+  local A = FLIB.atlases[FLIB.looks[look] or '']
+  if not A then return nil end
+  if options.facade ~= true then
+    if A.found == nil then A.found = (FS and FS:fileExists(A.art)) and true or false end
+    if not A.found then return nil end
+  end
+  return A, look
+end
+-- F: what the blocks below ask of a plan's atlas (one upvalue for all of them).
+local F = {}
+-- the cell `name` of a building and its material: one of its takes by the seed, else the kit's own
+function F.cell(plan, name, seed)
+  local A = plan.lib
+  local takes = A and A.cells[name]
+  if takes then return takes[seed % #takes + 1], A.kind end
+  local c = DATA.cells[name]
+  return c, c and (c[7] == 1 and M.CELLS2 or M.CELLS)
+end
+-- cut by its outline and laid on the wall at its own size
+function F.proud(plan, name)
+  local A = plan.lib
+  local takes = A and A.cells[name]
+  if takes then return takes.proud end
+  return M.proud[name]
+end
+-- metres wide and high, and whether they are a take's own proportions
+function F.size(plan, name)
+  local A = plan.lib
+  local takes = A and A.cells[name]
+  if takes then return takes.w, takes.h, true end
+  local c = DATA.cells[name]
+  if c then return c[5], c[6], false end
+end
+-- a style's list by the look, or its own
+function F.list(plan, key)
+  local by = plan.by
+  return by and by[key] or plan.style[key]
+end
+M.F = F
+
 -- Region block (generator BLD.spec's names) -> styles by height: tall >= 24 m, mid >= 11 m, low.
 M.regions = {
   postsoviet = {tall = words('panel 7 modern 3 brick 1'), high = words('panel 4 stalin 3 brick 2 modern 2'), mid = words('brick 4 panel 3 stalin 3 modern 1'), low = words('low 5 oldtown 3 stalin 1 brick 1')},
@@ -190,6 +306,62 @@ M.regions = {
 }
 for _, block in ipairs({'latin', 'east-asia', 'south-asia', 'southeast-asia', 'middle-east', 'africa'}) do
   M.regions[block] = {tall = words('modern 5 panel 1'), mid = words('modern 3 med 2 low 1'), low = words('low 3 med 3')}
+end
+
+-- A region's own walls from the picture library (wall_lib.lua, earthng/wall_art.py): London's red
+-- brick, flint and roughcast, Dutch clinker, painted brick and clapboard, coral rag, flaking
+-- plaster. A style's lists gain the words of the look's block (a word 'l_x' is the material
+-- hw_l_x) where the planet has the library's maps; without them every list is the style's own.
+-- options.wallLib says so for a test or a bench; E2R_WALL_LIB = false in the console is the way back.
+local okLib, WLIB = pcall(require, 'ge/extensions/e2r/wall_lib')
+if not okLib or type(WLIB) ~= 'table' or type(WLIB.kit) ~= 'table' then WLIB = nil end
+M.wallLib = WLIB
+local LIBM, KW, LISTS = {}, {}, setmetatable({}, {__mode = 'k'})
+if WLIB then
+  for kind, m in pairs(WLIB.walls) do
+    if kind:sub(1, 5) == 'hw_l_' then LIBM[kind:sub(4)] = m end
+  end
+end
+-- the material of a wall's word, and the metres a repeat of it
+local function kw(name)
+  local kind = KW[name]
+  if not kind then
+    kind = (LIBM[name] and 'hw_' or 'kw_') .. name
+    KW[name] = kind
+  end
+  return kind
+end
+local function wallMetres(name, default) return DATA.walls[name] or LIBM[name] or default end
+M.kindOf, M.metresOf = kw, wallMetres
+function M.libOn(options)
+  if not WLIB or options.realStyle == false then return false end
+  if options.wallLib ~= nil then return options.wallLib and true or false end
+  if rawget(_G, 'E2R_WALL_LIB') == false then return false end
+  if M.libFound == nil then M.libFound = (FS and FS:fileExists(WLIB.art)) and true or false end
+  return M.libFound
+end
+-- A style's list (`key`: walls, plinthWall, parapet, patch, graffiti) with the library's words for
+-- the block; `own` where the library has none or is not there. The insulated flats' paints are
+-- the library's alone (a tile's materials stay as many).
+function M.libList(name, block, key, own, options)
+  if not M.libOn(options) then return own end
+  local style = WLIB.kit[name]
+  local row = style and (style[block or ''] or style['*'])
+  local spec = row and row[key]
+  if not spec then return own end
+  local lists = LISTS[row]
+  if not lists then lists = {}; LISTS[row] = lists end
+  local list = lists[key]
+  if not list then
+    list = {}
+    if own and key ~= 'patch' then for k = 1, #own do list[k] = own[k] end end
+    for _, word in ipairs(words(spec)) do
+      if LIBM[word] then list[#list + 1] = word end
+    end
+    if #list == 0 then list = own end
+    lists[key] = list
+  end
+  return list
 end
 
 -- What the kit builds: blocks of flats and public buildings. Houses, sheds, plants, churches and
@@ -361,6 +533,9 @@ M.far = {
   azulejo = 'pls_d_tile', azulejo_green = 'pls_d_tile', whitewash = 'pls_d_white',
   stucco_warm_cream = 'pls_d_euro_warm', stucco_warm_ochre = 'pls_d_euro_warm', stucco_warm_pink = 'pls_d_euro_warm',
 }
+if WLIB and WLIB.far then
+  for word, facade in pairs(WLIB.far) do M.far[word] = facade end
+end
 function M.farKind(tags, height, footprint, h, block, options, rings)
   options = options or NONE
   if options.kit == false or options.realStyle == false then return nil end
@@ -374,7 +549,7 @@ function M.farKind(tags, height, footprint, h, block, options, rings)
   local palette = M.paletteOf(options)
   local name = M.styleOf(tags, height, h, block, rings, palette)
   local S = M.styles[name]
-  local kind = S and M.far[M.paletteWall(name, S, palette, h) or pick(S.walls, ih(h, 1))]
+  local kind = S and M.far[M.paletteWall(name, S, palette, h) or pick(M.libList(name, block, 'walls', S.walls, options), ih(h, 1))]
   return kind and 'wall_' .. kind or nil
 end
 
@@ -398,18 +573,26 @@ function M.plan(ctx)
   if not n or n < 1 or usable / n < 2.45 or usable / n > 4.6 then n = max(1, floor(usable / S.floor + .5)) end
   if usable / n < 2.3 then return nil end
   local wall = options.kitWall and DATA.walls[options.kitWall] and options.kitWall
-    or M.paletteWall(name, S, M.paletteOf(options), h) or pick(S.walls, ih(h, 1))
+    or M.paletteWall(name, S, M.paletteOf(options), h) or pick(M.libList(name, ctx.block, 'walls', S.walls, options), ih(h, 1))
   local detail = options.detail or 65
   local plan = {style = S, name = name, h = h, rect = ctx.rect, floors = n, fh = usable / n, plinth = S.plinth,
-    wall = wall, wallM = DATA.walls[wall] or 3, ground = ctx.ground, shop = ctx.shop,
-    plinthWall = pick(S.plinthWall, ih(h, 2)), groundWall = S.groundWall and pick(S.groundWall, ih(h, 3)) or nil,
+    wall = wall, wallM = wallMetres(wall, 3), ground = ctx.ground, shop = ctx.shop,
+    plinthWall = pick(M.libList(name, ctx.block, 'plinthWall', S.plinthWall, options), ih(h, 2)),
+    groundWall = S.groundWall and pick(S.groundWall, ih(h, 3)) or nil,
+    -- the paints of the insulated flats (the library's where it is there)
+    patch = S.patches and M.libList(name, ctx.block, 'patch', M.PATCH, options) or nil,
     front = pick(S.front, ih(h, 4)), back = pick(S.back, ih(h, 5)), ends = pick(S.ends, ih(h, 6)),
     -- reveals and sills as far up as they read from the street; above, a window is one quad
     deep = detail >= 90 and 8 or detail >= 65 and 5 or 3, lean = detail < 65,
     tris = 0, parts = {}}
+  local atlas, look = M.facadeOf(options, name, ctx.block)
+  if atlas then
+    local by = M.BY[name]
+    plan.lib, plan.by = atlas, by and (by[look] or by['*'])
+  end
   if S.balcony then
     local B = S.balcony
-    plan.parapet = pick(B.parapet, ih(h, 7))
+    plan.parapet = pick(M.libList(name, ctx.block, 'parapet', B.parapet, options), ih(h, 7))
     -- a series glazes its balconies alike or not at all; the flats differ within it
     plan.glazed = B.glazed
     plan.balconyFrom = (S.groundWall or name == 'oldtown') and 1 or ih(h, 8) % 2
@@ -430,6 +613,11 @@ function M.plan(ctx)
     end
   end
   plan.entries, plan.longest = {entry or best}, longest
+  -- one block in thirty: its blank ends' ground floor with scrawls painted over (wall_lib)
+  if ih(h, 31) % 30 == 0 then
+    local scrawl = M.libList(name, ctx.block, 'graffiti', nil, options)
+    plan.graffiti = scrawl and pick(scrawl, ih(h, 32)) or nil
+  end
   return plan
 end
 
@@ -473,17 +661,35 @@ local function wallCap(W, kind, m, s0, s1, o0, o1, z, dir)
 end
 
 -- An atlas cell on a quad facing out: the whole cell, or the part (f0..f1 across it).
+-- Which take of a cell (F.cell): W.seed where a block has set one for all its faces (a unit's
+-- face and sides are one take), else by the place along the ring and the height, which are the
+-- same in both tiles a building straddles.
 local function cellQuad(W, cell, s0, s1, z0, z1, o, f0, f1)
-  local c = DATA.cells[cell]
+  local c, kind = F.cell(W.plan, cell, W.seed or ih(W.plan.h, floor((W.along + s0) * 4 + .5), floor(z0 * 4 + .5)))
   if not c then return end
   local u0, u1 = c[1] + (c[3] - c[1]) * (f0 or 0), c[1] + (c[3] - c[1]) * (f1 or 1)
-  quad(W, c[7] == 1 and M.CELLS2 or M.CELLS, pt(W, s0, o, z0, u0, c[4]), pt(W, s1, o, z0, u1, c[4]), pt(W, s1, o, z1, u1, c[2]), pt(W, s0, o, z1, u0, c[2]), 0, 1, 0)
+  quad(W, kind, pt(W, s0, o, z0, u0, c[4]), pt(W, s1, o, z0, u1, c[4]), pt(W, s1, o, z1, u1, c[2]), pt(W, s0, o, z1, u0, c[2]), 0, 1, 0)
 end
 local function cellSide(W, cell, s, o0, o1, z0, z1, dir, f0, f1)
-  local c = DATA.cells[cell]
+  local c, kind = F.cell(W.plan, cell, W.seed or ih(W.plan.h, floor((W.along + s) * 4 + .5), floor(z0 * 4 + .5)))
   if not c then return end
   local u0, u1 = c[1] + (c[3] - c[1]) * f0, c[1] + (c[3] - c[1]) * f1
-  quad(W, c[7] == 1 and M.CELLS2 or M.CELLS, pt(W, s, o0, z0, u0, c[4]), pt(W, s, o1, z0, u1, c[4]), pt(W, s, o1, z1, u1, c[2]), pt(W, s, o0, z1, u0, c[2]), dir, 0, 0)
+  quad(W, kind, pt(W, s, o0, z0, u0, c[4]), pt(W, s, o1, z0, u1, c[4]), pt(W, s, o1, z1, u1, c[2]), pt(W, s, o0, z1, u0, c[2]), dir, 0, 0)
+end
+-- A fitting or a balcony of the library cut by its outline: a card `w` metres wide at its own
+-- proportions (nil: its own width), its middle at s, its foot (top = true: its top) at z, o off
+-- the wall; f0..f1: a part across it. Returns its height, nil where the atlas has no such cell.
+function F.card(W, name, s, z, o, w, top)
+  local A = W.plan.lib
+  local takes = A and A.cells[name]
+  if not takes then return nil end
+  local c = takes[(W.seed or ih(W.plan.h, floor((W.along + s) * 4 + .5), floor(z * 4 + .5))) % #takes + 1]
+  w = w or c[5]
+  local hgt = w * c[6] / c[5]
+  if top then z = z - hgt end
+  quad(W, A.kind, pt(W, s - w / 2, o, z, c[1], c[4]), pt(W, s + w / 2, o, z, c[3], c[4]),
+    pt(W, s + w / 2, o, z + hgt, c[3], c[2]), pt(W, s - w / 2, o, z + hgt, c[1], c[2]), 0, 1, 0)
+  return hgt
 end
 
 -- A trim band: its whole height on a face, repeating along it. `flat` bands are plain surfaces:
@@ -558,8 +764,19 @@ function M.window(W, cell, s0, s1, z0, z1, k, kind, m, door)
       before = plan.tris
     end
   end
-  if k >= W.deep or M.proud[cell] then
-    cellQuad(W, cell, s0, s1, z0, z1, M.proud[cell] and .05 or .025)
+  local proud = F.proud(plan, cell)
+  local takes = plan.lib and plan.lib.cells[cell]
+  if takes and takes.lit and W.lights and not proud and not door then
+    local seed = ih(plan.h, floor((W.along + s0) * 4 + .5), k + 157)
+    if seed % 5 == 0 then
+      local box = takes.lit[floor(seed / 5) % #takes.lit + 1]
+      local off = k >= W.deep and .04 or .015 - S.reveal
+      W.lights.polygon(plan.lib.lit, {pt(W,s0,off,z0,box[1],box[4]), pt(W,s1,off,z0,box[3],box[4]),
+        pt(W,s1,off,z1,box[3],box[2]), pt(W,s0,off,z1,box[1],box[2])}, false)
+    end
+  end
+  if k >= W.deep or proud then
+    cellQuad(W, cell, s0, s1, z0, z1, proud and .05 or .025)
     count(W, 'window', before)
     return
   end
@@ -610,13 +827,16 @@ function M.balcony(W, sa, sb, zf, k, last)
   local z0, z1 = B.rail and zf or zf - slab, zf + rail
   if B.rail then
     -- a light balcony: a low solid front in the trim's white, as a balustrade reads from the street
-    bandBox(W, 'white', s0, s1, d - .08, d, z0, z1, 'lrt')
+    local cards = plan.by and plan.by.cards
+    if not (cards and F.card(W, pick(cards, seed), (s0 + s1) / 2, z0, d, s1 - s0)) then
+      bandBox(W, 'white', s0, s1, d - .08, d, z0, z1, 'lrt')
+    end
     bandSide(W, 'white', s0, 0, d, z0, z1, -1)
     bandSide(W, 'white', s1, 0, d, z0, z1, 1)
     bandCap(W, 'slab_edge', s0, s1, 0, d, zf, 1)
   else
-    local kind = 'kw_' .. plan.parapet
-    local m = DATA.walls[plan.parapet] or 1.5
+    local kind = kw(plan.parapet)
+    local m = wallMetres(plan.parapet, 1.5)
     local top = zf + W.fh - slab
     local glazed = seed / HMOD < plan.glazed
     wallQuad(W, kind, m, s0, s1, z0, z1, d)
@@ -644,9 +864,9 @@ end
 function M.entrance(W, sa, sb, kind, m, zFloor)
   local S, plan = W.S, W.plan
   local before = plan.tris
-  local cell = pick(S.doors, ih(plan.h, 31, floor(W.along + sa)))
-  local c = DATA.cells[cell] or NONE
-  local dw, dh = c[5] or 1.2, c[6] or 2.1
+  local cell = pick(F.list(plan, 'doors'), ih(plan.h, 31, floor(W.along + sa)))
+  local dw, dh = F.size(plan, cell)
+  dw, dh = dw or 1.2, dh or 2.1
   local mid = (sa + sb) / 2
   dw = min(dw, sb - sa - .5)
   local p = pt(W, mid, .6, 0)
@@ -679,7 +899,7 @@ function M.entrance(W, sa, sb, kind, m, zFloor)
     bandBox(W, 'dark', mid - w, mid + w, 0, 1.3, zc, zc + .07, 'lrtb')
   elseif S.porch == 'stoop' then
     -- steps up to a raised door, in the plinth's stone
-    local pk, pm = 'kw_' .. plan.plinthWall, DATA.walls[plan.plinthWall] or 2.4
+    local pk, pm = kw(plan.plinthWall), wallMetres(plan.plinthWall, 2.4)
     local rise = max(.2, z0 - g)
     local steps = max(1, min(8, floor(rise / .17 + .5)))
     wallBox(W, pk, pm, s0 - .25, s1 + .25, 0, .9, g - .5, z0, 'lrt')
@@ -703,7 +923,7 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   local rect, reach = plan.rect, 2.6
   local x0, x1, y0, y1 = min(a[1], b[1]), max(a[1], b[1]), min(a[2], b[2]), max(a[2], b[2])
   if rect and (x1 < rect[1] - reach or x0 > rect[3] + reach or y1 < rect[2] - reach or y0 > rect[4] + reach) then return true end
-  local W = {polygon = scene.polygon, ax = a[1], ay = a[2], dx = dx, dy = dy, along = along, base = base, bottom = bottom,
+  local W = {polygon = scene.polygon, lights = scene.windowLights, ax = a[1], ay = a[2], dx = dx, dy = dy, along = along, base = base, bottom = bottom,
     plan = plan, S = S, fh = plan.fh}
   if scene.quad and rect and x0 > rect[1] + reach and x1 < rect[3] - reach and y0 > rect[2] + reach and y1 < rect[4] - reach then
     W.fast = scene.quad
@@ -749,15 +969,18 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
       if nb % 2 == 0 then cols[nb / 2 + 1] = pattern:sub(2, 2) end
     end
   end
+  -- a wall of blank bays alone is a block's end: a town may paint it (generator.lua BLD.SIGN.mural)
+  plan.blankWall = nb > 0 and not entry
+  for i = 1, nb do if cols[i] ~= '-' then plan.blankWall = false break end end
   local topw = min(top, base + plan.plinth + n * fh)          -- the top floor's ceiling; the attic above
   -- the wall and its texture: metres, or the wall's own panels (two bays by two floors a sheet)
-  local kind, m = 'kw_' .. plan.wall, plan.wallM
+  local kind, m = kw(plan.wall), plan.wallM
   if S.panels then
     m = 0
     W.ps, W.pu, W.pz, W.pv = nb > 0 and margin or 0, 2 * bw, z0, 2 * fh
   end
   local gk, gm = kind, m
-  if plan.groundWall then gk, gm = 'kw_' .. plan.groundWall, DATA.walls[plan.groundWall] or 2.4 end
+  if plan.groundWall then gk, gm = kw(plan.groundWall), wallMetres(plan.groundWall, 2.4) end
   -- a shop's ground floor is the generator's: its fascia, sign and fronts want a plain wall
   local shopFloor = plan.shop and info.road
 
@@ -776,7 +999,7 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
 
   -- the plinth, 5 cm proud with its ledge, down into the ground; open at a door
   before = plan.tris
-  local pk, pm = 'kw_' .. plan.plinthWall, DATA.walls[plan.plinthWall] or 3
+  local pk, pm = kw(plan.plinthWall), wallMetres(plan.plinthWall, 3)
   if z0 > bottom and shopFloor then
     wallQuad(W, gk, gm, 0, length, bottom, z0, 0)
   elseif z0 > bottom then
@@ -823,14 +1046,14 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
       end
     end
     local size = S.size[c] or S.size.W or S.size.T
-    local list = S[c] or S.W or S.T
-    if k == 0 and S.ground and c ~= 'S' and c ~= 'F' then list = S.ground end
+    local list = F.list(plan, c) or F.list(plan, 'W') or F.list(plan, 'T')
+    if k == 0 and S.ground and c ~= 'S' and c ~= 'F' then list = F.list(plan, 'ground') end
     -- a house of one build keeps its windows; in a block of flats every flat has its own
     local cell = (S.casing and seed % 5 ~= 0) and pick(list, ih(plan.h, 21)) or pick(list, seed)
     local w, hgt = min(size[1], bw - .5), min(size[2], fh - .7)
-    if M.proud[cell] then
-      local cd = DATA.cells[cell] or NONE
-      w, hgt = min(cd[5] or w, bw - .25), min(cd[6] or hgt, fh - .6)
+    if F.proud(plan, cell) then
+      local cw, ch = F.size(plan, cell)
+      w, hgt = min(cw or w, bw - .25), min(ch or hgt, fh - .6)
     end
     local sill = c == 'F' and (S.sillF or .1) or c == 'S' and fh * .5 or S.sill
     if sill + hgt > fh - .25 then sill = max(.1, fh - .25 - hgt) end
@@ -845,7 +1068,7 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   -- (and a hole behind it would show the sky at a glancing angle)
   local function hole(i, k)
     local a0, a1, b0, b1, cell = opening(i, k)
-    if cell and M.proud[cell] then return nil end
+    if cell and F.proud(plan, cell) then return nil end
     return a0, a1, b0, b1
   end
   local function span(k0, k1, zLo, zHi, wk, wm)
@@ -899,7 +1122,12 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   W.deep = deep
   local deepTo = min(n, deep) - 1
   if nb == 0 then
-    if zg > z0 then wallQuad(W, gk, gm, 0, length, z0, zg, 0) end
+    if zg > z0 then wallQuad(W, gk, gm, 0, length, z0, zg, 0)
+    elseif plan.graffiti and not S.panels and top - z0 > 3 then
+      -- a blank end: its ground floor's plaster with the scrawls painted over (wall_lib)
+      zg = z0 + min(fh, 3)
+      wallQuad(W, kw(plan.graffiti), wallMetres(plan.graffiti, 3), 0, length, z0, zg, 0)
+    end
     wallQuad(W, kind, m, 0, length, zg, top, 0)
   else
     local k0 = 0
@@ -923,8 +1151,8 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
           if seed % 100 < S.patches then
             -- the insulated flat: its bay's panel under 6 cm of render, open round the window
             before = plan.tris
-            local paint = pick(M.PATCH, floor(seed / 100))
-            local pk2, pm2, o = 'kw_' .. paint, DATA.walls[paint] or 4, .06
+            local paint = pick(plan.patch or M.PATCH, floor(seed / 100))
+            local pk2, pm2, o = kw(paint), wallMetres(paint, 4), .06
             local zf = z0 + k * fh
             local pa, pb, za, zb = sa + .04, sa + bw - .04, zf + .03, zf + fh - .03
             wallQuad(W, pk2, pm2, pa, s0, za, zb, o)

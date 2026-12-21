@@ -535,11 +535,11 @@ end
 -- common and the lush grass are drawn in copies of their materials with the base colour factor
 -- multiplied by M.TINT, about half of the way from the stock green to the picture's olive: less
 -- green, more red and blue. Flowers, ferns and the dry grass keep their materials.
-M.TINT = {1.18, .96, 1.3}
+M.TINT = {1.08, .89, 1.26}
 M.TINTED = {m_grass_green_short_01 = true, m_grass_green_long_01 = true}
--- (not a town's mown lawn: Pryluzhna's courtyard lawns are the watered green of the stock blades
--- in the photos, 19.12; tinted, they read as a straw meadow at noon)
-M.TINT_LAYERS = {e2rTurfGrass = true, e2rTurfLush = true, e2rTurfVerge = true}
+-- The same blades grow on the town's own lawn. Leaving those stock made a bright ring
+-- near the camera where the mown grass starts.
+M.TINT_LAYERS = {e2rTurfTown = true, e2rTurfGrass = true, e2rTurfLush = true, e2rTurfVerge = true}
 
 -- Pure: the copy of a stock material definition `m` under `name` with its colour factor tinted.
 function M.tinted(m, name, tint)

@@ -710,7 +710,7 @@ class LandFamilyTests(unittest.TestCase):
         # (17.12, the user: no green that saturated in life; the grass grows on the ground, the
         # ground need not be drawn as grass)
         import colorsys
-        for name in ('Grass', 'Lush', 'Verge'):
+        for name in ('Grass', 'Lush', 'Verge', 'Town'):
             source, colour = turf_art.LAND[name]
             self.assertLessEqual(colorsys.rgb_to_hsv(*[c / 255 for c in colour])[1], .35, name)
             self.assertNotIn(source, ('Grass', 'Grass2', 'Grass3', 'Grass4'), name)

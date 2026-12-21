@@ -116,6 +116,15 @@ class Publish(unittest.TestCase):
         country_pack(changed, {f'earthng/countries/testland/regions/{EAST}/blocks/0_0.bin': b'a new street' * 300})
         return changed
 
+    def test_an_incomplete_upload_does_not_replace_the_published_country(self):
+        from unittest.mock import patch
+        self.publish()
+        before = self.bucket.objects['index.json']
+        with patch.object(cloud, 'listing', return_value={}):
+            with self.assertRaisesRegex(ValueError, 'incomplete upload'):
+                self.publish(self.changed_pack())
+        self.assertEqual(before, self.bucket.objects['index.json'])
+
     def test_a_prune_deletes_what_the_new_publication_replaced_once_it_is_old_enough(self):
         first = self.publish()
         self.bucket.now = '2026-12-11T07:50:00Z'

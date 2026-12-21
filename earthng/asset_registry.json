@@ -30,13 +30,14 @@
    "prefixes": ["/art/", "/assets/", "/core/", "/levels/", "/vehicles/"],
    "ownPrefixes": ["/art/shapes/earthng/", "/e2r_stream/", "/earthng/", "/levels/e2r_", "/temp/e2r_", "/vehicles/e2r_"],
    "materialPatterns": ["^(m|t|s)_", "^(eca|ita|italy|jri|jv|utah|wca|wcu)_", "^tree_", "^(defaultskycubemap)$"],
-   "levels": ["automation_test_track", "cliff", "derby", "driver_training", "east_coast_usa", "gridmap", "gridmap_v2", "hirochi_raceway", "industrial", "italy", "johnson_valley", "jungle_rock_island", "small_island", "smallgrid", "utah", "west_coast_usa"],
+   "levels": ["automation_test_track", "cliff", "derby", "driver_training", "east_coast_usa", "gridmap", "gridmap_v2", "hirochi_raceway", "industrial", "italy", "johnson_valley", "jungle_rock_island", "small_island", "smallgrid", "snowy_mountain", "utah", "west_coast_usa"],
    "materialNames": ["Birch_Bark_01", "Birch_Branch_01", "Moss_01", "Oak_bark_01", "Oak_branch_01", "Oak_branch_02", "beech_blocker", "beech_branch_01", "beech_leaves", "beech_trunk", "leaves_strong", "leaves_thin", "m_ind_beech_blocker", "m_ind_beech_leaves", "m_ind_birch_leaves_01", "m_oak_leaves_01", "m_oak_leaves_02", "oak_leaves_01", "oak_leaves_02"]
   }
  },
  "summary": {
-  "entries": 72,
+  "entries": 79,
   "byOrigin": {
+   "ai-generated": 6,
    "cc-by": 1,
    "cc-by-sa": 1,
    "cc0": 1,
@@ -45,7 +46,7 @@
    "folimesh": 2,
    "procedural": 12,
    "public-domain": 1,
-   "third-party-font": 1,
+   "third-party-font": 2,
    "unknown": 1
   },
   "incomplete": ["fast-art/fence", "fast-art/glyphs", "house-textures", "kit-textures", "kyiv3d/aircon", "kyiv3d/balcony", "kyiv3d/copycentre", "kyiv3d/entry", "own-textures", "pin-sheets", "pins/abstract_bronze", "pins/abstract_steel", "pins/bust_bronze", "pins/bust_stone", "pins/column", "pins/memorial_stone", "pins/memorial_wall", "pins/obelisk", "pins/shrine_pillar", "pins/shrine_white", "pins/spring_roof", "pins/spring_wall", "pins/statue_man", "pins/statue_woman", "pins/stele", "pins/stone_cross", "pins/well_house", "pins/well_log", "texture-library-unrecorded", "traffic/car_hatch", "traffic/car_hatch_b", "traffic/car_sedan", "traffic/car_sedan_b", "traffic/car_suv", "traffic/car_suv_b", "traffic/car_van", "traffic/car_van_b", "traffic/ped_man_a", "traffic/ped_man_b", "traffic/ped_man_c", "traffic/ped_man_d", "traffic/ped_woman_a", "traffic/ped_woman_b", "traffic/ped_woman_c", "traffic/ped_woman_d"]
@@ -198,6 +199,15 @@
    "inputs": ["texture-library-unrecorded/panelka_fence"],
    "outputs": ["e2r_stream/fast-art/*/real/fence_po2*"]
   },
+  "fast-art/fences": {
+   "family": "fast-art",
+   "origin": "ai-generated",
+   "title": "Fences, gates and garage doors by region, cut from the picture library (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)",
+   "channels": ["beamng-pack", "beamng-planet", "web"],
+   "provenance": "complete",
+   "source": {"code": "earthng/fence_art.py build", "note": "data/library2d is kept out of Git; no text, brands or people asked"},
+   "outputs": ["e2r_stream/fast-art/*/real/fence_lib*"]
+  },
   "fast-art/glyphs": {
    "family": "fast-art",
    "origin": "third-party-font",
@@ -206,6 +216,60 @@
    "provenance": "incomplete",
    "source": {"code": "earthng/fast_art.py glyph_art", "note": "the font file is read from the BeamNG install"},
    "outputs": ["e2r_stream/fast-art/*/real/glyphs*", "e2r_stream/fast-art/*/pixel/glyphs*"]
+  },
+  "fast-art/paving": {
+   "family": "fast-art",
+   "origin": "ai-generated",
+   "title": "Regional pavements: seamless pictures of the picture library (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab) with normals read off them",
+   "channels": ["beamng-pack", "beamng-planet", "web"],
+   "provenance": "complete",
+   "source": {"code": "earthng/paving_art.py build", "note": "data/library2d is kept out of Git"},
+   "outputs": ["e2r_stream/fast-art/*/real/pave_*"]
+  },
+  "fast-art/regions": {
+   "family": "fast-art",
+   "origin": "ai-generated",
+   "title": "Regional walls, roofs, facade cells and garden plants from the picture library (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)",
+   "channels": ["beamng-pack", "beamng-planet", "web"],
+   "provenance": "complete",
+   "source": {"code": "earthng/wall_art.py, facade_art.py and plant_art.py build", "note": "data/library2d is kept out of Git"},
+   "outputs": ["e2r_stream/fast-art/*/real/wl_*", "e2r_stream/fast-art/*/real/rl_*", "e2r_stream/fast-art/*/real/kit_lib_*", "e2r_stream/fast-art/*/real/kit_lit_*", "e2r_stream/fast-art/*/real/plant_lib_*"]
+  },
+  "fast-art/shop-fronts": {
+   "family": "fast-art",
+   "origin": "ai-generated",
+   "title": "Whole shop fronts by trade and region from the picture library (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)",
+   "channels": ["beamng-pack", "beamng-planet", "web"],
+   "provenance": "complete",
+   "source": {"code": "earthng/shop_art.py build", "note": "data/library2d is kept out of Git; no text, brands or people asked"},
+   "outputs": ["e2r_stream/fast-art/*/real/shop_front_*"]
+  },
+  "fast-art/signs": {
+   "family": "fast-art",
+   "origin": "ai-generated",
+   "title": "Awnings, blade signs, blank boards and pavement boards cut from the picture library, shop window displays by trade, murals and wordless posters (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)",
+   "channels": ["beamng-pack", "beamng-planet", "web"],
+   "provenance": "complete",
+   "source": {"code": "earthng/sign_art.py build", "note": "data/library2d is kept out of Git; no text, brands or people: takes that show any are rejected by eye (sign_art.REJECT)"},
+   "outputs": ["e2r_stream/fast-art/*/real/sign_*"]
+  },
+  "fast-art/street-bits": {
+   "family": "fast-art",
+   "origin": "ai-generated",
+   "title": "Sheets of small things on the ground (leaves, grit, litter, weeds) composed of pieces cut from the picture library (Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)",
+   "channels": ["beamng-pack", "beamng-planet", "web"],
+   "provenance": "complete",
+   "source": {"code": "earthng/scatter_art.py build", "note": "data/library2d is kept out of Git; no text, brands or people asked"},
+   "outputs": ["e2r_stream/fast-art/*/real/street_bits*", "e2r_stream/fast-art/*/real/street_marks*", "e2r_stream/fast-art/*/real/street_covers*"]
+  },
+  "fast-art/type": {
+   "family": "fast-art",
+   "origin": "third-party-font",
+   "title": "Shop-sign letters rendered from the game-installed Noto Sans, Roboto Condensed, Roboto Slab (OFL / Apache 2.0) and Russo One (OFL)",
+   "channels": ["beamng-pack", "beamng-planet", "web"],
+   "provenance": "complete",
+   "source": {"code": "earthng/type_art.py build", "note": "the font files are read from the BeamNG install"},
+   "outputs": ["e2r_stream/fast-art/*/real/type_*"]
   },
   "flow-art": {
    "family": "flow-art",
@@ -856,9 +920,11 @@
    "source": {"manifest": "data/fal/pin/sheet/fal_manifest.jsonl", "recipe": "earthng/pin_art.py", "terms": "https://fal.ai/legal/terms-of-service"},
    "memberFormat": ["endpoint", "seed", "requestId", "reference"],
    "members": {
+    "ea": {"provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a28e1b-09ff-7c81-9265-67a3e2ae67e5", "prompt"]]},
     "fa": {"provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a24cc4-03c5-7e91-8487-a39a30bddf6d", "prompt"]]},
     "fb": {"attempts": 2, "provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a24cc8-fa48-77f0-bb3f-0fff35614716", "prompt"]]},
     "fc": {"attempts": 2, "provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a24cc9-4883-7242-80c7-bafccde8a437", "prompt"]]},
+    "fd": {"provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a28d7c-3476-73d3-86f0-e878b0e42021", "prompt"]]},
     "ia": {"provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a24cc4-03c2-7dc0-b92b-1012e7c98c76", "prompt"]]},
     "ib": {"provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a24cc4-4bc3-73e0-b3cd-394fb889a70e", "prompt"]]},
     "ic": {"provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a24cc4-a4a6-7cc3-a0d5-83354d00e559", "prompt"]]},
@@ -869,9 +935,9 @@
     "sa": {"provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a24c5b-71ac-7ba3-a65a-bbf6551be3fe", "prompt"]]},
     "sb": {"provenance": "incomplete", "steps": [["fal-ai/nano-banana-2", null, "01a24c5b-c588-7b71-a8dc-e1f55448547d", "prompt"]]}
    },
-   "incompleteMembers": 12,
-   "filesDigest": "1a9471417096bdfb",
-   "fileCount": 14,
+   "incompleteMembers": 14,
+   "filesDigest": "1d2b172dee238e91",
+   "fileCount": 16,
    "outputs": []
   },
   "pins/abstract_bronze": {
@@ -881,12 +947,12 @@
    "title": "Monument: abstract_bronze",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5e-162f-7271-9d33-78a696995aa5", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c63-e91b-74f1-9a35-1c1387f7bd57", "seed": null}
    ],
-   "filesDigest": "dcb5657f2a21cd5b",
+   "filesDigest": "030be34dbf160a5a",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/abstract_bronze.*"],
    "geometry": {"pivot": "base-centre", "size": [1.92, 1.93, 2.4], "triangles": 2358, "units": "m"},
@@ -901,12 +967,12 @@
    "title": "Monument: abstract_steel",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5d-e36a-77f1-b202-305d1a585ffa", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c62-41fc-7590-9516-5f5c8a5c462f", "seed": null}
    ],
-   "filesDigest": "7844c593b9a3392d",
+   "filesDigest": "e49721356218be02",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/abstract_steel.*"],
    "geometry": {"pivot": "base-centre", "size": [2.03, 1.66, 3.4], "triangles": 2300, "units": "m"},
@@ -921,12 +987,12 @@
    "title": "Monument: bust_bronze",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5b-f43e-7fd1-89b0-9aed44710c27", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c62-61ba-7050-b118-b0d665ef9b31", "seed": null}
    ],
-   "filesDigest": "d51b72550795f9e4",
+   "filesDigest": "b81c0704f44a54ea",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/bust_bronze.*"],
    "geometry": {"pivot": "base-centre", "size": [0.9, 0.62, 1.05], "triangles": 2388, "units": "m"},
@@ -941,12 +1007,12 @@
    "title": "Monument: bust_stone",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5c-383f-7813-87d4-39046fdc9f34", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c64-0adc-7102-bd5e-9510a4e200e4", "seed": null}
    ],
-   "filesDigest": "15ebd4ea4fda11ee",
+   "filesDigest": "8d4b4fca579c70a0",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/bust_stone.*"],
    "geometry": {"pivot": "base-centre", "size": [1.2, 1.19, 2.4], "triangles": 2328, "units": "m"},
@@ -961,12 +1027,12 @@
    "title": "Monument: column",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5d-aa69-78a1-a684-e16707b367a5", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c61-1831-7702-bbd6-1f6ce7e7a9fd", "seed": null}
    ],
-   "filesDigest": "2044df89def3e9c3",
+   "filesDigest": "7494bd57bc7f8bd9",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/column.*"],
    "geometry": {"pivot": "base-centre", "size": [3.05, 3.05, 9.0], "triangles": 1650, "units": "m"},
@@ -981,12 +1047,12 @@
    "title": "Monument: memorial_stone",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5c-f80f-74e3-bfba-e643bf830214", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c62-c137-7d33-8758-bf5bdac519ff", "seed": null}
    ],
-   "filesDigest": "dee198515611efaf",
+   "filesDigest": "92d80b1ccd9860ee",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/memorial_stone.*"],
    "geometry": {"pivot": "base-centre", "size": [1.49, 1.51, 1.5], "triangles": 1984, "units": "m"},
@@ -1001,12 +1067,12 @@
    "title": "Monument: memorial_wall",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5d-3648-7951-b5bf-f1c5c00446c6", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c64-5eeb-7483-b7bd-7332139e87ef", "seed": null}
    ],
-   "filesDigest": "0e5b785e1138d28e",
+   "filesDigest": "418de02c96ad88d3",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/memorial_wall.*"],
    "geometry": {"pivot": "base-centre", "size": [5.49, 3.04, 2.4], "triangles": 2184, "units": "m"},
@@ -1021,12 +1087,12 @@
    "title": "Monument: obelisk",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5c-7c4c-78f0-aaed-75affba499c6", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c5f-f781-7a83-a884-1a37c0b803e7", "seed": null}
    ],
-   "filesDigest": "b0443f36f8dea3e3",
+   "filesDigest": "fde65a978bf1e430",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/obelisk.*"],
    "geometry": {"pivot": "base-centre", "size": [2.87, 2.85, 7.0], "triangles": 1970, "units": "m"},
@@ -1041,12 +1107,12 @@
    "title": "Monument: shrine_pillar",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24cc4-38c2-7572-a07b-2115ae1f7108", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24cca-9430-7252-8902-559d5cc576dd", "seed": null}
    ],
-   "filesDigest": "0c3e72f1e27beb50",
+   "filesDigest": "e525140185b955a7",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/shrine_pillar.*"],
    "geometry": {"pivot": "base-centre", "size": [1.6, 1.45, 2.6], "triangles": 2346, "units": "m"},
@@ -1061,12 +1127,12 @@
    "title": "Monument: shrine_white",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24cc4-03be-79a1-a546-15b14bd031bf", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24cc9-0299-70f0-bce4-9e76c23d9d79", "seed": null}
    ],
-   "filesDigest": "045b45e832b7843c",
+   "filesDigest": "ccb560ca8b0dc0d7",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/shrine_white.*"],
    "geometry": {"pivot": "base-centre", "size": [1.26, 1.47, 3.0], "triangles": 2334, "units": "m"},
@@ -1081,12 +1147,12 @@
    "title": "Monument: spring_roof",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24cc5-14da-77e2-b805-f017b36f2576", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24cd0-d06b-7c82-8325-068225fa4413", "seed": null}
    ],
-   "filesDigest": "3f28cb8523f46d7c",
+   "filesDigest": "5a56dd760280a17e",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/spring_roof.*"],
    "geometry": {"pivot": "base-centre", "size": [1.68, 1.68, 2.4], "triangles": 2332, "units": "m"},
@@ -1101,12 +1167,12 @@
    "title": "Monument: spring_wall",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24cc4-e16d-75d2-9db8-63fe050c20c6", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24ccf-3c7f-7771-9f9f-a2e582788cfb", "seed": null}
    ],
-   "filesDigest": "96247448f6315213",
+   "filesDigest": "59c72effbc87d704",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/spring_wall.*"],
    "geometry": {"pivot": "base-centre", "size": [2.78, 2.0, 1.4], "triangles": 1874, "units": "m"},
@@ -1121,12 +1187,12 @@
    "title": "Monument: statue_man",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5b-708a-7100-b6f1-c53e3744e5bd", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c5f-f4d1-7453-9844-92bbaa3fdd3e", "seed": null}
    ],
-   "filesDigest": "ba95b4af21ee8ee0",
+   "filesDigest": "d96163cfa5871987",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/statue_man.*"],
    "geometry": {"pivot": "base-centre", "size": [1.63, 1.87, 4.6], "triangles": 2564, "units": "m"},
@@ -1141,12 +1207,12 @@
    "title": "Monument: statue_woman",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5b-aed3-7f92-a036-54dfd039fab4", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c61-41cf-7e82-8119-6130ebb557d8", "seed": null}
    ],
-   "filesDigest": "ba9a91ede54b9014",
+   "filesDigest": "14e2951594bfd27a",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/statue_woman.*"],
    "geometry": {"pivot": "base-centre", "size": [1.3, 1.23, 4.2], "triangles": 2970, "units": "m"},
@@ -1161,12 +1227,12 @@
    "title": "Monument: stele",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5c-b623-7240-8912-f833b82728e2", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c61-1cdb-7a20-b932-051c53b8dbd1", "seed": null}
    ],
-   "filesDigest": "5e6b8596c5d9a765",
+   "filesDigest": "30992a9eb2f29af6",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/stele.*"],
    "geometry": {"pivot": "base-centre", "size": [1.92, 1.25, 3.2], "triangles": 1910, "units": "m"},
@@ -1181,12 +1247,12 @@
    "title": "Monument: stone_cross",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24c5d-6fd7-7293-aeef-f69a6b0bc506", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24c5f-f694-73e1-9f31-26dea3cb71ef", "seed": null}
    ],
-   "filesDigest": "a0e63e7407538620",
+   "filesDigest": "a98baa802ffdaa18",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/stone_cross.*"],
    "geometry": {"pivot": "base-centre", "size": [1.62, 1.61, 3.0], "triangles": 1994, "units": "m"},
@@ -1201,12 +1267,12 @@
    "title": "Monument: well_house",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24cd1-1758-7d00-8e0c-2974ec2ed105", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24cd1-6fd9-7a30-bbd2-167468ae5b9b", "seed": null}
    ],
-   "filesDigest": "b0ea89e4c88ff4a9",
+   "filesDigest": "f82b76762021f308",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/well_house.*"],
    "geometry": {"pivot": "base-centre", "size": [1.97, 1.66, 2.2], "triangles": 1888, "units": "m"},
@@ -1221,12 +1287,12 @@
    "title": "Monument: well_log",
    "channels": ["beamng-pack", "beamng-planet", "web"],
    "provenance": "incomplete",
-   "source": {"bake": "data/pin-art/2", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
+   "source": {"bake": "data/pin-art/4", "manifest": "data/fal/pin/{img,mesh}", "recipe": "earthng/pin_art.py"},
    "steps": [
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a24cc4-7895-7ae1-862c-2e1910c6474a", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a24ccc-2728-78e1-9a97-3686f56f5e4d", "seed": null}
    ],
-   "filesDigest": "fe2f08f900ea9762",
+   "filesDigest": "c6c435ce785938d3",
    "fileCount": 3,
    "outputs": ["levels/e2r_world/art/pins/well_log.*"],
    "geometry": {"pivot": "base-centre", "size": [1.92, 1.51, 2.5], "triangles": 2187, "units": "m"},
@@ -1269,6 +1335,7 @@
    "library": "data/textures",
    "memberFormat": ["files"],
    "members": {
+    "own_town": ["lawn.png", "lawn_b.png", "lawn_h.png", "lawn_nm.png", "lawn_r.png", "trod.png", "trod_b.png", "trod_h.png", "trod_nm.png", "trod_r.png"],
     "panelka_fence": ["albedo.jpg"]
    },
    "outputs": []
@@ -1285,8 +1352,8 @@
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a20062-3649-70a2-b96c-6be391ee7182", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a20065-bdd7-7532-825f-6186ff096ca7", "seed": null}
    ],
-   "filesDigest": "70e1d0b4b12161ae",
-   "fileCount": 10,
+   "filesDigest": "0d03f7e6e9ed7ff5",
+   "fileCount": 16,
    "outputs": ["levels/e2r_world/art/flow/car_hatch.dae", "levels/e2r_world/art/flow/car_hatch.color.*", "levels/e2r_world/art/flow/car_hatch_pal.color.*"],
    "geometry": {"pivot": "base-centre", "size": [4.05, 1.96, 1.47], "triangles": 2396, "units": "m"},
    "materials": ["e2r_flowm_car_hatch"],
@@ -1305,8 +1372,8 @@
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a20062-3649-7fc0-bb85-012e075dfbdd", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a20065-be37-78c3-b73c-bb0fa62797c5", "seed": null}
    ],
-   "filesDigest": "33b8b4ad3ac3adc7",
-   "fileCount": 5,
+   "filesDigest": "3a9f05dd2abd7a97",
+   "fileCount": 8,
    "outputs": ["levels/e2r_world/art/flow/car_hatch_b.dae", "levels/e2r_world/art/flow/car_hatch_b.color.*", "levels/e2r_world/art/flow/car_hatch_b_pal.color.*"],
    "geometry": {"pivot": "base-centre", "size": [3.7, 1.84, 1.5], "triangles": 2372, "units": "m"},
    "materials": ["e2r_flowm_car_hatch_b"],
@@ -1325,8 +1392,8 @@
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a2005f-8a3e-7c90-ab8c-3cbd8199b916", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a20060-1cc4-7cf2-940b-f8e50ab65ee9", "seed": null}
    ],
-   "filesDigest": "b9e99d25a33c10ae",
-   "fileCount": 10,
+   "filesDigest": "1d1350cef05b7b08",
+   "fileCount": 16,
    "outputs": ["levels/e2r_world/art/flow/car_sedan.dae", "levels/e2r_world/art/flow/car_sedan.color.*", "levels/e2r_world/art/flow/car_sedan_pal.color.*"],
    "geometry": {"pivot": "base-centre", "size": [4.6, 2.04, 1.46], "triangles": 2462, "units": "m"},
    "materials": ["e2r_flowm_car_sedan"],
@@ -1345,8 +1412,8 @@
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a20062-364c-7041-8ee1-48907452e23d", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a20065-bd1a-7ec0-b0c2-fa97e66f241b", "seed": null}
    ],
-   "filesDigest": "a29b4f9d51203a23",
-   "fileCount": 5,
+   "filesDigest": "7b04e031e8c8ad91",
+   "fileCount": 9,
    "outputs": ["levels/e2r_world/art/flow/car_sedan_b.dae", "levels/e2r_world/art/flow/car_sedan_b.color.*", "levels/e2r_world/art/flow/car_sedan_b_pal.color.*"],
    "geometry": {"pivot": "base-centre", "size": [4.35, 1.92, 1.42], "triangles": 2367, "units": "m"},
    "materials": ["e2r_flowm_car_sedan_b"],
@@ -1365,8 +1432,8 @@
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a20062-365f-7072-9347-87900e91e684", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a20065-be1c-71d1-b0ee-0f5e15e89f4b", "seed": null}
    ],
-   "filesDigest": "cc3d66e300e8faad",
-   "fileCount": 10,
+   "filesDigest": "47d8e353da03e6ea",
+   "fileCount": 16,
    "outputs": ["levels/e2r_world/art/flow/car_suv.dae", "levels/e2r_world/art/flow/car_suv.color.*", "levels/e2r_world/art/flow/car_suv_pal.color.*"],
    "geometry": {"pivot": "base-centre", "size": [4.6, 2.06, 1.62], "triangles": 2609, "units": "m"},
    "materials": ["e2r_flowm_car_suv"],
@@ -1385,8 +1452,8 @@
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a20062-5e1f-7230-be06-645134f3693c", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a20067-5044-7d92-88ef-b11dcb6d484f", "seed": null}
    ],
-   "filesDigest": "648754f5786caaba",
-   "fileCount": 5,
+   "filesDigest": "90eb55a95e645adc",
+   "fileCount": 9,
    "outputs": ["levels/e2r_world/art/flow/car_suv_b.dae", "levels/e2r_world/art/flow/car_suv_b.color.*", "levels/e2r_world/art/flow/car_suv_b_pal.color.*"],
    "geometry": {"pivot": "base-centre", "size": [4.85, 2.18, 1.85], "triangles": 2603, "units": "m"},
    "materials": ["e2r_flowm_car_suv_b"],
@@ -1405,8 +1472,8 @@
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a20062-69c5-75a1-92f5-b15ac3128401", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a20067-50d7-7031-879b-a442576f6d6f", "seed": null}
    ],
-   "filesDigest": "59afacd3db7e41e1",
-   "fileCount": 10,
+   "filesDigest": "3cef5a77a2a77ab6",
+   "fileCount": 16,
    "outputs": ["levels/e2r_world/art/flow/car_van.dae", "levels/e2r_world/art/flow/car_van.color.*", "levels/e2r_world/art/flow/car_van_pal.color.*"],
    "geometry": {"pivot": "base-centre", "size": [5.4, 2.28, 2.45], "triangles": 2605, "units": "m"},
    "materials": ["e2r_flowm_car_van"],
@@ -1425,8 +1492,8 @@
     {"endpoint": "fal-ai/nano-banana-2", "reference": "prompt", "requestId": "01a20062-6c64-7b43-9ea6-f1da2904ce49", "seed": null},
     {"endpoint": "tripo3d/h3.1/image-to-3d", "reference": "previous-step", "requestId": "01a20067-50de-7b51-8a66-8f431ca721c4", "seed": null}
    ],
-   "filesDigest": "76adbeb891748121",
-   "fileCount": 5,
+   "filesDigest": "0bc27ae7151eec4b",
+   "fileCount": 8,
    "outputs": ["levels/e2r_world/art/flow/car_van_b.dae", "levels/e2r_world/art/flow/car_van_b.color.*", "levels/e2r_world/art/flow/car_van_b_pal.color.*"],
    "geometry": {"pivot": "base-centre", "size": [5.0, 2.2, 1.95], "triangles": 2720, "units": "m"},
    "materials": ["e2r_flowm_car_van_b"],

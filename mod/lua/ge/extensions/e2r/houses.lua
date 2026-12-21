@@ -28,6 +28,12 @@ local function data(name)
 end
 local LIB = data('house_lib') or {cells = {}, walls = {}, roofs = {}}
 local KIT = data('kit_cells') or {cells = {}}
+-- A region's own walls and roofs from the picture library (wall_lib.lua, earthng/wall_art.py): a
+-- style's walls and roofs gain them where the planet has the library's maps (M.libNow, which the
+-- generator sets for each tile: BLD.wallLibOn).
+local WLIB = data('wall_lib')
+if WLIB and type(WLIB.houses) ~= 'table' then WLIB = nil end
+M.wallLib, M.libNow = WLIB, false
 M.lib = LIB
 M.ART = '/e2r_stream/fast-art/v10/real/house_cells.color.dds'
 -- the material of a cell by its seventh number
@@ -501,12 +507,12 @@ end
 -- What a wall is made of, by its kind's name: a material OSM names picks among a style's walls
 -- of that make.
 local MAKES = {
-  {'earth', 'adobe', 'earth_', 'mudbrick', 'rammed'},
+  {'earth', 'adobe', 'earth_', 'mudbrick', 'rammed', 'mud_plaster'},
   {'brick', 'brick', 'clinker', 'stock', 'silicate', 'face_', 'painted_', 'cn_grey', 'hollow'},
-  {'stone', 'stone', 'granite', 'schist', 'basalt', 'laterite', 'coral', 'jerusalem', 'tuff', 'ashlar', 'shell', 'veneer'},
-  {'wood', 'boards', '_bd_', 'log', 'wood', 'hw_siding', 'clap', 'batten', 'plank', 'shakes', 'teak', 'falu', 'timber', 'yakisugi', 'bamboo'},
-  {'block', 'hw_block', 'blockp', 'aerated'},
-  {'vinyl', 'vinyl'},
+  {'stone', 'stone', 'granite', 'schist', 'basalt', 'laterite', 'coral', 'jerusalem', 'tuff', 'ashlar', 'shell', 'veneer', 'flint', 'rubble', 'travertine'},
+  {'wood', 'boards', '_bd_', 'log', 'wood', 'hw_siding', 'clap', 'batten', 'plank', 'shakes', 'teak', 'falu', 'timber', 'yakisugi', 'bamboo', 'shingle_cedar'},
+  {'block', 'hw_block', 'blockp', 'aerated', 'cinder_block', 'l_concrete_block'},
+  {'vinyl', 'vinyl', 'siding_plastic'},
 }
 local makeOf = {}
 function M.make(kind)
@@ -528,10 +534,17 @@ M.TAGS = {brick = 'brick', bricks = 'brick', stone = 'stone', masonry = 'stone',
   adobe = 'earth', mud = 'earth', clay = 'earth', cement_block = 'block', concrete_block = 'block', block = 'block',
   vinyl = 'vinyl', plastic = 'vinyl'}
 
--- A style's lists, made once. kit: the kit's cells are in this planet.
+-- A style's lists, made once: its own, and with the library's walls and roofs (M.libNow). kit: the
+-- kit's cells are in this planet.
 local function ready(style)
-  if style.lists then return style.lists end
-  local L = {walls = words(style.walls, 'hw_'), roofs = words(style.roofs, 'roof_'), shapes = words(style.shapes), makes = {}}
+  local more = M.libNow and WLIB and WLIB.houses[style.name] or nil
+  if more then
+    if style.listsLib then return style.listsLib end
+  elseif style.lists then return style.lists end
+  local walls, roofs = style.walls, style.roofs
+  if more then walls, roofs = walls .. ' ' .. more[1], roofs .. ' ' .. more[2] end
+  local L = {walls = words(walls, 'hw_'), roofs = words(roofs, 'roof_'), shapes = words(style.shapes), makes = {},
+    flat = 'roof_' .. (more and more[3] or style.flat or 'h_flat_grey')}
   for _, kind in ipairs(L.walls) do
     local make = M.make(kind)
     L.makes[make] = L.makes[make] or {}
@@ -553,7 +566,7 @@ local function ready(style)
     end
     L[key], L[key .. 'Own'] = all, own
   end
-  style.lists = L
+  if more then style.listsLib = L else style.lists = L end
   return L
 end
 
@@ -635,7 +648,7 @@ end
 -- lean-to shape, one of its roofs otherwise.
 function M.roofOf(style, h, shape)
   local L = ready(style)
-  if shape == 'flat' then return 'roof_' .. (style.flat or 'h_flat_grey') end
+  if shape == 'flat' then return L.flat end
   return L.roofs[ih(h, 13) % #L.roofs + 1]
 end
 
@@ -664,7 +677,7 @@ function M.dress(d, style, kind, h, kit, tags)
   d.eave = style.eave
   d.roof = L.roofs[ih(h, 13) % #L.roofs + 1]
   if d.shape == 'flat' then
-    d.flat = 'roof_' .. (style.flat or 'h_flat_grey')
+    d.flat = L.flat
     local rim = style.rim or M.RIM
     d.rim = rim[1] + (rim[2] - rim[1]) * (ih(h, 31) % 8) / 7
   end

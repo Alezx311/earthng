@@ -440,6 +440,11 @@ class PaletteLuaTests(unittest.TestCase):
         self.assertEqual(key('e2rf_forest_far'), key('e2rf_far_tree_a'))
         self.assertIsNone(key('e2rf_forest'))
         self.assertIsNone(key('m_tree_oak'))
+        self.assertEqual(key('e2rfl_oak_leaves_a9ff13'), 'leaves')
+        self.assertEqual(key('e2rf_plant_lib_west'), 'leaves')
+        self.assertIsNone(key('e2rfl_oak_bark_a9ff13'))
+        self.assertEqual(self.P.LAYER_KEY.e2rLandTown, 'grass')
+        self.assertEqual(self.P.LAYER_KEY.e2rLandTrod, 'soil')
         self.assertEqual(self.P.scaled('1 1 1 0.5', self.lua.table_from([1, 1, 1])), '1.0000 1.0000 1.0000 0.5')
         # half the light is 0.7354 as the engine reads a factor
         self.assertEqual(self.P.scaled('1 1 1 1', self.lua.table_from([.5, .5, .5])).split()[0], '0.7354')

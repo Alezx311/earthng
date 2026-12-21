@@ -6112,7 +6112,7 @@ ROADS.YARD.main = {primary = true, secondary = true, tertiary = true, trunk = tr
 -- ROADS.YARD.region for the tile being built.
 function ROADS.YARD.region(block, country, options)
   local Y = ROADS.YARD
-  Y.pave = nil
+  Y.pave, Y.ground = nil, nil
   if options and options.streetPaving == false then return end
   if Y.lib == nil then
     local ok, lib = pcall(require, 'ge/extensions/e2r/paving_lib')
@@ -6121,7 +6121,57 @@ function ROADS.YARD.region(block, country, options)
   end
   if not Y.lib then return end
   local id = tostring(country or '')
-  Y.pave = Y.lib.countries[id] or Y.lib.countries[id:match('^[^-]+') or ''] or Y.lib.blocks[tostring(block or '')]
+  local short = id:match('^[^-]+') or ''
+  Y.pave = Y.lib.countries[id] or Y.lib.countries[short] or Y.lib.blocks[tostring(block or '')]
+  -- (1.4.0) more of a role's pavings and the surfaces by name (paving_lib `more`, `ground`): the
+  -- block's, any land's where it has no word; a country's own surfaces before its block's.
+  -- options.streetVariety = false: every street its role's first, as 1.3.8 laid them.
+  Y.more, Y.moreAny, Y.ground, Y.groundOwn, Y.groundAny = nil, nil, nil, nil, nil
+  if Y.pave and not (options and options.streetVariety == false) and rawget(_G, 'E2R_STREET_VARIETY') ~= false then
+    local more, ground = Y.lib.more or NONE, Y.lib.ground or NONE
+    Y.more, Y.moreAny = more[tostring(block or '')], more.any
+    Y.ground, Y.groundOwn, Y.groundAny = ground[tostring(block or '')] or NONE, ground[id] or ground[short] or NONE, ground.any or NONE
+  end
+end
+-- One of a role's pavings by a way's number (paving_lib `more`): the role's list is read only where
+-- it begins with `kind` (a country with a paving of its own keeps it). seed nil: the kind itself.
+function ROADS.YARD.vary(role, kind, seed)
+  local Y = ROADS.YARD
+  if seed == nil or not Y.pave then return kind end
+  local list = (Y.more and Y.more[role]) or (Y.moreAny and Y.moreAny[role])
+  if not list or list[1] ~= kind then return kind end
+  return list[1 + seed % #list] or kind
+end
+-- A way's or an area's number for its paving: the same in every tile it lies in
+function ROADS.YARD.seedOf(id)
+  return math.floor(hash(tostring(id or 0)) / 13)
+end
+-- A surface by name (paving_lib `ground`: yard, cycle, sett, paving, grasspave, gravel, dirt, sand,
+-- path, play, ballast) for the way or area `id`, or nil: as the generator draws it itself.
+function ROADS.YARD.named(name, id)
+  local Y = ROADS.YARD
+  if not Y.ground then return nil end
+  local list = Y.groundOwn[name] or Y.ground[name] or Y.groundAny[name]
+  if not list then return nil end
+  return list[1 + ROADS.YARD.seedOf(id) % #list] or nil
+end
+-- A carriageway's own surface from the picture library by its tags and grade (roadGrade), or nil:
+-- setts, paving stones, grass pavers and sand by the surface tag, gravel and dirt by the grade, the
+-- old asphalt of a yard's driveway. Not in a tunnel (ROADS.BORE keeps a road's kinds by name).
+ROADS.YARD.setts = {sett = true, cobblestone = true, unhewn_cobblestone = true}
+function ROADS.YARD.surface(tags, grade, id)
+  local Y = ROADS.YARD
+  if not Y.ground or ROADS.tunnel(tags) then return nil end
+  local surface, name = tags.surface, nil
+  if Y.setts[surface or ''] then name = 'sett'
+  elseif surface == 'paving_stones' then name = 'paving'
+  elseif surface == 'grass_paver' then name = 'grasspave'
+  elseif surface == 'sand' then name = 'sand'
+  elseif grade == 2 then name = 'gravel'
+  elseif grade == 3 then name = 'dirt'
+  elseif grade == 0 and tags.highway == 'service' and tags.service ~= 'parking_aisle' and tags.service ~= 'drive-through'
+      and (surface == nil or surface == 'asphalt') then name = 'yard' end
+  return name and Y.named(name, id) or nil
 end
 -- A paved area's own paving, or nil: the area's cover as it is. A pedestrian square takes the
 -- region's third, a car park its fifth (asphalt with oil drops), other paved ground its sixth
@@ -6130,21 +6180,28 @@ function ROADS.YARD.square(area)
   local Y = ROADS.YARD
   local tags = area.tags or NONE
   if not Y.pave or area.kind ~= 'paved' then return nil end
-  if tags.highway == 'pedestrian' or tags.place == 'square' or tags.leisure == 'plaza' then return Y.pave[3] or nil end
+  -- (one of the role's several by the area's own number: two car parks side by side differ)
+  local seed = area.id ~= nil and Y.seedOf(area.id) or nil
+  if tags.highway == 'pedestrian' or tags.place == 'square' or tags.leisure == 'plaza' then return Y.vary(3, Y.pave[3], seed) or nil end
   if tags.railway == 'platform' or tags.public_transport == 'platform' then return nil end
-  if tags.amenity == 'parking' then return Y.pave[5] or nil end
-  return Y.pave[6] or nil
+  if tags.amenity == 'parking' then
+    if tags.surface == 'grass_paver' then return Y.named('grasspave', area.id) or Y.pave[5] or nil end
+    return Y.vary(5, Y.pave[5], seed) or nil
+  end
+  return Y.vary(6, Y.pave[6], seed) or nil
 end
-function ROADS.YARD.paving(tags, town)
+-- seed: the street's own number (ROADS.YARD.seedOf), or nil: the role's first
+function ROADS.YARD.paving(tags, town, seed)
   local Y = ROADS.YARD
+  local role = Y.main[(LINKLESS[tags.highway or ''])] and 1 or 2
   if not town then
-    return Y.pave and Y.pave[Y.main[(LINKLESS[tags.highway or ''])] and 1 or 2] or 'sidewalk'
+    return Y.vary(role, Y.pave and Y.pave[role] or 'sidewalk', seed)
   end
   if Y.art == nil then
     Y.art = not FS or FS:fileExists('/e2r_stream/fast-art/v10/real/sidewalk_tile.color.dds') or false
   end
   if not Y.art then return 'sidewalk' end
-  return Y.main[(LINKLESS[tags.highway or ''])] and 'sidewalk_tile' or 'sidewalk_asphalt'
+  return Y.vary(role, role == 1 and 'sidewalk_tile' or 'sidewalk_asphalt', seed)
 end
 function ROADS.YARD.kerbed(tags)
   if not ROADS.YARD.kerbs[(LINKLESS[tags.highway or ''])] then return false end
@@ -6452,6 +6509,8 @@ end
 -- down the middle; grey ruts on gravel; black-earth dirt on the rest.
 function ROADS.rutsKind(grade, material, dry)
   if (grade or 0) < 2 then return nil end
+  -- (a bed of the picture library is the land's own colour, laterite or coral sand: no ruts of another earth over it)
+  if material and material:sub(1, 5) == 'pave_' then return nil end
   if dry then return 'ruts_dry' end
   if material == 'road_track' then return 'ruts_two' end
   return grade == 2 and 'ruts_gravel' or 'ruts_dirt'
@@ -8638,6 +8697,12 @@ function BLD.small(tags, h, height, area, width, building)
     spec.lists = {walls = BLD.words(spec.walls), roofs = BLD.words(spec.roofs), shapes = BLD.words(spec.shapes)}
   end
   local L = spec.lists
+  local extra = BLD.wallNow and BLD.wallNow.small[use]
+  if extra then
+    spec.regional = spec.regional or {walls = BLD.words(spec.walls .. ' ' .. extra[1]),
+      roofs = BLD.words(spec.roofs .. ' ' .. extra[2]), shapes = L.shapes}
+    L = spec.regional
+  end
   local plan = {wall = S.material[tostring(tags['building:material'] or '')] or L.walls[h % #L.walls + 1],
     roof = L.roofs[math.floor(h / 7) % #L.roofs + 1], shape = L.shapes[math.floor(h / 13) % #L.shapes + 1], front = spec.front}
   -- outside the post-Soviet yard a garage, a shed or a barn is built of what the houses round it
@@ -8739,6 +8804,15 @@ function BLD.region(look)
   return r
 end
 
+function BLD.localRoof(h, slot)
+  if not BLD.wallNow then return nil end
+  local block = BLD.tourNow and BLD.tourNow.block or BLD.wallBlock
+  local row = BLD.wallNow.blocks[block or ''] or BLD.wallNow.blocks.general
+  if not row.picks then row.picks = {BLD.words(row[1]), BLD.words(row[2]), BLD.words(row[3])} end
+  local choices = row.picks[slot]
+  if #choices > 0 then return choices[math.floor(h / 13) % #choices + 1] end
+end
+
 function BLD.roof(tags, h, postsoviet, region, dress)
   local m, colour = tags['roof:material'], BLD.colour[tostring(tags['roof:colour'] or ''):lower()]
   local r = region or NONE
@@ -8760,6 +8834,10 @@ function BLD.roof(tags, h, postsoviet, region, dress)
   if m == 'eternit' or m == 'asbestos' or (m == 'slate' and postsoviet) then return 'roof_sheet' end
   if colour then return colour end
   if dress and dress.roof then return dress.roof end          -- its style's (houses.lua)
+  if not m and BLD.wallNow and h % 3 ~= 0 then
+    local roof = BLD.localRoof(h, 1)
+    if roof then return roof end
+  end
   if r.roofs then return r.roofs[math.floor(h / 13) % #r.roofs + 1] end
   if postsoviet then return BLD.mix[math.floor(h / 13) % #BLD.mix + 1] end
   return 'roof_tile'
@@ -8787,6 +8865,220 @@ function BLD.fenceKind(tags, h, region, built)
     return kind, false, 2
   end
   return 'fence_mesh', false, 2
+end
+
+-- Photographed fences and gates of the picture library (fence_lib.lua, earthng/fence_art.py): a
+-- fence is the fence of its part of the world and of what it stands round (a private yard, flats,
+-- a garden, a school, a works, a building site, a park, a field), a panel a quad of one atlas, the
+-- takes of its kind one after another along the run. The strips of BLD.fenceKind stay where the
+-- planet has no atlas, on far tiles, below Balanced (BLD.mass) and past `most` panels a tile.
+-- Off: options.fenceArt = false, or E2R_FENCES = false in the game's console.
+--   most: panels and gate leaves a tile draws; a fence past them is the old strip
+--   side: m either side of a fence where the land says what it bounds
+--   stretch: how far a mapped height may pull a picture from its own
+--   leaf: a gate's leaves stand open this far round, radians; gateLeast: no leaves on a narrower opening
+--   door: a garage door's height may differ this far from the slot's
+BLD.FENCE = {most = 1500, side = 2.5, stretch = {.75, 1.35}, leaf = 1.45, gateLeast = 2.4, gateTall = {1.3, 2.6}, door = {.85, 1.2},
+  -- what the land beside a fence makes of it, the first of `order` that either side or the fence's own tags name
+  order = {site = 1, works = 2, school = 3, park = 4, garden = 5, farm = 6},
+  names = {'site', 'works', 'school', 'park', 'garden', 'farm'}, tile = {},
+  amenity = {school = 'school', kindergarten = 'school', college = 'school', university = 'school', hospital = 'school',
+    clinic = 'school', grave_yard = 'park', prison = 'works', police = 'works', fire_station = 'works'},
+  landuse = {industrial = 'works', railway = 'works', military = 'works', garages = 'works', quarry = 'works', landfill = 'works',
+    depot = 'works', port = 'works', construction = 'site', brownfield = 'site', cemetery = 'park', recreation_ground = 'park',
+    village_green = 'park', allotments = 'garden', orchard = 'garden', vineyard = 'garden', plant_nursery = 'garden',
+    farmland = 'farm', farmyard = 'farm', meadow = 'farm', animal_keeping = 'farm'},
+  leisure = {park = 'park', garden = 'park', pitch = 'school', sports_centre = 'school', stadium = 'school', track = 'school',
+    dog_park = 'school'},
+  kinds = {park = 'park', orchard = 'garden', farmland = 'farm', meadow = 'farm'},
+  -- a place's own mix (look.palette.fences) is in the strips' words: the library's kind for each
+  old = {fence_prof_green = 'corrugated', fence_prof_brown = 'corrugated', fence_prof_grey = 'corrugated', fence_boards = 'plank_old',
+    fence_mesh = 'mesh', fence_brick = 'brick', fence_stone = 'stone_dry', fence_wall = 'concrete_slab'}}
+
+-- The library for a tile: {lib, region, gates, name, left}, or nil where it is off or absent.
+function BLD.fenceLib(options, block)
+  local F = BLD.FENCE
+  if options.realStyle == false or options.fenceArt == false or rawget(_G, 'E2R_FENCES') == false or options.far or not BLD.mass(options.detail) then return nil end
+  if F.found == nil then
+    local ok, lib = pcall(require, 'ge/extensions/e2r/fence_lib')
+    F.found = ok and type(lib) == 'table' and type(lib.kinds) == 'table' and lib or false
+    F.there = F.found and FS and FS:fileExists(F.found.art) or false
+  end
+  local lib = F.found
+  -- (options.fenceArt = true: a test or a bench says the planet has the atlas)
+  if not lib or not (F.there or options.fenceArt == true) then return nil end
+  local name = lib.blocks[block or ''] or lib.other
+  if not lib.regions[name] then return nil end
+  return {lib = lib, name = name, region = lib.regions[name], gates = lib.gateRegions[name] or NONE, own = lib.own[name] or NONE,
+    left = F.most, kind = lib.kind}
+end
+
+-- The same for the tile being built, by the look's block (the world tour: a stop's): made once a
+-- block and tile (BLD.FENCE.tile is emptied when a tile begins), false where there is none.
+function BLD.fenceOf(options, block)
+  local T = BLD.FENCE.tile
+  local L = T[block or '']
+  if L == nil then
+    L = BLD.fenceLib(options, block) or false
+    T[block or ''] = L
+  end
+  return L or nil
+end
+
+-- What a fence bounds: 'site', 'works', 'school', 'park', 'garden', 'farm', else 'flats' among
+-- blocks of flats and 'yard'. By its own tags (a school's outline mapped as its fence) and by the
+-- land `side` m either side of its middle (coverAt -> kind, area).
+function BLD.fenceUse(tags, coverAt, x, y, nx, ny, built)
+  local F = BLD.FENCE
+  local rank = BLD.fenceRank(tags, nil, 99)
+  if coverAt and x then
+    local kind, area = coverAt(x + nx * F.side, y + ny * F.side)
+    rank = BLD.fenceRank(area and area.tags or NONE, kind, rank)
+    kind, area = coverAt(x - nx * F.side, y - ny * F.side)
+    rank = BLD.fenceRank(area and area.tags or NONE, kind, rank)
+  end
+  return F.names[rank] or (built and built >= BLD.FENCE_FLATS and 'flats' or 'yard')
+end
+
+-- the better (lower) of `rank` and what an area's tags and kind say of a fence beside it (BLD.FENCE.order)
+function BLD.fenceRank(t, kind, rank)
+  local F = BLD.FENCE
+  local order = F.order
+  local r = order[F.amenity[t.amenity or ''] or '']
+  if r and r < rank then rank = r end
+  r = order[F.landuse[t.landuse or ''] or '']
+  if r and r < rank then rank = r end
+  r = order[F.leisure[t.leisure or ''] or '']
+  if r and r < rank then rank = r end
+  r = kind and order[F.kinds[kind] or '']
+  if r and r < rank then rank = r end
+  return rank
+end
+
+-- The library's kind for a fence: {tall, solid, cells | strip} and its name, or nil where the
+-- library has no word for what OSM says of it (the strip of BLD.fenceKind then).
+function BLD.fenceLook(L, tags, h, use, palette)
+  local lib, ft, wall = L.lib, tags.fence_type, tags.wall
+  local name
+  if ft then name = L.own[ft] or lib.tags.fence_type[ft] end
+  if not name and wall then name = L.own[wall] or lib.tags.wall[wall] end
+  if not name and not ft and tags.barrier == 'wall' then
+    local list = L.region.wall
+    name = list[h % #list + 1]
+  end
+  if not name and not ft then
+    -- a private yard's of a place with its own mix (look.palette), else the region's for the use
+    if palette and (use == 'yard' or use == 'garden') then
+      name = BLD.FENCE.old[palette[math.floor(h / 5) % #palette + 1]]
+    end
+    if not name then
+      local list = L.region[use] or L.region.yard
+      name = list[math.floor(h / 5) % #list + 1]
+    end
+  end
+  local K = name and lib.kinds[name]
+  if not K then return nil end
+  return K, name
+end
+
+-- A run of fence as the library's panels: pts the run's knots on the ground ({x, y, z}), along
+-- their distances; a panel a quad on the run's own line, seen from both sides, its picture's u
+-- from 0 to 1 over the panel's length and cut where a knot bends the run or the run ends. The
+-- takes of the kind follow one another from the fence's own first one. skip(k): the knot piece k
+-- is left out (over a road, off the tile). Returns the panels drawn.
+function BLD.fencePanels(scene, kind, K, pts, along, tall, h, skip, normals)
+  local cells = K.cells
+  local scale = tall / K.tall
+  local n, k, last = 0, 1, #pts - 1
+  local s0, total = 0, along[#pts]
+  local p = h % #cells
+  local skipped = skip(1)
+  while s0 < total - .02 do
+    local cell = cells[p % #cells + 1]
+    local long = cell[5] * scale
+    local s1 = s0 + long
+    local u0, v0, du, v1 = cell[1], cell[2], (cell[3] - cell[1]) / long, cell[4]
+    -- the panel's pieces: one a knot piece it lies on
+    local s = s0
+    while s < s1 - 1e-4 and k <= last do
+      local e = math.min(s1, along[k + 1])
+      if e - s > .01 and not skipped then
+        local a, b, span = pts[k], pts[k + 1], math.max(1e-6, along[k + 1] - along[k])
+        local ta, tb = (s - along[k]) / span, (e - along[k]) / span
+        local xa, ya, za = a[1] + (b[1] - a[1]) * ta, a[2] + (b[2] - a[2]) * ta, a[3] + (b[3] - a[3]) * ta
+        local xb, yb, zb = a[1] + (b[1] - a[1]) * tb, a[2] + (b[2] - a[2]) * tb, a[3] + (b[3] - a[3]) * tb
+        local ua, ub = u0 + (s - s0) * du, u0 + (e - s0) * du
+        local top = tall + .1
+        if normals then
+          -- masonry: a face either side of the run's line and its coping over them
+          local na, nb = normals[k], normals[k + 1]
+          local ax, ay = na[1] + (nb[1] - na[1]) * ta, na[2] + (nb[2] - na[2]) * ta
+          local bx, by = na[1] + (nb[1] - na[1]) * tb, na[2] + (nb[2] - na[2]) * tb
+          local vt = v1 - (v1 - v0) * .04
+          scene.polygon(kind, {{xa + ax, ya + ay, za, ua, v0}, {xb + bx, yb + by, zb, ub, v0}, {xb + bx, yb + by, zb + top, ub, v1}, {xa + ax, ya + ay, za + top, ua, v1}}, false)
+          scene.polygon(kind, {{xb - bx, yb - by, zb, ub, v0}, {xa - ax, ya - ay, za, ua, v0}, {xa - ax, ya - ay, za + top, ua, v1}, {xb - bx, yb - by, zb + top, ub, v1}}, false)
+          scene.polygon(kind, {{xa + ax, ya + ay, za + top, ua, vt}, {xb + bx, yb + by, zb + top, ub, vt}, {xb - bx, yb - by, zb + top, ub, v1}, {xa - ax, ya - ay, za + top, ua, v1}}, true)
+          n = n + 3
+        else
+          scene.polygon(kind, {{xa, ya, za, ua, v0}, {xb, yb, zb, ub, v0}, {xb, yb, zb + top, ub, v1}, {xa, ya, za + top, ua, v1}}, false)
+          n = n + 1
+        end
+      end
+      s = e
+      if e >= along[k + 1] - 1e-9 then
+        k = k + 1
+        skipped = k <= last and skip(k)
+      end
+    end
+    if k > last then break end
+    s0, p = s1, p + 1
+  end
+  return n
+end
+
+-- A yard's gate at an opening of its fence (BLD.openGates): the two leaves of a photographed gate
+-- of the region, each hinged at its end of the opening and swung open to one side, so the drive
+-- stays free. opening: {x, y, dx, dy, width} (the opening's middle, the fence's direction there).
+function BLD.fenceGate(scene, L, opening, use, h, ground)
+  local F = BLD.FENCE
+  if opening.width < F.gateLeast or L.left < 2 then return false end
+  local list = L.gates[use == 'works' and 'works' or 'yard']
+  local cells = list and #list > 0 and L.lib.gates[list[h % #list + 1]]
+  if not cells then return false end
+  local cell = cells[math.floor(h / 7) % #cells + 1]
+  local w = opening.width
+  local tall = math.max(F.gateTall[1], math.min(F.gateTall[2], cell[6] * w / cell[5]))
+  local dx, dy = opening.dx, opening.dy
+  local side = math.floor(h / 3) % 2 == 0 and 1 or -1
+  local c, s = math.cos(F.leaf), math.sin(F.leaf) * side
+  local um = (cell[1] + cell[3]) / 2
+  for leaf = -1, 1, 2 do
+    -- the hinge, and the leaf's free end swung round it
+    local hx, hy = opening.x + dx * w / 2 * leaf, opening.y + dy * w / 2 * leaf
+    local lx, ly = -dx * leaf, -dy * leaf
+    local ex, ey = hx + (lx * c - ly * s * leaf) * w / 2, hy + (ly * c + lx * s * leaf) * w / 2
+    local zh, ze = ground(hx, hy) - .05, ground(ex, ey) - .05
+    local uh = leaf < 0 and cell[1] or cell[3]
+    scene.polygon(L.kind, {{hx, hy, zh, uh, cell[2]}, {ex, ey, ze, um, cell[2]}, {ex, ey, ze + tall, um, cell[4]}, {hx, hy, zh + tall, uh, cell[4]}}, false)
+  end
+  L.left = L.left - 2
+  return true
+end
+
+-- A garage's door of the library between two points of its wall, standing on z0: the region's own
+-- (rusty and painted steel in the post-Soviet row, sectional and roller doors elsewhere), by pick.
+-- The door keeps its picture's proportions as far as the slot lets it. Returns true when drawn.
+function BLD.fenceDoor(scene, L, x0, y0, x1, y1, z0, z1, pick, use)
+  local list = L.gates[use or 'garage']
+  local cells = list and #list > 0 and L.lib.gates[list[pick % #list + 1]]
+  if not cells then return false end
+  local cell = cells[math.floor(pick / 11) % #cells + 1]
+  local w = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+  local D = BLD.FENCE.door
+  local tall = math.max((z1 - z0) * D[1], math.min((z1 - z0) * D[2], w * cell[6] / cell[5]))
+  scene.polygon(L.kind, {{x0, y0, z0, cell[1], cell[2]}, {x1, y1, z0, cell[3], cell[2]}, {x1, y1, z0 + tall, cell[3], cell[4]},
+    {x0, y0, z0 + tall, cell[1], cell[4]}}, false)
+  return true
 end
 
 -- Houses of one or two floors: a plain wall from the game's tileable set, and the windows and a
@@ -9094,7 +9386,13 @@ local function wallMaterial(building, look, height, footprint)
   if b == 'garages' or b == 'garage' then return 'plinth' end
   -- sheds in rusty corrugated tin, warehouses half clad in metal sheet
   if b == 'shed' then return h % 2 == 0 and 'clad_tin' or 'wall_block' end
-  if b == 'industrial' or b == 'warehouse' or b == 'factory' then return h % 2 == 0 and 'clad_metal' or 'wall_block' end
+  if b == 'industrial' or b == 'warehouse' or b == 'factory' then
+    if BLD.wallNow and not material and h % 5 < 3 then
+      local kinds = BLD.wallNow.sheds
+      return kinds[math.floor(h / 5) % #kinds + 1]
+    end
+    return h % 2 == 0 and 'clad_metal' or 'wall_block'
+  end
   -- a church in plaster, not in a panel block's photo facade; a cathedral's towers and a mapped
   -- church's parts in stone (window rows made the Sagrada Familia a block of flats)
   if BLD.worship[b or ''] or tags.amenity == 'place_of_worship' then
@@ -9149,6 +9447,7 @@ local function wallMaterial(building, look, height, footprint)
 end
 
 local function facadeScaleOf(kind)
+  if BLD.wallNow and BLD.wallNow.walls[kind] then return BLD.wallNow.walls[kind] end
   if kind:find('_end$', 1) then return 6 end
   if kind:find('_d_', 1, true) then return 12 end       -- drawn facades (fast_facade.REPEAT_M)
   if kind:find('door_', 1, true) == 1 or kind:find('clad_', 1, true) == 1 or kind == 'plinth' then return 3 end
@@ -9631,7 +9930,7 @@ function BLD.openGates(run, gates, roads)
       cuts[#cuts + 1] = {at - width / 2, at + width / 2}
     end
   end
-  if #cuts == 0 then return {run} end
+  if #cuts == 0 then return {run}, nil end
   table.sort(cuts, function(u, v) return u[1] < v[1] end)
   local function point(s)
     for k = 1, #run - 1 do
@@ -9658,7 +9957,15 @@ function BLD.openGates(run, gates, roads)
     from = math.max(from, c[2])
   end
   if from < dist[#dist] then piece(from, dist[#dist]) end
-  return pieces
+  -- the openings, for a gate to stand in (BLD.fenceGate): the middle, the run's direction, the width
+  local openings = {}
+  for _, c in ipairs(cuts) do
+    local a, b = point(math.max(0, c[1])), point(math.min(dist[#dist], c[2]))
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local l = math.sqrt(dx * dx + dy * dy)
+    if l > EPS then openings[#openings + 1] = {x = (a[1] + b[1]) / 2, y = (a[2] + b[2]) / 2, dx = dx / l, dy = dy / l, width = l} end
+  end
+  return pieces, openings
 end
 
 -- A mapped lift gate (barrier=lift_gate): a post at the right edge
@@ -10924,26 +11231,149 @@ function ROADS.bitsLib(options)
     local ok, lib = pcall(require, 'ge/extensions/e2r/bits_lib')
     ROADS.bitsFound = ok and type(lib) == 'table' and lib.sheets and (not FS or FS:fileExists(lib.art)) and lib or false
     if ROADS.bitsFound then
-      lib.by = {kerb = {}, walk = {}, yard = {}, road = {}, wild = {}}
-      for _, sheet in ipairs(lib.sheets) do
-        local list = lib.by[sheet.use]
-        if list then list[#list + 1] = sheet end
-        if sheet.wild then lib.by.wild[#lib.by.wild + 1] = sheet end
-      end
-      -- a use's sheets side by side in one row of the atlas: a strip as long as all of them
-      lib.rows = {}
-      for use, list in pairs(lib.by) do
-        local row = use ~= 'wild' and use ~= 'kerb' and #list > 1 and {list[1].uv[1], list[1].uv[2], list[1].uv[3], list[1].uv[4], n = #list}
-        for k = 2, row and #list or 0 do
-          local uv = list[k].uv
-          if math.abs(uv[2] - row[2]) > 1e-9 or math.abs(uv[4] - row[4]) > 1e-9 or math.abs(uv[1] - row[3]) > 1e-9 then row = nil; break end
-          row[3] = uv[3]
+      ROADS.BITS.index(lib, lib.sheets)
+      -- (1.4.0) the other atlases of the same layout, where the planet's art has them: a view of the
+      -- library with its own kind and sheets (ROADS.BITS.pick takes one a tile)
+      lib.views = {}
+      for n, set in ipairs(lib.sets or NONE) do
+        if n == 1 then
+          lib.zone = set.zone
+        elseif set.sheets and (not FS or FS:fileExists('/e2r_stream/fast-art/v10/real/' .. set.kind .. '.color.dds')) then
+          local view = setmetatable({kind = set.kind, zone = set.zone, sheets = set.sheets}, {__index = lib})
+          ROADS.BITS.index(view, set.sheets)
+          lib.views[#lib.views + 1] = view
         end
-        if row then lib.rows[use] = row end
       end
+      -- a post-Soviet town's manholes: its old cast iron twice for each of the others
+      local lids = lib.covers
+      if lids and lids.old and not lids.east then
+        lids.east = {}
+        for _, c in ipairs(lids.old) do lids.east[#lids.east + 1] = c; lids.east[#lids.east + 1] = c end
+        for _, c in ipairs(lids.manhole or NONE) do lids.east[#lids.east + 1] = c end
+      end
+      -- the marks' atlas, where the planet's art has it
+      lib.marksOn = lib.marks ~= nil and lib.markKind ~= nil and (not FS or FS:fileExists(lib.markArt)) or false
     end
   end
   return ROADS.bitsFound
+end
+
+-- The sheets of one atlas by their use: view.by (a kerb's sheets of a climate of their own apart, in
+-- by.zone: twice each among the plain ones) and view.rows
+function ROADS.BITS.index(view, sheets)
+  view.by = {kerb = {}, walk = {}, yard = {}, road = {}, wild = {}, zone = {}}
+  for _, sheet in ipairs(sheets) do
+    local list = view.by[sheet.use]
+    if sheet.zone then
+      list = view.by.zone[sheet.zone] or {}
+      view.by.zone[sheet.zone] = list
+      list[#list + 1] = sheet
+    end
+    if list then list[#list + 1] = sheet end
+    if sheet.wild then view.by.wild[#view.by.wild + 1] = sheet end
+  end
+  for _, list in pairs(view.by.zone) do
+    for _, sheet in ipairs(view.by.kerb) do list[#list + 1] = sheet end
+  end
+  -- (an atlas whose kerbs are all some climate's: any of them where the tile's is none of those)
+  if #view.by.kerb == 0 then
+    for _, sheet in ipairs(sheets) do
+      if sheet.use == 'kerb' then view.by.kerb[#view.by.kerb + 1] = sheet end
+    end
+  end
+  -- a use's sheets side by side in one row of the atlas: a strip as long as all of them
+  view.rows = {}
+  for use, list in pairs(view.by) do
+    local row = use ~= 'wild' and use ~= 'kerb' and use ~= 'zone' and #list > 1 and {list[1].uv[1], list[1].uv[2], list[1].uv[3], list[1].uv[4], n = #list}
+    for k = 2, row and #list or 0 do
+      local uv = list[k].uv
+      if math.abs(uv[2] - row[2]) > 1e-9 or math.abs(uv[4] - row[4]) > 1e-9 or math.abs(uv[1] - row[3]) > 1e-9 then row = nil; break end
+      row[3] = uv[3]
+    end
+    if row then view.rows[use] = row end
+  end
+end
+
+-- The atlas of small things a tile takes, by its climate (biome.lua's group, nil: none known) and
+-- its own number n: one material a tile, another next door. The warm lands (the tropics, the dry,
+-- two thirds of the Mediterranean's tiles) take the warm atlas, the rest one of the temperate ones;
+-- the tundra the one with the lumps of cleared snow. Sets ROADS.BITS.zone, the climate of the tile's kerbs.
+function ROADS.BITS.pick(lib, group, n)
+  local B = ROADS.BITS
+  B.zone = nil
+  if not lib or not lib.views or #lib.views == 0 then return lib end
+  local tropic = group == 'rainforest' or group == 'savanna'
+  local warm = tropic or group == 'desert' or group == 'steppe' or (group == 'mediterranean' and n % 3 ~= 0)
+  local snowy = group == 'tundra' or group == 'ice'
+  B.zone = snowy and 'snow' or tropic and 'tropic' or warm and 'dry' or nil
+  local want, count = warm and 'warm' or 'temperate', 0
+  for k = 0, #lib.views do
+    local view = k == 0 and lib or lib.views[k]
+    if view.zone == want and (not snowy or view.by.zone.snow) then count = count + 1 end
+  end
+  if count == 0 then return lib end
+  local take = math.floor(n / 3) % count
+  for k = 0, #lib.views do
+    local view = k == 0 and lib or lib.views[k]
+    if view.zone == want and (not snowy or view.by.zone.snow) then
+      if take == 0 then return view end
+      take = take - 1
+    end
+  end
+  return lib
+end
+
+-- Marks on asphalt from the picture library (bits_lib `marks`, the atlas street_marks; earthng/
+-- scatter_art.py): a flat quad a mark, cut by its outline, under the paint and the covers. Cracks,
+-- sealed seams, the edges of patches and potholes on the old asphalt of yards and minor roads, every
+-- `step` m by the class's `share` (half as much again in a post-Soviet town, `east`; none on a road
+-- of speed: a primary, a trunk road, a motorway have no word here); oil and a tyre's black where cars
+-- wait at a junction (`stop`); oil, tyres and dried puddles over a car park (`lot`, on a lattice of
+-- `areaStep`). At most `most` a tile. options.streetMarks = false (E2R_STREET_MARKS = false): none.
+ROADS.MARKS = {step = 11, most = 150, count = 0, east = 1.5, over = .5,
+  share = {service = .5, living_street = .42, residential = .32, unclassified = .28, tertiary = .14, secondary = .07},
+  road = {'crack_branch', 'crack_long', 'tar_seal', 'crack_net', 'patch_edge', 'tar_seal', 'pothole', 'crack_long', 'oil_drips', 'tyre'},
+  yard = {'crack_branch', 'crack_net', 'patch_edge', 'pothole', 'pothole', 'tar_seal', 'mud_tracks', 'puddle_dry', 'oil_drips', 'crack_long', 'paint_splash'},
+  stop = {'oil', 'oil_drips', 'tyre', 'oil'}, stopShare = .4,
+  lot = {'oil', 'oil', 'oil_drips', 'tyre', 'puddle_dry', 'crack_branch', 'oil'}, areaStep = 7, areaShare = .3, areaMost = 60}
+-- A mark's cell {size = {across, along} m, uv} by its name and a number, or nil. A wall's marks
+-- (damp, rain_streak, rust_run, soot) are read the same way by whoever draws a facade: the atlas is
+-- lib.markKind, the cell's v runs down the wall.
+function ROADS.MARKS.cell(lib, name, r)
+  local set = lib and lib.marks and lib.marks[name]
+  return set and set[1 + r % #set] or nil
+end
+-- The marks over a car park: on the world's own lattice, a quad each (put = tune.drapeSheet)
+function ROADS.MARKS.area(lib, put, area, rect, within)
+  local MK, B = ROADS.MARKS, ROADS.BITS
+  local tags = area.tags or NONE
+  if not (tags.amenity == 'parking' or area.kind == 'parking') then return end
+  local box = ringBounds(area.rings)
+  local step = MK.areaStep
+  local x0, x1 = math.max(box[1], rect[1] + 1.5), math.min(box[3], rect[3] - 1.5)
+  local y0, y1 = math.max(box[2], rect[2] + 1.5), math.min(box[4], rect[4] - 1.5)
+  if x0 >= x1 or y0 >= y1 then return end
+  local chance = math.min(MK.areaShare * B.share, MK.areaMost / math.max(1, (x1 - x0) * (y1 - y0) / (step * step))) * 1000
+  for gy = math.ceil(y0 / step), math.floor(y1 / step) do
+    for gx = math.ceil(x0 / step), math.floor(x1 / step) do
+      local r = ihash(gx, gy, 16, 163)
+      if r % 1000 < chance and MK.count < MK.most then
+        local c = MK.cell(lib, MK.lot[1 + math.floor(r / 1000) % #MK.lot], math.floor(r / 16000))
+        if c then
+          local cx = gx * step + ((math.floor(r / 7) % 61) / 20 - 1.5)
+          local cy = gy * step + ((math.floor(r / 427) % 61) / 20 - 1.5)
+          local turn = (math.floor(r / 11) % 360) * math.pi / 180
+          local dx, dy = math.cos(turn), math.sin(turn)
+          local hx, hy, wx, wy = dx * c.size[2] / 2, dy * c.size[2] / 2, -dy * c.size[1] / 2, dx * c.size[1] / 2
+          if within(area.rings, cx, cy) and within(area.rings, cx + hx + wx, cy + hy + wy) and within(area.rings, cx - hx - wx, cy - hy - wy)
+              and within(area.rings, cx + hx - wx, cy + hy - wy) and within(area.rings, cx - hx + wx, cy - hy + wy) then
+            put(lib.markKind, cx, cy, dx, dy, c.size[2], c.size[1], c.uv[1], c.uv[2], c.uv[3], c.uv[4], B.groundLift * .7)
+            MK.count = MK.count + 1
+          end
+        end
+      end
+    end
+  end
 end
 
 -- A strip of a use's row of the atlas (its sheets side by side: four make 8 m): `long` m along the
@@ -11018,6 +11448,7 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
       -- covers, the wear under both; none of them fights another for depth. Where the strip
       -- twists along the chord the quad clears the fold of its two triangles (as the paint).
       local over = {wear = .6, crack_net = .75, crack_line = .9, patch = 1.25, street_bits = B.over}
+      if bits then over[bits.kind], over[bits.markKind or 'street_marks'] = B.over, ROADS.MARKS.over end
       -- Chord by chord along the strip: a crack 11 m long laid as one quad off the chord of its
       -- middle stood 5 cm over the road where the grade changed under it.
       local function quad(kind, k, f, len, off, along, across, u0, v0, u1, v1)
@@ -11069,7 +11500,8 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
       if covers and hw >= 2 then
         local lids = bits and bits.covers
         place(manholeStep, seed % manholeStep, function(m, k, f, len)
-          local set = lids and lids.manhole
+          -- (a post-Soviet town's old cast iron among them, B.east)
+          local set = lids and (B.east and lids.east or lids.manhole)
           if set and #set > 0 then
             -- a cover of the picture library: one of several looks, the street keeps to two of them
             local c = set[1 + (seed + ihash(seed, m, 8, 109) % 2) % #set]
@@ -11083,7 +11515,7 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
         if lids then
           place(manholeStep, (seed + manholeStep * .43) % manholeStep, function(m, k, f, len)
             local r = ihash(seed, m, 9, 113)
-            local set = r % 5 < 2 and lids.valve or r % 5 < 3 and lids.hatch or r % 5 < 4 and lids.manhole or nil
+            local set = r % 5 < 2 and lids.valve or r % 5 < 3 and lids.hatch or r % 5 < 4 and (B.east and lids.east or lids.manhole) or nil
             if set and #set > 0 then
               local c = set[1 + math.floor(r / 8) % #set]
               local off = hw * (.12 + (math.floor(r / 64) % 60) / 100) * (math.floor(r / 4096) % 2 == 0 and 1 or -1)
@@ -11110,7 +11542,14 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
         place(C.drainStep, (seed * 7 + 11) % C.drainStep, function(m, k, f, len)
           for _, side in ipairs({1, -1}) do
             if (strip.walk[k] or NONE)[side] then
-              quad('drain', k, f, len, (hw - C.drain[1] / 2 - .03) * side, C.drain[2], C.drain[1], 0, 0, 1, .5)
+              -- the library's own: a grate in the gutter or the drain of a kerb, a street keeps to one of each
+              local set = lids and (ihash(seed, m, side + 3, 167) % 5 < 2 and lids.kerbdrain or lids.grate) or nil
+              if set and #set > 0 then
+                local c = set[1 + seed % #set]
+                quad(bits.coverKind, k, f, len, (hw - c.size[1] / 2 - .04) * side, c.size[2], c.size[1], c.uv[1], c.uv[2], c.uv[3], c.uv[4])
+              else
+                quad('drain', k, f, len, (hw - C.drain[1] / 2 - .03) * side, C.drain[2], C.drain[1], 0, 0, 1, .5)
+              end
             end
           end
         end)
@@ -11124,21 +11563,23 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
           return math.max(along / 2 / len, math.min(1 - along / 2 / len, f))
         end
         -- the gutter: a strip of a kerb's sheet against every kerb, its dense edge at the kerb
-        if #bits.by.kerb > 0 then
+        -- (a kerb's sheets of the tile's climate among them: snow lumps, palm litter, bits of cactus)
+        local kerbSheets = bits.by.zone and bits.by.zone[B.zone or ''] or bits.by.kerb
+        if #kerbSheets > 0 then
           local wide = bits.metres / bits.strips
           place(B.kerbStep, (seed * 3 + 2) % B.kerbStep, function(m, k, f, len)
             for _, side in ipairs({1, -1}) do
               if hw >= 1.5 and ((strip.walk[k] or NONE)[side] or (kerbs[k] or NONE)[side]) then
                 local r = ihash(seed, m, side + 2, 97)
                 if r % 1000 < B.kerb * B.share * 1000 then
-                  local sheet = bits.by.kerb[1 + math.floor(r / 1000) % #bits.by.kerb]
+                  local sheet = kerbSheets[1 + math.floor(r / 1000) % #kerbSheets]
                   local uv, n = sheet.uv, math.floor(r / 9000) % bits.strips
                   local u0 = uv[1] + (uv[3] - uv[1]) * n / bits.strips
                   local u1 = u0 + (uv[3] - uv[1]) / bits.strips
                   local v0, v1 = uv[2], uv[4]
                   if r % 2 == 1 then v0, v1 = v1, v0 end
                   if side < 0 then u0, u1 = u1, u0 end          -- u grows toward the kerb
-                  quad('street_bits', k, fit(f, len, bits.metres), len, (hw - wide / 2 - .02) * side, bits.metres, wide, u0, v0, u1, v1)
+                  quad(bits.kind, k, fit(f, len, bits.metres), len, (hw - wide / 2 - .02) * side, bits.metres, wide, u0, v0, u1, v1)
                 end
               end
             end
@@ -11152,7 +11593,7 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
               local sheet = bits.by.yard[1 + math.floor(r / 1000) % #bits.by.yard]
               local across = math.min(bits.metres, hw * .9)
               local u0, v0, u1, v1 = ROADS.bitsUV(bits, sheet, across, bits.metres, math.floor(r / 16))
-              quad('street_bits', k, fit(f, len, bits.metres), len, (hw - across / 2 - .02) * (r % 2 == 0 and 1 or -1), bits.metres, across, u0, v0, u1, v1)
+              quad(bits.kind, k, fit(f, len, bits.metres), len, (hw - across / 2 - .02) * (r % 2 == 0 and 1 or -1), bits.metres, across, u0, v0, u1, v1)
             end
           end)
         end
@@ -11172,7 +11613,7 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
               if hw >= bits.metres + .2 then
                 off = (across / 2 + .05 + (hw - across - .15) * (math.floor(r / 4096) % 101) / 100) * (r % 2 == 0 and 1 or -1)
               end
-              quad('street_bits', k, fit(f, len, bits.metres), len, off, bits.metres, across, u0, v0, u1, v1)
+              quad(bits.kind, k, fit(f, len, bits.metres), len, off, bits.metres, across, u0, v0, u1, v1)
             end
           end)
         end
@@ -11212,6 +11653,53 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
           end
         end)
       end
+      -- the library's marks (ROADS.MARKS): by the road's class, on one side of the crown where it fits
+      local MK = ROADS.MARKS
+      local share = bits and ROADS.marksNow and MK.share[class]
+      if share and MK.count < MK.most then
+        share = share * (B.east and MK.east or 1) * B.share
+        local names = yard and MK.yard or MK.road
+        local function lay(c, r, k, f, len, lane)
+          local across, along = math.min(c.size[1], hw * 1.6), c.size[2]
+          local off = lane
+          if not off then
+            off = ((math.floor(r / 64) % 101) / 50 - 1) * math.max(0, hw - across / 2 - .15)
+            if hw >= across + .4 then
+              off = (across / 2 + .1 + (hw - across - .3) * (math.floor(r / 64) % 101) / 100) * (math.floor(r / 8) % 2 == 0 and 1 or -1)
+            end
+          end
+          local u0, v0, u1, v1 = c.uv[1], c.uv[2], c.uv[3], c.uv[4]
+          if r % 2 == 1 then u0, u1 = u1, u0 end
+          if math.floor(r / 2) % 2 == 1 then v0, v1 = v1, v0 end
+          if len >= along then f = math.max(along / 2 / len, math.min(1 - along / 2 / len, f)) end
+          quad(bits.markKind, k, f, len, off, along, across, u0, v0, u1, v1)
+          MK.count = MK.count + 1
+        end
+        place(MK.step, (seed * 29 + 6) % MK.step, function(m, k, f, len)
+          local r = ihash(seed, m, 14, 151)
+          if r % 1000 < share * 1000 and MK.count < MK.most then
+            local c = MK.cell(bits, names[1 + math.floor(r / 1000) % #names], math.floor(r / 16000))
+            if c then lay(c, math.floor(r / 4), k, f, len) end
+          end
+        end)
+        -- where cars wait at the strip's two ends: oil and rubber in the lane that comes to the junction
+        if not yard and total > 4 * C.clear then
+          for e = 0, 1 do
+            local r = ihash(seed, e, 15, 157)
+            if r % 1000 < MK.stopShare * B.share * 1000 and MK.count < MK.most then
+              local at = e == 0 and C.clear + 1.5 or total - C.clear - 1.5
+              local k = 1
+              while k < #points - 1 and dist[k + 1] < at do k = k + 1 end
+              local len = dist[k + 1] - dist[k]
+              local c = MK.cell(bits, MK.stop[1 + math.floor(r / 1000) % #MK.stop], math.floor(r / 8000))
+              if c and len > EPS then
+                local lane = (hw >= 2.6 and hw / 2 or 0) * (e == 0 and 1 or -1) * (ROADS.leftHand and -1 or 1)
+                lay(c, math.floor(r / 4), k, (at - dist[k]) / len, len, lane)
+              end
+            end
+          end
+        end
+      end
     end
     if n % 16 == 0 then pause() end
   end
@@ -11241,7 +11729,7 @@ function ROADS.walkBits(lib, decor, rect, paved, wide, long, seed)
   local lids = lib.covers
   local h = ihash(seed, 0, 11, 127)
   if lids and h % 1000 < B.hatch * 1000 * math.min(3, long / 4) then
-    local set = h % 3 == 0 and lids.valve or lids.hatch
+    local set = h % 4 == 0 and lids.valve or h % 4 == 1 and lids.telecom or lids.hatch
     local c = set and set[1 + math.floor(h / 8) % math.max(1, #set)]
     if c and c.size[1] < wide - .2 and c.size[2] < long - .2 then
       local t = (c.size[2] / 2 + .1 + (long - c.size[2] - .2) * (math.floor(h / 64) % 100) / 100) / long
@@ -12961,6 +13449,79 @@ end
 -- plain shop's mark) on the front's own fascia. Returns true and the middle and width of what it
 -- took of the wall; true alone where other shops left no room (the shop goes without a sign);
 -- false where the library has no front for it or the wall is too short or low for any.
+-- Wall-mounted shop fittings share the occupied stretch of the front. Nothing new on the footpath.
+BLD.SIGN = {}
+function BLD.SIGN.forTile(options)
+  local S = BLD.SIGN
+  if options.realStyle == false or options.far or options.signArt == false or options.shopArt == false
+      or rawget(_G, 'E2R_SIGN_ART') == false or not BLD.mass(options.detail) then return nil end
+  if S.lib == nil then
+    local ok, lib = pcall(require, 'ge/extensions/e2r/sign_lib')
+    S.lib = ok and type(lib) == 'table' and lib.body and lib or false
+    S.ready = S.lib and FS and FS:fileExists(lib.body.art) and FS:fileExists(lib.display.art)
+      and FS:fileExists(lib.poster.art) and FS:fileExists(lib.mural.art)
+  end
+  if S.ready or options.signArt == true then return S.lib end
+end
+
+function BLD.SIGN.picture(scene, kind, a, b, len, left, right, low, high, out, uv)
+  scene.polygon(kind, {wallPoint(a,b,len,left,out,low,uv[1],uv[2]), wallPoint(a,b,len,right,out,low,uv[3],uv[2]),
+    wallPoint(a,b,len,right,out,high,uv[3],uv[4]), wallPoint(a,b,len,left,out,high,uv[1],uv[4])}, false)
+end
+
+function BLD.SIGN.fitting(scene, a, b, len, mid, width, foot, top, trade, seed)
+  local lib = BLD.signNow
+  if not lib or width < 2 or top - foot < 2.65 then return end
+  local cafe = trade == 'cafe' or trade == 'bakery' or trade == 'restaurant' or trade == 'flowers'
+  local shade = cafe and seed % 3 ~= 0
+  local name = trade == 'pharmacy' and 'cross' or shade and (seed % 2 == 0 and 'awning' or 'awning_plain')
+    or (seed % 2 == 0 and 'blade' or 'blade_round')
+  local list = lib.body[name]
+  if not list or #list == 0 then return end
+  local cell = list[floor(seed / 7) % #list + 1]
+  local h = math.min(list.tall, top - foot - 2.2, width * .96 / cell.aspect)
+  if h < .32 then return end
+  local w, uv = h * cell.aspect, cell.uv
+  if shade then
+    -- the valance below the lettering, at least 2.2 m above the pavement
+    local z = top - .45
+    h = math.min(h, z - foot - 2.2)
+    if h < .25 then return end
+    local x, y = mid - w / 2, mid + w / 2
+    scene.polygon('sign_body', {wallPoint(a,b,len,x,.82,z-h,uv[1],uv[2]),wallPoint(a,b,len,y,.82,z-h,uv[3],uv[2]),
+      wallPoint(a,b,len,y,.08,z,uv[3],uv[4]),wallPoint(a,b,len,x,.08,z,uv[1],uv[4])}, false)
+  else
+    local x = mid + width * .41
+    scene.polygon('sign_body', {wallPoint(a,b,len,x,.06,top-h,uv[1],uv[2]),wallPoint(a,b,len,x,.06+w,top-h,uv[3],uv[2]),
+      wallPoint(a,b,len,x,.06+w,top,uv[3],uv[4]),wallPoint(a,b,len,x,.06,top,uv[1],uv[4])}, false)
+  end
+end
+
+function BLD.SIGN.display(scene, a, b, len, mid, width, foot, top, trade, seed)
+  local lib = BLD.signNow
+  local d = lib and lib.display
+  local cells = d and d.trades[trade or '']
+  if not cells or #cells == 0 or width < 4 then return end
+  local cell = cells[seed % #cells + 1]
+  local x, y = cell % d.cols, floor(cell / d.cols)
+  local h = math.min(top - foot - .7, width * .31 / d.aspect, 1.65)
+  if h < .7 then return end
+  local s = mid + (seed % 2 == 0 and 1 or -1) * width * .30
+  BLD.SIGN.picture(scene, 'sign_display', a,b,len, s-h*d.aspect/2, s+h*d.aspect/2, foot+.5, foot+.5+h, .074,
+    {(x+.01)/d.cols, 1-(y+.99)/d.rows, (x+.99)/d.cols, 1-(y+.01)/d.rows})
+end
+
+function BLD.SIGN.mural(scene, plan, a, b, len, base, top)
+  local lib = BLD.signNow
+  if not lib or len < 6 or top - base < 9 or plan.h % 9 ~= 0 or plan.painted then return end
+  local p = lib.mural[floor(plan.h / 9) % #lib.mural + 1]
+  if lib.only[p.subject] and BLD.wallBlock ~= 'postsoviet' then return end
+  local h = math.min(top - base - 5, (len - 1) / p.aspect, 16)
+  local w = h * p.aspect
+  BLD.SIGN.picture(scene, 'sign_mural', a,b,len, (len-w)/2, (len+w)/2, base+4,base+4+h,.055,p.uv)
+  plan.painted = true
+end
+
 function BLD.libShop(scene, wall, t, poi, base, top, z1, ground)
   local R = poi.trade and BLD.libRegion()
   local list = R and R.fronts[poi.trade]
@@ -13031,6 +13592,7 @@ function BLD.libShop(scene, wall, t, poi, base, top, z1, ground)
     local h = math.min(bh * L.mark, bw * L.fill / aspect)
     if h >= .25 then BLD.shopSign(scene, a, b, length, bs, h * aspect, bz - h / 2, bz + h / 2, mark) end
   end
+  BLD.SIGN.fitting(scene, a,b,length,s,width,floorAt,zt,poi.trade,hash(tostring(poi.name or '') .. floor(s)))
   return true, s, width
 end
 
@@ -13523,7 +14085,11 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
     local h = best and math.min((z1 - z0) * (aspect == 1 and 1.1 or .85), (best.length - .4) / aspect) or 0
     -- a whole front of the picture library where the planet has one for the shop's trade
     local lib, libS, libW = false, nil, nil
-    if best then lib, libS, libW = BLD.libShop(scene, best, bestT, poi, base, top, z1, ground) end
+    -- Give a share of shops a view through the glass instead of a whole photographed front.
+    local displays = BLD.signNow and BLD.signNow.display.trades[poi.trade or '']
+    if best and not (displays and #displays > 0 and hash(tostring(poi.name or '') .. floor(x)) % 3 == 0) then
+      lib, libS, libW = BLD.libShop(scene, best, bestT, poi, base, top, z1, ground)
+    end
     if libS and style.pylon == 'arches' then
       BLD.shopPoleSign(scene, wallPoint(best.a, best.b, best.length, libS - libW / 2, 0, 0),
         wallPoint(best.a, best.b, best.length, libS + libW / 2, 0, 0), libW, rings, ground, segmentBins)
@@ -13569,6 +14135,11 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
       -- a shop of the planet's own classes has its wordless one
       if not poi.plain or poi.front then
         BLD.shopFront(scene, a, b, length, s - span / 2, s + span / 2, bottom, under, BLD.frontFloor(a, b, length, s, base, ground), poi.class)
+      end
+      if BLD.signNow then
+        local seed = hash(tostring(poi.name or '') .. floor(x))
+        BLD.SIGN.display(scene,a,b,length,s,span,floorAt,under,poi.trade,seed)
+        BLD.SIGN.fitting(scene,a,b,length,s,span,floorAt,z1,poi.trade,seed)
       end
       local m = (z0 + z1) / 2
       if chars then
@@ -15423,6 +15994,450 @@ function VEG.card(mesh, class, x, y, z, yaw, height, hash)
     mesh.triangle(C.kind, p1, p2, p3)
     mesh.triangle(C.kind, p1, p3, p4)
   end
+end
+
+-- Garden and wayside plants as cards (21.12; plant_lib.lua, earthng/plant_art.py). A garden was the
+-- game's stock bushes, the same in a Ukrainian village, an English suburb and Zanzibar: most players
+-- have no flora pack. The picture library has 40 plants photographed from the side; the planet packs
+-- them an atlas a family of regions, and a near tile draws them as cards into ONE quiet mesh of
+-- that atlas (as VEG.card does a far tile's trees: no Forest item, nothing a car meets):
+--   home    a private house (BLD.home leaves its frame and its way to the street in
+--           scene.plantHomes): behind it rows of one or two crops that run away from the house,
+--           before it one to three ornamentals, on some a climber up a wall;
+--   door    a bed either side of a block of flats' door (YARD's doors);
+--   beds    allotments and a farmyard's plot: beds of rows on a lattice turned by the place's id;
+--   water   reed and cattail in the shallows of a grown bank (WATER.plants' points, shore.lua's
+--           kinds: an embanked river has none), where the flora pack's own do not stand;
+--   wild    open dry ground and heath by the climate: sagebrush, wormwood, heather, gorse.
+-- What grows where is the library's rules by the block of countries and the climate (PLANTS.set).
+-- Every choice is a hash of the OSM id or of the world's lattice. A crop's row is clumps side by
+-- side, one card each, in a zigzag: a whole row of maize is four quads, and it has depth seen
+-- end-on. MOST: cards a tile by the level's detail (under 40 none, under 65, the rest); each kind
+-- of place has its share of that, and where a tile has more than its share the places are
+-- thinned evenly, not the first corner full. Off: options.plants = false, E2R_PLANTS = false.
+VEG.PLANTS = {MOST = {0, 1500, 3000}, SHARE = {water = .2, door = .12, home = .62, beds = .5},
+  sink = .04, wallOut = .08, zig = .22,
+  -- m between a crop's rows
+  ROW = {potato = .75, cabbage = .6, tomato = .9, maize = .8, sunflower = .85, pumpkins = 1.5, cassava = 1.1, tulips = .5},
+  -- a house: cards reckoned a house, m behind its back wall the rows begin (and more by its hash),
+  -- m a row is long, the chance of a climber by family (of 100)
+  HOME = {cards = 16, gap = 2.2, len = {5, 10}, wall = {eeu = 20, west = 24, south = 34}},
+  -- beds: m a cell of the lattice along and across the rows, m of path, the share of cells with a bed
+  BED = {du = 9.5, dv = 4.4, path = 1.6, keep = {allotments = .85, farmyard = .3}},
+  -- open land: m a step of the lattice; the chance at a point by its cover, where it is dry and where not
+  WILD = {step = 7, dry = {heath = .7, scrub = .5, ground = .3, meadow = .25, bare_ground = .3, residential = .1},
+    rough = {heath = .65, scrub = .3}}}
+-- The library, or false where the mod has none or the switch is off
+function VEG.PLANTS.lib(options)
+  if (options and options.plants == false) or rawget(_G, 'E2R_PLANTS') == false then return false end
+  local P = VEG.PLANTS
+  if P.found == nil then
+    local ok, lib = pcall(require, 'ge/extensions/e2r/plant_lib')
+    P.found = ok and type(lib) == 'table' and type(lib.families) == 'table' and lib or false
+    P.sets = {}
+  end
+  return P.found
+end
+-- The plants of a place: the family's atlas by the block of countries and the climate's group
+-- (biome.lua), and its rules by the climate: {kind, plants, places = {place = {{plant, weight},
+-- ..., total = }}}. nil where the planet has no atlas for the family.
+function VEG.PLANTS.set(lib, block, group)
+  local P = VEG.PLANTS
+  local key = (block or '') .. '/' .. (group or '')
+  local set = P.sets[key]
+  if set == nil then
+    local name = lib.blocks[block or ''] or lib.other
+    if lib.byClimate[block or ''] and group and lib.dry[group] then name = 'south' end
+    local F = lib.families[name]
+    set = false
+    if F and FS and FS:fileExists(F.art) then
+      local zone = (group and lib.zones[group]) or 'else'
+      local rules = lib.rules[name] or NONE
+      local base, own = rules['else'] or NONE, rules[zone] or NONE
+      set = {kind = F.kind, plants = F.plants, places = {}, family = name, zone = zone}
+      for place, list in pairs(base) do
+        local kept = {total = 0}
+        for _, e in ipairs(own[place] or list) do
+          if F.plants[e[1]] then kept[#kept + 1] = e; kept.total = kept.total + e[2] end
+        end
+        set.places[place] = kept
+      end
+    end
+    P.sets[key] = set
+  end
+  return set or nil
+end
+-- A plant of a place by the hash h: its name and its record, or nil where nothing grows there
+function VEG.PLANTS.pick(set, place, h)
+  local list = set.places[place]
+  if not list or list.total <= 0 then return nil end
+  local at = h % list.total
+  for k = 1, #list do
+    local e = list[k]
+    if at < e[2] then return e[1], set.plants[e[1]] end
+    at = at - e[2]
+  end
+  return nil
+end
+-- One card: the take t ({u0, v0, u1, v1, width over height}, the foot at v0) standing on the
+-- ground from a to b, `tall` m high. Lit as the ground is (the normal up), as a far tree's card.
+function VEG.PLANTS.quad(o, t, ax, ay, az, bx, by, bz, tall, flip)
+  local u0, u1 = t[1], t[3]
+  if flip then u0, u1 = u1, u0 end
+  local s = VEG.PLANTS.sink
+  local p1, p2 = {ax, ay, az - s, u0, t[2], 0, 0, 1}, {bx, by, bz - s, u1, t[2], 0, 0, 1}
+  local p3, p4 = {bx, by, bz - s + tall, u1, t[4], 0, 0, 1}, {ax, ay, az - s + tall, u0, t[4], 0, 0, 1}
+  o.mesh.triangle(o.kind, p1, p2, p3)
+  o.mesh.triangle(o.kind, p1, p3, p4)
+  o.count = o.count + 1
+end
+-- A plant that stands alone: two cards crossed at a right angle. Returns false for a climber.
+function VEG.PLANTS.cross(o, p, h, x, y, z, scale)
+  if p.form == 'wall' then return false end
+  local t = p[h % #p + 1]
+  local tall = p.tall * scale
+  local half, yaw = tall * t[5] * .5, (h % 628) / 100
+  local cx, cy = math.cos(yaw) * half, math.sin(yaw) * half
+  VEG.PLANTS.quad(o, t, x - cx, y - cy, z, x + cx, y + cy, z, tall, h % 2 == 1)
+  VEG.PLANTS.quad(o, t, x + cy, y - cx, z, x - cy, y + cx, z, tall, h % 4 >= 2)
+  return true
+end
+-- A crop's row from (x, y) along the unit (ux, uy), `len` m: its clumps side by side on the ground
+-- as it falls, each a card, in a zigzag `zig` m either side of the row's line. A clump whose
+-- middle is in another tile is that tile's.
+function VEG.PLANTS.row(o, p, h, x, y, ux, uy, len)
+  local rect, zig = o.rect, VEG.PLANTS.zig
+  local at, k = 0, 0
+  local ax, ay = x - uy * zig, y + ux * zig
+  local az = o.ground(ax, ay)
+  while at < len - .3 do
+    local hk = ihash(h, k, 3)
+    local t = p[hk % #p + 1]
+    local own = p.tall * t[5]
+    local w = math.min(own * (.9 + (hk % 31) / 100), len - at)
+    if w < own * .55 then break end
+    at, k = at + w, k + 1
+    local side = k % 2 == 1 and -zig or zig
+    local bx, by = x + ux * at - uy * side, y + uy * at + ux * side
+    local bz = o.ground(bx, by)
+    local mx, my = (ax + bx) / 2, (ay + by) / 2
+    if mx >= rect[1] and mx < rect[3] and my >= rect[2] and my < rect[4] then
+      VEG.PLANTS.quad(o, t, ax, ay, az, bx, by, bz, p.tall * (.88 + (math.floor(hk / 31) % 25) / 100), math.floor(hk / 7) % 2 == 1)
+    end
+    ax, ay, az = bx, by, bz
+  end
+end
+-- Whether rows may stand at (x, y): free ground that is no wood, water or paving
+function VEG.PLANTS.open(o, x, y, pad, wall)
+  if o.blocked(x, y, pad, wall) then return false end
+  local kind = o.coverAt(x, y)
+  return kind ~= 'forest' and kind ~= 'water' and kind ~= 'paved' and kind ~= 'wetland'
+end
+-- A private house's plants (home: BLD.home's record). seed: the hash of its id.
+function VEG.PLANTS.home(o, home, seed)
+  local P, f, set, rect = VEG.PLANTS, home.frame, o.set, o.rect
+  local H = P.HOME
+  local sx, sy
+  if home.street then
+    sx, sy = home.street[1], home.street[2]
+  else
+    -- a house in the middle of its block: its front by its own hash
+    local k = seed % 4
+    sx, sy = (k < 2 and f.ax or f.bx) * (k % 2 == 0 and 1 or -1), (k < 2 and f.ay or f.by) * (k % 2 == 0 and 1 or -1)
+  end
+  local tx, ty = -sy, sx
+  local cu, cv = (f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2
+  local cx, cy = cu * f.ax + cv * f.bx, cu * f.ay + cv * f.by
+  local long = math.abs(sx * f.ax + sy * f.ay) > .5
+  local deep = (long and (f.u1 - f.u0) or (f.v1 - f.v0)) / 2
+  local wide = (long and (f.v1 - f.v0) or (f.u1 - f.u0)) / 2
+  -- behind the house: rows of one or two crops, where the place is no town's yard
+  if o.built(cx, cy) < VEG.yardBuilt * 2.5 then
+    local rows, crops = 2 + math.floor(seed / 7) % 3, 1 + math.floor(seed / 31) % 2
+    local gap = H.gap + (math.floor(seed / 97) % 20) / 10
+    local len = H.len[1] + (math.floor(seed / 13) % 100) / 100 * (H.len[2] - H.len[1])
+    local across = -wide + (math.floor(seed / 211) % 100) / 100 * math.max(0, 2 * wide - rows * .8)
+    for r = 1, rows do
+      local name, p = P.pick(set, 'back', ihash(seed, crops == 1 and 1 or (r > rows / 2 and 2 or 1), 11))
+      if not p then break end
+      local ox, oy = cx - sx * (deep + gap) + tx * across, cy - sy * (deep + gap) + ty * across
+      if p.form == 'row' then
+        -- as far as the ground is free
+        local free = 0
+        while free < len and P.open(o, ox - sx * (free + .5), oy - sy * (free + .5), 1, .8) do free = free + 1 end
+        if free >= 3 then P.row(o, p, ihash(seed, r, 17), ox, oy, -sx, -sy, math.min(len, free)) end
+        across = across + (P.ROW[name] or .8)
+      else
+        -- a bush or a tall plant among the beds
+        local hk = ihash(seed, r, 19)
+        local x, y = ox - sx * (1 + (hk % 50) / 10), oy - sy * (1 + (hk % 50) / 10)
+        local room = p.tall * p[1][5] * .4
+        if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] and P.open(o, x, y, 1, room) then
+          P.cross(o, p, hk, x, y, o.ground(x, y), .85 + (hk % 30) / 100)
+        end
+        across = across + math.max(1.2, room * 2.5)
+      end
+    end
+  end
+  -- before it: ornamentals by the porch and under the windows, clear of the door
+  local door = home.door
+  local dx, dy
+  if door and door.a and door.b and (door.length or 0) > 0 then
+    dx = door.a[1] + (door.b[1] - door.a[1]) * door.s / door.length
+    dy = door.a[2] + (door.b[2] - door.a[2]) * door.s / door.length
+  end
+  for k = 1, 1 + math.floor(seed / 53) % 3 do
+    local hk = ihash(seed, k, 23)
+    local name, p = P.pick(set, 'front', math.floor(hk / 7))
+    if p and p.form ~= 'wall' then
+      local scale = .85 + (hk % 30) / 100
+      local room = math.max(.45, p.tall * scale * p[1][5] * .36)
+      local along = ((hk % 1000) / 1000 * 2 - 1) * (wide + .8)
+      local out = deep + room + .15 + (math.floor(hk / 1000) % 100) / 100 * 1.3
+      local x, y = cx + sx * out + tx * along, cy + sy * out + ty * along
+      if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4]
+          and not (dx and (x - dx) ^ 2 + (y - dy) ^ 2 < (room + 1.3) ^ 2) and P.open(o, x, y, 1.2, room) then
+        P.cross(o, p, hk, x, y, o.ground(x, y), scale)
+      end
+    end
+  end
+  -- a climber up one of its walls: the first wall from a corner of its hash that is long enough,
+  -- is not the door's and has free ground before it
+  if seed % 100 < (H.wall[set.family] or 20) then
+    local name, p = P.pick(set, 'wall', math.floor(seed / 17))
+    local ring = home.ring
+    local n = #ring
+    for step = 0, p and p.form == 'wall' and n - 1 or -1 do
+      local k = (math.floor(seed / 3) + step) % n + 1
+      local a, b = ring[k], ring[k % n + 1]
+      local ex, ey = b[1] - a[1], b[2] - a[2]
+      local length = math.sqrt(ex * ex + ey * ey)
+      if length >= 3.2 and not (door and door.a == a) then
+        ex, ey = ex / length, ey / length
+        local nx, ny = ey, -ex
+        local t = p[math.floor(seed / 29) % #p + 1]
+        local tall = math.min(p.tall * (.85 + (seed % 30) / 100), (home.top or 3) - (home.base or 0) + .3)
+        local w = math.min(tall * t[5], length - .5)
+        local s0 = .25 + (math.floor(seed / 41) % 100) / 100 * (length - .5 - w)
+        local mx, my = a[1] + ex * (s0 + w / 2), a[2] + ey * (s0 + w / 2)
+        if tall >= 1.6 and w >= 1 and mx >= rect[1] and mx < rect[3] and my >= rect[2] and my < rect[4]
+            and not o.blocked(mx + nx * .9, my + ny * .9, .4, 0) then
+          local z = math.min(o.ground(mx + nx * .3, my + ny * .3), home.base or math.huge)
+          local q = P.wallOut
+          P.quad(o, t, a[1] + ex * s0 + nx * q, a[2] + ey * s0 + ny * q, z, a[1] + ex * (s0 + w) + nx * q, a[2] + ey * (s0 + w) + ny * q, z,
+            tall + ((home.base or z) - z), seed % 2 == 1)
+          break
+        end
+      end
+    end
+  end
+end
+-- The houses of a tile, as many of them as `budget` cards plant.
+function VEG.PLANTS.homes(o, homes, budget)
+  local n = #homes
+  if n == 0 or budget <= 0 then return end
+  local keep = math.floor(1000 * budget / (n * VEG.PLANTS.HOME.cards))
+  o.stop = o.count + budget
+  local seen = {}
+  for index = 1, n do
+    local home = homes[index]
+    local id = tostring(home.id or index)
+    local seed = hash('plants' .. id)
+    -- (a house read from two cells is planted once)
+    if not seen[id] and seed % 1000 < keep and o.count < o.stop then VEG.PLANTS.home(o, home, math.floor(seed / 1000) + seed % 1000 * 7919) end
+    seen[id] = true
+    if index % 8 == 0 then o.pause() end
+  end
+end
+-- A bed either side of a block of flats' door: doors {x, y, z, ix, iy} a metre out of the wall,
+-- looking in (YARD's, WALK.out). Past the porch's own room, not on a shop's front.
+function VEG.PLANTS.doors(o, doors, budget)
+  local P, rect = VEG.PLANTS, o.rect
+  o.stop = o.count + budget
+  local keep = math.floor(1000 * math.min(1, budget / math.max(1, #doors * 5)))
+  for index = 1, #doors do
+    local d = doors[index]
+    local seed = ihash(77, floor(d[1] * 2), floor(d[2] * 2), 5)
+    local nx, ny = -d[4], -d[5]
+    local tx, ty = -ny, nx
+    if seed % 1000 < keep and o.count < o.stop then
+      for slot = 0, 3 do
+        local hk = ihash(seed, slot, 9)
+        local name, p = P.pick(o.set, 'door', floor(hk / 100))
+        if p and p.form ~= 'wall' and hk % 100 < 72 then
+          local scale = .8 + (hk % 30) / 100
+          local room = math.max(.45, p.tall * scale * p[1][5] * .36)
+          local along = (slot % 2 == 0 and 1 or -1) * (2.9 + floor(slot / 2) * 1.6 + (hk % 40) / 100)
+          local x, y = d[1] + nx * (room - .85) + tx * along, d[2] + ny * (room - .85) + ty * along
+          if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] and not BLD.atShop(x, y)
+              and P.open(o, x, y, 1.2, room * .8) then
+            P.cross(o, p, hk, x, y, o.ground(x, y), scale)
+          end
+        end
+      end
+    end
+    if index % 16 == 0 then o.pause() end
+  end
+end
+-- Allotments and a farmyard's plot: beds of two to four rows of a crop on a lattice fixed to the
+-- world and turned by the place's own id, so every tile that holds a part of it lays the same beds.
+function VEG.PLANTS.beds(o, areas, budget)
+  local P, rect = VEG.PLANTS, o.rect
+  local B = P.BED
+  o.stop = o.count + budget
+  for index = 1, #areas do
+    local area = areas[index]
+    local tags = area.tags or NONE
+    local share = B.keep[tags.landuse or '']
+    local rings = area.rings
+    if share and rings and rings[1] and o.count < o.stop and ringsTouch(rings, rect) then
+      local seed = hash('plants' .. tostring(area.id or index):gsub(':cover:%d+$', ''))
+      local angle = (seed % 8) * math.pi / 8
+      local c, s = math.cos(angle), math.sin(angle)
+      local b = ringBounds(rings)
+      local x0, y0 = math.max(b[1], rect[1] - B.du), math.max(b[2], rect[2] - B.du)
+      local x1, y1 = math.min(b[3], rect[3] + B.du), math.min(b[4], rect[4] + B.du)
+      if x0 < x1 and y0 < y1 then
+        local ulo, vlo, uhi, vhi = math.huge, math.huge, -math.huge, -math.huge
+        for corner = 0, 3 do
+          local px, py = corner % 2 == 0 and x0 or x1, corner < 2 and y0 or y1
+          local u, v = px * c + py * s, -px * s + py * c
+          ulo, vlo, uhi, vhi = math.min(ulo, u), math.min(vlo, v), math.max(uhi, u), math.max(vhi, v)
+        end
+        -- more beds than the budget plants: fewer of them over the whole place
+        local expected = (x1 - x0) * (y1 - y0) / (B.du * B.dv) * share * 14
+        local keep = floor(1000 * share * math.min(1, (o.stop - o.count) / math.max(1, expected)))
+        local long = B.du - B.path
+        for j = floor(vlo / B.dv), math.ceil(vhi / B.dv) do
+          for i = floor(ulo / B.du), math.ceil(uhi / B.du) do
+            local h = ihash(seed, i, j, 7)
+            if h % 1000 < keep and o.count < o.stop then
+              local name, p = P.pick(o.set, 'allotment', floor(h / 1000))
+              if p and p.form == 'row' then
+                local step = P.ROW[name] or .8
+                local rows = math.min(2 + floor(h / 7) % 3, floor((B.dv - 1) / step) + 1)
+                for r = 0, rows - 1 do
+                  local u, v = i * B.du + B.path / 2, j * B.dv + .5 + r * step
+                  local ax, ay = u * c - v * s, u * s + v * c
+                  local bx, by = ax + c * long, ay + s * long
+                  if inside(rings, ax, ay) and inside(rings, bx, by) and inside(rings, (ax + bx) / 2, (ay + by) / 2)
+                      and not o.blocked(ax, ay, 1, .6) and not o.blocked(bx, by, 1, .6) and not o.blocked((ax + bx) / 2, (ay + by) / 2, 1, .6) then
+                    P.row(o, p, ihash(h, r, 13), ax, ay, c, s, long)
+                  end
+                end
+              end
+            end
+          end
+          o.pause()
+        end
+      end
+    end
+  end
+end
+-- Reed and cattail along the banks that grow them (WATER.plants: shore.lua's kinds and spacing),
+-- `cap` clumps of them. shore: the build's bio.shore.
+function VEG.PLANTS.water(o, shore, cap)
+  local P = VEG.PLANTS
+  local probe = {}
+  for k, v in pairs(shore) do probe[k] = v end
+  probe.stone = nil
+  probe.blocked = function(x, y) return o.blocked(x, y, 1.5) end
+  probe.reed = function(key, h, x, y, z)
+    local name, p = P.pick(o.set, 'water', floor(h / 3))
+    return p and P.cross(o, p, h, x, y, z, .8 + (h % 45) / 100) or false
+  end
+  return WATER.plants(probe, cap)
+end
+-- Open dry ground and heath on a lattice fixed to the world: what the climate grows there, thinned
+-- evenly to `budget` cards. A tile with neither dry land nor a heath walks no lattice.
+function VEG.PLANTS.wild(o, budget)
+  local P, rect, set = VEG.PLANTS, o.rect, o.set
+  local W = P.WILD
+  local dry = set.zone == 'dry'
+  local chances = dry and W.dry or W.rough
+  if not set.places[dry and 'dry' or 'rough'] or set.places[dry and 'dry' or 'rough'].total <= 0 then return end
+  if not dry then
+    local any = false
+    for _, area in ipairs(o.areas) do
+      if chances[area.kind or ''] and area.rings and ringsTouch(area.rings, rect) then any = true; break end
+    end
+    if not any then return end
+  end
+  local step, list, n = W.step, {}, 0
+  for gy = floor(rect[2] / step), math.ceil(rect[4] / step) do
+    for gx = floor(rect[1] / step), math.ceil(rect[3] / step) do
+      local h = ihash(41, gx, gy, 3)
+      local x = (gx + .5 + (h % 1000 / 1000 - .5) * .8) * step
+      local y = (gy + .5 + (floor(h / 1000) % 1000 / 1000 - .5) * .8) * step
+      if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] then
+        local chance = chances[o.coverAt(x, y) or '']
+        if chance and floor(h / 1000000) % 1000 < chance * 1000 then
+          list[n + 1], list[n + 2], list[n + 3] = x, y, h
+          n = n + 3
+        end
+      end
+    end
+    o.pause()
+  end
+  local keep = floor(1000 * math.min(1, budget / math.max(1, n / 3 * 2)))
+  o.stop = o.count + budget
+  for k = 1, n, 3 do
+    local x, y, h = list[k], list[k + 1], list[k + 2]
+    if floor(h / 13) % 1000 < keep and o.count < o.stop then
+      local name, p = P.pick(set, dry and 'dry' or 'rough', floor(h / 17))
+      if p and not o.blocked(x, y, 2, 1) then P.cross(o, p, h, x, y, o.ground(x, y), .75 + (h % 50) / 100) end
+    end
+    if k % 192 == 1 then o.pause() end
+  end
+end
+-- A near tile's plants. c: options, rect, key, block, bio, scene, lists, ground, blocked(x, y,
+-- pad, wall), coverAt, builtAt, pause. Returns the cards drawn by kind of place, or nil where
+-- the planet has no atlas, the player's level or layers leave them out, or the switch is off.
+function VEG.PLANTS.build(c)
+  local P, options, rect = VEG.PLANTS, c.options, c.rect
+  local lib = P.lib(options)
+  if not lib or (options.propSpacing or 0) <= 0 or options.yard == false then return nil end
+  local detail = tonumber(options.detail) or 50
+  local most = P.MOST[detail < 40 and 1 or detail < 65 and 2 or 3]
+  if most <= 0 then return nil end
+  local bio = c.bio
+  local climate = bio.on and bio.at((rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2) or nil
+  local set = P.set(lib, c.block, climate and climate.group or nil)
+  if not set then return nil end
+  local mesh = collector(rect, c.key .. '_plants', 'scene', c.pause)
+  mesh.hooks.quiet = true
+  local o = {set = set, kind = set.kind, mesh = mesh, rect = rect, ground = c.ground, blocked = c.blocked, coverAt = c.coverAt,
+    built = c.builtAt, pause = c.pause, count = 0, stop = 0, areas = c.lists.areas or NONE}
+  local done, was = {}, 0
+  -- the banks first (their points are few), then the doors, the houses, the beds; the open land
+  -- takes what is left
+  if bio.shore and ROADS.waters.index and ROADS.waters.index.count > 0
+      and not (bio.flora and bio.flora.layer and options.fill ~= false and bio.flora.layer('bank', 0, 0)) then
+    P.water(o, bio.shore, floor(most * P.SHARE.water / 2))
+    done.water, was = o.count - was, o.count
+  end
+  local doors = c.scene.yard and c.scene.yard.doors or NONE
+  if #doors > 0 then
+    P.doors(o, doors, floor(most * P.SHARE.door))
+    done.door, was = o.count - was, o.count
+  end
+  P.homes(o, c.scene.plantHomes or NONE, math.min(most - o.count, floor(most * P.SHARE.home)))
+  done.home, was = o.count - was, o.count
+  P.beds(o, o.areas, math.min(most - o.count, floor(most * P.SHARE.beds)))
+  done.beds, was = o.count - was, o.count
+  if most - o.count > 20 then
+    P.wild(o, most - o.count)
+    done.wild, was = o.count - was, o.count
+  end
+  mesh.finish()
+  for _, item in ipairs(mesh.items) do
+    item.decor, item.plants = true, true
+    c.scene.items[#c.scene.items + 1] = item
+  end
+  for material in pairs(mesh.used) do c.scene.used[material] = true end
+  done.cards, done.family, done.zone = o.count, set.family, set.zone
+  c.scene.plants = done
+  return done
 end
 
 -- The lawn beside a road (22.11, the user: nearly everywhere a band of bare grass sheet runs
@@ -17421,6 +18436,13 @@ function BLD.pinStreet(mesh, cat, T, seed, tags, x, y, a, put)
     if BLD.pinArt() and seed % B.ask ~= 0 then
       -- a poster on each face, another one on the back
       local pick = math.floor(seed / B.ask)
+      if BLD.signNow and pick % 3 ~= 0 then
+        local posters = BLD.signNow.poster.wide
+        local u, v = posters[pick % #posters + 1], posters[(pick + 5) % #posters + 1]
+        BLD.pinQuad(mesh, 'sign_poster', T, -w,-.21,w,-.21,foot,top,u[1],u[4],u[3],u[2])
+        BLD.pinQuad(mesh, 'sign_poster', T, w,.21,-w,.21,foot,top,v[1],v[4],v[3],v[2])
+        return
+      end
       BLD.pinQuad(mesh, 'pin_poster', T, -w, -.21, w, -.21, foot, top, BLD.pinPoster(pick))
       BLD.pinQuad(mesh, 'pin_poster', T, w, .21, -w, .21, foot, top, BLD.pinPoster(pick + 5))
       return
@@ -22055,6 +23077,12 @@ BLD.pitchedRoof, BLD.footprintFrame = pitchedRoof, footprintFrame
 do
   local ok, kit = pcall(require, 'ge/extensions/e2r/kit')
   BLD.kit = ok and type(kit) == 'table' and kit or nil
+  local walls = BLD.kit and BLD.kit.wallLib
+  if walls then
+    walls.sheds = BLD.words(walls.industrial)
+    for kind, metres in pairs(walls.walls) do BLD.wallScale[kind] = metres end
+    for kind, metres in pairs(walls.roofs) do BLD.repeats[kind] = metres end
+  end
 end
 -- The houses' library (houses.lua): styles of one- and two-storey houses by region, where the
 -- planet has their art. Its walls' and roofs' metres a repeat join the generator's own.
@@ -22182,6 +23210,11 @@ function BLD.home(scene, building, dress, span, kind, top, options, ground, bins
     -- (the sun stands to the south of a house north of the equator: the pack's y runs north)
     sunY = geo and tonumber(geo[4]) and tonumber(geo[4]) < 0 and 1 or -1,
     clear = function(x0, y0, x1, y1, margin) return BLD.homeClear(cover, bins, x0, y0, x1, y1, margin, building) end}
+  if options.realStyle ~= false and options.plants ~= false and (options.propSpacing or 0) > 0 then
+    scene.plantHomes = scene.plantHomes or {}
+    scene.plantHomes[#scene.plantHomes + 1] = {id = building.id, frame = frame, ring = ring, street = c.street,
+      door = c.door, top = top, base = span.base}
+  end
   local parts = H.build(scene, c)
   -- what was built on stands in the tile's masks: no tree in a veranda, no second part across it
   if #c.claims > 0 then
@@ -22403,7 +23436,10 @@ function BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, bins,
     local p = wallPoint(a, b, length, length * .5, 8, 0, 0, 0)
     road = BLD.street(bins, p[1], p[2], 22) and true or false
   end
-  return BLD.kit.wall(plan, scene, a, b, length, along, bottom, base, top, {full = piece.full, road = road and not court})
+  plan.blankWall = false
+  local drawn = BLD.kit.wall(plan, scene, a, b, length, along, bottom, base, top, {full = piece.full, road = road and not court})
+  if plan.blankWall and not court then BLD.SIGN.mural(scene, plan, a, b, length, base, top) end
+  return drawn
 end
 ROADS.trimLine, ROADS.simplify, ROADS.densifyWear = trimLine, simplify, densifyWear
 ROADS.liftDecks, ROADS.walkSides = liftDecks, walkSides
@@ -22759,6 +23795,15 @@ local function build(cells, i, j, options)
   BLD.tour, BLD.tourNow = BLD.TOUR and BLD.TOUR.valid(options.tour) and options.tour or nil, nil
   if BLD.tour then look = BLD.TOUR.look(look, BLD) end
   BLD.packBlock = BLD.blockOf(options.country)
+  BLD.FENCE.tile = {}                -- the library's fences for this tile (BLD.fenceOf)
+  BLD.wallNow = BLD.kit and BLD.kit.libOn and BLD.kit.libOn(options) and BLD.kit.wallLib or nil
+  BLD.wallBlock = look.block or BLD.packBlock
+  if BLD.hs then BLD.hs.libNow = BLD.wallNow ~= nil end
+  if not distant and options.realStyle ~= false and options.night ~= false and options.facade ~= false
+      and BLD.kit and BLD.kit.facade and BLD.mass(options.detail) then
+    scene.windowLights = collector(rect, key .. '_windows', 'scene', pause)
+    scene.windowLights.hooks.quiet = true
+  end
   BLD.hsNow = BLD.houseScope(options, look)
   BLD.flatsLevels = BLD.flatsMedian(lists.buildings)
   BLD.neutral = BLD.neutralSigns(lists, options.country)
@@ -22784,9 +23829,21 @@ local function build(cells, i, j, options)
   elseif asphalt == 'fresh' then minorRoad, majorRoad = 'road_major', 'road_major' end
   -- a carriageway's material: graded surfaces by grade, asphalt by class (links with their road);
   -- a junction takes the material of its most important road
-  local function roadMaterial(tags)
+  local function roadMaterial(tags, id)
     local grade = roadGrade(tags)
-    if ROADS.foot(tags) then return tags.surface == 'asphalt' and 'footway_asphalt' or 'footway', grade end
+    if ROADS.foot(tags) then
+      -- (a cycle track of red asphalt where the land has them: ROADS.YARD.named)
+      if tags.highway == 'cycleway' and ROADS.YARD.ground then
+        local red = ROADS.YARD.named('cycle', id)
+        if red then return red, grade end
+      end
+      return tags.surface == 'asphalt' and 'footway_asphalt' or 'footway', grade
+    end
+    -- the land's own surface from the picture library (ROADS.YARD.surface): setts, laterite, a yard's old asphalt
+    if ROADS.YARD.ground then
+      local own = ROADS.YARD.surface(tags, grade, id)
+      if own then return own, grade end
+    end
     if grade == 1 and (tags.surface == 'sett' or tags.surface == 'cobblestone' or tags.surface == 'unhewn_cobblestone') and BLD.drawnArt() then
       return 'road_sett', grade
     end
@@ -22869,9 +23926,13 @@ local function build(cells, i, j, options)
   -- (a field, not a local: build() is at its limit of them)
   ROADS.bitsNow = tune.seat ~= 0 and tune.wear ~= 0 and tune.bits ~= 0 and visualRoads and ROADS.bitsLib(options) or nil
   ROADS.BITS.share = math.max(0, math.min(1.5, tonumber(options.streetBitsShare) or 1))
+  -- (a post-Soviet town's covers; the library's marks, counted a tile: ROADS.MARKS)
+  ROADS.BITS.east, ROADS.BITS.zone, ROADS.MARKS.count = postsoviet, nil, 0
+  ROADS.marksNow = ROADS.bitsNow and ROADS.bitsNow.marksOn and options.streetMarks ~= false
+    and rawget(_G, 'E2R_STREET_MARKS') ~= false and ROADS.bitsNow or nil
   -- and so is a region's own paving (ROADS.YARD.paving)
   if tune.seat ~= 0 then ROADS.YARD.region(postsoviet and 'postsoviet' or look.block or BLD.packBlock, options.country, options)
-  else ROADS.YARD.pave = nil end
+  else ROADS.YARD.pave, ROADS.YARD.ground = nil, nil end
   local lift, step = tune.roadLift, tune.terrainStep
   options.usedStep = step     -- (the ground lattice this build took, for the benches and tests)
   -- Arcs for the plan corners, before the ground, the junction mouths, the strips or the navgraph
@@ -23529,6 +24590,12 @@ local function build(cells, i, j, options)
     return p
   end
   function bio.treeline(p) return p.fixedTreeline or tonumber(bio.config.treeLine) or p.treeline end
+  -- the tile's atlas of small things on the ground by its climate and its own number (ROADS.BITS.pick)
+  if ROADS.bitsNow and options.streetVariety ~= false and rawget(_G, 'E2R_STREET_VARIETY') ~= false then
+    local p = bio.at((rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2)
+    ROADS.bitsNow = ROADS.BITS.pick(ROADS.bitsNow, p and p.group, ihash(i, j, 17, 173))
+    if ROADS.marksNow then ROADS.marksNow = ROADS.bitsNow end
+  end
   -- The place's ground (site.lua), the real pack's: one answer per node of a world 16 m lattice
   -- over the DEM, read bilinearly, so tiles agree. bio.site(x, y, name) -> number (nil off the
   -- DEM). options.site == false: the generator as it was.
@@ -24187,7 +25254,7 @@ local function build(cells, i, j, options)
         local corners, raised, votes, material, top = {}, false, {}, nil, -1
         local allTunnel = true
         for _, m in ipairs(list) do
-          local mat = roadMaterial(m.road.tags or NONE)
+          local mat = roadMaterial(m.road.tags or NONE, m.road.id)
           local vote = votes[mat] or {n = 0, rank = -1}
           votes[mat], vote.n = vote, vote.n + 1
           vote.rank = math.max(vote.rank, ROADS.rankOf(m.road.tags or NONE))
@@ -24349,7 +25416,7 @@ local function build(cells, i, j, options)
         end
       end
       local surfaceRoad = not ROADS.bridge(tags) and not ROADS.tunnel(tags)
-      local material = roadMaterial(tags)
+      local material = roadMaterial(tags, road.id)
       -- a grass track where the open ground is desert, dry grass, turf or snow is a dirt track
       -- (a green ribbon ran across the Owens Valley)
       if material == 'road_track' and bio.on and points[1] and surfaceKind(points[1][1], points[1][2], 'ground') ~= 'ground' then
@@ -25282,6 +26349,7 @@ local function build(cells, i, j, options)
   -- the map points' art and monuments (pin_lib): the same
   if options.pinArt ~= nil then BLD.pinArtFound = BLD.pinLib and options.pinArt and true or false end
   -- the shop signs' faces (type_lib): false keeps the plates' monospace glyphs
+  BLD.signNow = BLD.SIGN.forTile(options)
   if options.shopArt ~= nil then
     if not options.shopArt then BLD.libFound = false elseif not BLD.libFound then BLD.libFound = nil end
   end
@@ -25522,7 +26590,7 @@ local function build(cells, i, j, options)
                 if visualRoads then ROADS.curbSlab(roads.polygon, 'curb', subtract(band, near, true), band, {[4] = true}, nil, lists.onAsphalt) end
               end
               if visualRoads and walk > curb then
-                local paving = ROADS.YARD.paving(strip.tags, tune.seat ~= 0 and postsoviet)
+                local paving = ROADS.YARD.paving(strip.tags, tune.seat ~= 0 and postsoviet, ROADS.YARD.seedOf(strip.road and strip.road.id))
                 -- a region's paving (ROADS.YARD.region) is laid along its street, not by the compass:
                 -- u along the kerb from the strip's own distance, v across the pavement
                 local metres = ROADS.YARD.pave and ROADS.YARD.lib.metres[paving]
@@ -26195,11 +27263,22 @@ local function build(cells, i, j, options)
       -- (a yard's pieces of earth and weeds at its edge are the ground's own land too)
       local cover = FIELD.of(area, FIELD.yard(area, RAIL.cover(area)))
       drapeRings(cover, area.rings, .025, (kind == 'meadow' or cover == 'yard') and not bio.landOff,
-        options.groundBlock and not VEG.groundBlock.drawn[kind], cover == 'paved' and ROADS.YARD.square(area) or nil)
+        options.groundBlock and not VEG.groundBlock.drawn[kind], cover == 'paved' and ROADS.YARD.square(area)
+          or cover == 'ballast' and ROADS.YARD.named('ballast', area.id) or nil)
       -- what lies on a square, a car park or a yard's earth (ROADS.BITS)
       if ROADS.bitsNow and (cover == 'paved' or cover == 'yard') then
         ROADS.areaBits(ROADS.bitsNow, tune.drapeSheet, area, rect, inside, cover)
       end
+      -- and the marks of what stood and drove there (ROADS.MARKS)
+      if ROADS.marksNow and cover == 'paved' then
+        ROADS.MARKS.area(ROADS.marksNow, tune.drapeSheet, area, rect, inside)
+      end
+    elseif kind == 'playground' and ROADS.YARD.ground and area.rings and area.rings[1] and ringsTouch(area.rings, rect) then
+      -- a playground's own ground from the picture library, sand or rubber (ROADS.YARD.named 'play'),
+      -- draped over the yard's earth; not a park-sized one (a mapped adventure ground is a wood)
+      local box = ringBounds(area.rings)
+      local play = (box[3] - box[1]) * (box[4] - box[2]) <= 2500 and ROADS.YARD.named('play', area.id)
+      if play then drapeRings(play, area.rings, .035) end
     end
     pause()
   end
@@ -26354,8 +27433,8 @@ local function build(cells, i, j, options)
       tx, ty = (a[1] + c[1] + d[1]) / 3, (a[2] + c[2] + d[2]) / 3
       local kindB = surfaceKind(tx, ty, claims[gkey + 1] or backgroundKind(tx, ty))
       -- (a square's own paving, drapeRings' look)
-      if kindA == 'paved' and tune.claimLook[gkey] then kindA = tune.claimLook[gkey] end
-      if kindB == 'paved' and tune.claimLook[gkey + 1] then kindB = tune.claimLook[gkey + 1] end
+      if (kindA == 'paved' or kindA == 'ballast') and tune.claimLook[gkey] then kindA = tune.claimLook[gkey] end
+      if (kindB == 'paved' or kindB == 'ballast') and tune.claimLook[gkey + 1] then kindB = tune.claimLook[gkey + 1] end
       -- claimed water: the WaterBlock is the surface; the lattice is only the bed under it
       if kindA == 'water' then kindA = WATER.bed end
       if kindB == 'water' then kindB = WATER.bed end
@@ -27188,7 +28267,12 @@ local function build(cells, i, j, options)
               local s1 = s0 + width
               -- each owner painted his own door (BLD.SMALL.doors), where the planet has the paints
               local doors = BLD.smallPlan and BLD.SMALL.doors[(h + n * 7 + k * 3) % #BLD.SMALL.doors + 1] or doors
-              if BLD.smallPlan and BLD.ownCells() then
+              -- a door of the picture library, the region's own (BLD.fenceDoor), before the atlas of paints
+              local L = BLD.fenceOf(options, look.block or BLD.packBlock)
+              if L and L.left > 0 and BLD.fenceDoor(scene, L, a[1] + dx * s0 + ox, a[2] + dy * s0 + oy, a[1] + dx * s1 + ox, a[2] + dy * s1 + oy,
+                  base, z1, h + n * 7 + k * 3) then
+                L.left = L.left - 1
+              elseif BLD.smallPlan and BLD.ownCells() then
                 BLD.cellDoor(scene, a[1] + dx * s0 + ox, a[2] + dy * s0 + oy, a[1] + dx * s1 + ox, a[2] + dy * s1 + oy, base, z1, h + n * 7 + k * 3)
               else
               scene.polygon(doors, {{a[1] + dx * s0 + ox, a[2] + dy * s0 + oy, z0, 0, (z0 - base) / d.height},
@@ -27255,6 +28339,8 @@ local function build(cells, i, j, options)
         end
       elseif options.far or open or not BLD.pitchedRoof(scene, rings, tags, top, base, kind, height,
           BLD.smallPlan and BLD.smallPlan.roof or BLD.roof(tags, h, BLD.tourNow and BLD.tourNow.block == 'postsoviet' or (not BLD.tourNow and postsoviet), BLD.region(look), dress), dress) then
+        local regional = not open and not options.far and not tags['roof:material'] and not tags['roof:colour']
+          and h % 3 ~= 0 and BLD.localRoof(h, (use == 'warehouse' or use == 'industrial' or height > 35) and 3 or 2)
         -- (a styled house's flat roof lies inside its parapet: BLD.flatTop, BLD.houseParapet)
         for _, tri in ipairs(triangulate(rings, pause, rect)) do
           -- (4.12) a triangle's three corners as statements: a loop of three steps a roof never
@@ -27267,7 +28353,7 @@ local function build(cells, i, j, options)
           else
             for _, p in ipairs(tri) do p[3] = BLD.plane and BLD.plane(p[1], p[2]) or BLD.flatTop(dress, top, p, options.far or open) end
           end
-          scene.polygon(not BLD.plane and BLD.flatKind(dress, options.far or open) or (BLD.kitPlan and 'kw_bitumen' or 'roof'), tri, true)
+          scene.polygon(not BLD.plane and BLD.flatKind(dress, options.far or open) or regional or (BLD.kitPlan and 'kw_bitumen' or 'roof'), tri, true)
         end
         if not BLD.plane and BLD.flatKind(dress, options.far or open) then BLD.houseParapet(scene, rings, top, kind, dress, base) end
         if open then BLD.shopCanopy(scene, rings, base, top, shops.roofs[building], ground, pause, rect) end
@@ -27304,8 +28390,32 @@ local function build(cells, i, j, options)
     local tags = line.tags or NONE
     BLD.tourNow = BLD.tour and BLD.tourOf({line.points}) or nil
     local mid = (line.points or NONE)[math.max(1, math.floor(#(line.points or NONE) / 2))]
-    local kind, concrete, scale = BLD.fenceKind(tags, hash(tostring(line.id or tags.e2r_of or #(line.points or NONE))), BLD.region(look),
-      mid and builtAt(mid[1], mid[2]) or nil)
+    local h = hash(tostring(line.id or tags.e2r_of or #(line.points or NONE)))
+    local built = mid and builtAt(mid[1], mid[2]) or nil
+    local kind, concrete, scale = BLD.fenceKind(tags, h, BLD.region(look), built)
+    -- The picture library's fence for it (BLD.FENCE): K its kind there, drawn a panel a quad; a
+    -- kind the atlas cannot hold (chain link) is the strip the library names. line.of: the
+    -- mapped line a piece between two gates is of, so both pieces are one fence.
+    local L = mid and not scene.hooks.drawn and BLD.fenceOf(options, BLD.tourNow and BLD.tourNow.block or look.block or BLD.packBlock)
+    local K
+    if L and L.left > 0 then
+      local raw = line.points
+      local i = math.max(1, math.min(#raw - 1, math.floor(#raw / 2)))
+      local a, b = raw[i], raw[i + 1]
+      local dx, dy = b[1] - a[1], b[2] - a[2]
+      local l = math.sqrt(dx * dx + dy * dy)
+      if l > EPS then
+        L.use = BLD.fenceUse(tags, coverAt, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, -dy / l, dx / l, built)
+        K = BLD.fenceLook(L, tags, line.of and hash(tostring(line.of)) or h, L.use,
+          type(look.palette) == 'table' and type(look.palette.fences) == 'string' and BLD.region(look).fences or nil)
+        if K and K.strip then kind, concrete, scale, K = K.strip, false, 2, nil end
+        if type(options.fenceReport) == 'table' then
+          local report = options.fenceReport
+          report.uses = report.uses or {}
+          report.uses[L.use] = (report.uses[L.use] or 0) + 1
+        end
+      end
+    end
     local height = math.min(3, number(tags.height, concrete and 2 or 1.6))
     local half = (concrete and tune.wallThick or tune.fenceThick) / 2
     local raw, pts, along = line.points or NONE, {}, {}
@@ -27354,8 +28464,32 @@ local function build(cells, i, j, options)
       end
       return false
     end
+    -- The library's fence: its panels are only drawn (quiet), and the car meets the box the strip
+    -- was, the same knots, thickness and height, in the proxy of each piece's cell.
+    local hooks, cellSize = scene.hooks, math.max(64, (step or 16) * 4)
+    if K then
+      local tall = K.tall
+      if tags.height then
+        tall = math.max(K.tall * BLD.FENCE.stretch[1], math.min(K.tall * BLD.FENCE.stretch[2], number(tags.height, K.tall)))
+      end
+      local wasQuiet = hooks.quiet
+      hooks.quiet = true
+      local drawn = BLD.fencePanels(scene, L.kind, K, pts, along, tall, line.of and hash(tostring(line.of)) or h, function(k)
+        return not BOX.segment(rect, pts[k], pts[k + 1], half * 2 + .5) or overRoad(k)
+      end, K.solid and normals or nil)
+      hooks.quiet = wasQuiet
+      L.left = L.left - drawn
+      if type(options.fenceReport) == 'table' then
+        local report = options.fenceReport
+        report.panels, report.fences = (report.panels or 0) + drawn, (report.fences or 0) + 1
+      end
+      kind = 'col_bldg'
+    elseif type(options.fenceReport) == 'table' then
+      options.fenceReport.strips = (options.fenceReport.strips or 0) + 1
+    end
     for k = 1, #pts - 1 do
       if BOX.segment(rect, pts[k], pts[k + 1], half * 2 + .5) and not overRoad(k) then
+        if K then hooks.cell = {floor((pts[k][1] + pts[k + 1][1]) / 2 / cellSize), floor((pts[k][2] + pts[k + 1][2]) / 2 / cellSize), cellSize} end
         scene.polygon(kind, {corner(k + 1, 1), corner(k, 1), corner(k, 1, true), corner(k + 1, 1, true)}, false)
         scene.polygon(kind, {corner(k, -1), corner(k + 1, -1), corner(k + 1, -1, true), corner(k, -1, true)}, false)
         scene.polygon(kind, {corner(k, 1, true), corner(k, -1, true), corner(k + 1, -1, true), corner(k + 1, 1, true)}, true)
@@ -27366,9 +28500,11 @@ local function build(cells, i, j, options)
       if boundsTouch(rect, ringBounds({{pts[k]}}), half * 2 + .5) then
         local a, b, c, d = corner(k, 1), corner(k, -1), corner(k, -1, true), corner(k, 1, true)
         a[4], b[4], c[4], d[4] = 0, 2 * half / scale, 2 * half / scale, 0
+        if K then hooks.cell = {floor(pts[k][1] / cellSize), floor(pts[k][2] / cellSize), cellSize} end
         if k == 1 then scene.polygon(kind, {b, a, d, c}, false) else scene.polygon(kind, {a, b, c, d}, false) end
       end
     end
+    hooks.cell = nil
     pause()
   end
   -- Far tiles keep fences: the near scene used to be the only copy, so a wall
@@ -27394,8 +28530,20 @@ local function build(cells, i, j, options)
     -- (a long rail's passes over the strips ran ~12 ms in one piece, PR #28: each takes pause)
     for _, run in ipairs(barrier and (ROADS.offDecks(strips, points, ground, pause) or {points}) or NONE) do
       if #run >= 2 and line.kind == 'fence' and gatePoints then
-        for _, piece in ipairs(BLD.openGates(run, gatePoints, lists.roads)) do
-          fence({tags = line.tags, points = piece})
+        local pieces, openings = BLD.openGates(run, gatePoints, lists.roads)
+        for _, piece in ipairs(pieces) do
+          fence(piece == run and #pieces == 1 and run == points and line or {tags = line.tags, points = piece, of = line.id})
+        end
+        -- a yard's gate stands open at each opening wide enough for a car (BLD.fenceGate), on the
+        -- tile the opening's middle is in
+        local L = openings and BLD.fenceOf(options, look.block or BLD.packBlock)
+        for n, o in ipairs(L and openings or NONE) do
+          if o.x >= rect[1] and o.x < rect[3] and o.y >= rect[2] and o.y < rect[4] then
+            local wasQuiet = scene.hooks.quiet
+            scene.hooks.quiet = true
+            BLD.fenceGate(scene, L, o, L.use, hash(tostring(line.id or n)) + n * 13, ground)
+            scene.hooks.quiet = wasQuiet
+          end
         end
       elseif #run >= 2 and line.kind == 'fence' then
         fence(run == points and line or {tags = line.tags, points = run})
@@ -27418,15 +28566,21 @@ local function build(cells, i, j, options)
         local na, nb = starts and starts[index], ends and ends[index]
         if na and nb then
           local material = ROADS.pathMaterial(tags)
-          -- (a paved path in a town: the region's own stones, ROADS.YARD.region)
-          if material == 'footway' and ROADS.YARD.pave and ROADS.YARD.pave[4] then material = ROADS.YARD.pave[4] end
+          local earth = material == 'trodden'
+          -- (a paved path in a town: the region's own stones, ROADS.YARD.region, one of several by the path's id;
+          -- a cycle track red asphalt and an earth path the land's own earth where the library has them)
+          if material == 'footway' and ROADS.YARD.pave and ROADS.YARD.pave[4] then
+            material = ROADS.YARD.vary(4, ROADS.YARD.pave[4], ROADS.YARD.seedOf(line.id))
+          elseif ROADS.YARD.ground and (earth or tags.highway == 'cycleway') then
+            material = ROADS.YARD.named(earth and 'path' or 'cycle', line.id) or material
+          end
           local poly = {{a[1] + na[1], a[2] + na[2]}, {a[1] - na[1], a[2] - na[2]}, {b[1] - nb[1], b[2] - nb[2]},
             {b[1] + nb[1], b[2] + nb[2]}}
           drape(material, poly, .04)
           -- and what lies on it (ROADS.BITS)
           if ROADS.bitsNow then
             ROADS.pathBits(ROADS.bitsNow, tune.drapeSheet, a, b, number(tags.width, 2), hash(tostring(line.id or index)) + index * 131,
-              material == 'trodden')
+              earth)
           end
         end
         if index % 32 == 0 then pause() end
@@ -27475,6 +28629,16 @@ local function build(cells, i, j, options)
     end
   end
   local parking = {}
+  if scene.windowLights then
+    local lights = scene.windowLights
+    lights.finish()
+    for _, item in ipairs(lights.items) do
+      item.decor, item.night = true, true
+      scene.items[#scene.items + 1] = item
+    end
+    for material in pairs(lights.used) do scene.used[material] = true end
+    scene.windowLights = nil
+  end
   BLD.homeParked(scene, parking)
   if not distant then
     local occupied = {}
@@ -29580,6 +30744,12 @@ local function build(cells, i, j, options)
         pause()
       end
     end
+    if decor and not distant and options.realStyle ~= false and maxGrass > 0 and options.fill ~= false then
+      VEG.PLANTS.build({options = options, block = look.block or BLD.packBlock, bio = bio, lists = lists,
+        rect = rect, ground = ground, blocked = blocked, coverAt = coverAt, builtAt = builtAt,
+        scene = scene, pause = pause, key = key})
+    end
+    scene.plantHomes = nil
     -- what the decor collector still holds (pins on a tile with no signs and no yard)
     sceneDecor.finish()
     for k = sceneDecor.joined + 1, #sceneDecor.items do

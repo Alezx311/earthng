@@ -419,26 +419,38 @@ def do_pack(job, queue, emit):
         cleanup(ROOT, item['id'], emit)
     edits_back(queue, item['id'], emit)
     out = {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
-    pruned = tidy(api, bucket, emit)
-    if pruned:
-        out['pruned_mb'] = pruned
+    # Revisit only replaced packs, including the last one after the queue empties.
+    if PRUNE_HOURS > 0 and result.get('stale'):
+        try:
+            schedule_prune(queue, item['id'])
+        except OSError as error:
+            emit(f'could not schedule cleanup: {error}')
     return out
 
 
-def tidy(api, bucket, emit, hours=None):
-    """Delete what older publications left in the bucket (PRUNE_HOURS). The megabytes freed; a
-    store that refuses is said and never fails the pack that is already published."""
-    hours = PRUNE_HOURS if hours is None else hours
-    if hours <= 0:
-        return 0
+def schedule_prune(queue, ident):
+    folder = queue.folder / 'replaced'
+    folder.mkdir(exist_ok=True)
+    (folder / ident).touch()
+
+
+def prune_due(queue, emit):
     import cloud
     import cloud_publish
+    if PRUNE_HOURS <= 0:
+        return
+    folder = queue.folder / 'replaced'
     try:
-        done = cloud_publish.prune(api, bucket, hours, emit=emit)
-    except (cloud.CloudError, OSError, ValueError) as error:
+        due = [p for p in folder.glob('*') if p.is_file() and queue.clock() - p.stat().st_mtime >= PRUNE_HOURS * 3600]
+        if not due:
+            return
+        api, bucket = cloud.store(), cloud.resources()['buckets'][0]['name']
+        done = cloud_publish.prune(api, bucket, PRUNE_HOURS, only={p.name for p in due}, emit=emit)
+        for p in due:
+            if p.name in done:
+                p.unlink(missing_ok=True)
+    except (cloud.CloudError, OSError, ValueError, KeyError) as error:
         emit(f'replaced files not pruned: {type(error).__name__}: {error}')
-        return 0
-    return round(sum(entry['bytes'] for entry in done.values()) / 1e6, 1)
 
 
 def edits_back(queue, pack, emit):
@@ -733,7 +745,7 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
         say(f'back in the queue after a stop: {name}')
     tell = tell or (lambda: None)   # the public status, after every change of what runs
     quiet = False
-    next_intake = 0
+    next_intake = next_prune = 0
     current = {'job': None, 'since': None}
     stop = threading.Event()
     public_lock = threading.Lock()
@@ -758,6 +770,9 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
         threading.Thread(target=side, daemon=True).start()
     try:
         while True:
+            if PRUNE_HOURS > 0 and not queue.paused and time.monotonic() >= next_prune:
+                prune_due(queue, say)
+                next_prune = time.monotonic() + 900
             if intake and time.monotonic() >= next_intake:
                 if intake():
                     quiet = False

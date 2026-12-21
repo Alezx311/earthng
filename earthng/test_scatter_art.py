@@ -13,7 +13,8 @@ from test_road_seat import ROADS, blocks, line  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 LUA = ROOT / 'mod' / 'lua' / 'ge' / 'extensions' / 'e2r'
-BITS, COVERS = 'e2rf_street_bits', 'e2rf_street_covers'
+BITS = tuple('e2rf_' + row[0] for row in scatter_art.SETS)
+COVERS = 'e2rf_street_covers'
 
 
 class Atlas(unittest.TestCase):
@@ -88,14 +89,14 @@ class OnTheStreet(test_road_seat.RoadSeatTests):
         out = []
         for item in (manifest['items'] or self.lua.table()).values():
             for mesh in (item['meshes'] or self.lua.table()).values():
-                if mesh.material == material:
+                if mesh.material in (material if isinstance(material, tuple) else (material,)):
                     out += [(mesh.uvs[mesh.faces[k].u + 1].u, mesh.uvs[mesh.faces[k].u + 1].v) for k in range(1, len(mesh.faces) + 1)]
         return out
 
     def test_a_street_has_things_at_its_kerbs_on_its_pavements_and_covers_in_both(self):
         road = self.town()
         asphalt = self.triangles(road, ROADS)
-        bits, covers = self.triangles(road, (BITS,)), self.triangles(road, (COVERS,))
+        bits, covers = self.triangles(road, BITS), self.triangles(road, (COVERS,))
         self.assertGreater(len(bits), 400)
         self.assertGreater(len(covers), 10)
         # the library's covers stand in for the game's sheet
@@ -125,7 +126,7 @@ class OnTheStreet(test_road_seat.RoadSeatTests):
         road = self.town()
         # the street: its kerbs at 260.5 and 267.5
         near_kerb = mid = 0
-        for tri in self.triangles(road, (BITS,)):
+        for tri in self.triangles(road, BITS):
             cy = sum(p[1] for p in tri) / 3
             if 260.5 < cy < 261.3 or 266.7 < cy < 267.5:
                 near_kerb += 1
@@ -137,7 +138,7 @@ class OnTheStreet(test_road_seat.RoadSeatTests):
     def test_none_without_the_switch_in_another_style_or_far_away(self):
         for options in ({'streetBits': False}, {'realStyle': False}, {'far': True}):
             road = self.town(**options)
-            self.assertFalse(self.triangles(road, (BITS, COVERS)), options)
+            self.assertFalse(self.triangles(road, (*BITS, COVERS)), options)
         # and the game's own manhole is back
         self.assertTrue(self.triangles(self.town(streetBits=False), ('e2rf_manhole',)))
 
@@ -146,7 +147,7 @@ class OnTheStreet(test_road_seat.RoadSeatTests):
         path = {'id': 'p', 'kind': 'path', 'points': [[50, 100, 20], [300, 140, 20]], 'tags': {'highway': 'footway', 'width': '2'}}
         cell = self.cell(drive, buildings=blocks(y0=(190, 300)), lines=[path])
         road = self.build([cell])[0]
-        bits = self.triangles(road, (BITS,))
+        bits = self.triangles(road, BITS)
         on_path = [tri for tri in bits if all(90 < p[1] < 150 for p in tri)]
         at_walls = [tri for tri in bits if all(185 < p[1] < 236 or 244 < p[1] < 320 for p in tri)]
         # long strips of a row of the atlas, a quad each where the ground is flat: the measure is the
@@ -176,7 +177,7 @@ class OnTheStreet(test_road_seat.RoadSeatTests):
         park = {'id': 'pk', 'kind': 'paved', 'tags': {'amenity': 'parking'},
                 'rings': [[[300, 300], [380, 300], [380, 360], [300, 360]]]}
         road = self.build([self.cell(areas=[square, park])])[0]
-        bits = self.triangles(road, (BITS,))
+        bits = self.triangles(road, BITS)
         on_square = [tri for tri in bits if all(40 <= p[0] <= 140 and 40 <= p[1] <= 110 for p in tri)]
         on_park = [tri for tri in bits if all(300 <= p[0] <= 380 and 300 <= p[1] <= 360 for p in tri)]
         # strips of up to eight metres on a lattice of six
@@ -192,7 +193,7 @@ class OnTheStreet(test_road_seat.RoadSeatTests):
         self.assertGreater(low, 40)
 
     def test_the_same_tile_twice_is_the_same(self):
-        first, second = self.triangles(self.town(), (BITS, COVERS)), self.triangles(self.town(), (BITS, COVERS))
+        first, second = self.triangles(self.town(), (*BITS, COVERS)), self.triangles(self.town(), (*BITS, COVERS))
         self.assertEqual(first, second)
 
 
@@ -269,6 +270,8 @@ class Paving(test_road_seat.RoadSeatTests):
         earth = {'id': 'e', 'kind': 'path', 'points': [[200, 200, 20], [300, 230, 20]], 'tags': {'highway': 'path', 'width': '2'}}
 
         def kinds(**options):
+            # Check the first paving in each region, independently of the way-id variants.
+            options.setdefault('streetVariety', False)
             parts = self.build([self.cell(areas=[square, park], lines=[path, earth])], **options)
             seen = {}
             for part in parts[:2]:
@@ -281,6 +284,9 @@ class Paving(test_road_seat.RoadSeatTests):
                 for name, n in self.materials_of(part, 195, 190, 305, 240).items():
                     seen[('earth', name)] = n
             return seen
+        varied = kinds(country='ukraine', streetVariety=True)
+        self.assertTrue(any(area == 'park' and kind.startswith('pave_') and n > 20
+                            for (area, kind), n in varied.items()))
         town = kinds(country='ukraine')
         # a post-Soviet town: big worn plates over the square, hexagons along the path
         self.assertGreater(town.get(('square', 'pave_plate'), 0), 20)
@@ -296,7 +302,7 @@ class Paving(test_road_seat.RoadSeatTests):
         platform = {'id': 'pl', 'kind': 'paved', 'tags': {'railway': 'platform'}, 'rings': park['rings']}
         for area, kind in ((works, 'pave_slabs'), (platform, 'paved')):
             seen = {}
-            for part in self.build([self.cell(areas=[area])], country='ukraine')[:2]:
+            for part in self.build([self.cell(areas=[area])], country='ukraine', streetVariety=False)[:2]:
                 seen.update(self.materials_of(part, 305, 305, 375, 355))
             self.assertGreater(seen.get(kind, 0), 20, (area['tags'], seen))
         self.assertGreater(kinds(country='california').get(('park', 'pave_lot'), 0), 20)

@@ -82,7 +82,7 @@ def generations(fleet):
     revision that has notes, the version it began with and what it brought."""
     notes = {str(k): {key: v[key] for key in ('earthng', 'since', 'brings') if v.get(key)}
              for k, v in sorted((fleet.get('builds') or {}).items(), key=lambda kv: int(kv[0]))}
-    return {'revision': fleet['revision'], 'builds': notes}
+    return {'revision': fleet['revision'], 'builds': notes, 'versions': fleet.get('versions', {})}
 
 
 def demand(path=None):

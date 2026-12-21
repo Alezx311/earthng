@@ -444,6 +444,8 @@ M.MESH = {
   {'^e2rf_forest_far$', 'forest'},
   -- the engine's grass in the land's tone (turf.lua tintedMaterial)
   {'^e2rTurf_', 'blades'},
+  -- Flora's leaf cutouts only. Bark, flowers on other materials and stock trees keep their maps.
+  {'^e2rfl_.+_leaves_%x+$', 'leaves'}, {'^e2rf_plant_lib_', 'leaves'},
   -- the land's ready-made rock pieces in the place's rock (groundkit.lua M.TONE)
   {'^e2rk_rock', 'rock'},
   -- the meshes' bare rock, cliff, scree and desert floor (generator.lua surface kinds): only by a
@@ -454,7 +456,7 @@ M.MESH = {
 M.LAYER_KEY = {e2rLandNone = 'soil', e2rLandGrass = 'grass', e2rLandLush = 'lush', e2rLandDry = 'dry',
   e2rLandCrop = 'crop', e2rLandForest = 'floor', e2rLandPine = 'needles', e2rLandVerge = 'grass',
   e2rLandRock = 'rock', e2rLandRocky = 'stony', e2rLandSand = 'sand', e2rLandMud = 'soil', e2rLandScree = 'rock',
-  e2rLandWorn = 'soil'}
+  e2rLandWorn = 'soil', e2rLandTown = 'grass', e2rLandTrod = 'soil'}
 
 function M.keyOf(name)
   for _, rule in ipairs(M.MESH) do
@@ -540,9 +542,12 @@ local S = {orig = {}, set = {}, layerOrig = {}, layerIndex = {}, layerColour = {
 M.S = S
 M.stats = S.stats
 
-local function gains(pal)
+-- Linear light: take the bright yellow-green edge off sunlit cutouts without giving
+-- foliage the full colour of the ground (a dry field need not have straw-coloured trees).
+local function gains(pal, real)
   local g = {}
   for _, key in ipairs(M.KEYS) do g[key] = M.gainOf(pal, key) end
+  g.leaves = real == false and {1, 1, 1} or {.82, .71, .96}
   return g
 end
 
@@ -780,9 +785,9 @@ end
 -- A layer is always the library's colour times the gain, the base palette's too: the library's
 -- colours are the land's (palette.py reads turf_art.LAND), and a planet built before they
 -- changed shows the new ones all the same.
-function M.apply(pal, label, layerNames)
+function M.apply(pal, label, layerNames, real)
   S.current, S.label, S.held = pal, label, nil
-  S.gains = gains(pal)
+  S.gains = gains(pal, real)
   local colours = M.layerColours(S.gains)
   local layers = {}
   for k, name in ipairs(layerNames or {}) do
@@ -820,7 +825,7 @@ function M.step(now, x, y, layerNames)
   local target, label = M.at(lon, lat, place, nil, bare, real)
   if not target then return false end
   if S.current and M.distance(target, S.current) < M.CHANGE then return false end
-  M.apply(M.toward(S.current, target, S.current and not M.calm and M.DRIFT or 255), label, layerNames)
+  M.apply(M.toward(S.current, target, S.current and not M.calm and M.DRIFT or 255), label, layerNames, real)
   return true
 end
 

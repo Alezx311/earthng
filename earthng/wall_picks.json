@@ -1,0 +1,546 @@
+{
+ "roof": {
+  "asphalt_shingle": {
+   "file": "roof-asphalt_shingle-09.png",
+   "mean": [
+    133,
+    131,
+    130
+   ],
+   "metres": 2
+  },
+  "beaver_tail": {
+   "file": "roof-beaver_tail-09.png",
+   "mean": [
+    175,
+    105,
+    81
+   ],
+   "metres": 2
+  },
+  "bitumen": {
+   "file": "roof-bitumen-06.png",
+   "mean": [
+    101,
+    106,
+    114
+   ],
+   "metres": 4
+  },
+  "cedar_shake": {
+   "file": "roof-cedar_shake-00.png",
+   "mean": [
+    168,
+    169,
+    170
+   ],
+   "metres": 2
+  },
+  "clay_tile": {
+   "file": "roof-clay_tile-07.png",
+   "mean": [
+    169,
+    93,
+    76
+   ],
+   "metres": 2
+  },
+  "concrete_tile": {
+   "file": "roof-concrete_tile-02.png",
+   "mean": [
+    138,
+    117,
+    107
+   ],
+   "metres": 2
+  },
+  "copper": {
+   "file": "roof-copper-11.png",
+   "mean": [
+    135,
+    176,
+    163
+   ],
+   "metres": 1.5
+  },
+  "corrugated_roof": {
+   "file": "roof-corrugated_roof-11.png",
+   "mean": [
+    137,
+    145,
+    151
+   ],
+   "metres": 1.5
+  },
+  "gravel_roof": {
+   "file": "roof-gravel_roof-06.png",
+   "mean": [
+    156,
+    159,
+    164
+   ],
+   "metres": 3
+  },
+  "makuti": {
+   "file": "roof-makuti-00.png",
+   "mean": [
+    150,
+    147,
+    142
+   ],
+   "metres": 2
+  },
+  "membrane": {
+   "file": "roof-membrane-09.png",
+   "mean": [
+    171,
+    182,
+    191
+   ],
+   "metres": 4
+  },
+  "metal_tile": {
+   "file": "roof-metal_tile-07.png",
+   "mean": [
+    149,
+    153,
+    158
+   ],
+   "metres": 2
+  },
+  "pantile": {
+   "file": "roof-pantile-03.png",
+   "mean": [
+    176,
+    124,
+    95
+   ],
+   "metres": 2
+  },
+  "polycarbonate": {
+   "file": "roof-polycarbonate-00.png",
+   "mean": [
+    147,
+    125,
+    107
+   ],
+   "metres": 1.5
+  },
+  "profiled": {
+   "file": "roof-profiled-00.png",
+   "mean": [
+    159,
+    165,
+    170
+   ],
+   "metres": 1.5
+  },
+  "seam_painted": {
+   "file": "roof-seam_painted-10.png",
+   "mean": [
+    153,
+    80,
+    75
+   ],
+   "metres": 1.5
+  },
+  "slate": {
+   "file": "roof-slate-11.png",
+   "mean": [
+    115,
+    135,
+    154
+   ],
+   "metres": 2
+  },
+  "slate_wave": {
+   "file": "roof-slate_wave-05.png",
+   "mean": [
+    129,
+    130,
+    133
+   ],
+   "metres": 2
+  },
+  "stone_slate": {
+   "file": "roof-stone_slate-11.png",
+   "mean": [
+    116,
+    112,
+    108
+   ],
+   "metres": 2
+  },
+  "thatch": {
+   "file": "roof-thatch-04.png",
+   "mean": [
+    129,
+    126,
+    122
+   ],
+   "metres": 2
+  },
+  "turf_roof": {
+   "file": "roof-turf_roof-11.png",
+   "mean": [
+    106,
+    109,
+    38
+   ],
+   "metres": 3
+  },
+  "zinc": {
+   "file": "roof-zinc-04.png",
+   "mean": [
+    142,
+    150,
+    159
+   ],
+   "metres": 1.5
+  }
+ },
+ "wall": {
+  "alucobond": {
+   "file": "wall-alucobond-06.png",
+   "mean": [
+    195,
+    195,
+    195
+   ],
+   "metres": 3
+  },
+  "boards_tarred": {
+   "file": "wall-boards_tarred-13.png",
+   "mean": [
+    44,
+    44,
+    44
+   ],
+   "metres": 2
+  },
+  "boards_vertical": {
+   "file": "wall-boards_vertical-11.png",
+   "mean": [
+    167,
+    64,
+    58
+   ],
+   "metres": 2
+  },
+  "brick_clinker": {
+   "file": "wall-brick_clinker-10.png",
+   "mean": [
+    80,
+    74,
+    76
+   ],
+   "metres": 3.85
+  },
+  "brick_dutch": {
+   "file": "wall-brick_dutch-12.png",
+   "mean": [
+    132,
+    120,
+    121
+   ],
+   "metres": 3
+  },
+  "brick_north_german": {
+   "file": "wall-brick_north_german-14.png",
+   "mean": [
+    140,
+    81,
+    68
+   ],
+   "metres": 2.62
+  },
+  "brick_painted": {
+   "file": "wall-brick_painted-11.png",
+   "mean": [
+    228,
+    229,
+    228
+   ],
+   "metres": 2.16
+  },
+  "brick_red_brit": {
+   "file": "wall-brick_red_brit-01.png",
+   "mean": [
+    153,
+    85,
+    65
+   ],
+   "metres": 2.16
+  },
+  "ceramic_granite": {
+   "file": "wall-ceramic_granite-01.png",
+   "mean": [
+    200,
+    199,
+    195
+   ],
+   "metres": 2.4
+  },
+  "cinder_block": {
+   "file": "wall-cinder_block-04.png",
+   "mean": [
+    159,
+    160,
+    161
+   ],
+   "metres": 3
+  },
+  "concrete_block": {
+   "file": "wall-concrete_block-03.png",
+   "mean": [
+    186,
+    187,
+    189
+   ],
+   "metres": 3
+  },
+  "coral_stone": {
+   "file": "wall-coral_stone-06.png",
+   "mean": [
+    205,
+    196,
+    180
+   ],
+   "metres": 2.4
+  },
+  "corrugated_rust": {
+   "file": "wall-corrugated_rust-14.png",
+   "mean": [
+    158,
+    164,
+    167
+   ],
+   "metres": 1.2
+  },
+  "flint": {
+   "file": "wall-flint-00.png",
+   "mean": [
+    123,
+    119,
+    113
+   ],
+   "metres": 1.5
+  },
+  "garage_metal": {
+   "file": "wall-garage_metal-01.png",
+   "mean": [
+    171,
+    176,
+    180
+   ],
+   "metres": 2
+  },
+  "graffiti_wall": {
+   "file": "wall-graffiti_wall-09.png",
+   "mean": [
+    162,
+    162,
+    163
+   ],
+   "metres": 3
+  },
+  "half_timber": {
+   "file": "wall-half_timber-11.png",
+   "mean": [
+    186,
+    185,
+    184
+   ],
+   "metres": 6.4
+  },
+  "hpl_wood": {
+   "file": "wall-hpl_wood-07.png",
+   "mean": [
+    181,
+    138,
+    103
+   ],
+   "metres": 2.4
+  },
+  "insulation_patch": {
+   "file": "wall-insulation_patch-12.png",
+   "mean": [
+    198,
+    197,
+    193
+   ],
+   "metres": 4
+  },
+  "limewash": {
+   "file": "wall-limewash-10.png",
+   "mean": [
+    221,
+    229,
+    234
+   ],
+   "metres": 3
+  },
+  "log": {
+   "file": "wall-log-12.png",
+   "mean": [
+    68,
+    68,
+    68
+   ],
+   "metres": 2.4
+  },
+  "med_rubble": {
+   "file": "wall-med_rubble-12.png",
+   "mean": [
+    216,
+    179,
+    132
+   ],
+   "metres": 2.4
+  },
+  "mud_plaster": {
+   "file": "wall-mud_plaster-13.png",
+   "mean": [
+    180,
+    93,
+    72
+   ],
+   "metres": 3
+  },
+  "plank": {
+   "file": "wall-log_painted-00.png",
+   "mean": [
+    181,
+    184,
+    186
+   ],
+   "metres": 2.4
+  },
+  "plaster_flaking": {
+   "file": "wall-plaster_flaking-12.png",
+   "mean": [
+    201,
+    201,
+    198
+   ],
+   "metres": 3
+  },
+  "plaster_roughcast": {
+   "file": "wall-plaster_roughcast-14.png",
+   "mean": [
+    203,
+    197,
+    188
+   ],
+   "metres": 2
+  },
+  "plaster_scratch": {
+   "file": "wall-plaster_scratch-11.png",
+   "mean": [
+    202,
+    200,
+    195
+   ],
+   "metres": 2
+  },
+  "rubble_stone": {
+   "file": "wall-rubble_stone-01.png",
+   "mean": [
+    150,
+    150,
+    148
+   ],
+   "metres": 2.4
+  },
+  "sandstone": {
+   "file": "wall-sandstone-13.png",
+   "mean": [
+    204,
+    171,
+    119
+   ],
+   "metres": 2.4
+  },
+  "sandwich": {
+   "file": "wall-sandwich-07.png",
+   "mean": [
+    185,
+    184,
+    182
+   ],
+   "metres": 3
+  },
+  "shell_limestone": {
+   "file": "wall-shell_limestone-05.png",
+   "mean": [
+    227,
+    200,
+    146
+   ],
+   "metres": 3
+  },
+  "shingle_cedar": {
+   "file": "wall-shingle_cedar-14.png",
+   "mean": [
+    142,
+    142,
+    142
+   ],
+   "metres": 1.5
+  },
+  "siding_clapboard": {
+   "file": "wall-siding_clapboard-09.png",
+   "mean": [
+    186,
+    187,
+    188
+   ],
+   "metres": 2
+  },
+  "siding_plastic": {
+   "file": "wall-siding_plastic-02.png",
+   "mean": [
+    206,
+    200,
+    186
+   ],
+   "metres": 2
+  },
+  "siding_vinyl": {
+   "file": "wall-siding_vinyl-02.png",
+   "mean": [
+    184,
+    186,
+    187
+   ],
+   "metres": 2
+  },
+  "slate_hung": {
+   "file": "wall-slate_hung-00.png",
+   "mean": [
+    101,
+    104,
+    106
+   ],
+   "metres": 1.5
+  },
+  "tile_metro": {
+   "file": "wall-tile_metro-00.png",
+   "mean": [
+    220,
+    219,
+    218
+   ],
+   "metres": 1.2
+  },
+  "travertine": {
+   "file": "wall-travertine-00.png",
+   "mean": [
+    234,
+    225,
+    211
+   ],
+   "metres": 2.4
+  }
+ }
+}
