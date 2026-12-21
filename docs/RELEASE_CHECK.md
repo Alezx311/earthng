@@ -81,6 +81,12 @@ an ancestor) and the day of 21.12:
   after the exe was built. Every run of both fails `frame_over_100ms`, as before. The drive met
   87 more materials than 1.3.8's (library walls and roofs, `kit_lib_eeu`, `fence_lib`,
   `plant_lib_eeu`, the signs, 15 more `pave_` kinds).
+- CI on 4e90b2d (76eede6 and this record), pushed 21.12: `Tests` green on the push and on PR #75
+  (runs 50828170985, 50828177369); `Linux package` by dispatch (run 50828252668) green, 2693
+  tests OK (14 skipped) with the packaged interpreter. Its artifact (digest checked) repacked
+  with the same planet (`prepare_linux.py --repack`): `EarthNG-linux-x86_64.tar.gz`,
+  985 916 311 bytes, sha256 58197ba0…; the planet inside is the built one. The flora pack and
+  the proving ground are 1.2.0's files (`out/release-1.4.0/addons`).
 - The picture library's share: every one of its 19 classes is used; by name 1 415 of 12 849
   pictures are in the chosen takes (window 331 of 1944, lit window 210 of 648, front 142 of
   1440, door 120 of 720, plant 120 of 720, shop window 87 of 360, sign body 73 of 480 …), the
@@ -95,7 +101,7 @@ an ancestor) and the day of 21.12:
   cost of a tile offline (lupa) with the library layers; D3D12 stills; the chooser with a
   mouse (clicks on pins and places are tests only), on a second monitor and at an enlarged UI,
   and the Day and Contrast themes in it; a clean install and a map built to its end with this
-  exe; Linux and CI (the branch is not pushed).
+  exe; the Linux package was not started on a Linux machine here (its CI smoke only).
 - Open, as in 1.3.8: the A82 far tile 34_40 pause, the frame limit, the S52 braking, untagged
   building heights outside `real` (BLD.LEVELS is not real's alone). README's links stay on
   v1.3.8 until a release.
