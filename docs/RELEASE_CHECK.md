@@ -4,7 +4,21 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
-## 1.3.8 candidate on branch feature/night-city (2026-12-21): not tagged, not published
+## 1.3.8 (2026-12-21): published
+
+Published 21.12 08:18 UTC on the owner's word as release v1.3.8 (id 490865163, latest), tag on
+84b22b1. Assets checked by GitHub's digest and size, and by the public `latest/download` links:
+EarthNG.exe and EarthNG.json, the planet below, the flora pack and the proving ground (the same
+files as in 1.3.0 and 1.2.0) and the Linux package: the CI artifact of f4d7392 (run 50754905178,
+2668 Python tests OK with 15 skipped, 38 Rust tests OK) repacked with the planet
+(`prepare_linux.py --repack`), 846 321 370 bytes, sha256 b080b5ca…. Its smoke (Monaco built
+through the page on a bare Ubuntu) failed once with "Network is unreachable" at Geofabrik and
+passed on the rerun. The first Linux run (50752322258, dfc8ced) failed on test_demfix's Windows
+path test, which now runs on Windows only (f4d7392). `Tests` on dfc8ced: green. Scripts:
+`out/release-1.3.8/publish.py` (show | draft | linux ID | public ID | check ID). master takes the
+branch through a pull request.
+
+The candidate's record follows.
 
 Branch `feature/night-city`, code at 84b22b1 (planet and EarthNG.exe built from it). It holds the
 1.3.4 candidate (c85ccee is an ancestor) and 42 commits after it: Pryluzhna's streets and town
