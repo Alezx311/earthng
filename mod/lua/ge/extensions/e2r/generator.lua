@@ -2147,7 +2147,8 @@ local function collector(rect, key, layer, pause, mixed)
         vmap = {}, nmap = {}, umap = {}, fmap = {}, tris = 0, quiet = quiet or nil,
         -- a far colour map spans a whole region: 1/1024 of it is ~100 m, no welding of its UVs
         -- (a real-colour sheet spans 3.2 km, VEG.real: 3 m, and the detail maps ride on its UVs)
-        uvExact = kind:sub(1, 7) == 'farmap_' or kind:sub(1, 2) == 's2' or nil,
+        -- (hooks.exact: the exhibition's prints, a cell of an 8K atlas each: BLD.expo)
+        uvExact = hooks.exact or kind:sub(1, 7) == 'farmap_' or kind:sub(1, 2) == 's2' or nil,
         cell = hooks.cell and {hooks.cell[1], hooks.cell[2], hooks.cell[3]} or nil}
       groups[gkey], used[material] = mesh, true
     end
@@ -18207,6 +18208,55 @@ do
   BLD.pinLib = okPins and type(pins) == 'table' and type(pins.cells) == 'table' and pins or nil
 end
 
+-- The proving ground's exhibition of the asset library (expo.lua, earthng/proving_expo.py): the
+-- near tile's own mesh and models. c: spec (the tile's halls), rect, key, scene, ground, pause.
+do
+  local ok, expo = pcall(require, 'ge/extensions/e2r/expo')
+  BLD.EXPO = ok and type(expo) == 'table' and expo or nil
+end
+function BLD.expo(c)
+  local E, scene, rect = BLD.EXPO, c.scene, c.rect
+  local x0, y0 = rect[1], rect[2]
+  -- one level for the tile: its land is a plane, and a stand is not bent by a metre of noise
+  local base = c.ground((rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2) + E.LIFT
+  local mesh = collector(rect, c.key .. '_expo', 'scene', c.pause)
+  mesh.hooks.exact = true
+  local function at(p) return {x0 + p[1], y0 + p[2], base + p[3], p[4], p[5]} end
+  local sink = {fail = function() end, item = function() end, show = function() end, glyphs = BLD.glyphs}
+  function sink.cell(name) return YARD.cell[name] end
+  function sink.has(file) return not FS or FS:fileExists(file) and true or false end
+  function sink.quad(kind, a, b, p, d, solid)
+    mesh.hooks.quiet = not solid
+    mesh.polygon(kind, d and {at(a), at(b), at(p), at(d)} or {at(a), at(b), at(p)})
+  end
+  function sink.model(shape, x, y, z, yaw, scale, materials)
+    scene.items[#scene.items + 1] = {kind = 'static', name = 'e2rl_' .. c.key .. '_expo_' .. #scene.items,
+      pos = {x0 + x, y0 + y, base + z}, rot = {0, 0, math.sin(yaw / 2), math.cos(yaw / 2)}, scale = scale,
+      shape = shape, decor = true, layer = 'scene', collision = 'None', materials = materials}
+  end
+  -- a word in a face of the shops' lettering, its letters' feet at z
+  function sink.word(side, face, text, size, s, out, z, room, ink)
+    local lib = BLD.typeLib()
+    local chars = lib and BLD.typeChars(lib, text, face)
+    if not chars then return false end
+    if room and chars.width * size > room then z = z + (size - room / chars.width) / 2; size = room / chars.width end
+    BLD.signLetters({polygon = function(kind, pts)
+      for _, p in ipairs(pts) do local q = side:at(p[1], out, p[3], p[4], p[5]); for k = 1, 5 do p[k] = q[k] end end
+      sink.quad(kind, pts[1], pts[2], pts[3], pts[4])
+    end}, {0, 0}, {1, 0}, 1, s, chars, size, z, 0, ink)
+    return true
+  end
+  E.draw(c.spec, sink, c.pause)
+  mesh.finish()
+  local gallery = c.spec.gallery and c.spec.gallery.materials
+  for _, item in ipairs(mesh.items) do
+    item.decor = item.quiet and true or nil
+    if gallery and tostring(item.mats and item.mats[1]):find('^e2rf_gallery_') then item.materials = gallery end
+    scene.items[#scene.items + 1] = item
+  end
+  for material in pairs(mesh.used) do scene.used[material] = true end
+end
+
 -- What a map point looks like where the planet has fal-made art for it (earthng/pin_art.py,
 -- pin_lib.lua); a planet built without it draws the boxes of one colour and the info stands alone.
 --   fronts    one atlas (kind pin_skin): the face of a kiosk, a cash machine, a booth, a cabinet
@@ -24703,7 +24753,7 @@ local function build(cells, i, j, options)
   function bio.lineAt(x, y, p)
     if not bio.rule then
       p = p or bio.at(x, y)
-      return p and bio.treeline(p), p and VEG.RULE and VEG.RULE.humidOf(p.class) or 0
+      return p and bio.treeline(p), p and VEG.RULE and (p.humid or VEG.RULE.humidOf(p.class)) or 0
     end
     local fx, fy = x / 100 - .5, y / 100 - .5
     local i, j = floor(fx), floor(fy)
@@ -24713,13 +24763,13 @@ local function build(cells, i, j, options)
       c = {}
       for n, ij in ipairs({{0, 0}, {1, 0}, {0, 1}, {1, 1}}) do
         local q = bio.at((i + ij[1] + .5) * 100, (j + ij[2] + .5) * 100)
-        c[n], c[n + 4] = q and bio.treeline(q) or false, q and VEG.RULE.humidOf(q.class) or 0
+        c[n], c[n + 4] = q and bio.treeline(q) or false, q and (q.humid or VEG.RULE.humidOf(q.class)) or 0
       end
       bio.lines[k] = c
     end
     if not (c[1] and c[2] and c[3] and c[4]) then
       p = p or bio.at(x, y)
-      return p and bio.treeline(p), p and VEG.RULE.humidOf(p.class) or 0
+      return p and bio.treeline(p), p and (p.humid or VEG.RULE.humidOf(p.class)) or 0
     end
     local tx, ty = fx - i, fy - j
     local line = (c[1] * (1 - tx) + c[2] * tx) * (1 - ty) + (c[3] * (1 - tx) + c[4] * tx) * ty
@@ -24737,7 +24787,7 @@ local function build(cells, i, j, options)
       for di = -2, 2 do
         for dj = -2, 2 do
           local q = bio.at(ni * 400 + di * 100, nj * 400 + dj * 100)
-          if q then sum, count = sum + VEG.RULE.humidOf(q.class), count + 1 end
+          if q then sum, count = sum + (q.humid or VEG.RULE.humidOf(q.class)), count + 1 end
         end
       end
       h = count > 0 and sum / count or 0
@@ -30820,6 +30870,9 @@ local function build(cells, i, j, options)
       VEG.PLANTS.build({options = options, block = look.block or BLD.packBlock, bio = bio, lists = lists,
         rect = rect, ground = ground, blocked = blocked, coverAt = coverAt, builtAt = builtAt,
         scene = scene, pause = pause, key = key})
+    end
+    if BLD.EXPO and BLD.EXPO.valid(options.expo) then
+      BLD.expo({spec = options.expo, rect = rect, key = key, scene = scene, ground = ground, pause = pause})
     end
     scene.plantHomes = nil
     -- what the decor collector still holds (pins on a tile with no signs and no yard)

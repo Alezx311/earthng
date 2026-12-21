@@ -174,7 +174,7 @@ end
 
 -- A climate that is given, not read from the grid (universe.lua, the lab): the place a class
 -- makes at this latitude, with a tree line and a snow line of its own where the spec names
--- them. spec: {class = 1..30, treeline = m, snowline = m}; without a class the place's own
+-- them. spec: {class = 1..30, treeline = m, snowline = m, humid = 0..1}; without a class the place's own
 -- climate keeps everything but the lines. One shared table per spec and tenth of a degree.
 local forcedPlaces = setmetatable({}, {__mode = 'k'})
 function M.forced(spec, lon, lat)
@@ -191,6 +191,8 @@ function M.forced(spec, lon, lat)
   -- the spec's lines as they are: a snow line under the sea is snow everywhere
   if tonumber(spec.treeline) then p.treeline, p.fixedTreeline = spec.treeline, spec.treeline end
   if tonumber(spec.snowline) then p.snowline = spec.snowline end
+  -- how humid its open slopes are (0..1, groundrule.lua M.HUMID), where the class alone does not say
+  p.humid = tonumber(spec.humid)
   p.forced = true
   cache[own or key] = p
   return p

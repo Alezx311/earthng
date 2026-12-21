@@ -1,12 +1,11 @@
 """The universes round the proving ground's main grid (proving_ground.BLOCKS; the rules are
-mod/lua/ge/extensions/e2r/universe.lua): a mountain range in the north, a desert in the south,
+mod/lua/ge/extensions/e2r/universe.lua): mountains in the north, a desert in the south,
 deep snow in the west, deep mud in the east, and a rainforest in the south-east corner.
 
 A universe is tested by what it does to ordinary things, so each has the same SAMPLE of the
 main grid's subjects (a panel block, a village, a motorway, a dirt road, a river with its
 bridge, fields, a wood, road signs and so on), built again in its tiles by the very functions
-of proving_zones.py, and beyond them land of its own: a pass road and a village on the slope,
-a highway through the dunes and an oasis, an ice road over a frozen lake, a bog with a ford.
+of proving_zones.py, and beyond them land of its own: a real massif with its pass road, a highway through the dunes and an oasis, an ice road over a frozen lake, a bog with a ford.
 A rule tuned here has every kind of place to go wrong in before it meets the world.
 """
 import math
@@ -104,87 +103,26 @@ def circle(plan, cx, cy, r, tag, step=10.):
 
 
 # --- mountains ------------------------------------------------------------------------------------
-PEAKS = ((-2900., 5150., 820., 650., 520., 'Західна вершина', 'West Peak'),
-         (-1300., 5250., 1120., 700., 560., 'Гора Немо', 'Mount Nemo'),
-         (600., 5150., 930., 620., 520., 'Середня вершина', 'Middle Peak'),
-         (2500., 5250., 1040., 700., 540., 'Східна вершина', 'East Peak'))
-
-
 def mountains(plan):
-    """A range of four peaks (Mount Nemo, 1290 m) behind two rows of the sample at its foot: a pass
-    road in hairpins to the saddle at 395 m, a village on the slope, a tarn, a ski run, a pasture,
-    a glacier."""
+    """Two rows of the sample at the foot of a real massif of the Alps (proving_massif.py): the
+    High Alpine Road climbs from the end of the meridian up its valley to a pass, under glaciers."""
+    import proving_massif
     sample_rows(plan, 'mountains', (6, 7), (10, 9))
-    xm = z.MERIDIAN
-    plan.way([(xm, GRID[3] + RING), (xm, 6 * TILE)], tags('highway=tertiary', name='Меридіан'))
-
-    def massif(x, y):
-        import numpy as np
-        foot = z.smooth_((y - 4000.) / 650.)
-        inside = z.smooth_((x + 4000.) / 500.) * z.smooth_((4000. - x) / 500.)
-        ridge = sum(h * np.exp(-((x - px) / sx) ** 2 - ((y - py) / sy) ** 2) for px, py, h, sx, sy, *_ in PEAKS)
-        high = 150. * z.smooth_((y - 4050.) / 900.)
-        spurs = 55. * np.sin(x / 310.) * np.sin(y / 270.) + 30. * np.sin(x / 130. + 1.7) * np.cos(y / 170.)
-        return (high + ridge + spurs * z.smooth_((high + ridge) / 220.)) * foot * inside
-    plan.relief.append(massif)
+    plan.way([(z.MERIDIAN, GRID[3] + RING), (z.MERIDIAN, 6 * TILE)], tags('highway=tertiary', name='Меридіан'))
     named = {}
-
-    def ele(x, y):
-        import numpy as np
-        return round(float(plan.height(np.float64(x), np.float64(y))))
-
-    # the pass road: from the meridian's end in hairpins up the valley between Mount Nemo and the
-    # Middle Peak, 12-14 % on its steep legs
-    road = [(xm, 4000.), (xm, 4070.), (70., 4170.), (-770., 4335.), (30., 4500.), (-560., 4640.), (-100., 4720.),
-            (-520., 4800.), (-80., 4880.), (-450., 4995.), (-350., 5180.)]
-    plan.way(road, tags('highway=secondary lanes=2', name='Перевальна дорога'))
-    plan.node(-350., 5180., tags('highway=turning_circle tourism=viewpoint mountain_pass=yes', name='Перевал Немо', ele=ele(-350., 5180.)))
-    z.house(plan, -320., 5150., 12, 8, tags('building=hut tourism=alpine_hut building:levels=2 roof:shape=gabled', name='Притулок на перевалі'))
-    name(named, -350., 5180., 'Перевал', 'The pass')
-    name(named, -200., 4250., 'Перевальна дорога', 'Pass road')
-    # a village along the second leg: houses on both sides, a church above it, an inn
-    (ax, ay), (bx, by) = road[3], road[4]
-    length = math.hypot(bx - ax, by - ay)
-    ux, uy = (bx - ax) / length, (by - ay) / length
-    turn = math.degrees(math.atan2(uy, ux))
-    for k in range(12):
-        t = 120 + k * 52
-        side = 1 if k % 2 else -1
-        z.house(plan, ax + ux * t - uy * side * 15, ay + uy * t + ux * side * 15, 10, 8,
-                tags('building=house roof:shape=gabled', building__levels=1 + k % 2, addr__housenumber=k + 1), angle=turn)
-    z.house(plan, ax + ux * 420 - uy * 45, ay + uy * 420 + ux * 45, 12, 24,
-            tags('building=church amenity=place_of_worship height=22', name='Гірська церква'), angle=turn)
-    z.house(plan, ax + ux * 520 + uy * 40, ay + uy * 520 - ux * 40, 26, 12,
-            tags('building=hotel tourism=guest_house building:levels=3 roof:shape=gabled', name='Корчма «Під перевалом»'), angle=turn)
-    name(named, ax + ux * 400, ay + uy * 400, 'Гірське село', 'Mountain village')
-    # the summits, a path to the highest and a glacier under it
-    for px, py, h, _, _, title, title_en in PEAKS:
-        plan.node(px, py, tags('natural=peak', name=title, name__en=title_en, ele=ele(px, py)))
-        name(named, px, py, title, title_en)
-    plan.way([(-350., 5180.), (-800., 5230.), (-1300., 5250.)], tags('highway=path sac_scale=mountain_hiking', name='Стежка на гору Немо'))
-    circle(plan, -1300., 5500., 170., tags('natural=glacier', name='Льодовик Немо'), step=20.)
-    # a tarn in a hollow of the east side, its stream running down to a pond at the foot
-    basin(plan, 1350., 4600., 85.)
-    circle(plan, 1350., 4600., 80., tags('natural=water water=lake', name='Гірське озеро'))
-    plan.way([(1350., 4520.), (1420., 4350.), (1380., 4180.), (1400., 4090.)], tags('waterway=stream', name='Потік'))
-    circle(plan, 1400., 4065., 22., tags('natural=water water=pond'))
-    name(named, 1350., 4600., 'Гірське озеро', 'Tarn')
-    # a ski run under the East Peak: the road to the lodge runs up between two tiles of the sample
-    plan.way([(2000., z.centre_y(7)), (2000., 4150.), (2300., 4330.)], tags('highway=residential', name='Курортна'))
-    z.house(plan, 2330., 4385., 30, 14, tags('building=hotel tourism=hotel building:levels=3 roof:shape=gabled', name='Лижна база'))
-    plan.area([(2275., 4430.), (2325., 4430.), (2525., 5050.), (2475., 5050.)],
-              tags('landuse=meadow piste:type=downhill', name='Лижна траса'))
-    plan.way([(2300., 4420.), (2500., 5060.)], tags('aerialway=chair_lift', name='Підйомник'))
-    name(named, 2330., 4385., 'Лижний курорт', 'Ski resort')
-    # a pasture in the west, reached by a track
-    plan.way([(-2000., z.centre_y(7)), (-2000., 4200.), (-2250., 4500.)], tags('highway=track tracktype=grade3', name='Дорога на полонину'))
-    for k in range(5):
-        z.house(plan, -2290. - k * 22, 4520. + (k % 2) * 26, 6, 5, tags('building=hut building:levels=1 roof:shape=gabled'))
-    circle(plan, -2500., 4750., 150., tags('natural=grassland', name='Полонина'), step=25.)
-    name(named, -2250., 4500., 'Полонина', 'Alpine pasture')
-    wild(plan, 'mountains', named)
+    proving_massif.build(plan, named)
+    wild(plan, 'mountains', {key: entry for key, entry in named.items() if len(key) == 2})
+    for block in ('massif', 'massif-west'):
+        proving_massif.register(plan, block, named)
+    proving_massif.cameras(plan, named)
     plan.zones.append({'id': 'mountains', 'title': 'Всесвіт: гори', 'titleEn': 'Universe: mountains',
                        'start': (BLOCK['mountains']['tiles'][0] * TILE + 30, z.centre_y(6) - 1.6)})
+    # the massif's own zones: the valley's floor, the hairpins, the summit's car park and the pass
+    for id_, uk in (('valley', 'Ферлайтен, долина'), ('hairpins', 'Серпантин Глокнерштрасе'), ('edelweiss', 'Едельвайсшпітце'),
+                    ('pass', 'Фушер-Терль, перевал')):
+        tile = next(t for t in plan.tiles.values() if t['title'] == uk)
+        plan.zones.append({'id': 'massif-' + id_, 'title': 'Масив Глокнера: ' + uk.split(',')[0], 'titleEn': 'Glockner massif: ' + tile['titleEn'].split(',')[0],
+                           'start': tile['at']})
 
 
 # --- desert ---------------------------------------------------------------------------------------

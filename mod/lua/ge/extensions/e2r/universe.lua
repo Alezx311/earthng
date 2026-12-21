@@ -6,7 +6,7 @@
 -- one for a tile of its own (the proving ground's four corners of the island).
 --
 -- A universe is a table of rules, each optional:
---   climate  {class = Köppen 1..30, treeline = m, snowline = m}: biome.lua forced()
+--   climate  {class = Köppen 1..30, treeline = m, snowline = m, humid = 0..1}: biome.lua forced()
 --   look     slots of the pack's look (looks.py): block, asphalt, markings, verge, ...
 --   tune     generator.lua TUNE fields
 --   option   fields of generator.build's options (densities, land = false)
@@ -46,13 +46,17 @@ local function join(...)
 end
 
 M.list = {
-  -- A range with every belt on one slope: a boreal valley, the tree line at 420 m, scree and
-  -- rock over it, snow from 900 m. (The real lines of this latitude stand at 1600 and 2700 m:
-  -- a massif that high needs twenty kilometres.) Central European walls and roofs.
+  -- A range with every belt on one slope: a boreal valley, the tree line at 860 m, scree and
+  -- rock over it, snow from 1700 m. These are the High Tauern's own lines (2000 and 2840 m)
+  -- lowered with the piece of them that stands on the proving ground: its valley floor, 1137 m
+  -- high in Austria, is the island's level (earthng/proving_massif.py). Central European walls and roofs.
   mountains = {label = {uk = 'Гори', en = 'Mountains'},
-    about = {uk = 'Усі пояси на одному схилі: тайга в долині, вище межі лісу осип і скеля, ще вище сніг.',
-      en = 'Every belt on one slope: boreal forest in the valley, scree and rock over the tree line, snow above.'},
-    climate = {class = 27, treeline = 420, snowline = 900},
+    about = {uk = 'Усі пояси на одному схилі: ялиновий ліс у долині, вище межі лісу осип і скеля, ще вище сніг.',
+      en = 'Every belt on one slope: spruce forest in the valley, scree and rock over the tree line, snow above.'},
+    -- (humid: 2-3 m of rain and snow a year keep the sward on slopes of 40 deg; the class alone
+    -- would make every slope over 30 deg brown rubble)
+    climate = {class = 27, treeline = 860, snowline = 1700, humid = .9},
+    flora = 'alps',
     look = {block = 'central', verge = 'gravel'},
     feel = true},
   -- A hot desert: bare ground, dunes where sand is mapped, palms in the towns, no grass edge
@@ -182,7 +186,8 @@ function M.describe(id)
   if u.climate then
     local name
     for key, class in pairs(CLIMATES) do if class == u.climate.class then name = key end end
-    out.climate = {class = u.climate.class, name = name, treeline = u.climate.treeline, snowline = u.climate.snowline}
+    out.climate = {class = u.climate.class, name = name, treeline = u.climate.treeline, snowline = u.climate.snowline,
+      humid = u.climate.humid}
   end
   for _, field in ipairs({'look', 'tune', 'option'}) do
     if u[field] then

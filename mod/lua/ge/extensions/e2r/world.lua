@@ -9290,6 +9290,7 @@ function M.onUpdate(dtReal, dtSim)
   if M.api and M.api.host then M.api.step(S.now) end
   -- the lanterns, a far town's lights and the real pack's lamps with the night (LIMIT.night)
   LIMIT.night.step()
+  if S.polygonSettle then M.polygonStep() end
   -- the simulation's own step: 0 while paused, a fraction of dtReal in slow motion
   S.dtSim = dtSim or dtReal
   S.forestTimer = S.forestTimer or hptimer()
@@ -10622,8 +10623,7 @@ function M.labBind()
     -- the universe a pack names for a tile of its own (the proving ground's plan)
     universeOf = function(scope)
       local i, j = tostring(scope):match(':(-?%d+)_(-?%d+)$')
-      local tile = i and M.polygonHere(tonumber(i), tonumber(j))
-      return tile and tile.universe or nil
+      return i and M.polygonUniverse(tonumber(i), tonumber(j)) or nil
     end,
     look = function() return native.regionLook and native.regionLook() or nil end,
     quality = function(key) return S.appliedTune and S.appliedTune[key] or (S.tune and S.tune[key]) end}
@@ -10977,6 +10977,26 @@ function M.polygonHere(i, j)
   return S.polygonIndex[i .. '_' .. j]
 end
 
+-- the plan's block a tile is in (its columns and rows, both ends its own), nil outside them
+function M.polygonBlock(i, j)
+  local plan = M.polygonHere(i, j) and S.polygonFor or M.polygonPlan()
+  local stream = S.status and S.status.stream
+  if not (plan and i and stream and S.polygonFor == plan) then return nil end
+  for _, b in ipairs(plan.blocks or {}) do
+    if type(b.cols) == 'table' and type(b.rows) == 'table' and i >= b.cols[1] and i <= b.cols[2]
+      and j >= b.rows[1] and j <= b.rows[2] then return b end
+  end
+end
+
+-- The universe the plan names for a tile: the tile's own, else its block's. (An open block, the
+-- massif, lists only its named places as tiles; the rest of it is land under the same universe.)
+function M.polygonUniverse(i, j)
+  local tile = M.polygonHere(i, j)
+  if tile then return tile.universe end
+  local block = M.polygonBlock(i, j)
+  return block and block.open and block.universe or nil
+end
+
 -- What the page tells about the tile under the car (or the pinned one): what the plan built
 -- there (its subject, theme, block, tags) and by which rules the generator builds it now: the
 -- universe in force with what it changes, the asset set, the climate and the lab's own changes.
@@ -10992,6 +11012,9 @@ function M.polygonDetail()
       if b.id == tile.block then out.block = {id = b.id, title = b.title, titleEn = b.titleEn} end
     end
     out.theme = type(plan.themes) == 'table' and plan.themes[tile.zone] or nil
+  elseif plan then
+    local b = M.polygonBlock(i, j)
+    if b then out.block = {id = b.id, title = b.title, titleEn = b.titleEn} end
   end
   local lab = NATIVE and native.lab
   if lab and lab.report then
@@ -11075,7 +11098,10 @@ function M.polygonView(code, viewId)
       if d and d > 0 and d < 8000 then z = 4000 - d end
     end)
     if not z then pcall(function() z = be:getSurfaceHeightBelow(vec3(x, y, 4000)) end) end
-    if not z or z < -1000 then z = 20 end
+    if not z or z < -1000 then
+      z = 20                    -- (the car's own height is nearer than any constant)
+      pcall(function() z = be:getPlayerVehicle(0):getPosition().z - .5 end)
+    end
     return vec3(x, y, z + (geo[3] or 0))
   end
   local eye, target = point(view.eye), point(view.target)
@@ -11087,8 +11113,26 @@ function M.polygonView(code, viewId)
     S.polygonFov0 = S.polygonFov0 or core_camera.getFovDeg()
     core_camera.setFOV(0, view.fov or S.polygonFov0)
   end)
-  if ok then S.polygonView = {code = code, id = viewId} end
+  if not ok then S.polygonSettle = nil; M.polygonList(); return end
+  -- Collision is built round the camera: the first camera of a hall some way from the car meets
+  -- nothing, or the sea's bed, and stood under the ground. Measured again for some seconds, and set
+  -- again only where the ground turned out to be elsewhere (a camera moved by hand stays).
+  local was = S.polygonSettle
+  S.polygonView = {code = code, id = viewId}
+  S.polygonSettle = {code = code, id = viewId, at = S.now + .3, till = was and was.code == code and was.id == viewId
+    and S.now < was.till and was.till or S.now + 5, eye = eye.z, target = target.z,
+    point = function() return point(view.eye), point(view.target) end}
   M.polygonList()
+end
+-- every frame (onUpdate): the camera set again once the ground under it has come
+function M.polygonStep()
+  local r = S.polygonSettle
+  if not r or S.now < r.at then return end
+  local v = S.polygonView
+  if S.now > r.till or not v or v.code ~= r.code or v.id ~= r.id then S.polygonSettle = nil; return end
+  r.at = S.now + .3
+  local eye, target = r.point()
+  if eye and target and max(math.abs(eye.z - r.eye), math.abs(target.z - r.target)) > .3 then M.polygonView(r.code, r.id) end
 end
 
 function M.polygonViewOff()

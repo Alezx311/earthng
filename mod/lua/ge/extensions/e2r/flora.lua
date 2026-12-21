@@ -487,6 +487,16 @@ local ZONES = {
     under = {{'rowan', 22}, {'juniper', 20}, {'birch_young', 20}, {'spruce_young', 18}, {'raspberry', 10}, {'bush', 10}},
     under_conifer = {{'spruce_young', 30}, {'juniper', 24}, {'pine_young', 16}, {'birch_young', 16}, {'rowan', 14}},
   },
+  -- the woods under an alpine tree line: spruce and larch, hardly a broadleaf, juniper and young
+  -- spruce under them. Not a climate's by itself (a boreal class is the taiga's birch and pine):
+  -- given by name (universe.lua mountains, the lab)
+  alps = {conifer = .94, world = true,
+    conifer_stand = {{'spruce', 64}, {'larch', 26}, {'pine', 6}, {'fir', 4}},
+    broadleaf = {{'larch', 44}, {'spruce', 38}, {'rowan', 10}, {'alder', 8}},
+    wet = {{'spruce', 44}, {'alder', 32}, {'willow', 12}, {'larch', 12}},
+    under = {{'spruce_young', 36}, {'juniper', 28}, {'bush', 14}, {'rowan', 12}, {'raspberry', 10}},
+    under_conifer = {{'spruce_young', 42}, {'juniper', 30}, {'raspberry', 18}, {'rowan', 10}},
+  },
   -- a rainforest: the canopy, palms where it opens, and under it the banana, the tree fern,
   -- bamboo and lianas
   tropics = {conifer = 0, world = true, floor = 'jungle_floor',
@@ -854,7 +864,8 @@ end
 -- The zones by name, for the lab's knob: {id, uk, en}, Ukraine's own first.
 M.ZONE_NAMES = {{'polissia', 'Полісся', 'Polissia'}, {'foreststeppe', 'Лісостеп', 'Forest-steppe'}, {'steppe', 'Степ', 'Steppe'},
   {'carpathians', 'Карпати', 'Carpathians'}, {'crimea', 'Гірський Крим', 'Crimean mountains'},
-  {'temperate', 'Помірний ліс', 'Temperate wood'}, {'taiga', 'Тайга', 'Taiga'}, {'tropics', 'Вологі тропіки', 'Rainforest'},
+  {'temperate', 'Помірний ліс', 'Temperate wood'}, {'taiga', 'Тайга', 'Taiga'}, {'alps', 'Альпійський ліс', 'Alpine wood'},
+  {'tropics', 'Вологі тропіки', 'Rainforest'},
   {'savanna', 'Савана', 'Savanna'}, {'desert', 'Пустеля', 'Desert'},
   {'desert_east', 'Пустеля Старого Світу', 'Old World desert'}, {'mediterranean', 'Середземномор’я', 'Mediterranean'}}
 function M.zoneChoices() return M.ZONE_NAMES end

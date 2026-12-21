@@ -13,6 +13,7 @@ import unittest
 import numpy as np
 
 import proving_ground as ground
+import proving_massif as massif
 import proving_universes as universes
 import proving_zones as zones
 from fast_sources import DRIVABLE, Frame
@@ -36,8 +37,11 @@ class PlanTests(unittest.TestCase):
 
     def test_every_tile_has_a_subject_a_start_and_cameras(self):
         tiles = self.plan.tiles
-        count = sum((b['tiles'][1] - b['tiles'][0]) * (b['tiles'][3] - b['tiles'][2]) for b in ground.BLOCKS)
-        self.assertEqual(len(tiles), count)
+        # (an open block, the massif, lists only its named places)
+        count = sum((b['tiles'][1] - b['tiles'][0]) * (b['tiles'][3] - b['tiles'][2]) for b in ground.BLOCKS if not b.get('open'))
+        listed = [t for t in tiles.values() if not ground.BLOCK[t['block']].get('open')]
+        self.assertEqual(len(listed), count)
+        self.assertGreaterEqual(len(tiles) - count, 6)
         self.assertEqual(len([t for t in tiles.values() if t['block'] == 'main']), len(ground.COLS) * len(ground.ROWS))
         for name in ('A1', 'N10', 'MT-A1', 'MT-P6', 'DS-A1', 'SN-E12', 'MD-A1', 'BR-A1', 'BR-E6'):
             self.assertIn(name, tiles)
@@ -72,9 +76,9 @@ class PlanTests(unittest.TestCase):
                 a = parent[a]
             return a
         # (the world tour's roads are a net of their own on their own island: test_proving_tour)
-        tour = ground.tour_outline()[1]
+        tour = ground.tour_outline()[3]
         roads = [(ids, tag) for ids, tag in self.plan.ways if tag.get('highway') in DRIVABLE and tag.get('area') != 'yes'
-                 and min(self.plan.points[n][1] for n in ids) < tour]
+                 and min(self.plan.points[n][1] for n in ids) > tour]
         for ids, _ in roads:
             for n in ids[1:]:
                 parent[find(n)] = find(ids[0])
@@ -89,7 +93,7 @@ class PlanTests(unittest.TestCase):
         named = {tag['name'].split(' ', 1)[0] for _, tag in roads if tag.get('name', '')[:1].isalpha()}
         # every tile with a subject has its avenue in the net (N1 and its copies: the off-road track)
         missing = [name for name, tile in self.plan.tiles.items()
-                   if tile['zone'] not in ('wild', 'tour') and name not in named and tile['title'] != 'Бездоріжжя']
+                   if tile['zone'] not in ('wild', 'tour', 'massif') and name not in named and tile['title'] != 'Бездоріжжя']
         self.assertEqual(missing, [])
 
     def test_no_road_lies_on_another(self):
@@ -113,7 +117,8 @@ class PlanTests(unittest.TestCase):
         h = lambda x, y: float(self.plan.height(np.float64(x), np.float64(y)))
         self.assertAlmostEqual(h(-3250, 1250), ground.BASE, places=2)        # a plain tile of the surfaces row
         self.assertLess(h(9000, 0), -20)                                     # open sea
-        self.assertLess(h(0, 9000), -20)
+        self.assertLess(h(0, 14500), -20)                                    # and beyond the massif
+        self.assertLess(h(0, -9600), -5)                                     # the strait to the tour's island
         edge = ground.LAND[2] + ground.SHORE
         self.assertLess(h(edge + 30, -2000), 0)
         self.assertGreater(h(edge - 30, -2000), 0)
@@ -134,11 +139,12 @@ class PlanTests(unittest.TestCase):
         catalogue = self.plan.catalogue()
         text = json.dumps(catalogue, ensure_ascii=False)
         self.assertLess(len(text.encode('utf8')), 700_000)
-        self.assertEqual([b['id'] for b in catalogue['blocks']], ['main', 'mountains', 'desert', 'snow', 'mud', 'jungle', 'spans', 'thanks', 'tour'])
+        self.assertEqual([b['id'] for b in catalogue['blocks']], ['main', 'mountains', 'desert', 'snow', 'mud', 'jungle', 'spans', 'thanks',
+                                                                       'massif', 'massif-west', 'expo', 'tour'])
         self.assertEqual((catalogue['blocks'][0]['cols'], catalogue['blocks'][0]['rows']),
                          ([ground.COLS[0], ground.COLS[-1]], [ground.ROWS[0], ground.ROWS[-1]]))
         self.assertEqual(catalogue['zones'][0]['id'], 'studio')
-        self.assertEqual([z['id'] for z in catalogue['zones']][-8:], ['mountains', 'desert', 'snow', 'mud', 'jungle', 'spans', 'thanks', 'tour'])
+        self.assertEqual([z['id'] for z in catalogue['zones'] if not z['id'].startswith(('massif-', 'expo-'))][-8:], ['mountains', 'desert', 'snow', 'mud', 'jungle', 'spans', 'thanks', 'tour'])
         tile = next(t for t in catalogue['tiles'] if t['code'] == 'D7')
         self.assertEqual((tile['i'], tile['j'], tile['zone'], tile['block']), (-4, 1, 'town', 'main'))
         self.assertNotIn('universe', tile)
@@ -206,10 +212,10 @@ class UniverseTests(unittest.TestCase):
         return [t for t in self.plan.tiles.values() if t['block'] == block]
 
     def test_every_tile_of_a_universe_names_it(self):
-        for block in ('mountains', 'desert', 'snow', 'mud', 'jungle'):
+        for block in ('mountains', 'desert', 'snow', 'mud', 'jungle', 'massif'):
             entries = [t for t in self.catalogue['tiles'] if t['block'] == block]
             self.assertTrue(entries)
-            self.assertEqual({t.get('universe') for t in entries}, {block})
+            self.assertEqual({t.get('universe') for t in entries}, {'mountains' if block == 'massif' else block})
         self.assertEqual({t.get('universe') for t in self.catalogue['tiles'] if t['block'] == 'main'}, {None})
         # the names the game knows them by
         source = (Path(__file__).resolve().parents[1] / 'mod/lua/ge/extensions/e2r/universe.lua').read_text(encoding='utf8')
@@ -258,19 +264,15 @@ class UniverseTests(unittest.TestCase):
         wild = {block: {t['title'] for t in self.tiles(block) if t['zone'] == 'wild'}
                 for block in ('mountains', 'desert', 'snow', 'mud', 'jungle')}
         self.assertTrue({'Дощовий ліс', 'Село в джунглях', 'Плантація', 'Мангри', 'Брід у джунглях'} <= wild['jungle'])
-        self.assertTrue({'Перевал', 'Гірське село', 'Гора Немо', 'Гірське озеро', 'Лижний курорт'} <= wild['mountains'])
+        self.assertTrue({'Ферлайтен, долина'} <= wild['mountains'])
         self.assertTrue({'Оаза', 'Столова гора', 'Шосе крізь дюни', 'Нафтопромисел'} <= wild['desert'])
         self.assertTrue({'Крижане озеро', 'Тайга', 'Полярна станція', 'Північне село'} <= wild['snow'])
         self.assertTrue({'Велике болото', 'Торфовище', 'Лісосіка', 'Село Грузьке', 'Брід'} <= wild['mud'])
 
     def test_relief(self):
         h = lambda x, y: float(self.plan.height(np.float64(x), np.float64(y)))
-        # the range: Mount Nemo over a kilometre, the pass at about 400 m, the sample at its foot level
-        self.assertGreater(h(-1300, 5250), 1000)
-        self.assertTrue(330 < h(-350, 5180) < 520, h(-350, 5180))
+        # the sample at the massif's foot is level (the massif itself: MassifTests)
         self.assertAlmostEqual(h(-2750, 3250), ground.BASE, places=1)
-        self.assertGreater(h(0, 6000), 100)                 # high land behind the range
-        self.assertLess(h(0, 6500), 0)                      # and the sea beyond the north shore
         # dunes of several metres, a mesa of seventy, a level oasis
         dunes = [h(x, -5000) for x in range(-3500, 0, 20)]
         self.assertGreater(max(dunes) - min(dunes), 8)
@@ -291,17 +293,91 @@ class UniverseTests(unittest.TestCase):
                 a = parent[a]
             return a
         # (the world tour's roads are a net of their own on their own island: test_proving_tour)
-        tour = ground.tour_outline()[1]
+        tour = ground.tour_outline()[3]
         roads = [(ids, tag) for ids, tag in self.plan.ways if tag.get('highway') in DRIVABLE and tag.get('area') != 'yes'
-                 and min(self.plan.points[n][1] for n in ids) < tour]
+                 and min(self.plan.points[n][1] for n in ids) > tour]
         for ids, _ in roads:
             for n in ids[1:]:
                 parent[find(n)] = find(ids[0])
         root = find(next(ids for ids, tag in roads if tag.get('name', '').startswith('Кільцева'))[0])
-        for wanted in ('Перевальна дорога', 'Пустельне шосе', 'До оази', 'До станції', 'Північна вулиця', 'Грузька вулиця',
-                       'Збірна дорога', 'Курортна'):
+        for wanted in ('Дорога до гір', 'Пустельне шосе', 'До оази', 'До станції', 'Північна вулиця', 'Грузька вулиця', 'Збірна дорога'):
             ids = next(ids for ids, tag in roads if tag.get('name') == wanted)
             self.assertEqual(find(ids[0]), root, wanted)
+
+
+class MassifTests(unittest.TestCase):
+    """The real massif in the north (proving_massif.py): its heights, its coast, its map."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plan = ground.make_plan()
+
+    def h(self, x, y):
+        return float(self.plan.height(np.float64(x), np.float64(y)))
+
+    def test_the_real_heights_stand_where_nothing_shrinks_them(self):
+        # Grosses Wiesbachhorn, 3564 m; Edelweissspitze, 2572 m; the Fusch valley's floor
+        x, y = massif.plan_of(47.1565, 12.7553)
+        top = max(self.h(x + a, y + b) for a in range(-120, 121, 12) for b in range(-120, 121, 12))
+        self.assertGreater(float(massif.share(np.float64(x), np.float64(y))), .97)
+        self.assertTrue(3500 < top - ground.BASE + massif.REAL_FLOOR < 3575, top)
+        x, y = massif.plan_of(47.12360, 12.83060)
+        self.assertTrue(1200 < self.h(x, y) < 1500, self.h(x, y))
+        self.assertLess(self.h(*massif.plan_of(47.1400, 12.7990)), 300)
+        # a place and its real point are one another's inverse
+        lat, lon = massif.real_of(*massif.plan_of(47.12, 12.81))
+        self.assertAlmostEqual(lat, 47.12, places=9)
+        self.assertAlmostEqual(lon, 12.81, places=9)
+
+    def test_the_flat_blocks_keep_their_level(self):
+        for x, y in ((-3700, 3990), (3700, 3990), (-5000, 3000), (4100, 5900), (0, 0), (0, -8000)):
+            self.assertLess(abs(float(massif.apply(np.float64(x), np.float64(y), np.float64(12.))) - 12.), 1., (x, y))
+
+    def test_its_coast_is_where_its_heights_meet_the_sea(self):
+        land = self.plan.land
+        self.assertGreater(land.area, 13e6 * 9)
+        xs, ys = np.meshgrid(np.arange(-7300, 7300, 90.), np.arange(4200, 13900, 90.))
+        h = self.plan.height(xs, ys)
+        import shapely
+        inside = shapely.contains_xy(land, xs, ys)
+        near = shapely.distance(land.exterior, shapely.points(xs, ys)) < 40
+        self.assertLess(float(np.mean((h > 0) & ~inside & ~near)), .002)       # land outside it: islets only
+        self.assertLess(float(np.mean((h <= 0) & inside & ~near)), .002)       # no basin under the sea inside it
+        # and nothing the map draws stands in the sea
+        for ids, tag in self.plan.ways:
+            if 'building' in tag and self.plan.points[ids[0]][1] > 4100:
+                self.assertTrue(shapely.contains_xy(land, *self.plan.points[ids[0]][:2]), tag)
+
+    def test_the_high_alpine_road_climbs_from_the_grid_to_the_pass(self):
+        """One road from the link at the grid to the pass over the hairpins, over a kilometre up."""
+        road = [ids for ids, tag in self.plan.ways if tag.get('highway') in ('secondary', 'tertiary') and
+                tag.get('name') in ('Дорога до гір', 'Großglockner Hochalpenstraße')]
+        self.assertGreater(len(road), 40)
+        heights = [self.h(*self.plan.points[n][:2]) for ids in road for n in ids]
+        self.assertLess(min(heights), 20)
+        self.assertGreater(max(heights), 1200)
+        # no step on it: the relief and the map are one place
+        steep = []
+        for ids in road:
+            for a, b in zip(ids, ids[1:]):
+                (ax, ay), (bx, by) = self.plan.points[a][:2], self.plan.points[b][:2]
+                d = float(np.hypot(ax - bx, ay - by))
+                if d > 15:
+                    steep.append(abs(self.h(ax, ay) - self.h(bx, by)) / d)
+        self.assertLess(float(np.percentile(steep, 95)), .22)
+
+    def test_the_files_in_git_are_small_and_say_whose_they_are(self):
+        self.assertLess(massif.HEIGHTS.stat().st_size + massif.MAP.stat().st_size, 2_500_000)
+        import gzip
+        with gzip.open(massif.MAP, 'rt', encoding='utf8') as f:
+            self.assertIn('ODbL', json.load(f)['source'])
+        for el in massif.elements():
+            self.assertFalse(set(el['tags']) & set(massif.DROP_KEYS))
+
+    def test_heights_are_written_at_zoom_13_over_it_alone(self):
+        import inspect
+        self.assertIn("'terrain' / '13'", inspect.getsource(ground.Plan.write_dem))
+        self.assertGreater(ground.Plan.FINE_FROM, 3500)
 
 
 class WeldTests(unittest.TestCase):

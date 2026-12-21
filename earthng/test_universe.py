@@ -63,9 +63,10 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(snow['swaps'], sorted(snow['swaps'], key=lambda s: s[0]))
         self.assertGreater(snow['patterns'], 0)
         mountains = to_py(self.lua.eval("U.describe('mountains')"))
-        self.assertEqual(mountains['climate'], {'class': 27, 'name': 'boreal', 'treeline': 420, 'snowline': 900})
+        self.assertEqual(mountains['climate'], {'class': 27, 'name': 'boreal', 'treeline': 860, 'snowline': 1700, 'humid': .9})
         self.assertEqual((to_py(mountains['swaps']), mountains['patterns']), ({}, 0))
         self.assertEqual(to_py(self.lua.eval("U.describe('jungle')"))['flora'], 'tropics')
+        self.assertEqual(mountains['flora'], 'alps')         # spruce and larch, not the taiga's birch
         self.assertNotIn('climate', to_py(self.lua.eval("U.describe('mud')")))    # the place's own
         self.assertIsNone(self.lua.eval("U.describe('none')"))
         # describing a universe does not change its rules

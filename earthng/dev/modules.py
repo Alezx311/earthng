@@ -63,6 +63,7 @@ MODULES = {
     'paving_lib': _m(DATA, True, holders=['generator']),
     'fence_lib': _m(DATA, True, holders=['generator']),
     'plant_lib': _m(DATA, True, holders=['generator']),
+    'expo': _m(A, True, note='native and the generator keep the module itself: a swap is seen at once'),
     'facade_lib': _m(DATA, True, holders=['kit']),
     'wall_lib': _m(DATA, True, holders=['kit', 'houses', 'generator']),
     'flora': _m(A, True),

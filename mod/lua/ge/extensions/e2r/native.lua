@@ -40,6 +40,17 @@ function M.tourTile(r, i, j, size)
   local stop = slice and M.TOUR.middle(slice, x0, y0, x0 + size, y0 + size)
   return stop and {slice = slice, stop = stop} or nil
 end
+-- The exhibition of the asset library on the proving ground (country.polygon.expo, earthng/
+-- proving_expo.py): the hall a tile of the usual size holds, or nil (expo.lua).
+do
+  local okE, expo = pcall(require, 'ge/extensions/e2r/expo')
+  M.EXPO = okE and type(expo) == 'table' and type(expo.slice) == 'function' and expo or nil
+end
+function M.expoTile(r, i, j)
+  local c = r and r.country
+  local plan = c and type(c.polygon) == 'table' and c.polygon or nil
+  return M.EXPO and plan and M.EXPO.slice(plan.expo, i, j) or nil
+end
 -- the far view's colour maps, draped over the horizon tiles once far.lua has loaded them
 local okFarModule, farModule = pcall(require, 'ge/extensions/e2r/far')
 local FARMAP = okFarModule and type(farModule) == 'table' and farModule.mapAt
@@ -1934,9 +1945,12 @@ local function buildTile(key, wanted)
   local tourAt = size == r.data.tileSize and not wanted.horizon and not wanted.vista
     and M.tourTile(r, wanted.i, wanted.j, size) or nil
   if tourAt and type(tourAt.stop.look) == 'table' and not universe then baseLook = tourAt.stop.look end
+  -- A hall of the exhibition: its stands are what one came to see, so no tree and no bin before them.
+  local expoHall = size == r.data.tileSize and not (wanted.far or wanted.horizon or wanted.vista) and M.expoTile(r, wanted.i, wanted.j) or nil
   local climate = universes and knob.climate and universes.climate(knob.climate) or (universe and universe.climate) or nil
   local function density(name)
     if knob[name] ~= nil then return knob[name] end
+    if expoHall and M.EXPO.BARE[name] then return 0 end
     if was[name] ~= nil then return was[name] end
     return tune[name]
   end
@@ -2028,6 +2042,7 @@ local function buildTile(key, wanted)
       look = lab and lab.lookOf(baseLook, labScope) or baseLook,
       country = tourAt and tourAt.stop.country or (r.country and r.country.id), realStyle = realStyle,
       tour = tourAt and tourAt.slice or nil,
+      expo = expoHall,
       tune = labTune, kit = switch(knob.kit, kitFirst), yard = yardFirst,
       climate = climate, swap = universe and universes.swapper(universe) or nil,
       floraZone = knob.floraZone ~= 'auto' and knob.floraZone or (universe and universe.flora) or nil,
