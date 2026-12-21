@@ -24,8 +24,9 @@ shop fronts from the picture library (f57be0f, 802e3c7), then the night of 20-21
 - Tests: `cargo build --release --locked` and `cargo test --release --locked`: 47 OK (on
   9c79a72; `rust/` unchanged since). `unittest discover -s earthng` on 9c79a72: 2667 tests,
   2 failures, 1 skipped. test_scatter_art's atlas table (fixed in e87840e, OK after) and
-  test_ahead TurfSetTests (`e2rTurfTrod` missing in the mediterranean set; it fails on the
-  commit before this night's work too, not looked into). After 84b22b1: test_styles,
+  test_ahead TurfSetTests (`e2rTurfTrod` among the stone layers; it fails on the
+  commit before this night's work too: the test had not been told that stones lie on trodden
+  earth since fe31b4a; fixed in 1a9087f, test_ahead OK). After 84b22b1: test_styles,
   test_dev_modules, test_native, test_scatter_art, test_world, test_world_map: 131 OK.
   `git diff --check e87840e HEAD` clean.
 - Planet 1.3.8 (`build_planet.py HEAD … en`, clean archive of 84b22b1): 637 541 957 bytes,
@@ -45,6 +46,9 @@ shop fronts from the picture library (f57be0f, 802e3c7), then the night of 20-21
   and the square is paved in both. The log has no EarthNG errors.
 - Cost of the street layers (lupa, offline, d72a3ef): a Podil tile +17 % median (+15 % best),
   a Troieshchyna estate +19 % (+14 %), 84k triangles against 74k. Over the +10-15 % goal.
+- After the build, not in the planet or the exe: 36bc6b4 (the asset lab's longer list; scatter_art
+  cuts its art from the first pictures of each subject, so the growing library leaves the 1.3.8
+  tables as they are) and 1a9087f (test only).
 - Not checked: a drive at speed with the new layers; regions other than Kyiv in the game (the
   UK's York stone, Dutch clinker and the rest are tests only); the car park asphalt's lighter tint
   (.6) in the game; D3D12; a clean install and a map built to its end with this exe; Linux; CI.
