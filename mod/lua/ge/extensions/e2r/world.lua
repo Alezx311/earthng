@@ -7144,8 +7144,9 @@ end
 LIMIT.PICK = {top = 46, card = 344, edge = 12}
 local function drawPicker()
   local G = LIMIT.PICK
-  local style = M.maptheme and M.maptheme.style(im, 'map') or nil
-  S.look = M.maptheme and M.maptheme.colours('map', col) or nil
+  local mt = M.maptheme
+  local style = mt and mt.style and mt.style(im, 'map') or nil
+  S.look = mt and mt.colours and mt.colours('map', col) or nil
   S.pickStyle = style
   local pushed = 0
   if style then
