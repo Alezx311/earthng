@@ -4,9 +4,14 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
-## 1.4.0 candidate (2026-12-21): not tagged, not published
+## 1.4.0 (2026-12-21): published
 
-Branch `feature/night-city`, planet and EarthNG.exe built from 76eede6. It holds 1.3.8 (84b22b1 is
+Published 21.12 16:59 UTC on the owner's word («робимо реліз, викладаємо», after the fixes of
+dee5b15 below) as release v1.4.0 (id 491540199, latest), tag on dee5b15. The six assets checked by
+GitHub's digest and size as a draft and again after publishing; `latest/download/EarthNG.json`
+answers 1.4.0 with the exe's sha256, `latest/download/earthng_planet.zip` 777 430 556 bytes.
+
+Branch `feature/night-city`, planet and EarthNG.exe built from dee5b15. It holds 1.3.8 (84b22b1 is
 an ancestor) and the day of 21.12:
 
 - 5671e23 the fleet's revision 2: every published pack is rebuilt one by one, the most
@@ -39,24 +44,44 @@ an ancestor) and the day of 21.12:
   in the maps' theme, a bar at the top, packs and places in a card at the left, the landing in
   a card at the bottom.
 
-- Tests: `unittest discover` in `earthng` on 76eede6: 2693 tests OK (1 skipped), 919 s. `cargo build --release --locked`
+- dee5b15 the owner's drive of the first candidate (76eede6, installed by them): a plant in open
+  country stops the car dead, street things are a mix of knocked down, ghosts and walls, some
+  grass and plants are the old bright green, posts stand on the asphalt where a drive enters a
+  yard (Yefremova street). Found by census of the generator's output offline
+  (`out/release-1.4.0/fix`): round a Kyiv spot 582 solid copies, 511 of them front-garden shrubs
+  of the game's tree library that `knock.specOf` did not know for plants, 41 props of pins, and
+  27 bus shelters with no collision at all; in open country nothing solid, the car was stopped
+  by the knock itself (a bush as a heavy thing of 2.5 h2 kg, anchored five times its mass at a
+  crawl). Now a plant of 1.2-7 m weighs .35 h3 kg and is not anchored, a plant is one by any of
+  its folders, a plant under 1.2 m touches nothing, the pins' props are knock kinds, the shelter
+  stands: 59 solid copies (27 shelters, 30 mapped trees over 7 m, 2 garages). The posts were a
+  porch's canopy posts, handrails and step on a yard drive widened to 5.5 m on 19.12: a stair
+  door that opens on a drive is a flat doorway, and a bend's rounded corner counts as asphalt
+  for railings (yard triangles rising from the carriageway round Yefremova street 492 at 49
+  places -> 6 at 3; railings 25 -> 14). The colours: the game's own blades, tufts, ferns, bushes
+  and broadleaves take a share of the leaves' gain by their measured colour (`palette.STOCK`,
+  27 materials), Flora's solid green parts (43 plain-colour materials named `bark`: maize at
+  sRGB 89 112 0, wheat, meadow grass) are brought under a saturation of .5 and take the gain.
+- Tests: `unittest discover` in `earthng` on dee5b15: 2698 tests OK (1 skipped), 891 s (on 76eede6:
+  2693 OK). `cargo build --release --locked`
   and `cargo test --release --locked` on 9782f7e: 47 OK (no Rust source changed since).
   `git diff --check 63cb361 HEAD` clean.
-- Planet 1.4.0 (`out/release-1.4.0/build_planet.py HEAD … en`, clean archive of 76eede6):
-  777 426 996 bytes, sha256 05a5b572…, 22 443 entries, CRC clean, no Lua file with CRLF.
+- Planet 1.4.0 (`out/release-1.4.0/build_planet.py HEAD … en`, clean archive of dee5b15):
+  777 430 556 bytes, sha256 ebfa0b2e…, 22 443 entries, CRC clean, no Lua file with CRLF.
   140 MB over 1.3.8: the library's atlases.
 - Colour of every material of the planet (`out/lib140/colour/planet_audit.py`: the map's mean in
   linear light times the factor; run on the build of 17fc718, the art has not changed since):
   240 `hw_` walls at Y .11-.50 (median .35), 49 `kw_` .18-.50, 49 `pave_` kinds .06-.28,
   saturation of walls at most .31. One old material is over its cap: `wall_stucco` .57 (as in
   1.3.8).
-- EarthNG.exe 1.4.0 (`prepare_release.py --ref HEAD`): 922 313 742 bytes, sha256 28e4186b…;
-  BUILD_INFO 1.4.0 / planet 1.4.0 / source 76eede6; the bundled planet equals the built one.
-  EarthNG.json sha256 b6773db8….
+- EarthNG.exe 1.4.0 (`prepare_release.py --ref HEAD`): 922 320 862 bytes, sha256 08fcd4e2…;
+  BUILD_INFO 1.4.0 / planet 1.4.0 / source dee5b15; the bundled planet equals the built one.
+  EarthNG.json sha256 b1a6b468….
 - The swap in a temporary `LOCALAPPDATA` (`out/release-1.4.0/swap/swap.py`): the published
   1.3.8 exe as the installed file and as the helper, `--apply-update` put 1.4.0 in place in
   17 s (sha256 equal), started it, left no `EarthNG.exe.previous` and no error; a second start
-  stayed up 25 s with runtime 1.4.0 of 76eede6. The game's `mods` was not touched.
+  stayed up 25 s with runtime 1.4.0 of dee5b15 (run again on the final exe). The game's `mods` was
+  not touched.
 - In the game (dev session, the Pryluzhna spot pack, Vulkan 1280x720, noon): the yard at
   50.46036, 30.34419, an avenue at Sviatoshyn and a meadow at 50.405, 30.262. Blocks of flats
   have varied windows, an entrance with a porch, a shop's fascia, photographed fences; walls are
@@ -81,11 +106,20 @@ an ancestor) and the day of 21.12:
   after the exe was built. Every run of both fails `frame_over_100ms`, as before. The drive met
   87 more materials than 1.3.8's (library walls and roofs, `kit_lib_eeu`, `fence_lib`,
   `plant_lib_eeu`, the signs, 15 more `pave_` kinds).
-- CI on 4e90b2d (76eede6 and this record), pushed 21.12: `Tests` green on the push and on PR #75
-  (runs 50828170985, 50828177369); `Linux package` by dispatch (run 50828252668) green, 2693
-  tests OK (14 skipped) with the packaged interpreter. Its artifact (digest checked) repacked
-  with the same planet (`prepare_linux.py --repack`): `EarthNG-linux-x86_64.tar.gz`,
-  985 916 311 bytes, sha256 58197ba0…; the planet inside is the built one. The flora pack and
+- The fixes in the game (dev session on dee5b15's Lua over the first candidate's art, the Ukraine
+  pack and the flora pack, noon; `out/release-1.4.0/fix/game`): a wood at 50.295, 30.140, a
+  meadow by a field at 50.156, 30.248 and the yards at 50.464, 30.353, each with the plants' own
+  colours and with the new tone from the same camera. The palette toned 27 stock and 30 solid
+  materials in the scene; a yard's lawn blades went from the stock bright green to the tone of
+  the land under them, a beech's sunlit leaves and the ferns lost the yellow-green edge, crowns
+  near and far read as one wood. Then the final planet: one Podil replay as above (the Ukraine
+  pack; the area pack of the earlier runs is gone from `mods`): functional checks pass, no
+  EarthNG error in the log, mean frame 14.99 ms, p99 40 ms, 175 frames over 33 ms, 16 over 100 ms.
+- CI on dee5b15, pushed 21.12: `Tests` green on the push and on PR #75 (runs 50847239874,
+  50847248049); `Linux package` by dispatch (run 50847260247) green with its smoke, 2699 tests OK
+  (14 skipped) with the packaged interpreter. Its artifact (digest checked) repacked with the
+  same planet (`prepare_linux.py --repack`): `EarthNG-linux-x86_64.tar.gz`, 985 925 152 bytes,
+  sha256 fc587fb0…; the planet inside is the built one. The flora pack and
   the proving ground are 1.2.0's files (`out/release-1.4.0/addons`).
 - The picture library's share: every one of its 19 classes is used; by name 1 415 of 12 849
   pictures are in the chosen takes (window 331 of 1944, lit window 210 of 648, front 142 of
@@ -96,6 +130,14 @@ an ancestor) and the day of 21.12:
   revision 2; from New Mexico on the source is fetched ahead («the source is already coming»
   in its log); 183 packs wait. Packs carry no art: a pack of revision 1 shows all of the above
   with the 1.4.0 planet, a rebuilt one adds fast-35's street widths and fresh OSM.
+- Not checked of the fixes: a bush, a shrub, a pin's props and the bus shelter under the car (unit
+  tests of `knock.lua` and the census only; the owner's drive is the judge); the yards' porches
+  in the game (census and a generator test); a stock tree's baked billboard beside its toned
+  leaves at the distance where they change; the plants' tone outside Kyiv Oblast and in the
+  autumn and winter styles (their own fields; tests only). Left as it was: large trees of a wood
+  have no collision; yard furniture built as mesh (benches, playground kit, domes) is solid; 14
+  railing triangles and 6 of yard things still rise from a carriageway round Yefremova street;
+  the heights of the new knock kinds are estimates.
 - Not checked: regions other than Kyiv in the game (the British, Central European, American and
   southern atlases are tests and sheets only); the night style with the new lit windows; the
   cost of a tile offline (lupa) with the library layers; D3D12 stills; the chooser with a
@@ -103,8 +145,7 @@ an ancestor) and the day of 21.12:
   and the Day and Contrast themes in it; a clean install and a map built to its end with this
   exe; the Linux package was not started on a Linux machine here (its CI smoke only).
 - Open, as in 1.3.8: the A82 far tile 34_40 pause, the frame limit, the S52 braking, untagged
-  building heights outside `real` (BLD.LEVELS is not real's alone). README's links stay on
-  v1.3.8 until a release.
+  building heights outside `real` (BLD.LEVELS is not real's alone).
 
 ## 1.3.8 (2026-12-21): published
 
