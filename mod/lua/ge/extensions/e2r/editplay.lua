@@ -84,7 +84,12 @@ function M.start()
   ui.setup()
   S.wasFree = commands and commands.isFreeCamera and commands.isFreeCamera() or false
   if commands and commands.setFreeCamera and not S.wasFree then commands.setFreeCamera() end
-  if type(pushActionMapHighestPriority) == 'function' then S.mapOn = pushActionMapHighestPriority('EarthNGEdit') and true end
+  -- (the push answers nothing: `S.mapOn = push(...) and true` stayed nil, the map was never popped,
+  -- and Esc went to the edit tool instead of the pause menu for good, issue #73)
+  if type(pushActionMapHighestPriority) == 'function' then
+    pushActionMapHighestPriority('EarthNGEdit')
+    S.mapOn = true
+  end
   ui.host = M.host
   ui.state.mode = 'pick'
   notify('editing this place: Esc leaves, the right mouse button turns the camera')
