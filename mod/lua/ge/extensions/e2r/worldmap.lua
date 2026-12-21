@@ -1099,10 +1099,11 @@ end
 local function drawLook(api, theme)
   local im, L = api.im, api.L
   if not api.option then return end
-  local themes = {{'night', 'Нічне місто', 'Night city'}, {'day', 'Денна карта', 'Day map'}, {'contrast', 'Високий контраст', 'High contrast'}}
+  -- four in a row with their short names (maptheme.lua M.SHORT)
+  local themes = {{'site', 'EarthNG', 'EarthNG'}, {'night', 'Ніч', 'Night'}, {'day', 'День', 'Day'}, {'contrast', 'Контраст', 'Contrast'}}
   local current = api.option('mapTheme')
   local gap = 8
-  local w = (M.CARD - 32 - 2 * gap) / 3
+  local w = (M.CARD - 32 - (#themes - 1) * gap) / #themes
   local h = w * .66
   local at = im.GetCursorScreenPos()
   for k, t in ipairs(themes) do
@@ -1121,6 +1122,8 @@ local function drawLook(api, theme)
   local mini = api.option('minimapTheme')
   im.TextColored(theme.muted, L('Мінікарта', 'Minimap'))
   local function pick(key, value, label)
+    -- (five choices of the panel's theme do not fit one row of the card)
+    if im.GetCursorPosX() + im.CalcTextSize(label).x + 20 > M.CARD - 12 then im.NewLine() end
     if choice(api, label .. '##wmini' .. key .. value, api.option(key) == value) then api.setOption(key, value) end
     im.SameLine(0, 4)
   end

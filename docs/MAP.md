@@ -50,7 +50,8 @@ hides the stock app only once that rectangle is known.
 
 ## Look
 
-One theme serves both maps: **Night** (the default), **Day** and **Contrast**, chosen as
+One theme serves both maps and the landing chooser: **EarthNG** (the default: the colours of
+earthng.com), **Night**, **Day** and **Contrast**, chosen as
 **Map theme** in **M → Layers → Look** or **Pause → EarthNG → Settings → Look**, each with a
 swatch of its colours. The panel follows the atlas unless **Minimap theme** gives it one of
 its own. **Map imagery** lays the photo under the atlas's roads; a new profile
@@ -59,6 +60,9 @@ returns all of these to their defaults.
 
 A change of theme takes effect at once, also during a route: every colour is read again
 from `maptheme.lua`, while the roads, labels and tiles already prepared are kept. The
+EarthNG palette is the site's: panels `#191F27`/`#232B35`/`#333C46`, text
+`#F4F2EB`/`#AAB4BE`, accent `#FF8A43` with ink `#171209`; land `#2A3D3F`, water `#15232F`;
+the route is the accent, the car `#F4F2EB`. The
 night palette: panels `#101A2A`/`#1C2A40`/`#30415B`, text `#F6F8FF`/`#A9B7CB`, accent
 `#BCABFF`; land `#152334`, built `#213248`, green `#1F4241`, water `#103E60`; streets
 `#425774`, avenues `#6C8397`, highways `#97A8B8`; the route `#B7A0FF` about 5 px on an

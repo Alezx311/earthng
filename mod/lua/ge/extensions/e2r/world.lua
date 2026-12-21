@@ -6535,7 +6535,7 @@ end
 
 -- a round button drawn on the map (imgui items over the map's InvisibleButton never get the
 -- hover); returns hovered, clicked
--- look: the atlas's theme colours (maptheme.colours), nil for the picker's white buttons; a label
+-- look: the maps' theme colours (maptheme.colours), nil for the old white buttons; a label
 -- 'fit' or 'world' is drawn as a mark (the fonts have no such glyphs)
 local function mapButton(dl, x, y, size, label, mouse, clicked, look)
   local hover = mouse.x >= x and mouse.x <= x + size and mouse.y >= y and mouse.y <= y + size
@@ -6613,8 +6613,9 @@ local function drawMap(width, height, view, pick)
   local mouse = im.GetMousePos()
   local clicked = hovered and im.IsMouseClicked(0)
   local onControl = false   -- the mouse is over something of the map's own (no pan, no marker)
-  -- the atlas's theme (maptheme.lua; worldmap.lua sets view.look); the picker keeps its own look
-  local look = view.world and view.look or nil
+  -- the maps' theme (maptheme.lua): worldmap.lua sets the atlas's view.look, the landing chooser
+  -- its own (drawPicker); the companion's old map has none
+  local look = (view.world or pick) and view.look or nil
   im.ImDrawList_PushClipRect(dl, r0, r1, true)
   im.ImDrawList_AddRectFilled(dl, r0, r1, look and look.water or col(0.67, 0.75, 0.8))
   -- z: the zoom; zl: the whole level nearest to it, where the caches by zoom are kept, and zf
@@ -6678,7 +6679,8 @@ local function drawMap(width, height, view, pick)
   -- where a landing works: one even tint (pick only; the minimap stays clean)
   loadCoverage()
   if pick or not NATIVE or (view.world and view.coverage) then
-    local green = col(0.12, 0.62, 0.28, 0.12)
+    -- under a look: its accent, and fainter from a town's zoom (the whole view is in a pack there)
+    local green = look and (z < 10.5 and look.cover or look.coverNear) or col(0.12, 0.62, 0.28, 0.12)
     for _, c in ipairs(mergedCoverage(S.coverage)) do
       if c[3] >= west and c[1] <= east and c[4] >= south and c[2] <= north then
         -- whole pixels: neighbours share an edge exactly, no lighter seam between them
@@ -6756,7 +6758,8 @@ local function drawMap(width, height, view, pick)
   if NATIVE then
     planetMap.beginLabels(r0, r1)
     if hovered or not view.follow or view.world then
-      planetMap.reserve(r1.x - (look and 56 or 44), r0.y, r1.x, r0.y + (view.world and (look and 248 or 178) or car and 106 or 72))
+      planetMap.reserve(r1.x - (look and 56 or 44), r0.y, r1.x, r0.y + (view.world and (look and 248 or 178)
+        or look and (car and 150 or 100) or car and 106 or 72))
     end
     if view.reserve then view.reserve(planetMap) end
     planetMap.reserve(r0.x, r1.y - 26, r0.x + 140, r1.y)
@@ -6773,18 +6776,19 @@ local function drawMap(width, height, view, pick)
   -- the installed packs as pins until their streets show: a click flies to the pack
   local pinHit
   if NATIVE and pick and z < 10 then
-    local blue, rim = col(0.13, 0.4, 0.85), col(1, 1, 1)
+    -- under a look: dark discs with the accent in them, the chosen pack filled with it
+    local blue, rim = look and look.panel or col(0.13, 0.4, 0.85), look and look.accent or col(1, 1, 1)
     for _, country in ipairs(S.status and S.status.countries or {}) do
       local at = country.available and country.landing
       if at and at.lat <= north + 1 and at.lat >= south - 1 and at.lon >= west - 1 and at.lon <= east + 1 then
         local x, y = screen(at.lat, at.lon)
         local selected = S.selectedPack == country.id
-        local c = selected and col(0.1, 0.6, 0.3) or blue
+        local c = selected and (look and look.action or col(0.1, 0.6, 0.3)) or blue
         im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y - 12), 8, rim)
         im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x - 6, y - 9), im.ImVec2(x + 6, y - 9), im.ImVec2(x, y), rim)
         im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y - 12), 6.5, c)
         im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x - 4.8, y - 9.5), im.ImVec2(x + 4.8, y - 9.5), im.ImVec2(x, y - 1.5), c)
-        im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y - 12), 2.5, rim)
+        im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y - 12), 2.5, selected and look and look.actionText or rim)
         -- the name where it fits (packs of one country crowd together; a hover names any pin)
         local t = im.CalcTextSize(country.title)
         local lx, ly = x + 11, y - 12 - t.y / 2 - 2
@@ -6792,8 +6796,9 @@ local function drawMap(width, height, view, pick)
         local hover = mouse.x >= x - 9 and mouse.y >= y - 22 and mouse.y <= y + 2 and mouse.x <= (named and lx + t.x + 8 or x + 9)
         if named then
           im.ImDrawList_AddRectFilled(dl, im.ImVec2(lx, ly), im.ImVec2(lx + t.x + 8, ly + t.y + 4),
-            hover and col(1, 1, 0.85) or col(1, 1, 1, 0.92), 4)
-          im.ImDrawList_AddText1(dl, im.ImVec2(lx + 4, ly + 2), selected and col(0.05, 0.4, 0.2) or col(0.1, 0.2, 0.45), country.title)
+            look and (hover and look.buttonHover or look.panelSoft) or hover and col(1, 1, 0.85) or col(1, 1, 1, 0.92), 4)
+          im.ImDrawList_AddText1(dl, im.ImVec2(lx + 4, ly + 2),
+            look and (selected and look.accent or look.text) or selected and col(0.05, 0.4, 0.2) or col(0.1, 0.2, 0.45), country.title)
         else
           planetMap.reserve(x - 9, y - 22, x + 9, y + 2)
         end
@@ -6820,12 +6825,17 @@ local function drawMap(width, height, view, pick)
   if view.planTop then view.planTop(im, dl, zl, r0.x - x0, r0.y - y0, merc, north, west, south, east, zf) end
   if S.marker then
     local mx, my = screen(S.marker.lat, S.marker.lon)
-    -- a red pin on the landing point
-    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 9, col(1, 1, 1))
-    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(mx - 7, my - 11), im.ImVec2(mx + 7, my - 11), im.ImVec2(mx, my), col(1, 1, 1))
-    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 7.5, col(0.86, 0.15, 0.12))
-    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(mx - 5.6, my - 11.5), im.ImVec2(mx + 5.6, my - 11.5), im.ImVec2(mx, my - 1.5), col(0.86, 0.15, 0.12))
-    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 3, col(0.5, 0.05, 0.05))
+    -- a pin on the landing point: red, or the look's destination colour with a light rim
+    local rim, face, dot = col(1, 1, 1), col(0.86, 0.15, 0.12), col(0.5, 0.05, 0.05)
+    if look then
+      rim, face, dot = look.text, look.dest, look.destInk
+      im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 20, look.routeGlow, 24)
+    end
+    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 9, rim)
+    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(mx - 7, my - 11), im.ImVec2(mx + 7, my - 11), im.ImVec2(mx, my), rim)
+    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 7.5, face)
+    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(mx - 5.6, my - 11.5), im.ImVec2(mx + 5.6, my - 11.5), im.ImVec2(mx, my - 1.5), face)
+    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 3, dot)
   end
   if car then
     -- an arrow along the heading, with a white rim for any background
@@ -6889,8 +6899,9 @@ local function drawMap(width, height, view, pick)
   if pick and hovered and not onControl and (pinHit or placeHit) then
     local tip = pinHit and (pinHit.title .. L(' - показати пакет', ' - show the pack')) or (placeHit.name .. L(' - поставити точку', ' - set the point'))
     local t = im.CalcTextSize(tip)
-    im.ImDrawList_AddRectFilled(dl, im.ImVec2(mouse.x + 14, mouse.y + 16), im.ImVec2(mouse.x + 22 + t.x, mouse.y + 20 + t.y), col(0.12, 0.13, 0.15, 0.92), 4)
-    im.ImDrawList_AddText1(dl, im.ImVec2(mouse.x + 18, mouse.y + 18), col(1, 1, 1), tip)
+    im.ImDrawList_AddRectFilled(dl, im.ImVec2(mouse.x + 14, mouse.y + 16), im.ImVec2(mouse.x + 22 + t.x, mouse.y + 20 + t.y),
+      look and look.panelSoft or col(0.12, 0.13, 0.15, 0.92), 4)
+    im.ImDrawList_AddText1(dl, im.ImVec2(mouse.x + 18, mouse.y + 18), look and look.text or col(1, 1, 1), tip)
   end
   im.ImDrawList_PopClipRect(dl)
   -- a tile asked long ago and still not here: the companion could not download it
@@ -7015,6 +7026,8 @@ local function drawSidebar(mapW, mapH)
       selectPack = function(c)
         if c then flyToPack(c.country, S.mapW, S.mapH) else S.selectedPack = nil end
       end,
+      -- the chooser's own look (drawPicker), the old window's colours without one
+      theme = function() return S.pickStyle or api.theme() end,
     }, {__index = api})
     M.worldmap.drawBrowser(S.pickerApi, S, S.pickerBrowser, function(p)
       if p.kind == 'country' then
@@ -7038,14 +7051,18 @@ end
 
 -- under the map: the point, the landing button, coordinates
 local function drawLandingBar()
+  -- (the look's colours where the chooser has one: the one filled button is its action)
+  local style = S.pickStyle
+  local theme = style or theme
   if S.marker then
     local country = NATIVE and native.at(S.marker.lat, S.marker.lon)
     if not NATIVE or country then
-      im.PushStyleColor2(im.Col_Button, theme.green)
-      im.PushStyleColor2(im.Col_ButtonHovered, theme.greenHover)
-      im.PushStyleColor2(im.Col_ButtonActive, theme.greenActive)
+      im.PushStyleColor2(im.Col_Button, style and style.action or theme.green)
+      im.PushStyleColor2(im.Col_ButtonHovered, style and style.action or theme.greenHover)
+      im.PushStyleColor2(im.Col_ButtonActive, style and style.action or theme.greenActive)
+      if style then im.PushStyleColor2(im.Col_Text, style.actionText) end
       if im.Button(L('Висадитися тут', 'Land here'), im.ImVec2(200, 30)) then land('Land here in the picker') end
-      im.PopStyleColor(3)
+      im.PopStyleColor(style and 4 or 3)
       im.SameLine()
       -- while driving: the route to the point instead of a new landing (the driven region only)
       if M.navigator and S.state == 'driving' then
@@ -7077,12 +7094,12 @@ local function drawLandingBar()
         land('a finished in-game download')
       end
     else
-      im.TextColored(theme.warn, string.format(L('%.5f, %.5f - тут немає даних. Оберіть зелену зону або встановіть пакет.',
-        '%.5f, %.5f - no data here. Pick a green area or install a pack.'), S.marker.lat, S.marker.lon))
+      im.TextColored(theme.warn, string.format(L('%.5f, %.5f - тут немає даних. Оберіть підсвічену зону або встановіть пакет.',
+        '%.5f, %.5f - no data here. Pick a highlighted area or install a pack.'), S.marker.lat, S.marker.lon))
     end
   else
-    im.TextColored(theme.muted, L('Клікніть на мапі в зеленій зоні, щоб обрати точку висадки.',
-      'Click inside a green area to pick the landing point.'))
+    im.TextColored(theme.muted, L('Клікніть на мапі в підсвіченій зоні, щоб обрати точку висадки.',
+      'Click inside a highlighted area to pick the landing point.'))
   end
   im.SetNextItemWidth(220)
   im.InputTextWithHint('##coords', L('широта, довгота', 'latitude, longitude'), coordBuf, 64)
@@ -7120,25 +7137,63 @@ local function drawLangButton()
   if im.IsItemHovered() then im.SetTooltip(L('Switch to English', 'Перемкнути на українську')) end
 end
 
+-- The landing chooser in the atlas's design (worldmap.lua M.draw): the chart over the whole
+-- screen in the maps' theme, a bar at the top, the packs and places in a card at the left, the
+-- landing in a card at the bottom. (Until 1.4.0 it was a window of the old blue style with a
+-- light chart.) LIMIT.PICK: the bar's height, the card's width, the gap from the edges.
+LIMIT.PICK = {top = 46, card = 344, edge = 12}
 local function drawPicker()
-  im.SetNextWindowSize(im.ImVec2(1180, 720), im.Cond_FirstUseEver)
-  im.SetNextWindowSizeConstraints(im.ImVec2(820, 500), im.ImVec2(8000, 8000))
-  M.winguard.begin(im, L('EarthNG - планета', 'EarthNG - Planet') .. '###planet',
-    im.WindowFlags_NoCollapse + im.WindowFlags_NoScrollbar + im.WindowFlags_NoScrollWithMouse)
-  if im.Button(L('Приховати', 'Hide')) then S.widgetHidden = true end
-  drawLangButton()
-  if S.pickerOpen then
-    im.SameLine()
-    if im.Button(L('Повернутися до їзди', 'Back to driving')) then S.pickerOpen = false end
+  local G = LIMIT.PICK
+  local style = M.maptheme and M.maptheme.style(im, 'map') or nil
+  S.look = M.maptheme and M.maptheme.colours('map', col) or nil
+  S.pickStyle = style
+  local pushed = 0
+  if style then
+    for _, c in ipairs(style.colors) do im.PushStyleColor2(c[1], c[2]) end
+    pushed = #style.colors
   end
-  im.SameLine()
-  im.TextColored(theme.muted, L('Оберіть пакет зліва або місце на мапі', 'Pick a pack on the left or a place on the map'))
-  drawProblems()
-  local avail = im.GetContentRegionAvail()
-  local sideW = 290
-  local barH = 2 * im.GetFrameHeightWithSpacing() + 8
-  local mapW = math.max(200, avail.x - sideW - im.GetStyle().ItemSpacing.x)
-  local mapH = math.max(200, avail.y - barH)
+  local io = im.GetIO()
+  local w, h = io.DisplaySize.x, io.DisplaySize.y
+  local viewport = im.GetMainViewport and im.GetMainViewport()
+  if viewport and viewport.Size.x > 0 and viewport.Size.y > 0 then w, h = viewport.Size.x, viewport.Size.y end
+  local ox, oy = viewport and viewport.Pos.x or 0, viewport and viewport.Pos.y or 0
+  local fixed = im.WindowFlags_NoTitleBar + im.WindowFlags_NoResize + im.WindowFlags_NoMove + im.WindowFlags_NoCollapse
+  im.PushStyleVar2(im.StyleVar_WindowPadding, im.ImVec2(0, 0))
+  im.SetNextWindowPos(im.ImVec2(ox, oy), im.Cond_Always)
+  im.SetNextWindowSize(im.ImVec2(w, h), im.Cond_Always)
+  -- the chart's window stays behind the cards (it never comes to the front when clicked)
+  M.winguard.begin(im, 'EarthNG##planet', fixed + im.WindowFlags_NoBringToFrontOnFocus + im.WindowFlags_NoScrollbar
+    + im.WindowFlags_NoScrollWithMouse)
+  im.PopStyleVar()
+  -- the bar: the name, what to do, then the language, hide and (while driving) back at the right
+  im.BeginChild1('##planettop', im.ImVec2(w, G.top), false, im.WindowFlags_NoScrollbar + im.WindowFlags_NoScrollWithMouse)
+  im.SetCursorPos(im.ImVec2(16, 9))
+  im.SetWindowFontScale(1.25)
+  im.TextColored(style and style.accent or theme.accent, 'EarthNG')
+  im.SetWindowFontScale(1)
+  im.SameLine(0, 22)
+  im.SetCursorPosY(im.GetCursorPosY() + 3)
+  im.TextColored(style and style.muted or theme.muted, L('Оберіть, де висадитися: пакет зліва або місце на мапі',
+    'Choose where to land: a pack on the left or a place on the map'))
+  local hide, back, tongue = L('Приховати', 'Hide'), L('Повернутися до їзди', 'Back to driving'), lang == 'en' and 'UA' or 'EN'
+  local pad = im.GetStyle().FramePadding.x * 2
+  local right = im.CalcTextSize(hide).x + im.CalcTextSize(tongue).x + 2 * pad + 8 + 16
+  if S.pickerOpen then right = right + im.CalcTextSize(back).x + pad + 8 end
+  im.SameLine(math.max(im.GetCursorPosX() + 12, w - right))
+  im.SetCursorPosY(7)
+  if S.pickerOpen then
+    if im.Button(back) then S.pickerOpen = false end
+    im.SameLine(0, 8)
+  end
+  if im.Button(tongue .. '##lang') then
+    setLang(lang == 'en' and 'uk' or 'en')
+    S.viewDirty = true
+  end
+  if im.IsItemHovered() then im.SetTooltip(L('Switch to English', 'Перемкнути на українську')) end
+  im.SameLine(0, 8)
+  if im.Button(hide) then S.widgetHidden = true end
+  im.EndChild()
+  local mapW, mapH = math.max(200, w), math.max(200, h - G.top - 4)
   S.mapW, S.mapH = mapW, mapH
   -- the part of the world with the most packs in view on the first opening (all of them
   -- together can span the planet)
@@ -7165,15 +7220,42 @@ local function drawPicker()
     end
     S.fitAll = nil
   end
-  im.BeginChild1('##side', im.ImVec2(sideW, avail.y), true)
-  drawSidebar(mapW, mapH)
-  im.EndChild()
-  im.SameLine()
-  im.BeginGroup()
+  local x0, y0 = ox + G.edge, oy + G.top + G.edge
+  local cardH = mapH - 2 * G.edge - 34
+  -- the cards keep the names and the markers off the chart's covered parts
+  S.pickBoxes = S.pickBoxes or {}
+  S.pickBoxes[1] = {x0, y0, x0 + G.card, y0 + cardH}
+  S.reserve = S.reserve or function(place)
+    for _, b in ipairs(S.pickBoxes) do place.reserve(b[1], b[2], b[3], b[4]) end
+  end
+  S.scaleLeft = 10
+  im.SetCursorScreenPos(im.ImVec2(ox, oy + G.top))
   drawMap(mapW, mapH, S, true)
-  drawLandingBar()
-  im.EndGroup()
   im.End()
+  -- the card: the packs and their places (worldmap.drawBrowser), what is wrong above them
+  local float = fixed + im.WindowFlags_NoSavedSettings + (im.WindowFlags_NoDocking or 0)
+  im.SetNextWindowPos(im.ImVec2(x0, y0), im.Cond_Always)
+  im.SetNextWindowSize(im.ImVec2(G.card, cardH), im.Cond_Always)
+  if viewport and im.SetNextWindowViewport then im.SetNextWindowViewport(viewport.ID) end
+  im.Begin('EarthNG##planetcard', nil, float)
+  im.TextColored(style and style.accent or theme.accent, L('Куди висадитися', 'Where to land'))
+  im.Separator()
+  im.PushTextWrapPos(0)
+  drawProblems()
+  im.PopTextWrapPos()
+  drawSidebar(mapW, mapH)
+  im.End()
+  -- the landing: the point, the one filled button, the coordinates; in the middle of the chart's
+  -- free part, over its lower edge
+  local free = w - G.card - 2 * G.edge
+  im.SetNextWindowPos(im.ImVec2(x0 + G.card + G.edge + free / 2, oy + h - G.edge - 26), im.Cond_Always, im.ImVec2(.5, 1))
+  if viewport and im.SetNextWindowViewport then im.SetNextWindowViewport(viewport.ID) end
+  im.Begin('EarthNG##planetbar', nil, float + im.WindowFlags_AlwaysAutoResize)
+  drawLandingBar()
+  local at, size = im.GetWindowPos(), im.GetWindowSize()
+  S.pickBoxes[2] = {at.x, at.y, at.x + size.x, at.y + size.y}
+  im.End()
+  if pushed > 0 then im.PopStyleColor(pushed) end
 end
 
 -- Live density and draw distance. Density rebuilds scenes while roads stay in
@@ -9942,6 +10024,17 @@ function LIMIT.reliefMigrate(cfg)
   return true
 end
 
+-- The maps' theme is the site's by default since 1.4.0 (maptheme.lua DEFAULT). A file saved
+-- before carries 'night', the default of then, whether the player chose it or not: it moves once,
+-- and a file written since says lookRev = LOOK_REV, so a night chosen afterwards stays.
+LIMIT.LOOK_REV = 2
+function LIMIT.lookMigrate(cfg)
+  if type(cfg) ~= 'table' or cfg.mapTheme == nil or (tonumber(cfg.lookRev) or 0) >= LIMIT.LOOK_REV then return false end
+  if cfg.mapTheme == 'night' and M.maptheme then cfg.mapTheme = M.maptheme.DEFAULT end
+  cfg.lookRev = LIMIT.LOOK_REV
+  return true
+end
+
 function M.optionsBind()
   local o = M.options
   if not o then return end
@@ -9949,11 +10042,13 @@ function M.optionsBind()
     read = function()
       local ok, cfg = pcall(jsonReadFile, LANG_FILE)
       cfg = ok and type(cfg) == 'table' and cfg or {}
-      if LIMIT.reliefMigrate(cfg) then pcall(jsonWriteFile, LANG_FILE, cfg, true) end
+      local relief, look = LIMIT.reliefMigrate(cfg), LIMIT.lookMigrate(cfg)
+      if relief or look then pcall(jsonWriteFile, LANG_FILE, cfg, true) end
       return cfg
     end,
     write = function(cfg)
       if type(cfg.relief) == 'table' then cfg.relief.rev = LIMIT.RELIEF_REV end
+      cfg.lookRev = LIMIT.LOOK_REV
       pcall(jsonWriteFile, LANG_FILE, cfg, true)
     end}
   local function driving() return S.state == 'driving' end
@@ -10319,10 +10414,10 @@ function M.optionsBind()
       end
       return out
     end
-    o.define{key = 'mapTheme', kind = 'enum', group = 'look', default = 'night', path = {'mapTheme'},
+    o.define{key = 'mapTheme', kind = 'enum', group = 'look', default = mt.DEFAULT, path = {'mapTheme'},
       label = {uk = 'Тема карт', en = 'Map theme'},
-      hint = {uk = 'Велика карта на M і панель у кутку за кермом; діє одразу',
-        en = 'The big map on M and the panel in the corner while driving; at once'},
+      hint = {uk = 'Велика карта на M, вибір місця висадки і панель у кутку за кермом; діє одразу',
+        en = 'The big map on M, the landing chooser and the panel in the corner while driving; at once'},
       values = themeValues(false), read = function() return mt.map() end,
       apply = function(v) mt.setMap(v) end}
     o.define{key = 'minimapTheme', kind = 'enum', group = 'look', default = 'inherit', path = {'minimapTheme'},
@@ -10467,7 +10562,7 @@ end
 
 -- the default each look option returns to (the photo's is the profile's: off on a new one)
 function LIMIT.lookDefault(key)
-  if key == 'mapTheme' then return 'night' end
+  if key == 'mapTheme' then return M.maptheme.DEFAULT end
   if key == 'minimapTheme' then return 'inherit' end
   if key == 'earthngMinimap' then return 'styled' end
   if key == 'mapPhoto' then return false end

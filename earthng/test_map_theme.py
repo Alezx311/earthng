@@ -33,10 +33,11 @@ def theme():
 
 
 class ThemeTests(unittest.TestCase):
-    def test_three_themes_with_the_same_keys(self):
+    def test_four_themes_with_the_same_keys_and_the_sites_first(self):
         lua = theme()
         themes = to_py(lua.eval('mt.THEMES'))
-        self.assertEqual(themes, ['night', 'day', 'contrast'])
+        self.assertEqual(themes, ['site', 'night', 'day', 'contrast'])
+        self.assertEqual(lua.eval('mt.DEFAULT'), 'site')
         keys = None
         for name in themes:
             rgba = to_py(lua.eval(f'mt.rgba("{name}")'))
@@ -51,11 +52,21 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual((sw['land'], sw['built'], sw['green'], sw['water']), ('#152334', '#213248', '#1F4241', '#103E60'))
         self.assertEqual((sw['street'], sw['avenue'], sw['route'], sw['car']), ('#425774', '#6C8397', '#B7A0FF', '#72F2FF'))
         self.assertEqual(sw['panel'], '#101A2A')
+        # the default is earthng.com's own palette (EarthNG-site src/site.css): panel, text, accent;
+        # the route and the one filled button are the accent, with the site's ink on it
+        sw = to_py(lua.eval('mt.swatch("site")'))
+        self.assertEqual((sw['panel'], sw['text'], sw['accent'], sw['route']), ('#191F27', '#F4F2EB', '#FF8A43', '#FF8A43'))
+        self.assertEqual(lua.eval('mt.PALETTES.site.actionText'), '#171209')
+        self.assertEqual(lua.eval('mt.PALETTES.site.rule'), '#333C46')
+        for name in themes:
+            self.assertEqual(len(to_py(lua.eval(f'mt.SHORT.{name}'))), 2, name)
+            self.assertIn('radius', to_py(lua.eval(f'mt.SIZES.{name}')), name)
 
     def test_unknown_values_fall_back_and_the_panel_inherits(self):
         lua = theme()
-        self.assertEqual(lua.eval('mt.normalMap("sepia")'), 'night')
-        self.assertEqual(lua.eval('mt.normalMap(nil)'), 'night')
+        self.assertEqual(lua.eval('mt.normalMap("sepia")'), 'site')
+        self.assertEqual(lua.eval('mt.normalMap(nil)'), 'site')
+        self.assertEqual(lua.eval('mt.normalMap("night")'), 'night', 'a profile that chose the night keeps it')
         self.assertEqual(lua.eval('mt.normalMinimap("sepia")'), 'inherit')
         self.assertEqual(lua.eval('mt.normalMinimap("contrast")'), 'contrast')
         lua.execute('mt.setMap("day")')
@@ -64,9 +75,9 @@ class ThemeTests(unittest.TestCase):
         lua.execute('mt.setMinimap("contrast")')
         self.assertEqual((lua.eval('mt.map()'), lua.eval('mt.minimap()')), ('day', 'contrast'))
         lua.execute('mt.setMinimap("inherit"); mt.setMap("broken")')
-        self.assertEqual((lua.eval('mt.map()'), lua.eval('mt.minimap()')), ('night', 'night'))
+        self.assertEqual((lua.eval('mt.map()'), lua.eval('mt.minimap()')), ('site', 'site'))
         lua.execute('mt.setMap("day"); mt.setMinimap("contrast"); mt.reset()')
-        self.assertEqual((lua.eval('mt.map()'), lua.eval('mt.minimapSetting()')), ('night', 'inherit'))
+        self.assertEqual((lua.eval('mt.map()'), lua.eval('mt.minimapSetting()')), ('site', 'inherit'))
 
     def test_colours_are_made_once_per_theme_and_again_after_a_change(self):
         lua = theme()
@@ -74,8 +85,11 @@ class ThemeTests(unittest.TestCase):
         self.assertGreater(lua.eval('n1'), 20)
         self.assertEqual(lua.eval('n1'), lua.eval('n2'), 'the second frame makes no colour')
         self.assertTrue(lua.eval('a == b'))
-        self.assertEqual(lua.eval('a.name'), 'night')
+        self.assertEqual(lua.eval('a.name'), 'site')
         self.assertEqual((lua.eval('a.routeW'), lua.eval('a.routeRimW')), (5, 8.5))
+        # where a landing works: the accent, faint (the chooser's and the atlas's coverage)
+        self.assertEqual(lua.eval('a.cover') % 16777216, lua.eval('a.accent') % 16777216)
+        self.assertLess(lua.eval('a.cover'), lua.eval('a.coverRim'))
         lua.execute('mt.setMap("day"); c = mt.colours("map", col); m = mt.colours("minimap", col)')
         self.assertEqual((lua.eval('c.name'), lua.eval('m.name')), ('day', 'day'))
         self.assertNotEqual(lua.eval('c.route'), lua.eval('a.route'))
@@ -103,12 +117,12 @@ class LookSettingsTests(unittest.TestCase):
         lua = self.world()
         listed = {d['key']: d for d in to_py(lua.eval('o.list()'))}
         # (minimapZoom joins them where the game's minimap module is: not in this harness)
-        for key, value in (('mapTheme', 'night'), ('minimapTheme', 'inherit'), ('earthngMinimap', 'styled')):
+        for key, value in (('mapTheme', 'site'), ('minimapTheme', 'inherit'), ('earthngMinimap', 'styled')):
             self.assertEqual((listed[key]['group'], listed[key]['value']), ('look', value), key)
-        self.assertEqual([v['value'] for v in listed['mapTheme']['values']], ['night', 'day', 'contrast'])
-        self.assertEqual([v['value'] for v in listed['minimapTheme']['values']], ['inherit', 'night', 'day', 'contrast'])
+        self.assertEqual([v['value'] for v in listed['mapTheme']['values']], ['site', 'night', 'day', 'contrast'])
+        self.assertEqual([v['value'] for v in listed['minimapTheme']['values']], ['inherit', 'site', 'night', 'day', 'contrast'])
         self.assertIn('swatch', listed['mapTheme']['values'][0])
-        self.assertEqual(listed['mapTheme']['values'][0]['swatch']['route'], '#B7A0FF')
+        self.assertEqual(listed['mapTheme']['values'][0]['swatch']['route'], '#FF8A43')
         payload = to_py(lua.eval('o.payload()'))
         look = [g for g in payload['groups'] if g['key'] == 'look'][0]
         self.assertEqual([a['key'] for a in look['actions']], ['lookReset'])
@@ -122,10 +136,29 @@ class LookSettingsTests(unittest.TestCase):
         self.assertEqual(lua.eval("o.get('mapTheme')"), 'contrast', 'an unknown value is refused')
         lua.execute("o.set('earthngMinimap', 'stock', 'test'); o.set('mapPhoto', true, 'test')")
         lua.execute("mod.optionsAction('lookReset')")
-        for key, value in (('mapTheme', 'night'), ('minimapTheme', 'inherit'), ('earthngMinimap', 'styled'),
+        for key, value in (('mapTheme', 'site'), ('minimapTheme', 'inherit'), ('earthngMinimap', 'styled'),
                            ('mapPhoto', False)):
             self.assertEqual(lua.eval(f"o.get('{key}')"), value, key)
-        self.assertEqual(lua.eval('mod.maptheme.minimap()'), 'night')
+        self.assertEqual(lua.eval('mod.maptheme.minimap()'), 'site')
+
+    def test_a_profile_from_before_moves_to_the_new_default_once(self):
+        # 1.4.0: the default is the site's theme. A file saved before has 'night' whether chosen or
+        # not (the registry writes every option): it moves once (world.lua LIMIT.lookMigrate)
+        old = self.world("{lang = 'uk', mapTheme = 'night', minimapTheme = 'day'}")
+        self.assertEqual(old.eval("o.get('mapTheme')"), 'site')
+        self.assertEqual((old.eval('disk.mapTheme'), old.eval('disk.lookRev')), ('site', 2))
+        self.assertEqual(old.eval("o.get('minimapTheme')"), 'day', "the panel's own choice stays")
+        # another theme chosen before stays; a night chosen since stays
+        self.assertEqual(self.world("{mapTheme = 'contrast'}").eval("o.get('mapTheme')"), 'contrast')
+        chosen = self.world("{mapTheme = 'night', lookRev = 2}")
+        self.assertEqual(chosen.eval("o.get('mapTheme')"), 'night')
+        # a fresh profile: the site's, and any save says the file was written after the change
+        fresh = self.world()
+        self.assertEqual(fresh.eval("o.get('mapTheme')"), 'site')
+        fresh.execute("o.set('mapTheme', 'night', 'test')")
+        self.assertEqual((fresh.eval('disk.mapTheme'), fresh.eval('disk.lookRev')), ('night', 2))
+        again = self.world("{mapTheme = 'night', lookRev = 2}")
+        self.assertEqual(again.eval('mod.maptheme.map()'), 'night')
 
     def test_the_game_minimap_mode_is_never_written(self):
         lua = self.world()

@@ -2,9 +2,10 @@
 -- corner while driving. One table of semantic colours and sizes per theme; the maps ask it for a
 -- colour by meaning (land, water, a street, the route, the car) and never hold their own.
 --
---   mapTheme      night (default, «Нічне місто»), day («Денна карта»), contrast («Високий контраст»):
---                 the atlas and, unless it has its own, the panel;
---   minimapTheme  inherit (default: as the atlas) or one of the three for the panel alone.
+--   mapTheme      site (default, «EarthNG»: the colours of earthng.com), night («Нічне місто»),
+--                 day («Денна карта»), contrast («Високий контраст»): the atlas, the landing
+--                 chooser and, unless it has its own, the panel;
+--   minimapTheme  inherit (default: as the atlas) or one of the four for the panel alone.
 --
 -- A change bumps M.revision: the maps keep their engine colours (U32) made once per revision and
 -- remake them when it moves, so a frame makes no colour and no table. Geometry (sizes, places of
@@ -13,14 +14,17 @@
 -- Pure Lua: no engine call at load (lupa tests run it as is, earthng/test_map_theme.py).
 local M = {}
 
-M.THEMES = {'night', 'day', 'contrast'}
+M.THEMES = {'site', 'night', 'day', 'contrast'}
 M.NAMES = {
+  site = {'EarthNG', 'EarthNG'},
   night = {'Нічне місто', 'Night city'},
   day = {'Денна карта', 'Day map'},
   contrast = {'Високий контраст', 'High contrast'},
   inherit = {'Як на великій карті', 'As the big map'},
 }
-M.DEFAULT, M.INHERIT = 'night', 'inherit'
+M.DEFAULT, M.INHERIT = 'site', 'inherit'
+-- a short name under a swatch where four stand in a row (the atlas's Layers tab)
+M.SHORT = {site = {'EarthNG', 'EarthNG'}, night = {'Ніч', 'Night'}, day = {'День', 'Day'}, contrast = {'Контраст', 'Contrast'}}
 
 local function hex(s)
   local r, g, b, a = s:match('^#(%x%x)(%x%x)(%x%x)(%x?%x?)$')
@@ -35,7 +39,22 @@ M.hex = hex
 -- land, built, green, water, waterEdge: the ground of the chart; street, avenue, highway: roads
 -- by class, rim: their soft dark edge; label, labelHalo: names on the chart;
 -- route, routeRim, routeLater (legs after the active one), car, carRim; dest, destInk.
+--
+-- site: earthng.com's own (EarthNG-site src/site.css: background #11151a, panel #191f27, line
+-- #333c46, text #f4f2eb, muted #aab4be, accent #ff8a43 with ink #171209; the coverage map's land
+-- #304749 and the globe's sea #15232f). The route and the one filled button are the accent.
 local P = {
+  site = {
+    panel = '#191F27', panel2 = '#232B35', rule = '#333C46', shadow = '#05080C70',
+    text = '#F4F2EB', muted = '#AAB4BE', accent = '#FF8A43', warn = '#FFC857', good = '#8FD6A6',
+    action = '#FF8A43', actionText = '#171209', button = '#262F3A', buttonHover = '#35404C',
+    banner = '#191F27', bannerText = '#F4F2EB', bannerMuted = '#AAB4BE', bannerIcon = '#FF8A43',
+    land = '#2A3D3F', built = '#35494B', green = '#2F5546', water = '#15232F', waterEdge = '#3B566B',
+    street = '#566A6C', avenue = '#839594', highway = '#BAC4BC', rim = '#18252A',
+    label = '#D6DCE0', labelHalo = '#11151AE6',
+    route = '#FF8A43', routeRim = '#22130A', routeLater = '#C2764A', car = '#F4F2EB', carRim = '#171209',
+    dest = '#FF8A43', destInk = '#171209', pinRim = '#11151A', tint = '#34494B', tintRoads = '#D5DBD6',
+  },
   night = {
     panel = '#101A2A', panel2 = '#1C2A40', rule = '#30415B', shadow = '#03061260',
     text = '#F6F8FF', muted = '#A9B7CB', accent = '#BCABFF', warn = '#FFB27A', good = '#7DE5AC',
@@ -75,6 +94,7 @@ M.PALETTES = P
 -- Sizes in logical px (scaled by the UI's scale where the map draws them). The route is about
 -- 5 px over a dark rim of 8-9; the contrast theme draws it thicker.
 local SIZES = {
+  site = {route = 5, routeRim = 8.5, street = 2, avenue = 3.2, highway = 4.6, roadRim = 1.6, radius = 8},
   night = {route = 5, routeRim = 8.5, street = 2, avenue = 3.2, highway = 4.6, roadRim = 1.6, radius = 12},
   day = {route = 5, routeRim = 8.5, street = 2, avenue = 3.2, highway = 4.6, roadRim = 1.6, radius = 14},
   contrast = {route = 6.5, routeRim = 10, street = 2.2, avenue = 3.4, highway = 5, roadRim = 1.8, radius = 3},
@@ -163,6 +183,10 @@ function M.colours(which, col)
   u32.routeGlow = col(r.route[1], r.route[2], r.route[3], .22)
   u32.carGlow = col(r.car[1], r.car[2], r.car[3], .24)
   u32.textSoft = col(r.text[1], r.text[2], r.text[3], .72)
+  -- where a landing works (the landing chooser, the atlas's coverage layer): the accent, faint
+  u32.cover = col(r.accent[1], r.accent[2], r.accent[3], .13)
+  u32.coverNear = col(r.accent[1], r.accent[2], r.accent[3], .035)
+  u32.coverRim = col(r.accent[1], r.accent[2], r.accent[3], .55)
   -- the widths as numbers beside the colours (logical px)
   local z = SIZES[name]
   u32.routeW, u32.routeRimW, u32.rimW = z.route, z.routeRim, z.routeRim
@@ -191,6 +215,7 @@ function M.style(im, which)
       {im.Col_HeaderActive, v(c.buttonHover)}, {im.Col_Separator, v(c.rule)}, {im.Col_Text, v(c.text)},
       {im.Col_TextDisabled, v(c.muted)}, {im.Col_CheckMark, v(c.accent)}, {im.Col_SliderGrab, v(c.accent)},
       {im.Col_ScrollbarBg, v(c.panel, 0)}, {im.Col_ScrollbarGrab, v(c.rule)},
+      {im.Col_TitleBg, v(c.panel)}, {im.Col_TitleBgActive, v(c.panel2)},
     },
     muted = v(c.muted), accent = v(c.accent), warn = v(c.warn), text = v(c.text), good = v(c.good),
     actionText = v(c.actionText), action = v(c.action), selected = v(c.panel2),
