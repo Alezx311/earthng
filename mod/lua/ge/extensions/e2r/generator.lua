@@ -28201,7 +28201,7 @@ local function build(cells, i, j, options)
             -- inside the neighbour up to its top; above a lower one, a blank fire wall
             if hide < top - .05 then
               -- (over an arch the wall goes on as it is, not blank)
-              local fire = BLD.kitPlan and 'kw_' .. BLD.kitPlan.wall or (piece[6] and wallKind or BLD.fireWall(wallKind))
+              local fire = BLD.kitPlan and BLD.kit.kindOf(BLD.kitPlan.wall) or (piece[6] and wallKind or BLD.fireWall(wallKind))
               local sc, z0 = BLD.kitPlan and BLD.kitPlan.wallM or BLD.facadeScale(fire), math.max(hide, bottom)
               scene.polygon(fire, {{a[1], a[2], z0, along / sc, (z0 - base) / sc},
                 {b[1], b[2], z0, (along + length) / sc, (z0 - base) / sc},
@@ -28311,7 +28311,7 @@ local function build(cells, i, j, options)
         end
       end
       if span.arches then
-        BLD.archInside(scene, span.arches, rings, BLD.kitPlan and 'kw_' .. BLD.kitPlan.wall or BLD.fireWall(kind), base, step)
+        BLD.archInside(scene, span.arches, rings, BLD.kitPlan and BLD.kit.kindOf(BLD.kitPlan.wall) or BLD.fireWall(kind), base, step)
       end
       if detailed then BLD.downpipes(scene, rings, base, top, height, kind, span.hiddenWalls) end
       if options.experimentalDetail and not options.far and not lifted then
