@@ -741,7 +741,10 @@ local function spawnForestItem(it, tile)
   -- (and a small tree or a shrub, a prop or a wood's own: knock.lua specOf; one kind a shape,
   -- no spelling by cells, so knock.lua's hide finds the item by its shape)
   local spec = not it.still and not S.knockOff and (M.knock.specOf and M.knock.specOf(it) or (it.prop and M.knock.kindOf(it.shape)))
-  local key = it.prop and it.shape .. (it.still and '#still' or spec and '#knock' or '#solid')
+  -- (21.12: a plant too low to meet, knock.lua low, is no solid prop: a shrub of a front garden
+  -- scaled under 1.2 m stood as hard as a bollard)
+  local key = it.prop and it.shape .. (it.still and '#still' or spec and '#knock'
+      or (M.knock.low and M.knock.low(it)) and '#still' or '#solid')
     or (spec and it.shape .. '#knock')
     or M.variantShape(it.shape, it.pos[1], it.pos[2])
   if it.prop then

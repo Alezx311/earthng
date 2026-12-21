@@ -94,21 +94,47 @@ M.KINDS = {
   ['ind_dumpster_empty.dae'] = {class = H, mass = 220, r = 1.5, hx = 1.5, hy = .82, hz = .7, e = 0.08, lift = .03, spin = 0.14, keep = .4},
   ['electric_pole_wood_old_01.dae'] = {class = H, mass = 280, r = .2, hx = .2, hy = .2, hz = 4.5, e = 0.05, lift = .02, spin = 0.12, keep = .4},
   ['cypress_hedge_3m.dae'] = {class = H, mass = 70, r = .9, hx = 1.5, hy = .45, hz = 1.5, e = 0.05, lift = .04, spin = 0.15, keep = .5},
+  -- (21.12, the user: the small things give way, the large ones stand) a works' and a garage's
+  -- things by their gates (generator.lua's pin sets): they stood solid, a cone among them.
+  -- Footprints from the sets' own, heights estimated.
+  ['road_cone.dae'] = {class = L, mass = 3, r = .2, hx = .2, hy = .2, hz = .35, e = 0.3, lift = .35, spin = .7},
+  ['metal_drum_a.dae'] = {class = L, mass = 18, r = .32, hx = .32, hy = .32, hz = .45, e = 0.25, lift = .3, spin = .5},
+  ['metal_drum_old_b.dae'] = {class = L, mass = 18, r = .32, hx = .32, hy = .32, hz = .45, e = 0.25, lift = .3, spin = .5},
+  ['wood_crate_a.dae'] = {class = H, mass = 35, r = .62, hx = .62, hy = .44, hz = .45, e = 0.1, lift = .1, spin = 0.3, keep = .6},
+  ['pallet_stack.dae'] = {class = H, mass = 90, r = .62, hx = .62, hy = .45, hz = .5, e = 0.08, lift = .05, spin = 0.2, keep = .5},
+  ['s_tire_rack.dae'] = {class = H, mass = 70, r = .85, hx = .85, hy = .3, hz = .9, e = 0.1, lift = .06, spin = 0.25, keep = .5},
+  ['s_big_toolbox_01.dae'] = {class = H, mass = 110, r = .95, hx = .95, hy = .3, hz = .5, e = 0.08, lift = .04, spin = 0.2, keep = .5},
+  ['s_garage_workbench_02.dae'] = {class = H, mass = 80, r = .84, hx = .84, hy = .32, hz = .45, e = 0.08, lift = .05, spin = 0.2, keep = .5},
+  ['ind_gastank_rack.dae'] = {class = H, mass = 160, r = .7, hx = .68, hy = .72, hz = .8, e = 0.05, lift = .03, spin = 0.15, keep = .4},
 }
 -- A small tree or a shrub gives way too: its trunk snaps and it goes over as one piece. Up to
 -- TREE_MAX m of height (a taller one stands as it did). The spec is the model's, by its own height
 -- (an item's scale multiplies the box as it does a prop's): a thin tall box that tips onto its side.
+-- Its mass goes with the cube of its height (a shrub of 1.5 m a kilogram, a bush of 3 m ten, a
+-- tree of 7 m 120), and it is not anchored (contact): until 21.12 a plant weighed 2.5 h^2 and
+-- resisted a slow car as five times that, so a young wood or a thicket stopped a car that drove
+-- into it off the road, a touch after a touch (the user: "a plant stops the car like a rock").
 M.TREE_MAX, M.TREE_MIN = 7, 1.2
 local treeSpecs = {}
 function M.treeSpec(height)
   local h = max(1, floor(height * 2 + .5) / 2)
   local s = treeSpecs[h]
   if not s then
-    s = {class = H, mass = 2.5 * h * h, r = .22, hx = .25, hy = .25, hz = h / 2, e = 0.05, lift = .04, spin = 0.12,
+    s = {class = H, mass = .35 * h * h * h, r = .22, hx = .25, hy = .25, hz = h / 2, e = 0.05, lift = .04, spin = 0.12,
       keep = .5, tree = true}
     treeSpecs[h] = s
   end
   return s
+end
+-- A plant's shape, as world.lua's vegetationShape: the levels' trees, the game's tree library
+-- (/assets/meshes/foliage/trees_library/), the pines, the flora pack. Until 21.12 specOf knew the
+-- first and the last alone: a shrub of the library in a block's front garden was a solid prop
+-- (half of Kyiv's: 511 of 1082 round Bilychi) and a bush of it in a wood nothing at all, beside
+-- the same bush of a level's folder that gave way.
+function M.plant(shape)
+  return type(shape) == 'string' and not shape:find('3d_grass', 1, true) and not shape:find('/rocks/', 1, true)
+    and (shape:find('/trees/', 1, true) or shape:find('trees_library', 1, true) or shape:find('scots_pine', 1, true)
+      or shape:find('/earthng/flora/', 1, true)) and true or false
 end
 -- the height in m a stock plant's name stands for at scale 1 (the flora pack's items carry their own)
 function M.plantHeight(shape)
@@ -128,12 +154,22 @@ function M.specOf(it)
   if type(shape) ~= 'string' then return nil end
   local scale = type(it.scale) == 'number' and it.scale > 0 and it.scale or 1
   local h = type(it.small) == 'number' and it.small or nil
-  if not h and (shape:find('/trees/', 1, true) or shape:find('/earthng/flora/', 1, true)) then
+  if not h and M.plant(shape) then
     local nominal = M.plantHeight(shape)
     h = nominal and nominal * scale
   end
   if h and h >= M.TREE_MIN and h <= M.TREE_MAX then return M.treeSpec(h / scale) end
   return nil
+end
+-- true for a plant too low to be met at all (a prop of the Forest that is one stands without
+-- collision, world.lua): a shrub under TREE_MIN m by its name and scale, a herb by its own height
+function M.low(it)
+  local shape = it.shape
+  if not M.plant(shape) then return false end
+  local scale = type(it.scale) == 'number' and it.scale > 0 and it.scale or 1
+  local nominal = M.plantHeight(shape)
+  local h = type(it.small) == 'number' and it.small or (nominal and nominal * scale) or nil
+  return h ~= nil and h < M.TREE_MIN
 end
 do
   -- the sections of what was mesh until 1.12 (breakaway.lua: guard rails)
@@ -148,7 +184,7 @@ M.PREFIXES = {
 }
 -- What is solid on purpose, for the report and the doc (not used by the step): the trees over
 -- TREE_MAX m and every prop shape not named above.
-M.SOLID = {'trees over 7 m'}
+M.SOLID = {'trees over 7 m that are props (mapped trees, street rows)'}
 
 -- The paths the generator places these shapes at, for world.lua's load-time warm-up: a shape's first
 -- TSStatic costs ~10 ms to create and ~26 ms in the next frame (p24b); later ones ~11 us and nothing.
@@ -488,7 +524,7 @@ local function contact(K, s, h, fresh)
   local q = v2 / (v2 + M.V0 * M.V0)
   local heavy = spec.class ~= 'light'
   local m = spec.mass
-  local me = heavy and m * (1 + M.ANCHOR * (1 - q)) or m
+  local me = heavy and not spec.tree and m * (1 + M.ANCHOR * (1 - q)) or m
   local M_ = h.mass or 1500
   local j = (1 + spec.e * q) * M_ * me / (M_ + me) * vn
   -- a deterministic spread per item (no random numbers)

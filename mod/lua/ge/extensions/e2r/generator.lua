@@ -19797,8 +19797,8 @@ YARD.kitOrder = {'swing', 'slide', 'sandpit', 'carousel', 'climber', 'springer',
 -- YARD.PORCH: metres (wide/deep: the landing's half width and depth, rise its height, step a
 -- step's tread, canopy: its half width, reach, underside over the landing, slab thickness)
 YARD.PORCH = {wide = 1.5, deep = 1.5, rise = .3, step = .32, low = .45, doorW = .72, doorH = 2.35,
-  canopy = {wide = 1.65, reach = 1.75, under = 2.62, slab = .14, sheet = .04, lip = .2},
-  posts = 45, rails = 70, rail = .9}
+  canopy = {wide = 1.65, reach = 1.75, under = 2.62, slab = .14, sheet = .04, lip = .2, flat = .55},
+  posts = 45, rails = 70, rail = .9, sill = .03}
 -- A mapped door that is a shop's: tagged so, or within YARD.shopNear m of a shop's point
 YARD.shopNear = 4
 function YARD.shopDoor(door, shops)
@@ -19812,16 +19812,24 @@ function YARD.shopDoor(door, shops)
   return false
 end
 
-function YARD.porch(mesh, x, y, z, ux, uy, out, h, door)
+-- flat (21.12, the user: posts on the road at the way into a yard): the door opens onto a drive
+-- that runs along the wall (a yard's drive is 5.5 m wide since 19.12 and reaches many walls). The
+-- landing, its step, the canopy's posts and the handrails stood on the asphalt; there the door is
+-- at the drive's level under a short canopy, and nothing stands in a car's way.
+function YARD.porch(mesh, x, y, z, ux, uy, out, h, door, flat)
   local c, P, C = YARD.cell, YARD.PORCH, YARD.PORCH.canopy
   local T = SOLID.frame(x, y, z, math.atan2(uy, ux))
   local function yy(a, b) return math.min(a * out, b * out), math.max(a * out, b * out) end
-  local L = P.rise
-  -- the landing and its step (down to `low` under the yard: the ground leans)
-  local y0, y1 = yy(0, P.deep)
-  SOLID.box(mesh, 'yard', c.concrete, T, -P.wide, y0, -P.low, P.wide, y1, L)
-  y0, y1 = yy(P.deep, P.deep + P.step)
-  SOLID.box(mesh, 'yard', c.concrete, T, -P.wide + .15, y0, -P.low, P.wide - .15, y1, L / 2)
+  local L = flat and P.sill or P.rise
+  local reach = flat and C.flat or C.reach
+  local y0, y1
+  if not flat then
+    -- the landing and its step (down to `low` under the yard: the ground leans)
+    y0, y1 = yy(0, P.deep)
+    SOLID.box(mesh, 'yard', c.concrete, T, -P.wide, y0, -P.low, P.wide, y1, L)
+    y0, y1 = yy(P.deep, P.deep + P.step)
+    SOLID.box(mesh, 'yard', c.concrete, T, -P.wide + .15, y0, -P.low, P.wide - .15, y1, L / 2)
+  end
   -- the door: a picture of a steel door from the atlas, or the old dark leaf
   local yo = .035 * out
   local F = BLD.pinLib and BLD.pinLib.fronts
@@ -19840,22 +19848,22 @@ function YARD.porch(mesh, x, y, z, ux, uy, out, h, door)
   end
   -- the canopy: the slab, the painted sheet over it, its lip
   local zu = L + C.under
-  y0, y1 = yy(0, C.reach)
+  y0, y1 = yy(0, reach)
   SOLID.box(mesh, 'yard', c.concrete, T, -C.wide, y0, zu, C.wide, y1, zu + C.slab)
   local paint = ({c.brown, c.green, c.dark, c.blue, c.metal, c.red})[h % 6 + 1]
-  y0, y1 = yy(0, C.reach + .04)
+  y0, y1 = yy(0, reach + .04)
   SOLID.box(mesh, 'yard', paint, T, -C.wide - .04, y0, zu + C.slab, C.wide + .04, y1, zu + C.slab + C.sheet)
-  y0, y1 = yy(C.reach, C.reach + .04)
+  y0, y1 = yy(reach, reach + .04)
   SOLID.box(mesh, 'yard', paint, T, -C.wide - .04, y0, zu + C.slab + C.sheet - C.lip, C.wide + .04, y1, zu + C.slab + C.sheet)
   -- on two posts, now and then
-  if math.floor(h / 6) % 100 < P.posts then
+  if not flat and math.floor(h / 6) % 100 < P.posts then
     for _, s in ipairs({-C.wide + .12, C.wide - .12}) do
       local o = (C.reach - .12) * out
       SOLID.beam(mesh, 'yard', c.dark, T, {s, o, L - .05}, {s, o, zu}, .07)
     end
   end
   -- the handrails along the landing's sides
-  if math.floor(h / 600) % 100 < P.rails then
+  if not flat and math.floor(h / 600) % 100 < P.rails then
     for _, s in ipairs({-P.wide + .05, P.wide - .05}) do
       local o0, o1 = .25 * out, (P.deep + P.step - .05) * out
       SOLID.beam(mesh, 'yard', c.dark, T, {s, o0, L}, {s, o0, L + P.rail}, .04)
@@ -19923,6 +19931,9 @@ function YARD.plinth(mesh, p, q, length, nx, ny, gaps, ground, cell, h)
     end
   end
 end
+-- A rounded corner's disc (YARD.build onRoad): arms that open under acos(open) count as a corner
+-- (150 degrees), r: the rounding's radius reckoned, most: m the disc reaches past the half width
+YARD.BEND = {open = -.86, r = 5, most = 4}
 -- A half-sphere bollard (the yellow or bare concrete domes that keep cars off a yard's corners)
 function YARD.dome(mesh, T, cell)
   SOLID.prism(mesh, 'yard', cell, T, 6, -.05, .28, .34, .16)
@@ -19978,6 +19989,53 @@ function YARD.build(ctx)
     end
     return false
   end
+  -- A bend and a mouth are drawn rounded on their inner side (the kerb's returns, the star's
+  -- arcs): asphalt past the widths of the two straight pieces that meet there. A disc over each
+  -- such corner, by how sharply its two closest arms meet (21.12: a front garden's railing and
+  -- a drive's low rail stood a metre or more inside the asphalt of a yard drive's bend).
+  local bendBins = {}
+  do
+    local ends = {}
+    for _, strip in ipairs(ctx.strips) do
+      local pts = strip.surface and strip.road and strip.road.points or NONE
+      if #pts >= 2 and BOX.touches(pts, halo, 12) then
+        for k = 1, #pts do
+          for o = -1, 1, 2 do
+            local q = pts[k + o]
+            if q then
+              local dx, dy = q[1] - pts[k][1], q[2] - pts[k][2]
+              local l = math.sqrt(dx * dx + dy * dy)
+              if l > .3 then
+                local key = math.floor(pts[k][1] * 2 + .5) * 4194304 + math.floor(pts[k][2] * 2 + .5)
+                local list = ends[key] or {x = pts[k][1], y = pts[k][2]}
+                ends[key], list[#list + 1] = list, {dx / l, dy / l, strip.hw or 2}
+              end
+            end
+          end
+        end
+      end
+    end
+    for _, list in pairs(ends) do
+      -- the cosine of the narrowest opening between two different arms (-1: straight on)
+      local best, hw = -1, 0
+      for a = 1, #list - 1 do
+        for b = a + 1, #list do
+          local c = list[a][1] * list[b][1] + list[a][2] * list[b][2]
+          if c < .999 and c > best then best, hw = c, math.max(list[a][3], list[b][3]) end
+        end
+      end
+      if best > YARD.BEND.open then
+        local half = math.sqrt(math.max(.05, (1 - best) / 2))   -- the sine of half the opening
+        local r = math.min(hw + YARD.BEND.most, hw / half + YARD.BEND.r * (1 / half - 1))
+        for by = math.floor((list.y - r - 2) / 50), math.floor((list.y + r + 2) / 50) do
+          for bx = math.floor((list.x - r - 2) / 50), math.floor((list.x + r + 2) / 50) do
+            local bin = bendBins[bx * 65536 + by] or {}
+            bendBins[bx * 65536 + by], bin[#bin + 1] = bin, {list.x, list.y, r}
+          end
+        end
+      end
+    end
+  end
   -- carriageways on the ground within `m` of their edge
   local function onRoad(x, y, m)
     for _, s in ipairs(ctx.segmentBins[(math.floor(x / 50) + 32768) * 65536 + math.floor(y / 50) + 32768] or NONE) do
@@ -19985,6 +20043,9 @@ function YARD.build(ctx)
         local t = math.max(0, math.min(1, ((x - s.a[1]) * s.dx + (y - s.a[2]) * s.dy) / s.len2))
         if (s.a[1] + t * s.dx - x) ^ 2 + (s.a[2] + t * s.dy - y) ^ 2 < (s.width / 2 + m) ^ 2 then return true end
       end
+    end
+    for _, d in ipairs(bendBins[math.floor(x / 50) * 65536 + math.floor(y / 50)] or NONE) do
+      if (d[1] - x) ^ 2 + (d[2] - y) ^ 2 < (d[3] + m) ^ 2 then return true end
     end
     return false
   end
@@ -20116,7 +20177,15 @@ function YARD.build(ctx)
               local x, y = p[1] + ux * s, p[2] + uy * s
               local hp = ihash(seed, k, g, 7)
               local door = doorsOf and doorsOf[(hp % 100 < 75 and seed or hp) % #doorsOf + 1]
-              YARD.porch(ctx.scene, x, y, ctx.ground(x + nx * .8, y + ny * .8), ux, uy, out, hp, door)
+              -- a drive within the porch's reach (its landing, step and posts: 1.9 m out, 1.5 m
+              -- either way): the flat door
+              local flat = false
+              for _, d in ipairs({.5, 1.2, 1.9}) do
+                for _, w in ipairs({-1.5, 0, 1.5}) do
+                  if onRoad(x + nx * d + ux * w, y + ny * d + uy * w, .1) then flat = true end
+                end
+              end
+              YARD.porch(ctx.scene, x, y, ctx.ground(x + nx * .8, y + ny * .8), ux, uy, out, hp, door, flat)
               -- the pedestrians' door (WALK.spots): a metre out of the porch, facing in
               local dx, dy = x + nx * WALK.out, y + ny * WALK.out
               ctx.doors[#ctx.doors + 1] = {dx, dy, ctx.ground(dx, dy), -nx, -ny}
@@ -28824,6 +28893,9 @@ local function build(cells, i, j, options)
       z = ROADS.VERGE.beside(ground(x, y), hit.z + lift + tune.cross(x, y) + (walk > 0 and ROADS.CURB.height or 0), 1.4)
     end
     static('point_' .. tostring(point.id):gsub('[^%w_]', '_'), BUS_STOP.now, x, y, z, BUS_STOP.yaw(fx, fy))
+    -- (21.12) a shelter stands as a prop of the Forest with its shape's own collision: it was
+    -- only drawn, and a car drove through its glass beside a bench it knocked down
+    scene.items[#scene.items].prop, scene.items[#scene.items].collision = true, 'Collision Mesh'
     if options.experimentalDetail then
       -- 3.6 m along the road from the shelter, on its curb side, the plate facing the road
       local ux, uy = hit.dx / hit.len, hit.dy / hit.len

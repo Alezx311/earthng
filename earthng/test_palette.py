@@ -62,6 +62,55 @@ class PaletteLuaTests(unittest.TestCase):
     def setUp(self):
         self.lua, self.P = load()
 
+    def test_stock_plants_take_a_share_of_the_leaf_tone(self):
+        # 21.12: Flora's cut-outs were toned and the game's own tufts, bushes and beeches beside
+        # them stood in the stock yellow-green
+        P = self.P
+        leaves = self.lua.table_from([.82, .71, .96])
+        whole = list(P.stockGain(leaves, 1).values())
+        half = list(P.stockGain(leaves, .5).values())
+        none = list(P.stockGain(leaves, 0).values())
+        self.assertEqual([round(v, 3) for v in whole], [.82, .71, .96])
+        self.assertEqual([round(v, 3) for v in half], [.91, .855, .98])
+        self.assertEqual(none, [1, 1, 1])
+        stock = dict(P.STOCK)
+        for name in ('m_grass_green_short_01', 'm_grass_green_long_01', 'beech_leaves', 'generibush_leaves',
+                     'm_oak_leaves_01', 'forest_vegetation'):
+            self.assertIn(name, stock)
+        self.assertTrue(all(0 < v <= 1 for v in stock.values()))
+        # no bark, trunk or branch among them, and none of the mod's own (those go by M.MESH)
+        self.assertFalse([n for n in stock if 'bark' in n.lower() or 'trunk' in n or 'branch' in n or n.startswith('e2r')])
+        self.assertFalse([n for n in stock if P.keyOf(n)])
+
+    def test_floras_solid_greens_are_calmed(self):
+        P = self.P
+        self.assertTrue(P.leafy('0.35 0.44 0 1'))            # maize
+        self.assertTrue(P.leafy('0.4157 0.5412 0.2706 1'))
+        self.assertFalse(P.leafy('1 1 1 1'))                 # a textured part: its map is its colour
+        self.assertFalse(P.leafy('0.45 0.36 0.25 1'))        # a stem's brown
+        self.assertFalse(P.leafy(''))
+
+        def sat(text):
+            c = [float(v) for v in text.split()[:3]]
+            return (max(c) - min(c)) / max(c)
+
+        def lum(text):
+            c = [palette.lin(float(v) * 255) for v in text.split()[:3]]
+            return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+        for raw in ('0.35 0.44 0 1', '0.24 0.47 0.03 1', '0.31 0.48 0.18 1'):
+            calm = P.calmed(raw)
+            self.assertLessEqual(sat(calm), .5 + 1e-3, raw)
+            self.assertGreater(sat(calm), .45, raw)
+            self.assertAlmostEqual(lum(calm), lum(raw), delta=lum(raw) * .03, msg=raw)
+            c = [float(v) for v in calm.split()]
+            self.assertGreater(c[1], c[0]); self.assertGreater(c[0], c[2])    # still a green
+            self.assertEqual(c[3], 1)
+        # a calm colour is left as it is
+        self.assertEqual(P.calmed('0.35 0.42 0.21 1'), '0.35 0.42 0.21 1')
+        self.assertTrue(self.lua.eval('function(P, name) return name:find(P.SOLID.name) ~= nil end')(P, 'e2rfl_corn_bark_4910a9'))
+        self.assertFalse(self.lua.eval('function(P, name) return name:find(P.SOLID.name) ~= nil end')(P, 'e2rfl_corn_leaves_4910a9'))
+
     def test_a_reference_place_is_its_own_palette(self):
         lib = self.P.LIB
         place = lib.places[1]

@@ -465,6 +465,64 @@ function M.keyOf(name)
   return nil
 end
 
+-- The game's own plants beside Flora's (21.12: a calm meadow of Flora's toned cut-outs, and in it
+-- tufts, bushes and young beeches in the stock yellow-green). Material -> the share of the leaves'
+-- gain it takes, by its measured colour (its map's mean over the opaque texels times its factor):
+-- none under a saturation of .40 and all from .60, none under a luminance of .03 and all from .06
+-- (dark needles and grey-green olives keep their colour; the blades, the beech and the cork oak
+-- take all of it). The lower levels of detail are materials of their own (`_distant`); a tree's
+-- baked billboard is a picture and keeps its colour. The poplar's is our own summer green
+-- (fast_style.POPLAR_LEAVES) times the gain.
+M.STOCK = {m_grass_green_long_01 = 1, m_grass_green_short_01 = 1, m_seeded_grass_01 = .45, m_seeded_grass_02 = 1,
+  m_seeded_grass_03 = .6, forest_vegetation = .4, Groundcover_spring = .35, tall_plant_vegetation = .25,
+  generibush_leaves = .95, cork_oak = 1, m_cork_oak_distant = .9, beech_leaves = 1, m_ind_beech_leaves = 1,
+  m_beech_leaves_distant = .7, oak_leaves_01 = .6, oak_leaves_02 = .6, m_oak_leaves_01 = .65, m_oak_leaves_02 = .65,
+  m_oak_leaves_distant = .45, m_oak_leaves_02_distant = .65, Moss_01 = .85, m_poplar_leaves_01 = 1,
+  m_poplar_leaves_02 = 1, scots_pine = .2, fir_leaves = .2, fir_leaves_02 = .15, m_fanpalm_leaves = .2}
+
+-- Pure: the gain of a stock plant's material: `share` of the way from none to the leaves' gain.
+function M.stockGain(leaves, share)
+  return {1 + (leaves[1] - 1) * share, 1 + (leaves[2] - 1) * share, 1 + (leaves[3] - 1) * share}
+end
+
+-- Flora's solid green parts (a blade of meadow grass, a maize leaf, a lily pad: plain geometry in
+-- one colour, the material's factor, named `bark` like every part that is not a cut-out). A flat
+-- colour can be brought to any other, so these are first brought under the saturation the toned
+-- cut-outs have (maize stood at sRGB 89 112 0), then take the leaves' gain.
+M.SOLID = {name = '^e2rfl_.+_bark_%x+$', green = 1.08, sat = .5}
+
+-- Pure: whether a factor string is a leaf's green (green over red and blue by M.SOLID.green).
+function M.leafy(factor)
+  local f = {}
+  for v in tostring(factor or ''):gmatch('[-%d.eE]+') do f[#f + 1] = tonumber(v) end
+  if #f < 3 then return false end
+  return f[2] > f[1] * M.SOLID.green and f[2] > f[3] * M.SOLID.green
+end
+
+-- Pure: a factor string with its saturation ((max - min) / max, sRGB) brought down to `sat` at the
+-- same luminance: every channel moved toward the colour's grey by the same share, linear.
+function M.calmed(factor, sat)
+  sat = sat or M.SOLID.sat
+  local f = {}
+  for v in tostring(factor or ''):gmatch('[-%d.eE]+') do f[#f + 1] = tonumber(v) end
+  for i = 1, 4 do f[i] = f[i] or 1 end
+  local hi, lo = max(f[1], f[2], f[3]), min(f[1], f[2], f[3])
+  if hi <= 0 or (hi - lo) / hi <= sat then return factor end
+  local c = {flin(f[1]), flin(f[2]), flin(f[3])}
+  local y = .2126 * c[1] + .7152 * c[2] + .0722 * c[3]
+  -- the share kept of each channel's distance from the grey: by halving, on the encoded colour
+  local a, b = 0, 1
+  local out
+  for _ = 1, 16 do
+    local k = (a + b) / 2
+    local e = {enc(y + (c[1] - y) * k), enc(y + (c[2] - y) * k), enc(y + (c[3] - y) * k)}
+    local mx, mn = max(e[1], e[2], e[3]), min(e[1], e[2], e[3])
+    if (mx - mn) / max(mx, 1e-6) > sat then b = k else a, out = k, e end
+  end
+  if not out then return factor end
+  return string.format('%.4f %.4f %.4f %g', out[1], out[2], out[3], f[4])
+end
+
 -- Pure: a factor string "r g b a" times a linear gain, as the engine reads factors (sRGB).
 function M.scaled(factor, gain)
   local f = {}
@@ -548,6 +606,9 @@ local function gains(pal, real)
   local g = {}
   for _, key in ipairs(M.KEYS) do g[key] = M.gainOf(pal, key) end
   g.leaves = real == false and {1, 1, 1} or {.82, .71, .96}
+  -- the game's own plants by their share of it, Flora's solid greens all of it (calmed first)
+  for name, share in pairs(M.STOCK) do g[name] = M.stockGain(g.leaves, share) end
+  g.solid, g.calmSolid = g.leaves, real ~= false
   return g
 end
 
@@ -595,9 +656,17 @@ local function candidates(now)
             local map = m and m:getField('baseColorMap', 0) or ''
             if map:find('%.s2%.') then key = false end
           end
+          -- one of Flora's solid parts that is a leaf's green (its factor, read once)
+          if not key and name:find(M.SOLID.name) then
+            local m = scenetree.findObject(name)
+            if m and M.leafy(m:getField('baseColorFactor', 0)) then key = 'solid' end
+          end
           keyCache[name] = key
         end
         if key then list[#list + 1] = name end
+      elseif M.STOCK[name] then
+        keyCache[name] = name
+        list[#list + 1] = name
       end
     end
   end
@@ -614,7 +683,8 @@ local function applyOne(name, g)
   if not m then return false end
   local cur, set = m:getField('baseColorFactor', 0), S.set[name]
   if not (set and M.same(cur, set)) then S.orig[name] = cur end
-  local want = M.scaled(S.orig[name], g[keyCache[name]])
+  local key = keyCache[name]
+  local want = M.scaled(key == 'solid' and g.calmSolid and M.calmed(S.orig[name]) or S.orig[name], g[key] or {1, 1, 1})
   S.set[name] = want
   if M.same(cur, want) then return false end
   m:setField('baseColorFactor', 0, want)

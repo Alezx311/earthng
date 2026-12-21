@@ -2539,6 +2539,37 @@ class GeneratorTests(unittest.TestCase):
             self.assertTrue(here, (dx, dy))
             self.assertTrue(3.1 < max(p[2] for p in here) - min(p[2] for p in here) < 3.6, (dx, dy))
 
+    def test_a_door_that_opens_on_a_drive_has_a_flat_doorway_and_no_railing_in_a_bend(self):
+        # 21.12, the user at Yefremova street: posts on the asphalt where a drive enters a yard. They
+        # were a porch's canopy posts, handrails and step: a yard drive was widened to 5.5 m on 19.12
+        # and ran over the landings of the doors beside it.
+        block = {'id': 'flats', 'height': 27, 'tags': {'building': 'apartments'},
+                 'rings': [[[200, 200], [214, 200], [214, 280], [200, 280]]]}
+        far = {'id': 'flats2', 'height': 27, 'tags': {'building': 'apartments'},
+               'rings': [[[60, 200], [74, 200], [74, 280], [60, 280]]]}
+        doors = [{'id': 'd0', 'kind': 'entrance', 'tags': {'entrance': 'staircase'}, 'pos': [214, 240, 10]},
+                 {'id': 'd1', 'kind': 'entrance', 'tags': {'entrance': 'staircase'}, 'pos': [74, 240, 10]}]
+        # the drive runs along the first block's wall 3 m off it, then turns away at a right angle
+        drive = {'id': 'drive', 'width': 3, 'tags': {'highway': 'service'},
+                 'points': [[217, 150, 10], [217, 300, 10], [300, 300, 10]]}
+        scene, _ = self.yard([{'buildings': [block, far], 'points': doors, 'roads': [drive]}], maxTrees=0)
+        porch = [p for t in self.triangles(scene, 'e2rf_yard') for p in t]
+        ground = min(p[2] for p in porch if 74 - .1 < p[0] < 76 and abs(p[1] - 240) < 1.6)
+
+        def at(x):
+            return [p for p in porch if x - .1 < p[0] < x + 1.9 and abs(p[1] - 240) < 1.6]
+        open_door, on_drive = at(74), at(214)
+        self.assertTrue(open_door and on_drive)
+        # the open yard's porch stands its posts and step a metre and more off the wall
+        self.assertTrue([p for p in open_door if p[0] > 74 + 1.0 and p[2] < ground + 2])
+        # the one on the drive keeps nothing below the canopy past its sill
+        self.assertFalse([p for p in on_drive if p[0] > 214 + .3 and p[2] < ground + 2])
+        self.assertLess(max(p[0] for p in on_drive), 214 + .7)
+        # and no railing stands within the bend's rounded corner (the disc of YARD.BEND)
+        rails = [p for kind in ('railing_blue', 'railing_green', 'railing_dark')
+                 for t in self.triangles(scene, 'e2rf_' + kind) for p in t]
+        self.assertFalse([p for p in rails if math.hypot(p[0] - 217, p[1] - 300) < 2.75 + 1.5])
+
 
     def test_street_furniture_follows_the_ground_a_path_runs_through(self):
         # a footway through a park, one past a building, one in the fields beyond the town
