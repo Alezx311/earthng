@@ -89,6 +89,12 @@ CLEAN = os.environ.get('EARTHNG_QUEUE_CLEAN', '0').strip() in ('1', 'yes', 'on',
 # a publication at least this many hours old replaced (cloud_publish.prune): the old pack stays
 # until the new one is out and for the downloads that began before it. 0 keeps everything.
 PRUNE_HOURS = float(os.environ.get('EARTHNG_QUEUE_PRUNE', '6' if CLEAN else '0') or 0)
+# The source of the packs that wait is fetched while the one before them is built: this many packs
+# ahead. The server's OpenStreetMap source gives it about 1.2 MB/s a connection (measured 21.12:
+# Poland's 1.9 GB took 20 of the build's 82 minutes, and the machine's twelve cores stood idle for
+# all of them), so a download that starts with its build is the slowest stage of a country. One
+# more connection, the same bytes: no more is asked of the source than before. 0: no fetching ahead.
+PREFETCH = int(os.environ.get('EARTHNG_QUEUE_PREFETCH', '2' if CLEAN else '0') or 0)
 # And only the server tells the site what its queue is doing (status.json in the download bucket).
 PUBLIC = os.environ.get('EARTHNG_QUEUE_STATUS', '0').strip() in ('1', 'yes', 'on', 'true')
 
@@ -381,6 +387,94 @@ def cleanup(root, ident, emit=print, floor=None):
     return freed
 
 
+class Prefetch:
+    """The lane that fetches the sources of the packs that wait (PREFETCH). One file at a time, with
+    the build's own download (country_fetch.download: a part file that is picked up where it
+    stopped), to the place the build looks for it, so a build finds its source whole and starts on
+    the cut. A build whose source is coming at that moment waits for it (`wait`): two writers never
+    share a part file."""
+
+    def __init__(self, queue, root, say=print, ahead=None, fetch=None, floor=None, lookup=None):
+        self.queue, self.root, self.say = queue, Path(root), say
+        self.ahead = PREFETCH if ahead is None else ahead
+        self.floor = FREE_GB if floor is None else floor
+        self.fetch, self.lookup = fetch, lookup
+        self.lock = threading.Lock()
+        self.idle = threading.Condition(self.lock)
+        self.current = None
+        self.failed = {}
+
+    def source(self, place):
+        """(pack id, url, where the build wants the file) of a place, or None."""
+        import country_fetch
+        import places
+        if self.lookup is None:
+            index = places.by_id(places.load_index(self.root, emit=lambda *_: None))
+            self.lookup = index.get
+        found = self.lookup(place)
+        if not found or not found.get('pbf'):
+            return None
+        ident = places.slug(found['id'])
+        return ident, found['pbf'], country_fetch.pbf_path(self.root, ident)
+
+    def next(self):
+        """The first waiting pack, of the `ahead` first, whose source is not on disk; None when
+        there is none, the queue is paused or the disk is nearly full."""
+        if self.ahead <= 0 or self.queue.paused or free_gb(self.root) < self.floor:
+            return None
+        waiting = [job for job in self.queue.jobs('pending')
+                   if job.get('kind') == 'pack' and not job.get('review_build')][:self.ahead]
+        for job in waiting:
+            try:
+                found = self.source(job['place'])
+            except (OSError, ValueError, KeyError):
+                return None
+            if found and not found[2].is_file() and self.failed.get(found[0], 0) < 3:
+                return found
+        return None
+
+    def once(self):
+        """Fetch one source, if one is wanted. True when a file was fetched."""
+        with self.lock:
+            found = self.next()
+            if not found:
+                return False
+            self.current = found[0]
+        ident, url, dest = found
+        try:
+            if self.fetch is None:
+                import country_fetch
+                self.fetch = country_fetch.download
+            self.say(f'fetching ahead: {dest.name}')
+            self.fetch(url, dest, lambda line: None if line.endswith(' MB') else self.say(f'ahead: {line}'))
+            self.say(f'fetched ahead: {dest.name}, {dest.stat().st_size / 2**20:.0f} MB')
+            return True
+        except Exception as error:   # the build fetches it itself, and says what is wrong
+            self.failed[ident] = self.failed.get(ident, 0) + 1
+            self.say(f'not fetched ahead: {dest.name}: {type(error).__name__}: {error}')
+            return False
+        finally:
+            with self.idle:
+                self.current = None
+                self.idle.notify_all()
+
+    def wait(self, ident, emit=print):
+        """Called by the build of `ident` before it starts: until its source is no longer coming."""
+        with self.idle:
+            if self.current == ident:
+                emit('the source is already coming (fetched ahead): waiting for it')
+                while self.current == ident:
+                    self.idle.wait(5)
+
+    def run(self, stop, every=20):
+        while not stop.is_set():
+            if not self.once():
+                stop.wait(every)
+
+
+AHEAD = None    # the worker's Prefetch, when this machine fetches ahead
+
+
 def is_review(job):
     """A rebuild for shared edits: light (a few sections repacked), so it has a lane of its own."""
     return job.get('kind') == 'pack' and isinstance(job.get('review_build'), dict)
@@ -407,6 +501,8 @@ def do_pack(job, queue, emit):
         if size is None or size > queue_web_requests.MAX_SOURCE_BYTES:
             raise Refused('the source size is unavailable or exceeds the public build limit')
     row = dict(item, why=job.get('why') or 'queued')
+    if AHEAD is not None:
+        AHEAD.wait(item['id'], emit)
     result = cloud_fleet.run(api, bucket, [row], ROOT / 'out' / 'fleet', fresh=bool(job.get('fresh')), emit=emit)[0]
     if not result.get('ok'):
         log = ROOT / 'out' / 'fleet' / f'{item["id"]}.log'
@@ -1008,6 +1104,10 @@ def main(argv=None):
             say = lambda line: print(line, flush=True)
             import review_builds
             lane = review_lane(queue, say=say, intake=review_builds.intake(queue, say, every=120)) if PUBLIC else None
+            if PREFETCH > 0 and not args.once:
+                global AHEAD
+                AHEAD = Prefetch(queue, ROOT, say)
+                threading.Thread(target=AHEAD.run, args=(threading.Event(),), daemon=True).start()
             return work(queue, args.once, say=say, tell=(lambda: announce(queue, say)) if PUBLIC else None,
                         intake=(lambda: queue_web_requests.intake(queue, ROOT, say)) if PUBLIC else None, lane=lane)
         if args.command == 'add':

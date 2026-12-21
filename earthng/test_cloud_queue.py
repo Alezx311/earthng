@@ -240,6 +240,79 @@ class DeadWorker(Case):
         self.assertEqual(self.queue.jobs('failed')[0]['error'], 'cancelled')
 
 
+class Ahead(Case):
+    def lane(self, **more):
+        self.root = Path(self.temp.name) / 'root'
+        self.root.mkdir(exist_ok=True)
+        self.fetched, self.said = [], []
+        places = {'monaco': {'id': 'monaco', 'pbf': 'https://x/monaco.osm.pbf'},
+                  'us/nevada': {'id': 'us/nevada', 'pbf': 'https://x/nevada.osm.pbf'},
+                  'malta': {'id': 'malta', 'pbf': 'https://x/malta.osm.pbf'}}
+
+        def fetch(url, dest, emit):
+            self.fetched.append(url)
+            emit('1 / 2 MB')
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(b'osm')
+        return cloud_queue.Prefetch(self.queue, self.root, self.said.append, ahead=2, fetch=fetch, floor=0,
+                                    lookup=places.get, **more)
+
+    def test_the_sources_of_the_first_waiting_packs_are_fetched_and_no_further(self):
+        lane = self.lane()
+        for place in ('monaco', 'us/nevada', 'malta'):
+            self.queue.add('pack', place=place)
+        self.queue.add('update')
+        self.assertTrue(lane.once())
+        self.assertTrue(lane.once())
+        self.assertFalse(lane.once())       # malta is the third: not yet
+        self.assertEqual(self.fetched, ['https://x/monaco.osm.pbf', 'https://x/nevada.osm.pbf'])
+        self.assertTrue((self.root / 'data' / 'pbf' / 'us-nevada.osm.pbf').is_file())
+        self.assertNotIn('1 / 2 MB', ' '.join(self.said))
+        self.queue.take()                   # monaco is built: malta comes within reach
+        self.assertTrue(lane.once())
+        self.assertEqual(self.fetched[-1], 'https://x/malta.osm.pbf')
+
+    def test_a_paused_queue_a_review_job_and_a_source_that_fails_three_times_are_left(self):
+        lane = self.lane()
+        self.queue.add('pack', place='monaco', review_build={'id': 1})
+        self.assertFalse(lane.once())
+        self.queue.add('pack', place='malta')
+
+        def broken(url, dest, emit):
+            raise OSError('HTTP 503')
+        lane.fetch = broken
+        self.assertEqual([lane.once() for _ in range(4)], [False] * 4)
+        self.assertEqual(len([line for line in self.said if line.startswith('not fetched ahead')]), 3)
+        lane.failed.clear()
+        (self.queue.folder / 'paused').write_text('x', encoding='utf-8')
+        self.assertTrue(self.queue.paused)
+        self.assertIsNone(lane.next())
+
+    def test_a_build_waits_for_its_source_while_it_is_coming(self):
+        import threading
+        lane = self.lane()
+        self.queue.add('pack', place='monaco')
+        started, release, order = threading.Event(), threading.Event(), []
+
+        def slow(url, dest, emit):
+            started.set()
+            release.wait(5)
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(b'osm')
+            order.append('fetched')
+        lane.fetch = slow
+        thread = threading.Thread(target=lane.once)
+        thread.start()
+        self.assertTrue(started.wait(5))
+        waiter = threading.Thread(target=lambda: (lane.wait('monaco', lambda _: None), order.append('build')))
+        waiter.start()
+        lane.wait('malta', lambda _: None)      # another pack's build does not wait
+        release.set()
+        thread.join(5)
+        waiter.join(5)
+        self.assertEqual(order, ['fetched', 'build'])
+
+
 class Fleet(Case):
     def test_a_declared_place_brings_its_options_and_an_undeclared_one_the_fleet_revision(self):
         import cloud_fleet
