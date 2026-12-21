@@ -329,6 +329,37 @@ class MassifTests(unittest.TestCase):
         self.assertAlmostEqual(lat, 47.12, places=9)
         self.assertAlmostEqual(lon, 12.81, places=9)
 
+    def test_its_real_colour_lies_where_the_real_heights_do(self):
+        from PIL import Image
+        import fast_dds
+        import s2_colour
+        # the far raster of the whole ground at a coarse size: a green drawn land, a lake in its west
+        raster = (-75, -75, 130, 175, 200.)
+        size = 256
+        drawn, rough = np.zeros((size, size, 3), np.uint8), np.full((size, size, 3), 230, np.uint8)
+        drawn[:] = (100, 140, 70)
+        def texel(x, y):
+            return int((x / 200. + 75) / 130 * size), int((100 - y / 200.) / 175 * size)
+        c, r = texel(0, 6000)
+        drawn[r - 4:r + 4, c - 4:c + 4], rough[r - 4:r + 4, c - 4:c + 4] = (30, 50, 80), 20
+        image = massif.far_colour(raster, s2_colour.dds_bytes(Image.fromarray(drawn)), s2_colour.dds_bytes(Image.fromarray(rough), srgb=False))
+        self.assertEqual(image.size, (512, 512))
+        a = np.asarray(image).astype(int)
+        at = lambda x, y: a[texel(x, y)[1] * 2 + 1, texel(x, y)[0] * 2 + 1]
+        self.assertLess(abs(at(0, -8000) - (100, 140, 70)).max(), 9)        # the flat blocks keep the drawn map
+        self.assertLess(abs(at(0, 6000) - (30, 50, 80)).max(), 9)           # so does water
+        x, y = massif.plan_of(47.1565, 12.7553)                             # the glaciers round the Wiesbachhorn
+        near = np.array([at(x + dx, y + dy) for dx in range(-1200, 1201, 200) for dy in range(-1200, 1201, 200)])
+        self.assertGreater(near.min(axis=1).max(), 200)
+        # an 8K map is compressed in strips: the same bytes
+        noise = np.random.default_rng(1).integers(0, 255, (1032, 8192, 3), dtype=np.uint8)
+        self.assertEqual(fast_dds.bc1(noise), b''.join(fast_dds.bc1(noise[k:k + 8]) for k in range(0, 1032, 8)))
+
+    def test_every_camera_of_a_tile_has_a_name_of_its_own(self):
+        for t in self.plan.catalogue()['tiles']:
+            code, ids = t['code'], [v['id'] for v in t.get('views', ())]
+            self.assertEqual(len(ids), len(set(ids)), (code, ids))
+
     def test_the_flat_blocks_keep_their_level(self):
         for x, y in ((-3700, 3990), (3700, 3990), (-5000, 3000), (4100, 5900), (0, 0), (0, -8000)):
             self.assertLess(abs(float(massif.apply(np.float64(x), np.float64(y), np.float64(12.))) - 12.), 1., (x, y))

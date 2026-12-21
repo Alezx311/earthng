@@ -62,6 +62,15 @@ class GroundRuleModule(unittest.TestCase):
         # a mapped scree is scree
         self.assertEqual(self.decide(cover='scree', mapped=True, slope=6, screeNoise=.9)['layer'], 'scree')
 
+    def test_over_a_given_tree_line_rubble_is_grey_debris(self):
+        # the Tauern's massif on the proving ground: a brown strip lay between a glacier and its rock
+        for n in range(20):
+            rock = self.decide(cover='bare_rock', mapped=True, climate='boreal', humid=.9, slope=6, screeNoise=n / 20, high=True)
+            self.assertIn(rock['layer'], ('rock', 'scree'))
+            steep = self.decide(cover='grassland', mapped=True, climate='boreal', humid=0, slope=35, screeNoise=n / 20, high=True)
+            self.assertNotEqual(steep['layer'], 'rocky')
+        self.assertEqual(self.decide(cover='bare_rock', mapped=True, climate='boreal', slope=6, screeNoise=.5)['layer'], 'rocky')
+
     def test_a_scarp_is_stone_under_a_humid_sky_in_ribs(self):
         # (16.12) a step much steeper than the land round it (site.lua scarp) is a crag: the
         # Quiraing's escarpment was all sward under the humid sky's 40-47 deg

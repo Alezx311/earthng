@@ -230,6 +230,68 @@ class TownGroundTests(unittest.TestCase):
         self.assertGreater(len(inside), 500)
         self.assertLess(sum(f in (GRASS, LUSH, MOWN) for f in inside) / len(inside), .02)
 
+    def test_a_glacier_stays_ice_when_the_block_holds_the_tile(self):
+        # (21.12, the Glockner on the proving ground) the block has no layer of snow or ice: a glacier
+        # turned into brown earth as soon as the block took its tile
+        ice = {'id': 'ice', 'kind': 'glacier', 'tags': {'natural': 'glacier'}, 'rings': [rect(100, 100, 400, 400)]}
+        n, step = 61, 25
+        cells = [dict(roads=[], junctions=[], buildings=[], areas=[ice], lines=[], points=[],
+                      terrain=dict(rect=[-250, -250, 1250, 1250], nx=n, ny=n, heights=[SEA + 120] * (n * n)))]
+        opts = dict(tileSize=500, seaLevel=SEA, latitude=50.5, maxTrees=0, maxGrass=0, maxRocks=0, geo=GEO,
+                    groundBlock=True, relief=False)
+        road = self.gen.build(self.table(cells), 0, 0, self.table(opts))[0]
+        kept = hidden = 0
+        for item in road['items'].values():
+            for mesh in (item['meshes'] or self.lua.table()).values():
+                if mesh.material == 'e2rf_glacier':
+                    if item.land:
+                        hidden += len(mesh.faces) // 3
+                    else:
+                        kept += len(mesh.faces) // 3
+        self.assertEqual(hidden, 0)
+        self.assertGreater(kept, 150)
+        # and the block goes down under it (its coarser squares far off came through the ice), but not
+        # where a square of it reaches out from under the edge: no trench round the glacier
+        g = road.ground
+        count, heights = int(g.n), list(self.unpack(g, 'heights', 2).values())
+        layers, codes = list(self.unpack(g, 'layers', 1).values()), list(g.codes.values())
+        low, flags = {}, set()
+        for k, h in enumerate(heights):
+            x, y = g.x0 + (k % count) * g.step, g.y0 + (k // count) * g.step
+            low[x, y] = SEA + 120 - (g.base + h * g.range / 65535)
+            if 104 < x < 396 and 104 < y < 396:
+                flags.add(int(codes[layers[k]]))
+        self.assertEqual(flags, {4096})                          # nothing grows there
+        self.assertGreater(min(v for (x, y), v in low.items() if 130 < x < 370 and 130 < y < 370), 1.5)
+        self.assertLess(max(v for (x, y), v in low.items() if not (100 < x < 400 and 100 < y < 400)), .1)
+
+    def test_the_wheels_stand_on_the_ice_not_on_the_net_under_the_block(self):
+        ice = {'id': 'ice', 'kind': 'glacier', 'tags': {'natural': 'glacier'}, 'rings': [rect(100, 100, 400, 400)]}
+        n, step = 61, 25
+        cells = [dict(roads=[], junctions=[], buildings=[], areas=[ice], lines=[], points=[],
+                      terrain=dict(rect=[-250, -250, 1250, 1250], nx=n, ny=n, heights=[SEA + 120] * (n * n)))]
+        opts = dict(tileSize=500, seaLevel=SEA, latitude=50.5, maxTrees=0, maxGrass=0, maxRocks=0, geo=GEO,
+                    groundBlock=True, groundPhysics=True, terrainDetail=True, relief=False)
+        road = self.gen.build(self.table(cells), 0, 0, self.table(opts))[0]
+        under, beside = [], []
+        for item in road['items'].values():
+            for mesh in (item['meshes'] or self.lua.table()).values():
+                if mesh.material not in ('e2rf_col_ground', 'e2rf_col_snow'):
+                    continue
+                verts, faces = mesh.verts, mesh.faces
+                for f in range(1, len(faces) + 1, 3):
+                    pts = [verts[faces[f + d].v + 1] for d in range(3)]
+                    cx = sum(p.x for p in pts) / 3 + item.pos[1]
+                    cy = sum(p.y for p in pts) / 3 + item.pos[2]
+                    z = [p.z + item.pos[3] for p in pts]
+                    if 130 < cx < 370 and 130 < cy < 370:
+                        under += z
+                    elif cx < 70 or cy < 70 or cx > 430 or cy > 430:
+                        beside += z
+        self.assertGreater(len(under), 300)
+        self.assertLess(max(under) - min(under), .01)           # the ice's own plane
+        self.assertLess(max(beside), min(under) - .2)           # the net, under the block
+
     def test_two_tiles_agree_on_their_edge(self):
         # a door's line across the tiles' edge at x = 500
         block = flats(470, 220, 20, 14)

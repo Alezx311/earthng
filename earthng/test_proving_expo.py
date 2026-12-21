@@ -236,6 +236,54 @@ class ExpoTests(unittest.TestCase):
         self.assertEqual({k for k in used if not k.startswith('gallery_')} - known, set())
 
 
+class PrintTests(unittest.TestCase):
+    """The cells of the gallery (expo_gallery.py): the magenta a subject was drawn on is not shown."""
+
+    def cell(self, kind, draw):
+        import tempfile
+        import cv2
+        import numpy as np
+        import expo_gallery
+        a = np.zeros((600, 600, 3), np.uint8)
+        a[:] = (150, 45, 215)               # BGR
+        draw(a)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / kind / f'{kind}-x-00.png'
+            path.parent.mkdir()
+            cv2.imwrite(str(path), a)
+            out = expo_gallery.print_of(path).astype(int)
+        self.assertEqual(out.shape, (expo_gallery.CELL, expo_gallery.CELL, 3))
+        return out, expo_gallery.PAPER
+
+    def pink(self, a):
+        return ((a[..., 0] - a[..., 1] > 60) & (a[..., 2] - a[..., 1] > 30)).mean()
+
+    def test_the_background_goes_and_the_subject_stays(self):
+        def door(a):
+            a[150:560, 200:400] = (40, 90, 30)
+        out, paper = self.cell('door', door)
+        self.assertEqual(self.pink(out), 0)
+        self.assertLess(abs(out[4, 4] - paper).max(), 3)
+        self.assertLess(abs(out[100, 84] - (30, 90, 40)).max(), 6)
+
+    def test_a_railing_is_seen_through_and_a_white_border_is_not_a_picture(self):
+        def fence(a):
+            a[200:500, 60:540:40] = a[200:500, 61:541:40] = a[200:500, 62:542:40] = a[200:500, 63:543:40] = (40, 40, 40)
+            a[200:210, 60:544] = a[490:500, 60:544] = (40, 40, 40)
+            a[:30] = a[-30:] = a[:, :30] = a[:, -30:] = 255
+        out, paper = self.cell('fence', fence)
+        self.assertEqual(self.pink(out), 0)
+        self.assertLess(abs(out[3, 3] - paper).max(), 3)
+
+    def test_a_front_painted_in_the_background_s_colour_is_dyed(self):
+        def front(a):
+            a[100:500, 150:450] = (120, 30, 175)
+            a[250:450, 200:400] = (30, 40, 50)
+        out, paper = self.cell('front', front)
+        self.assertEqual(self.pink(out), 0)
+        self.assertGreater(abs(out[45, 84] - paper).max(), 25)      # the fascia is still there
+
+
 class PlanTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

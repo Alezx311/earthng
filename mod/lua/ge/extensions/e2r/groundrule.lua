@@ -13,6 +13,7 @@
 --   i.surface  the surface the far tile draws (surfaceKind: 'heath', 'desert', 'beach', ...)
 --   i.climate  the climate's group (biome.lua: temperate, boreal, tundra, desert, steppe, ...)
 --   i.humid    0..1: an oceanic or wet tropical climate, whose steep slopes keep their sward
+--   i.high     true: over the tree line of a climate given with its humidity (universe.lua)
 --   i.slope    deg: the sample's own slope (the block's ~12 m normal)
 --   i.rock, i.debris, i.moist, i.shelter   site.lua's numbers there (nil: no description)
 --   i.water    m to open water (nil: not known)
@@ -160,7 +161,9 @@ function M.decide(i, d)
     if cover == 'bare_rock' then
       local P, n = M.MAPPED, i.screeNoise or 1
       if smooth(P.steep[1], P.steep[2], (i.slope or 90) + (i.fray or 0) * 20) < .5 and n <= P.slab then
-        d.layer, d.stone = n > P.rubble and 'rocky' or 'scree', n > P.rubble and .6 or .8
+        -- (over the tree line, i.high, a rock's rubble is its own grey debris: no loam between)
+        local loam = n > P.rubble and not i.high
+        d.layer, d.stone = loam and 'rocky' or 'scree', loam and .6 or .8
       end
     end
     return d
@@ -183,7 +186,7 @@ function M.decide(i, d)
   -- the stone: the layer goes over at half, the relief blends all the way
   if rock >= .5 then layer = 'rock'
   elseif scree >= .5 then layer = 'scree'
-  elseif rocky >= .5 then layer = 'rocky' end
+  elseif rocky >= .5 then layer = i.high and 'scree' or 'rocky' end
   d.layer = layer
   d.stone = stone
   if stone > 0 then

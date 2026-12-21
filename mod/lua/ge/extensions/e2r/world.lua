@@ -11132,7 +11132,7 @@ function M.polygonStep()
   if S.now > r.till or not v or v.code ~= r.code or v.id ~= r.id then S.polygonSettle = nil; return end
   r.at = S.now + .3
   local eye, target = r.point()
-  if eye and target and max(math.abs(eye.z - r.eye), math.abs(target.z - r.target)) > .3 then M.polygonView(r.code, r.id) end
+  if eye and target and math.max(math.abs(eye.z - r.eye), math.abs(target.z - r.target)) > .3 then M.polygonView(r.code, r.id) end
 end
 
 function M.polygonViewOff()

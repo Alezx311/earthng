@@ -46,6 +46,13 @@ of the following data and assets:
   © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021)
   processed by ESA WorldCover consortium.
   [Registry of Open Data on AWS](https://registry.opendata.aws/esa-worldcover-vito-composites/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- The proving ground's mountains (`earthng/proving_massif.*`) are a piece of the Hohe Tauern,
+  Austria. Heights: Terrain Tiles on AWS (Mapzen, Tilezen Joerd); Austria terrain data
+  © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich
+  ([attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)).
+  Land cover, roads and names: © OpenStreetMap contributors, ODbL 1.0. Colour from afar: one
+  Sentinel-2 L2A scene of 15 August 2026 from the open bucket `sentinel-cogs`, toned to the
+  generator's own ground. Contains modified Copernicus Sentinel data 2026.
 - The engine's grass on a hidden terrain block (`mod/lua/ge/extensions/e2r/turf.lua`) follows
   BeamNG.Earth by TecnaGamer (MIT, https://github.com/TecnaGamer/BeamNG.Earth): that a
   TerrainBlock which is not drawn still carries GroundCover, CPU placement with

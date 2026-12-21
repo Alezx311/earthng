@@ -420,7 +420,8 @@ class Plan:
                      'titleEn': t.get('titleEn') or t['title'], 'tags': t.get('tags', ''),
                      'at': geo(*t['at']), 'yaw': t.get('yaw', 90),
                      'views': [{'id': v['id'], 'eye': geo(*v['eye']), 'target': geo(*v['target']),
-                                'fov': v.get('fov', 60)} for v in t['views']]}
+                                # (a place's own camera stands in for the usual one of its name)
+                                'fov': v.get('fov', 60)} for v in {v['id']: v for v in t['views']}.values()]}
             if BLOCK[t['block']]['universe']:
                 entry['universe'] = BLOCK[t['block']]['universe']     # world.lua: the lab's default for the tile
             tiles.append(entry)

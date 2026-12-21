@@ -2388,7 +2388,9 @@ ROADS.FEEL = {snow = 'col_snow', snow_edge = 'col_snow', glacier = 'col_snow', d
   mud = 'col_mud', desert = 'col_dirt'}
 -- flipAt(gx, gy): true where the cell of node (gx, gy) is split north-west to south-east (generator
 -- build's tune.flip, VEG.farSplit), as it is drawn
-function ROADS.collisionGround(roads, rect, step, heightAt, pause, kindAt, flipAt)
+-- ice, iceHeight: the triangles the block goes down under (VEG.groundBlock.ice, by drapeRings' key)
+-- and the drawn ground's height, the wheels' there; heightAt may be a net under the block.
+function ROADS.collisionGround(roads, rect, step, heightAt, pause, kindAt, flipAt, ice, iceHeight)
   if not roads or not heightAt or not step or step <= 0 then return end
   -- Walk the very same global lattice as the drawn mesh. Restarting a 25 m grid at
   -- each 128 m bucket both shifted its diagonals and left 3 m gaps between buckets.
@@ -2404,12 +2406,15 @@ function ROADS.collisionGround(roads, rect, step, heightAt, pause, kindAt, flipA
       if h00 and h10 and h11 and h01 then
         roads.hooks.cell = {math.floor((x + step * .5) / cell), math.floor((y + step * .5) / cell), cell}
         local proxy = kindAt and ROADS.FEEL[kindAt(x + step * .5, y + step * .5)] or 'col_ground'
-        if flipAt and flipAt(gx, gy) then
-          roads.polygon(proxy, {{x + step, y, h10}, {x + step, y + step, h11}, {x, y + step, h01}}, true)
-          roads.polygon(proxy, {{x + step, y, h10}, {x, y + step, h01}, {x, y, h00}}, true)
-        else
-          roads.polygon(proxy, {{x, y, h00}, {x + step, y, h10}, {x + step, y + step, h11}}, true)
-          roads.polygon(proxy, {{x, y, h00}, {x + step, y + step, h11}, {x, y + step, h01}}, true)
+        local a, b, c, d = {x, y, h00}, {x + step, y, h10}, {x + step, y + step, h11}, {x, y + step, h01}
+        if flipAt and flipAt(gx, gy) then a, b, c, d = b, c, d, a end
+        local key = ice and ((gx + 32768) * 65536 + gy + 32768) * 2
+        for half = 0, 1 do
+          local tri = half == 0 and {a, b, c} or {a, c, d}
+          if ice and ice[key + half] then
+            for n = 1, 3 do tri[n] = {tri[n][1], tri[n][2], iceHeight(tri[n][1], tri[n][2]) or tri[n][3]} end
+          end
+          roads.polygon(proxy, tri, true)
         end
       end
     end
@@ -16475,10 +16480,17 @@ VEG.groundBlock = {flag = 4096, paved = .06, pad = 1.5, slope = 1.5, drawn = {pa
   -- tile: they were in the land's objects, hidden with them, and the block drew its bare earth
   -- there; a car park, a square, a station's yard were brown earth in the game (est4, Troieshchyna).
   -- The block lies `paved` m under them as under the asphalt (hardAt in the samples' asphalt).
-  hard = {paved = true}}
+  hard = {paved = true},
+  -- (21.12, the Glockner's glaciers on the proving ground) the drawn grounds the lattice keeps in the
+  -- same way: the block has no layer of snow or ice, and every glacier and snow field became brown
+  -- earth as soon as the block took its tile. The block goes down under them (iceAt; sunk: {m inside
+  -- the ice's edge, m lower}): at 6 cm its coarser squares far off came through as brown islands, and
+  -- a hole's samples lie at the block's very bottom, with a dark trench round the ice.
+  ice = {snow = true, snow_edge = true, glacier = true}, sunk = {{2, .4}, {8, 1.6}}}
 -- whether the lattice's ground triangle under (x, y) is claimed whole by a hard cover (drapeRings'
 -- key, the half by the cell's diagonal as drapeRings splits it)
-function VEG.groundBlock.hardAt(claims, flip, nodeKey, step, x, y)
+-- (ice: the triangles drawn as snow or ice, by the same key)
+function VEG.groundBlock.hardAt(claims, flip, nodeKey, step, x, y, ice)
   local gx, gy = floor(x / step), floor(y / step)
   local cx, cy = gx * step, gy * step
   local key = ((gx + 32768) * 65536 + gy + 32768) * 2
@@ -16489,7 +16501,20 @@ function VEG.groundBlock.hardAt(claims, flip, nodeKey, step, x, y)
     half = (x - cx) >= (y - cy) and 0 or 1
   end
   local held = claims[key + half]
-  return held ~= nil and VEG.groundBlock.hard[held] == true
+  return (held ~= nil and VEG.groundBlock.hard[held] == true) or (ice ~= nil and ice[key + half] == true)
+end
+-- m a sample of the block lies lower under ice (groundBlock.sunk): 0 where one of the squares round
+-- it reaches out from under the ice
+function VEG.groundBlock.iceAt(ice, flip, nodeKey, step, x, y)
+  local at, none, low = VEG.groundBlock.hardAt, NONE, 0
+  if not at(none, flip, nodeKey, step, x, y, ice) then return 0 end
+  for _, s in ipairs(VEG.groundBlock.sunk) do
+    local d = s[1]
+    if not (at(none, flip, nodeKey, step, x - d, y - d, ice) and at(none, flip, nodeKey, step, x + d, y - d, ice)
+        and at(none, flip, nodeKey, step, x - d, y + d, ice) and at(none, flip, nodeKey, step, x + d, y + d, ice)) then break end
+    low = s[2]
+  end
+  return low
 end
 -- The ground's fine relief (options.terrainDetail; terrain.lua, terrainlab 1.12). The lattice's
 -- step is 12.5 m and a pack's DEM 25-30 m: nothing shorter than 25 m is in the ground. The block
@@ -16678,7 +16703,8 @@ VEG.fine = {least = 4, most = 16, road = {2.5, 7}, track = {1, 6}, town = {.01, 
     worn = 262144},
   -- the block's layer for a square of open land that is no lawn: by the surface drawn there.
   -- Where the climate grows no lawn (above the tree line) any other natural ground is the dry grass.
-  open = {scree = 131072, bare_rock = 8192, snow = 4096, snow_edge = 4096, glacier = 4096, dune = 32768, beach = 32768,
+  -- (snow and ice are the lattice's own, VEG.groundBlock.ice: the layer is their rim, a moraine's rubble)
+  open = {scree = 131072, bare_rock = 8192, snow = 131072, snow_edge = 131072, glacier = 131072, dune = 32768, beach = 32768,
     sand = 32768, desert = 32768, bare_ground = 4096, mud = 65536, wetland = 65536, marsh = 65536},
   -- Variety: a meadow has worn patches (`worn`: the share of a 9 m noise that is one, where a 60 m
   -- noise says the place is trodden at all), bare ground is worn ground in patches of 14 m, and
@@ -17118,7 +17144,7 @@ function VEG.groundGridSample(o, R, x, y, k)
   end
   local bare = G.flag
   if asphalt <= G.pad then
-    z = z - G.paved
+    z = z - G.paved - (o.iceAt and o.iceAt(x, y) or 0)
   elseif o.fine then
     local mark
     rel, mark = F.at(o.fine, x, y, nz, z)
@@ -24446,7 +24472,7 @@ local function build(cells, i, j, options)
   -- to south-east (VEG.farSplit), set once the nodes are final (after RELIEF, before anything reads
   -- them), else 0 (a number at every node, as lower[]: no trace exits on nil); ground(), press(), the
   -- covers' pieces and claims, the lands' pieces and the collision follow it
-  tune.flip, tune.flips = {}, 0
+  tune.flip, tune.flips, tune.ice = {}, 0, {}
   -- (4.12) lower[] holds a 0 for every node from the start: a node nobody pressed was nil, and
   -- ground() reads four of them, each nil or a number. Every trace ground() was inlined into
   -- exited on each mix of the four, and ground() started more side traces than any function
@@ -24806,7 +24832,8 @@ local function build(cells, i, j, options)
   -- whether a polygon drew it, the surface where the caller has one, water m where known
   function bio.ruleAt(x, y, slope, kind, mapped, surface)
     local i, p = bio.ruleIn, bio.at(x, y)
-    local _, humid = bio.lineAt(x, y, p)
+    local line, humid = bio.lineAt(x, y, p)
+    i.high = p and p.humid and line and rawHeight(x, y) - bio.sea > line + 60 or false
     i.cover, i.mapped, i.surface, i.slope, i.humid = kind, mapped, surface, slope, humid
     i.climate = p and p.group or nil
     if bio.site then
@@ -27572,8 +27599,11 @@ local function build(cells, i, j, options)
       if kindA ~= true then
         -- (a hard claim's whole triangle stays when the block holds the tile: VEG.groundBlock.hard)
         local G = roads.land and VEG.groundBlock.hard
-        ;(G and G[claims[gkey] or ''] and roads.landWas[1] or roads.polygon)(kindA, {a, b, c}, true)
-        ;(G and G[claims[gkey + 1] or ''] and roads.landWas[1] or roads.polygon)(kindB, {a, c, d}, true)
+        if G then
+          tune.ice[gkey], tune.ice[gkey + 1] = VEG.groundBlock.ice[kindA], VEG.groundBlock.ice[kindB]
+        end
+        ;(G and (G[claims[gkey] or ''] or tune.ice[gkey]) and roads.landWas[1] or roads.polygon)(kindA, {a, b, c}, true)
+        ;(G and (G[claims[gkey + 1] or ''] or tune.ice[gkey + 1]) and roads.landWas[1] or roads.polygon)(kindB, {a, c, d}, true)
       end
     end
     pause()
@@ -27629,7 +27659,8 @@ local function build(cells, i, j, options)
       local kind = surfaceKind(x, y)
       if type(options.swap) == 'function' then kind = options.swap(kind) or kind end
       return kind
-    end or nil, tune.flips > 0 and function(gx, gy) return tune.flip[nodeKey(gx, gy)] == 1 end or nil)
+    end or nil, tune.flips > 0 and function(gx, gy) return tune.flip[nodeKey(gx, gy)] == 1 end or nil,
+      next(tune.ice) and tune.ice or nil, ground)
   end
   local function manifest(collector, layer)
     local mats, total = {}, 0
@@ -27738,7 +27769,12 @@ local function build(cells, i, j, options)
       paths = VEG.pathSegments(lists.lines, rect, VEG.GRID.trackReach + 4), built = options.townGround ~= false and builtAt or nil,
       edges = options.turf and VEG.roadEdges(strips, rect, tune, pause) or nil, fine = tune.fine, seat = tune.seat ~= 0,
       kit = tune.kitBins, sea = sea, rule = bio.rule and tune.fine and true or nil,
-      hardAt = next(claims) and function(x, y) return VEG.groundBlock.hardAt(claims, tune.flip, nodeKey, step, x, y) end or nil}
+      hardAt = (next(claims) or next(tune.ice)) and function(x, y)
+        return VEG.groundBlock.hardAt(claims, tune.flip, nodeKey, step, x, y, tune.ice)
+      end or nil,
+      iceAt = next(tune.ice) and function(x, y)
+        return VEG.groundBlock.iceAt(tune.ice, tune.flip, nodeKey, step, x, y)
+      end or nil}
     -- (VEG.townGround: people's lines and the fences' feet in a town)
     if tune.gridO.built then
       tune.gridO.wear, tune.gridO.fences, tune.gridO.plays, tune.gridO.crowns = VEG.townWear(lists, rect, builtAt)

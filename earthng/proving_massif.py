@@ -48,7 +48,6 @@ COLOUR_STEP = 10.
 # a scene without a cloud over the piece, the sun 55 deg high, the last winter's snow gone (the open
 # bucket sentinel-cogs; the yearly composite of s2_colour.py is half cloud and holes here)
 SCENE = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/33/T/UN/2026/8/S2C_33TUN_20260815_0_L2A/TCI.tif'
-SCENE_FULL = .3558                      # the reflectance its 255 stands for
 COLOUR_CREDIT = 'Contains modified Copernicus Sentinel data 2026'
 # the valley's mouth: a real place (Ferleiten) and where it stands on the plan
 REAL = (47.1728, 12.8160)               # lat, lon
@@ -487,6 +486,37 @@ def fetch_colour(emit=print):
     emit(f'{COLOUR.name}: {w} x {h}, {COLOUR.stat().st_size / 1024:.0f} KB')
 
 
+# What the generator's own ground looks like (sRGB, the pack's meadow, wood and rock under the car):
+# the scene gives the pattern and its light and shade, these the hue, so the far slope and the near
+# one are one mountain. The scene alone is a pale beige rock and a bottle-green meadow beside them.
+TONES = {'wood': (50, 64, 46), 'meadow': (118, 122, 78), 'rock': (128, 122, 114), 'snow': (222, 227, 233)}
+
+
+def toned(rgb):
+    """The scene's colours (... x 3, 0..255) as the ground's own, sRGB 0..1."""
+    import numpy as np
+    import s2_colour
+    low, high = rgb.min(axis=-1), np.maximum(rgb.max(axis=-1), 1.)
+    light = s2_colour._linear(rgb / 255.) @ np.array([.2126, .7152, .0722])
+    tone = {k: s2_colour._linear(np.array(v) / 255.) for k, v in TONES.items()}
+    # bright and without a hue: ice and snow (pale gravel is bright too, but yellow)
+    snow = smooth((low - 165.) / 60.) * smooth((low / high - .86) / .08)
+    green = smooth(((rgb[..., 1] - rgb[..., 0]) / high + .02) / .16)         # (gravel is redder than green)
+    open_land = smooth((light - .022) / .05)
+    plant = tone['wood'] + (tone['meadow'] - tone['wood']) * open_land[..., None]
+    plant = plant * np.clip(light / np.where(open_land > .5, .075, .02), .5, 2.)[..., None] ** .4
+    rock = tone['rock'] * np.clip(light / .36, .12, 2.)[..., None] ** .75
+    out = rock + (plant - rock) * green[..., None]
+    # a part of the scene's own hue at the same light: red schist, blue shade; less of a meadow's,
+    # whose green is a bottle's beside the generator's
+    own = s2_colour._linear(rgb / 255.)
+    own = own * ((out @ np.array([.2126, .7152, .0722])) / np.maximum(light, 1e-4))[..., None]
+    part = (.32 - .22 * green)[..., None]
+    out = out * (1 - part) + own * part
+    out = out + (tone['snow'] - out) * snow[..., None]
+    return s2_colour._srgb(np.clip(out, 0, 1))
+
+
 def far_colour(raster, drawn, rough):
     """The far view's colour map with the massif in its real colour: an image twice the drawn
     map's size. raster: s2_colour.far_raster; drawn, rough: the drawn maps' DDS bytes. Water keeps
@@ -506,12 +536,7 @@ def far_colour(raster, drawn, rough):
     inside = (col >= 0) & (row >= 0) & (col < scene.shape[1] - 1) & (row < scene.shape[0] - 1)
     real = np.zeros((height, width, 3), np.float32)
     real[inside] = s2_colour.bilinear(scene, col[inside], row[inside])
-    # the scene's white is full at .36 of the light, snow gives back .8: what is bright and without a
-    # hue is lifted to it (pale gravel is bright too, but yellow)
-    low, high = real.min(axis=2), np.maximum(real.max(axis=2), 1.)
-    snow = (smooth((low - 165.) / 60.) * smooth((low / high - .86) / .08))[..., None]
-    real = s2_colour.albedo(real / 255 * SCENE_FULL)
-    real = s2_colour._srgb(real * (1 - snow) + np.array([.72, .75, .79]) * snow)
+    real = toned(real)
     water = np.asarray(Image.fromarray(s2_colour.dds_image(rough)[..., 0]).resize((width, height), Image.BILINEAR)) < 128
     part = np.where(inside & ~water, smooth(share(x, y) * 2.5), 0.)[..., None]
     return Image.fromarray(((base * (1 - part) + real * part) * 255 + .5).astype(np.uint8))
