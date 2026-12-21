@@ -49,7 +49,17 @@ shop fronts from the picture library (f57be0f, 802e3c7), then the night of 20-21
 - After the build, not in the planet or the exe: 36bc6b4 (the asset lab's longer list; scatter_art
   cuts its art from the first pictures of each subject, so the growing library leaves the 1.3.8
   tables as they are) and 1a9087f (test only).
-- Not checked: a drive at speed with the new layers; regions other than Kyiv in the game (the
+- Drive at speed, Podil (`out/release-1.3.8/q138.sh`, `podil-ab.txt`): camera replay 18 m/s for
+  150 s along a 4.16 km route from the area pack (`route-podil.json`), Normal 1280x720, three runs
+  each of the 1.3.4 planet (4fee213) and 1.3.8's, alternating. 1.3.4 / 1.3.8: mean frame
+  14.4-14.8 / 14.9-15.4 ms, p99 35.5-37.5 / 38-47 ms, frames over 33 ms 129-143 / 155-211,
+  over 100 ms 15-16 / 14-19, start to driving 49-50 / 54-60 s. Every run of both fails
+  `frame_over_100ms`, as 1.3.4 did. The 33-100 ms frames are shapes, forest and tile work (32 more
+  kinds met: the street sheets and bits); the start is the warm-up of those kinds (shapes at
+  arrival 1.05 s -> 1.2-1.8 s). The corner panel costs 1.8 s of Lua over a run and takes 2.2 s of
+  the engine's RenderMisc away (the stock minimap it replaces): no loss. Run 2 of 1.3.8 landed 6 s
+  late and met 120 kinds cold: the worst of the three.
+- Not checked: regions other than Kyiv in the game (the
   UK's York stone, Dutch clinker and the rest are tests only); the car park asphalt's lighter tint
   (.6) in the game; D3D12; a clean install and a map built to its end with this exe; Linux; CI.
 - Open from the 1.3.4 candidate and not looked at again: the A82 far tile 34_40 pause (193-215 ms
