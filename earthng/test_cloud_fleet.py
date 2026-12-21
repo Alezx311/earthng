@@ -143,6 +143,11 @@ class Run(unittest.TestCase):
         self.assertEqual((recipe['revision'], recipe['options']), (3, {}))
         self.assertRegex(recipe['built'], r'^\d{4}-\d\d-\d\d$')
 
+    def test_the_recipe_names_the_version_of_earthng_that_built_the_pack(self):
+        self.run_fleet()
+        self.assertEqual(self.published[0][1]['earthng'], cloud_fleet.version())
+        self.assertRegex(cloud_fleet.version(), r'^\d+\.\d+\.\d+$')
+
     def test_the_built_zip_and_the_cut_are_removed_unless_kept(self):
         self.run_fleet()
         self.assertFalse((self.folder / 'staging' / 'mods' / 'earthng_moldova.zip').exists())
@@ -162,6 +167,70 @@ class Run(unittest.TestCase):
     def test_fresh_reaches_the_builder(self):
         self.run_fleet(fresh=True)
         self.assertEqual({b[1] for b in self.built}, {True})
+
+
+class Demand(unittest.TestCase):
+    def test_the_most_downloaded_go_first_and_the_rest_keep_the_fleets_order(self):
+        rows = cloud_fleet.plan(FLEET, None)
+        ids = [row['id'] for row in rows]
+        first = cloud_fleet.by_demand(rows, {ids[2]: 40, ids[1]: 7, 'not-in-the-fleet': 900})
+        self.assertEqual([row['id'] for row in first], [ids[2], ids[1], ids[0]] + ids[3:])
+        self.assertEqual(cloud_fleet.by_demand(rows, {}), rows)
+
+    def test_the_file_is_read_back_and_a_missing_one_is_no_demand(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'demand.json'
+            self.assertEqual(cloud_fleet.demand(path), {})
+            cloud_fleet.write_demand({'malta': 3, 'ukraine': 120, 'monaco': 0}, 'a test', 30, path, now=1_800_000_000)
+            self.assertEqual(cloud_fleet.demand(path), {'ukraine': 120, 'malta': 3})
+            doc = json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual((doc['schema'], doc['days'], list(doc['downloads'])[0]), ('earthng-demand-v1', 30, 'ukraine'))
+
+    def test_downloads_are_bytes_served_over_size_so_a_download_in_parts_counts_once(self):
+        index = {'countries': [
+            {'id': 'malta', 'size': 1000, 'whole': {'key': 'packs/malta/ab/earthng_malta.zip', 'size': 800}},
+            {'id': 'monaco', 'size': 50, 'whole': {'key': 'packs/monaco/cd/earthng_monaco.zip', 'size': 40}},
+            {'id': 'ontario', 'size': 400}]}
+        got = cloud_fleet.downloads(index, {
+            'packs/malta/ab/earthng_malta.zip': 2400, 'packs/malta/s1/a.zip': 300, 'packs/malta/s2/b.zip': 200,
+            'packs/malta/index.123.json': 99999, 'packs/ontario/s/x.zip': 100, 'index.json': 5, None: 7})
+        self.assertEqual(got, {'malta': 3.5, 'ontario': .2})
+
+    def test_the_store_is_asked_a_few_days_at_a_time_and_only_whole_answers_count(self):
+        import datetime
+        asked = []
+
+        class Api:
+            account = 'acc'
+
+            def call(self, method, path, body=None, whole=False):
+                asked.append((body['variables']['s'], body['variables']['e']))
+                rows = [{'sum': {'responseBytes': 10}, 'dimensions': {'objectName': 'packs/a/x.zip', 'responseStatusCode': 206}},
+                        {'sum': {'responseBytes': 99}, 'dimensions': {'objectName': 'packs/a/x.zip', 'responseStatusCode': 404}}]
+                return {'data': {'viewer': {'accounts': [{'rows': rows}]}}}
+        got = cloud_fleet.served(Api(), 'packs', 7, today=datetime.date(2026, 12, 21))
+        self.assertEqual(asked, [('2026-12-15', '2026-12-17'), ('2026-12-18', '2026-12-20'), ('2026-12-21', '2026-12-21')])
+        self.assertEqual(got, {'packs/a/x.zip': 30})
+
+    def test_the_repository_file_names_only_whole_numbers(self):
+        for ident, count in cloud_fleet.demand().items():
+            self.assertIsInstance(ident, str)
+            self.assertGreater(count, 0)
+
+
+class Generations(unittest.TestCase):
+    def test_the_site_is_told_the_revision_and_what_each_build_brought(self):
+        fleet = dict(FLEET, builds={'2': {'earthng': '1.4.0', 'since': '2026-12-21', 'brings': ['pools'], 'note': 'x'},
+                                    '1': {'earthng': '1.2.0'}})
+        told = cloud_fleet.generations(fleet)
+        self.assertEqual(told['revision'], FLEET['revision'])
+        self.assertEqual(list(told['builds']), ['1', '2'])
+        self.assertEqual(told['builds']['2'], {'earthng': '1.4.0', 'since': '2026-12-21', 'brings': ['pools']})
+
+    def test_the_repository_fleet_has_notes_for_the_revision_it_builds(self):
+        fleet = cloud_fleet.load()
+        notes = (fleet.get('builds') or {}).get(str(fleet['revision']))
+        self.assertTrue(notes and notes.get('earthng') and notes.get('brings'))
 
 
 if __name__ == '__main__':

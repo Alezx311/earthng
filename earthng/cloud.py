@@ -513,6 +513,61 @@ def fetch(api, bucket, key):
         raise
 
 
+def _epoch(text):
+    """Seconds since the epoch of a store's time stamp ('2026-12-10T12:00:00.000Z'); None when unreadable."""
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(str(text).strip().replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
+def uploaded(api, bucket, prefix=''):
+    """{key: seconds since the epoch when the object was written} of the objects under a prefix;
+    None for an object whose time the store did not say."""
+    found = {}
+    if isinstance(api, S3):
+        token = None
+        while True:
+            query = {'list-type': '2', 'prefix': prefix, 'max-keys': '1000'}
+            if token:
+                query['continuation-token'] = token
+            root = ElementTree.fromstring(api.call('GET', bucket, query=query))
+            tag = lambda node, name: next((child.text or '' for child in node if child.tag.rsplit('}', 1)[-1] == name), '')
+            for node in root:
+                if node.tag.rsplit('}', 1)[-1] == 'Contents':
+                    found[tag(node, 'Key')] = _epoch(tag(node, 'LastModified'))
+            token = tag(root, 'NextContinuationToken')
+            if tag(root, 'IsTruncated') != 'true' or not token:
+                return found
+    cursor = None
+    while True:
+        query = {'prefix': prefix, 'per_page': '1000'}
+        if cursor:
+            query['cursor'] = cursor
+        doc = api.call('GET', f'/accounts/{{account}}/r2/buckets/{bucket}/objects?' + urllib.parse.urlencode(query),
+                       whole=True)
+        for item in doc.get('result') or []:
+            found[item['key']] = _epoch(item.get('uploaded') or item.get('last_modified') or '')
+        info = doc.get('result_info') or {}
+        cursor = info.get('cursor')
+        if not cursor or not info.get('is_truncated'):
+            return found
+
+
+def delete(api, bucket, key):
+    """One object out of a bucket. A key that is not there is not an error: a prune that broke
+    off is run again."""
+    try:
+        if isinstance(api, S3):
+            api.call('DELETE', bucket, key)
+        else:
+            api.call('DELETE', f'/accounts/{{account}}/r2/buckets/{bucket}/objects/{urllib.parse.quote(key)}')
+    except CloudError as error:
+        if error.status != 404:
+            raise
+
+
 def listing(api, bucket, prefix=''):
     """{key: size} of the objects under a prefix."""
     if isinstance(api, S3):

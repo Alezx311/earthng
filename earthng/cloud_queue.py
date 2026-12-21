@@ -21,8 +21,10 @@ Kinds of job:
     pack PLACE      build the pack of a place and publish it (cloud_fleet.py does both); the place's
                     options and revision come from cloud/packs.json when it is declared there. With
                     EARTHNG_QUEUE_CLEAN=1 (the server) its sources and the index cache are dropped
-                    once it is published
-    fleet           look at what is published and queue a pack job for all that is not current
+                    once it is published, and the files that a publication at least
+                    EARTHNG_QUEUE_PRUNE hours old (6) replaced are deleted from the bucket
+    fleet           look at what is published and queue a pack job for all that is not current;
+                    --order demand queues the most downloaded packs first (cloud/demand.json)
     update          take the deployed code, its Python packages and its native tools, then let the
                     worker start again on the new code
     command ARGS    any command line, run in the checkout
@@ -31,7 +33,7 @@ On the server (a systemd service keeps `work` alive):
 
     python earthng/cloud_queue.py work
     python earthng/cloud_queue.py add pack monaco [--first] [--fresh] [--keep]
-    python earthng/cloud_queue.py add fleet [--only ID ...] [--force]
+    python earthng/cloud_queue.py add fleet [--only ID ...] [--force] [--order demand]
     python earthng/cloud_queue.py add command -- python earthng/cloud_fleet.py plan
     python earthng/cloud_queue.py status [--json]      log JOB [--lines N]
     python earthng/cloud_queue.py cancel JOB           retry JOB | --failed [--first]
@@ -83,6 +85,10 @@ FREE_GB = float(os.environ.get('EARTHNG_QUEUE_FREE_GB', '60'))
 # Only a machine that says so drops a pack's sources after publishing it: the build server does
 # (its service sets this), a developer's computer keeps its cuts and caches.
 CLEAN = os.environ.get('EARTHNG_QUEUE_CLEAN', '0').strip() in ('1', 'yes', 'on', 'true')
+# A machine that cleans up after itself also deletes, after each pack it publishes, the files that
+# a publication at least this many hours old replaced (cloud_publish.prune): the old pack stays
+# until the new one is out and for the downloads that began before it. 0 keeps everything.
+PRUNE_HOURS = float(os.environ.get('EARTHNG_QUEUE_PRUNE', '6' if CLEAN else '0') or 0)
 # And only the server tells the site what its queue is doing (status.json in the download bucket).
 PUBLIC = os.environ.get('EARTHNG_QUEUE_STATUS', '0').strip() in ('1', 'yes', 'on', 'true')
 
@@ -412,7 +418,27 @@ def do_pack(job, queue, emit):
     if CLEAN and not job.get('keep'):
         cleanup(ROOT, item['id'], emit)
     edits_back(queue, item['id'], emit)
-    return {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
+    out = {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
+    pruned = tidy(api, bucket, emit)
+    if pruned:
+        out['pruned_mb'] = pruned
+    return out
+
+
+def tidy(api, bucket, emit, hours=None):
+    """Delete what older publications left in the bucket (PRUNE_HOURS). The megabytes freed; a
+    store that refuses is said and never fails the pack that is already published."""
+    hours = PRUNE_HOURS if hours is None else hours
+    if hours <= 0:
+        return 0
+    import cloud
+    import cloud_publish
+    try:
+        done = cloud_publish.prune(api, bucket, hours, emit=emit)
+    except (cloud.CloudError, OSError, ValueError) as error:
+        emit(f'replaced files not pruned: {type(error).__name__}: {error}')
+        return 0
+    return round(sum(entry['bytes'] for entry in done.values()) / 1e6, 1)
 
 
 def edits_back(queue, pack, emit):
@@ -485,11 +511,18 @@ def do_fleet(job, queue, emit):
     before = cloud.fetch(api, bucket, 'index.json')
     rows = cloud_fleet.plan(cloud_fleet.load(), json.loads(before) if before else None)
     added, waiting = [], []
-    for row in cloud_fleet.chosen(rows, job.get('only') or None, bool(job.get('force'))):
+    todo = cloud_fleet.chosen(rows, job.get('only') or None, bool(job.get('force')))
+    if job.get('by') == 'demand':   # what players download most is built first
+        todo = cloud_fleet.by_demand(todo, cloud_fleet.demand())
+    # the jobs keep the order they are queued in whatever their number: a name sorts by its
+    # second and a two-digit counter, which a fleet of over a hundred packs added at once outruns
+    base = f'{NORMAL}-{datetime.datetime.fromtimestamp(queue.clock(), datetime.timezone.utc):%Y%m%dT%H%M%S}'
+    for row in todo:
         if queue.queued('pack', place=row['place']):
             waiting.append(row['id'])
             continue
-        queue.add('pack', place=row['place'], why=row['why'], fresh=bool(job.get('fresh')))
+        queue.add('pack', place=row['place'], why=row['why'], fresh=bool(job.get('fresh')),
+                  order=f'{base}-{len(added):04d}')
         added.append(row['id'])
         emit(f'queued {row["id"]}: {row["why"]}')
     return {'queued': added, 'already': waiting}
@@ -832,7 +865,7 @@ def title_of(place, job=None):
     return places.readable(place, place)
 
 
-def public_status(queue, declared=None, hub=None, last=12, web_requests=False):
+def public_status(queue, declared=None, hub=None, last=12, web_requests=False, fleet=None):
     """The queue as the site shows it: names and times of packs, never a path or an error text."""
     packs = lambda jobs: [job for job in jobs if job['kind'] in BUILDS]
     active = queue.jobs('running')
@@ -855,6 +888,8 @@ def public_status(queue, declared=None, hub=None, last=12, web_requests=False):
     if declared is not None:   # the ids of the fleet: the site counts which of them the index has
         doc['declared'] = len(declared)
         doc['planned'] = list(declared)
+    if fleet:   # the revision the server builds now and what each brought: a pack of an older one is to be replaced
+        doc['fleet'] = fleet
     if hub:
         doc['hub'] = hub
     if web_requests:
@@ -878,7 +913,9 @@ def announce(queue, emit=print):
                 hub = {key: int(rows[0].get(key) or 0) for key in ('edits', 'authors', 'layers')} if rows else None
             except (cloud.CloudError, OSError, LookupError, ValueError) as error:
                 emit(f'status: the hub did not answer ({error})')
-        doc = public_status(queue, [item['id'] for item in cloud_fleet.wanted(cloud_fleet.load())], hub, web_requests=True)
+        fleet = cloud_fleet.load()
+        doc = public_status(queue, [item['id'] for item in cloud_fleet.wanted(fleet)], hub, web_requests=True,
+                            fleet=dict(cloud_fleet.generations(fleet), earthng=cloud_fleet.version()))
         data = json.dumps(doc, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         cloud.put(api, wanted['buckets'][0]['name'], STATUS_KEY, data, 'index')
     except Exception as error:   # noqa: BLE001 - a sign for the site, not a part of the work
@@ -930,6 +967,8 @@ def main(argv=None):
     add.add_argument('--keep', action='store_true', help='pack: leave its sources on disk')
     add.add_argument('--force', action='store_true', help='fleet: current packs too')
     add.add_argument('--only', nargs='*', help='fleet: these ids or places')
+    add.add_argument('--order', choices=('fleet', 'demand'), default='fleet',
+                     help='fleet: demand queues the most downloaded packs first')
     add.add_argument('--ref', help='update: another ref than origin/deploy')
     add.add_argument('--no-native', action='store_true', help='update: do not build the native tools')
     state = sub.add_parser('status')
@@ -965,7 +1004,8 @@ def main(argv=None):
                     job = queue.add('pack', args.first, place=place, fresh=args.fresh, keep=args.keep)
                     print(job['name'])
             elif args.kind == 'fleet':
-                print(queue.add('fleet', args.first, only=args.only, force=args.force, fresh=args.fresh)['name'])
+                print(queue.add('fleet', args.first, only=args.only, force=args.force, fresh=args.fresh,
+                                by=None if args.order == 'fleet' else args.order)['name'])
             elif args.kind == 'update':
                 print(queue.add('update', args.first, ref=args.ref, no_native=args.no_native)['name'])
             else:

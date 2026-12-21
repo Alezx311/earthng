@@ -15,18 +15,27 @@ class Bucket:
 
     def __init__(self):
         self.objects, self.headers, self.puts = {}, {}, []
+        self.now, self.written, self.deleted = '2026-12-09T19:00:00Z', {}, []
 
     def call(self, method, path, body=None, data=None, headers=None, timeout=120, plain=False, whole=False):
         tail = path.split('/objects', 1)[1]
         if method == 'GET' and tail.startswith('?'):
             prefix = urllib.parse.parse_qs(tail[1:]).get('prefix', [''])[0]
-            return {'result': [{'key': k, 'size': len(v)} for k, v in sorted(self.objects.items()) if k.startswith(prefix)],
+            return {'result': [{'key': k, 'size': len(v), 'uploaded': self.written[k]}
+                               for k, v in sorted(self.objects.items()) if k.startswith(prefix)],
                     'result_info': {'is_truncated': False}}
         key = urllib.parse.unquote(tail[1:])
         if method == 'PUT':
             self.objects[key] = data if isinstance(data, bytes) else data.read()
             self.headers[key] = headers
+            self.written[key] = self.now
             self.puts.append(key)
+            return {}
+        if method == 'DELETE':
+            if key not in self.objects:
+                raise cloud.CloudError('no such object', status=404)
+            del self.objects[key]
+            self.deleted.append(key)
             return {}
         if key not in self.objects:
             raise cloud.CloudError('no such object', status=404)
@@ -100,6 +109,57 @@ class Publish(unittest.TestCase):
         self.assertEqual(sorted(again['stale']),
                          sorted([first['index'], first['whole']] + [k for k in first['sent'] if EAST in k]))
         self.assertIn(again['stale'][0], self.bucket.objects)   # stale is named, not deleted
+
+    def changed_pack(self):
+        changed = self.folder / 'changed' / 'earthng_testland.zip'
+        changed.parent.mkdir()
+        country_pack(changed, {f'earthng/countries/testland/regions/{EAST}/blocks/0_0.bin': b'a new street' * 300})
+        return changed
+
+    def test_a_prune_deletes_what_the_new_publication_replaced_once_it_is_old_enough(self):
+        first = self.publish()
+        self.bucket.now = '2026-12-11T07:50:00Z'
+        again = self.publish(self.changed_pack(), when='2026-12-11T08:00:00Z')
+        at = lambda hour: cloud_publish.age_s('2026-12-11T08:00:00Z', 0) * -1 + hour * 3600
+        # two hours after the publication a prune of six hours leaves the old files for the downloads in flight
+        self.assertEqual(cloud_publish.prune(self.bucket, 'packs', 6, emit=self.quiet, now=at(2)), {})
+        self.assertEqual(self.bucket.deleted, [])
+        # a dry run names them and deletes nothing
+        dry = cloud_publish.prune(self.bucket, 'packs', 6, dry=True, emit=self.quiet, now=at(7))
+        self.assertEqual((dry['testland']['deleted'], self.bucket.deleted), (sorted(again['stale']), []))
+        done = cloud_publish.prune(self.bucket, 'packs', 6, emit=self.quiet, now=at(7))
+        self.assertEqual(sorted(self.bucket.deleted), sorted(again['stale']))
+        self.assertGreater(done['testland']['bytes'], 0)
+        # what the index names is all there, and the top index was not touched
+        country = json.loads(self.bucket.objects[again['index']])
+        for section in country['sections']:
+            self.assertIn(section['key'], self.bucket.objects)
+        self.assertIn(country['whole']['key'], self.bucket.objects)
+        self.assertNotIn(first['index'], self.bucket.objects)
+        self.assertEqual(self.bucket.puts[-1], 'index.json')
+        self.assertEqual(cloud_publish.prune(self.bucket, 'packs', 6, emit=self.quiet, now=at(8)), {})
+
+    def test_a_prune_leaves_the_files_of_a_publication_that_has_no_index_yet(self):
+        self.publish()
+        # the next publication's sections are in the bucket, its index is not written yet
+        self.bucket.now = '2026-12-12T10:00:00Z'
+        self.bucket.call('PUT', '/accounts/{account}/r2/buckets/packs/objects/packs/testland/0123456789abcdef/'
+                         'earthng_testland_r-new.zip', data=b'half a publication')
+        at = cloud_publish.age_s('2026-12-12T11:00:00Z', 0) * -1
+        self.assertEqual(cloud_publish.prune(self.bucket, 'packs', 6, emit=self.quiet, now=at), {})
+        self.assertEqual(self.bucket.deleted, [])
+
+    def test_a_prune_touches_nothing_when_the_bucket_lacks_a_file_the_index_names(self):
+        self.publish()
+        self.bucket.now = '2026-12-11T07:50:00Z'
+        again = self.publish(self.changed_pack(), when='2026-12-11T08:00:00Z')
+        country = json.loads(self.bucket.objects[again['index']])
+        del self.bucket.objects[country['sections'][0]['key']]
+        said = []
+        at = cloud_publish.age_s('2026-12-12T08:00:00Z', 0) * -1
+        self.assertEqual(cloud_publish.prune(self.bucket, 'packs', 6, emit=said.append, now=at), {})
+        self.assertEqual(self.bucket.deleted, [])
+        self.assertIn('nothing pruned', said[0])
 
     def test_a_dry_run_sends_nothing(self):
         done = self.publish(dry=True)

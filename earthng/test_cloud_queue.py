@@ -250,6 +250,51 @@ class Fleet(Case):
         self.assertEqual(other, {'place': 'antarctica', 'id': 'antarctica', 'options': {},
                                  'recipe': {'revision': revision, 'options': {}}})
 
+    def fleet_job(self, **fields):
+        import cloud
+        import cloud_fleet
+        rows = [{'place': f'p{n:03d}', 'id': f'p{n:03d}', 'state': 'stale', 'why': 'revision 1 -> 2',
+                 'options': {}, 'recipe': {}} for n in range(130)]
+        said = []
+        with patch.object(cloud, 'store', lambda: None), patch.object(cloud, 'fetch', lambda *a: None), \
+                patch.object(cloud, 'resources', lambda: {'buckets': [{'name': 'packs'}]}), \
+                patch.object(cloud_fleet, 'plan', lambda fleet, index: rows), \
+                patch.object(cloud_fleet, 'demand', lambda: {'p129': 50, 'p007': 9}):
+            done = cloud_queue.do_fleet(dict(fields, kind='fleet', name='x'), self.queue, said.append)
+        return done, [job['place'] for job in self.queue.jobs('pending')]
+
+    def test_a_fleet_of_over_a_hundred_packs_is_taken_in_the_order_it_was_queued(self):
+        done, places = self.fleet_job()
+        self.assertEqual(len(done['queued']), 130)
+        self.assertEqual(places, [f'p{n:03d}' for n in range(130)])
+
+    def test_a_fleet_by_demand_queues_the_most_downloaded_first(self):
+        done, places = self.fleet_job(by='demand')
+        self.assertEqual(places[:4], ['p129', 'p007', 'p000', 'p001'])
+        self.assertEqual(len(places), 130)
+
+    def test_after_a_pack_the_replaced_files_are_pruned_only_where_the_machine_says_so(self):
+        import cloud_publish
+        asked = []
+        prune = lambda api, bucket, hours, emit=None: asked.append(hours) or {'malta': {'deleted': ['a'], 'bytes': 2_500_000}}
+        with patch.object(cloud_publish, 'prune', prune):
+            self.assertEqual(cloud_queue.tidy(None, 'packs', lambda _: None, hours=0), 0)
+            self.assertEqual(asked, [])
+            self.assertEqual(cloud_queue.tidy(None, 'packs', lambda _: None, hours=6), 2.5)
+            self.assertEqual(asked, [6])
+        self.assertEqual(cloud_queue.PRUNE_HOURS, 6 if cloud_queue.CLEAN else 0)
+
+    def test_a_store_that_refuses_the_prune_does_not_fail_the_pack(self):
+        import cloud
+        import cloud_publish
+        said = []
+
+        def refuse(*a, **k):
+            raise cloud.CloudError('HTTP 403')
+        with patch.object(cloud_publish, 'prune', refuse):
+            self.assertEqual(cloud_queue.tidy(None, 'packs', said.append, hours=6), 0)
+        self.assertIn('not pruned', said[0])
+
     def test_cleanup_drops_the_sources_of_one_pack_and_leaves_its_neighbours(self):
         root = Path(self.temp.name) / 'root'
         for path in ('data/pbf/malta.osm.pbf', 'data/pbf/monaco.osm.pbf', 'data/osm_tiles/malta-user/index.json',
