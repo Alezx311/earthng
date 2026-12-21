@@ -4,6 +4,102 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.4.0 candidate (2026-12-21): not tagged, not published
+
+Branch `feature/night-city`, planet and EarthNG.exe built from 76eede6. It holds 1.3.8 (84b22b1 is
+an ancestor) and the day of 21.12:
+
+- 5671e23 the fleet's revision 2: every published pack is rebuilt one by one, the most
+  downloaded first (`cloud/demand.json` from R2's operations), its old files deleted after the
+  new are out (`cloud_publish.py --prune`). a4bfbe8: the build server fetches the sources of the
+  next two packs while it builds (Geofabrik gives the server ~1.2 MB/s a connection; the download
+  was 887-1202 s of a 4362-4915 s build with all cores idle).
+- ec300ae the picture library in the generator (the work of six interrupted agents merged by
+  Codex): `facade_art` (windows, lit windows, doors, balconies, fittings: `kit_lib_<family>`),
+  `wall_art` (walls `hw_l_*`, roofs `roof_l_*`), `fence_art` (`fence_lib`), `plant_art`
+  (`plant_lib_<family>`), `sign_art` (`sign_body`, `sign_display`, `sign_mural`), more `pave_*`
+  kinds; and the tone: `kw_`, `hw_`, `pave_` kinds got a class in `fast_tone.RULES`, the maps
+  were measured again. 208 materials added after 22.11 had escaped the tone: kit walls up to a
+  linear .89 and house whites .72-.79 against the wall cap of .50, library paving up to .71
+  against .28.
+- 96d616a a kit building's fire walls and arch insides take the wall's own kind (a library wall
+  is `hw_`, not `kw_`).
+- 17fc718, e1483ca the town lawn. ec300ae had given it a cooler base (76, 85, 60) and tinted
+  blades: teal lawns at noon in the game (86 124 95 on the screen; black patches in the shade).
+  Then, on the user's word (the painted lawn's colour and texture look weak): the town layer is
+  the meadow's earth with its short dense blades on it, and the green lawn is the setting
+  `lawnPaint` («Зафарбований газон», off), applied through the palette.
+- 9782f7e version 1.4.0 (app Cargo.toml, Cargo.lock; build_mod.py since ec300ae). fdca74d the
+  picture library in THIRD_PARTY_NOTICES.md.
+- ad41071, 76eede6 the maps, on the user's word: a fourth theme `site` («EarthNG»: earthng.com's
+  palette, panels `#191F27`, text `#F4F2EB`, accent `#FF8A43`) is the default for the atlas, the
+  driving panel and the landing chooser; a settings file from before carries the old default
+  `night` whether chosen or not and moves once (`lookRev`). The landing chooser, until now the
+  old blue window with a light chart, has the atlas's layout: the chart over the whole screen
+  in the maps' theme, a bar at the top, packs and places in a card at the left, the landing in
+  a card at the bottom.
+
+- Tests: `unittest discover` in `earthng` on 76eede6: 2693 tests OK (1 skipped), 919 s. `cargo build --release --locked`
+  and `cargo test --release --locked` on 9782f7e: 47 OK (no Rust source changed since).
+  `git diff --check 63cb361 HEAD` clean.
+- Planet 1.4.0 (`out/release-1.4.0/build_planet.py HEAD … en`, clean archive of 76eede6):
+  777 426 996 bytes, sha256 05a5b572…, 22 443 entries, CRC clean, no Lua file with CRLF.
+  140 MB over 1.3.8: the library's atlases.
+- Colour of every material of the planet (`out/lib140/colour/planet_audit.py`: the map's mean in
+  linear light times the factor; run on the build of 17fc718, the art has not changed since):
+  240 `hw_` walls at Y .11-.50 (median .35), 49 `kw_` .18-.50, 49 `pave_` kinds .06-.28,
+  saturation of walls at most .31. One old material is over its cap: `wall_stucco` .57 (as in
+  1.3.8).
+- EarthNG.exe 1.4.0 (`prepare_release.py --ref HEAD`): 922 313 742 bytes, sha256 28e4186b…;
+  BUILD_INFO 1.4.0 / planet 1.4.0 / source 76eede6; the bundled planet equals the built one.
+  EarthNG.json sha256 b6773db8….
+- The swap in a temporary `LOCALAPPDATA` (`out/release-1.4.0/swap/swap.py`): the published
+  1.3.8 exe as the installed file and as the helper, `--apply-update` put 1.4.0 in place in
+  17 s (sha256 equal), started it, left no `EarthNG.exe.previous` and no error; a second start
+  stayed up 25 s with runtime 1.4.0 of 76eede6. The game's `mods` was not touched.
+- In the game (dev session, the Pryluzhna spot pack, Vulkan 1280x720, noon): the yard at
+  50.46036, 30.34419, an avenue at Sviatoshyn and a meadow at 50.405, 30.262. Blocks of flats
+  have varied windows, an entrance with a porch, a shop's fascia, photographed fences; walls are
+  calmer than in 1.3.8. The lawn: three bases measured on the screen (above), then the earth
+  with blades; the setting switched on and off (the layer's map changes after ~10 s of a
+  standing car). The log has no EarthNG errors.
+- The maps in the game (the same session on ad41071's Lua, window captures in
+  `out/release-1.4.0/stills/site-*.png`): the profile's saved `night` moved to `site` at the
+  start; the chooser near (Bilychi, a marker, «Land here» in the accent) and far (zoom 7, the
+  photo under it), the atlas with its Places and Layers tabs (four swatches, the panel's own
+  theme in two rows), the driving panel. No Lua error.
+- Drive at speed, Podil (`out/release-1.4.0/q140.sh`, `ab.py`): the camera replay of 1.3.8's
+  record (18 m/s, 150 s, Normal 1280x720, the Ukraine area pack), game 0.41.0.0; a first start
+  goes through the new chooser. 1.3.8's planet three times, 1.4.0's at 17fc718 once, at e1483ca
+  three times and the final one three times; every run passes the functional checks, no Lua
+  error in the final ones' logs. The last three, back to back (1.3.8 / e1483ca / final): mean
+  frame 14.63 / 15.12 / 14.78 ms, p99 39 / 38.5 / 39 ms, frames over 33 ms 155 / 158 / 165, over
+  100 ms 13 / 17 / 16, start to driving 53.5 / 64.9 / 56.0 s, peak memory 10.5 / 11.1 / 10.8 GB.
+  Over all runs 1.3.8 / 1.4.0: mean 14.6-15.0 / 14.8-16.0 ms, p99 37-39 / 38.5-54 ms, over 33 ms
+  148-155 / 158-251, over 100 ms 13-16 / 16-23, start 53-55 / 56-66 s. 1.4.0's runs scatter more:
+  its two worst (222 and 251 frames over 33 ms) are the final build's first two, begun minutes
+  after the exe was built. Every run of both fails `frame_over_100ms`, as before. The drive met
+  87 more materials than 1.3.8's (library walls and roofs, `kit_lib_eeu`, `fence_lib`,
+  `plant_lib_eeu`, the signs, 15 more `pave_` kinds).
+- The picture library's share: every one of its 19 classes is used; by name 1 415 of 12 849
+  pictures are in the chosen takes (window 331 of 1944, lit window 210 of 648, front 142 of
+  1440, door 120 of 720, plant 120 of 720, shop window 87 of 360, sign body 73 of 480 …), the
+  street bits take the first 12 or 8 of a subject. The rest are more takes of the same
+  subjects.
+- The server (21.12): Poland 5608 s, Turkey 5076 s and Ukraine 4926 s rebuilt and replaced at
+  revision 2; from New Mexico on the source is fetched ahead («the source is already coming»
+  in its log); 183 packs wait. Packs carry no art: a pack of revision 1 shows all of the above
+  with the 1.4.0 planet, a rebuilt one adds fast-35's street widths and fresh OSM.
+- Not checked: regions other than Kyiv in the game (the British, Central European, American and
+  southern atlases are tests and sheets only); the night style with the new lit windows; the
+  cost of a tile offline (lupa) with the library layers; D3D12 stills; the chooser with a
+  mouse (clicks on pins and places are tests only), on a second monitor and at an enlarged UI,
+  and the Day and Contrast themes in it; a clean install and a map built to its end with this
+  exe; Linux and CI (the branch is not pushed).
+- Open, as in 1.3.8: the A82 far tile 34_40 pause, the frame limit, the S52 braking, untagged
+  building heights outside `real` (BLD.LEVELS is not real's alone). README's links stay on
+  v1.3.8 until a release.
+
 ## 1.3.8 (2026-12-21): published
 
 Published 21.12 08:18 UTC on the owner's word as release v1.3.8 (id 490865163, latest), tag on
