@@ -130,8 +130,12 @@ function Side:text(str, size, s, out, z, room, ink, lying)
   end
   return size
 end
--- a kind's name as one reads it: no prefix of its table, no underscores
+-- a kind's name as one reads it: no prefix of its table, no underscores; a facade's one-letter
+-- prefix as the word it stands for (w_kitchen: a kitchen window; x: a fitting, its name says it)
+local WORD = {w = ' window', m = ' attic window', d = ' door', md = ' door', b = ' balcony', x = ''}
 function M.label(kind)
+  local class, name = kind:match('^(%l%l?)_(.+)$')
+  if class and WORD[class] then return (name:gsub('_', ' ')) .. WORD[class] end
   return (kind:gsub('^hw_[lh]_', ''):gsub('^clad_o_l_', 'clad '):gsub('^roof_[lh]_', ''):gsub('^pave_', ''):gsub('_', ' '))
 end
 -- One label for the neighbours of one name (a letter under a hand high is lost ten metres off):

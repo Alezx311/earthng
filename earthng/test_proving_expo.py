@@ -109,6 +109,11 @@ class ExpoTests(unittest.TestCase):
         self.assertIsNone(self.E.slice(self.lua_spec, 9, 9))
         self.assertIsNone(self.E.slice(None, 0, 0))
 
+    def test_a_label_is_words_not_a_table_s_key(self):
+        for kind, words in {'w_kitchen': 'kitchen window', 'd_brit_pub': 'brit pub door', 'b_stalin': 'stalin balcony',
+                            'x_downpipe_old': 'downpipe old', 'hw_l_plaster_white': 'plaster white'}.items():
+            self.assertEqual(self.E.label(kind), words)
+
     def test_every_facade_take_stands_once(self):
         for look, atlas in self.libs['facade_lib']['atlases'].items():
             alias = atlas.get('alias') or {}
