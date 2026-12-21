@@ -55,8 +55,10 @@ shop fronts from the picture library (f57be0f, 802e3c7), then the night of 20-21
   14.4-14.8 / 14.9-15.4 ms, p99 35.5-37.5 / 38-47 ms, frames over 33 ms 129-143 / 155-211,
   over 100 ms 15-16 / 14-19, start to driving 49-50 / 54-60 s. Every run of both fails
   `frame_over_100ms`, as 1.3.4 did. The 33-100 ms frames are shapes, forest and tile work (32 more
-  kinds met: the street sheets and bits); the start is the warm-up of those kinds (shapes at
-  arrival 1.05 s -> 1.2-1.8 s). The corner panel costs 1.8 s of Lua over a run and takes 2.2 s of
+  kinds met: the street sheets and bits, the fal parked cars). The start: the first road tile is
+  built 1.3 s later (7.5 -> 8.3-9 s, the street layers), the warm-up ends 2.5 s later (17.5 ->
+  20 s) and the forest takes 0.9-1.2 s of the landing against 0.1 s (parked cars as forest items:
+  717-1225 spots against 547 in 1.3.4, up to 85 cars in one commit). The corner panel costs 1.8 s of Lua over a run and takes 2.2 s of
   the engine's RenderMisc away (the stock minimap it replaces): no loss. Run 2 of 1.3.8 landed 6 s
   late and met 120 kinds cold: the worst of the three.
 - Not checked: regions other than Kyiv in the game (the
