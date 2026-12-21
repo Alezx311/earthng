@@ -397,6 +397,12 @@ class MassifTests(unittest.TestCase):
                     steep.append(abs(self.h(ax, ay) - self.h(bx, by)) / d)
         self.assertLess(float(np.percentile(steep, 95)), .22)
 
+    def test_the_pack_names_the_sources_of_the_massif(self):
+        import build_country
+        text = build_country._credits_text('x', [*build_country.CREDITS, *massif.CREDITS]).decode('utf-8')
+        for words in ('OpenStreetMap contributors', 'Digitales Geländemodell (DGM) Österreich', massif.COLOUR_CREDIT):
+            self.assertIn(words, text)
+
     def test_the_files_in_git_are_small_and_say_whose_they_are(self):
         self.assertLess(massif.HEIGHTS.stat().st_size + massif.MAP.stat().st_size, 2_500_000)
         import gzip

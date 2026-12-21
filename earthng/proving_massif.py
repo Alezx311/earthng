@@ -49,6 +49,10 @@ COLOUR_STEP = 10.
 # bucket sentinel-cogs; the yearly composite of s2_colour.py is half cloud and holes here)
 SCENE = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/33/T/UN/2026/8/S2C_33TUN_20260815_0_L2A/TCI.tif'
 COLOUR_CREDIT = 'Contains modified Copernicus Sentinel data 2026'
+# What the pack names beside the sources every pack has (build_country.CREDITS): it is shared without this repository
+CREDITS = ({'source': '© offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich', 'data': "the massif's heights",
+            'url': 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md'},
+           {'source': COLOUR_CREDIT, 'data': "the massif's colour from afar", 'url': 'https://registry.opendata.aws/sentinel-2-l2a-cogs/'})
 # the valley's mouth: a real place (Ferleiten) and where it stands on the plan
 REAL = (47.1728, 12.8160)               # lat, lon
 AT = (-3100., 4300.)                    # x, y

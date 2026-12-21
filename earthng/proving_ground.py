@@ -520,6 +520,7 @@ def build(out=ROOT / 'out' / 'polygon', jobs=2, emit=print, plan_only=False):
     import build_country
     import country_fetch
     import fast_style
+    import proving_massif
     os.environ['EARTHNG_POIS'] = '1'    # shops and doors as points, as the Map Builder builds
     fast_style.POIS = True
     # the folder's name is the region's id in the pack (build_country.grid_regions)
@@ -537,9 +538,8 @@ def build(out=ROOT / 'out' / 'polygon', jobs=2, emit=print, plan_only=False):
     start = plan.zones[0]['start'] if plan.zones else (0., 0.)
     lon, lat = plan.lonlat(start[0], start[1])
     pack = build_country.build_country(ID, TITLE, VERSION, regions, out, emit=emit, jobs=jobs, landing=(lat, lon),
-                                       look=LOOK, map_data=map_data, experiments={'detail': True, 'shopfront': True},
+                                       look=LOOK, map_data=map_data, credits=proving_massif.CREDITS, experiments={'detail': True, 'shopfront': True},
                                        extra={'polygon': catalogue, 'sun': {'lat': SUN[0], 'lon': SUN[1]}})
-    import proving_massif
     proving_massif.add_colour(pack, emit)
     return pack
 
