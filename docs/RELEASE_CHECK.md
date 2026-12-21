@@ -26,7 +26,8 @@ shop fronts from the picture library (f57be0f, 802e3c7), then the night of 20-21
   2 failures, 1 skipped. test_scatter_art's atlas table (fixed in e87840e, OK after) and
   test_ahead TurfSetTests (`e2rTurfTrod` among the stone layers; it fails on the
   commit before this night's work too: the test had not been told that stones lie on trodden
-  earth since fe31b4a; fixed in 1a9087f, test_ahead OK). After 84b22b1: test_styles,
+  earth since fe31b4a; fixed in 1a9087f, test_ahead OK). `unittest discover -s earthng` on
+  766411f: 2668 tests OK (1 skipped). After 84b22b1: test_styles,
   test_dev_modules, test_native, test_scatter_art, test_world, test_world_map: 131 OK.
   `git diff --check e87840e HEAD` clean.
 - Planet 1.3.8 (`build_planet.py HEAD … en`, clean archive of 84b22b1): 637 541 957 bytes,
