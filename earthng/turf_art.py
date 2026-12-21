@@ -64,9 +64,13 @@ LAND = {
     'Verge': ('west_coast_usa:grass', (96, 96, 66)),
     'Rock': ('ROCK', (120, 118, 114)), 'Rocky': ('RockyDirt', (112, 100, 84)), 'Sand': ('Dirt', (192, 174, 134)),
     'Mud': ('Mud', (78, 66, 52)), 'Scree': ('rocks_large', (128, 124, 116)), 'Worn': ('dirt_grass', (118, 104, 74)),
-    # Pryluzhna at noon: the grass detail and the blades add yellow-green of their own.
-    # Keep a cooler, muted base under them, with the same soil visible on worn paths.
-    'Town': ('west_coast_usa:grass', (76, 85, 60)), 'Trod': ('dirt_grass', (96, 87, 75)),
+    # (19.12, Pryluzhna's photos) a courtyard's mown lawn; the trodden earth of its lines grey-brown,
+    # not the meadow's sandy worn ground. Their detail maps are their own (town_art.py,
+    # data/textures/own_town), grey round the middle, so the layer's hue is this colour alone and
+    # the engine's light adds blue to it: (76, 85, 60) drew a teal lawn at noon, (96, 98, 36) a
+    # bright yellow-green one (the dev session at Pryluzhna, 21.12: sunlit 86 124 95 and 136 145 66
+    # on the screen). Blue well under half of the green keeps it a lawn: 101 129 67 on the screen.
+    'Town': ('west_coast_usa:grass', (80, 88, 36)), 'Trod': ('dirt_grass', (100, 91, 79)),
 }
 # the layers whose detail maps are town_art.py's, and how strong: colour grain, height, normal, roughness
 OWN_DETAIL = {'Town': (.36, .5, .9, .6), 'Trod': (.7, .8, 1.0, .7)}
