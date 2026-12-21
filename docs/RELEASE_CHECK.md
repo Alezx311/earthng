@@ -4,6 +4,31 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.4.0, update of 2026-12-22: planet and proving ground replaced, gallery added
+
+On the owner's word («давай змінимо файли в релізі»: the site's buttons take
+`releases/latest/download/<file>`, so the files are replaced in place, under the same names).
+Uploaded as `*.new.zip`, checked by GitHub's digest, then the old assets deleted and the new ones
+renamed (22:23 UTC, 21.12). No tag was moved; the branch `feature/polygon-expo` was not pushed.
+
+- `earthng_planet.zip`: 526e6db, 777 449 132 bytes, sha256 5e4b70f6…; the manifest still says
+  1.4.0. Against the planet of 21.12: `expo.lua` added, seven Lua modules and the notices changed,
+  every other entry the same by CRC.
+- `earthng_polygon.zip`: 0.3.0 from 80d7234 (the massif's sources in its CREDITS.txt), 3 367 479
+  bytes, sha256 a3d6f7a2….
+- `earthng_gallery.zip`: new, 105 372 760 bytes, sha256 626680c9….
+- Not replaced: EarthNG.exe, EarthNG.json and the Linux package. They hold the planet of 21.12 and
+  a catalogue (`addons.json`) with the proving ground of v1.1.9: with it ticked, EarthNG.exe puts
+  the old one back. It does not offer the new planet either (the version is the same). The notes
+  say so.
+
+Checked: the branch's Lua in the dev session (every hall, the massif) and the affected suites;
+the ZIP's Lua is the commit's, byte for byte; the old planet with the new pack and the new planet
+with the old pack build their tiles offline. The owner's game loaded this planet's extension
+without errors. Not checked: a landing with these very ZIPs in a test profile (the owner's game
+was running). Copies of the replaced files: `out/release-1.4.0/planets/c5`,
+`out/release-1.4.0/addons`; the script and the release as it was: `out/polygon/release`.
+
 ## 1.4.0 (2026-12-21): published
 
 Published 21.12 16:59 UTC on the owner's word («робимо реліз, викладаємо», after the fixes of
