@@ -192,8 +192,9 @@ class TurfSetTests(unittest.TestCase):
         for name, defs in self.turf.SETS.items():
             rows = list(defs.values())
             self.assertEqual({d.layer for d in rows if not d.still and not d.stones}, layers, name)
+            # (and on a town's trodden earth since 19.12, fe31b4a: stones_trod)
             self.assertEqual({d.layer for d in rows if d.stones},
-                             {'e2rTurfScree', 'e2rTurfRocky', 'e2rTurfRock', 'e2rTurfWorn'}, name)
+                             {'e2rTurfScree', 'e2rTurfRocky', 'e2rTurfRock', 'e2rTurfWorn', 'e2rTurfTrod'}, name)
             names = [d.name or d.src for d in rows]
             self.assertEqual(len(names), len(set(names)), name)
             for d in rows:
