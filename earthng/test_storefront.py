@@ -128,7 +128,7 @@ class SignTests(unittest.TestCase):
         self.assertTrue(letters)
         low = min(p[2] for p in letters)
         # (heights over the ground, which lies at GROUND)
-        self.assertGreater(low, GROUND + 3.25)                         # over the visor
+        self.assertGreater(low, GROUND + 2.85)                         # over the shop's glazing
         self.assertLess(max(p[2] for p in letters), GROUND + 4.21)     # under the sills
         self.assertTrue(all(p[1] > 69.9 for p in letters))
 
@@ -149,7 +149,8 @@ class SignTests(unittest.TestCase):
     def test_the_front_is_whole_bays_with_a_door_in_the_middle_of_the_class(self):
         scene = self.build([self.poi({'amenity': 'bank'})])
         glass = self.verts(scene, 'e2rf_storefront')
-        self.assertEqual(round(max(p[0] for p in glass) - min(p[0] for p in glass)), 6)     # two bays round the sign
+        width = max(p[0] for p in glass) - min(p[0] for p in glass)
+        self.assertTrue(9 - 1e-6 <= width <= 16 + 1e-6, width)     # a unit of the ground floor (BLD.SHOP.part.unit)
         us = sorted({round(p[3] * 4 - .004 if p[3] * 4 % 1 < .5 else p[3] * 4 + .004) for p in glass})
         self.assertEqual({int(p[4] * 8) for p in glass if p[4] < 1}, {1})     # bank: the atlas's second row
         self.assertEqual(us, [0, 1, 2])                                       # door and window side by side
@@ -163,8 +164,9 @@ class SignTests(unittest.TestCase):
     def test_a_long_name_takes_more_bays(self):
         short = self.verts(self.build([self.poi({'amenity': 'cafe', 'name': 'Хвиля'})]), 'e2rf_storefront')
         long_ = self.verts(self.build([self.poi({'amenity': 'cafe', 'name': 'Кав\'ярня на розі старої вулиці'})]), 'e2rf_storefront')
-        self.assertEqual(round(max(p[0] for p in short) - min(p[0] for p in short)), 6)
-        self.assertGreater(max(p[0] for p in long_) - min(p[0] for p in long_), 8)
+        wide = lambda glass: max(p[0] for p in glass) - min(p[0] for p in glass)
+        self.assertTrue(9 - 1e-6 <= wide(short) <= 16 + 1e-6)                   # a unit
+        self.assertGreaterEqual(wide(long_), max(wide(short), 8))                # at least as wide as its name
 
     def test_abroad_the_fronts_and_plain_signs_go_without_words(self):
         global STREET

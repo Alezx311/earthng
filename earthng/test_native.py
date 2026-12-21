@@ -58,6 +58,55 @@ class NativeTests(unittest.TestCase):
             mod.update(.016, 2)
         self.assertTrue(lua.globals().lastRealStyle)
 
+    def test_the_place_description_is_on_unless_switched_off(self):
+        # site.lua: options.site is nil (on) by default, false only from the switch (native.site,
+        # E2R_SITE); an `and nil or false` once made it always false
+        lua, mod, cv = self.make()
+        lat, lon = geographic(1750, 1750)
+        mod.land(cv(dict(seq=1, lat=lat, lon=lon)))
+        self.pump(mod)
+        self.assertEqual(lua.globals().lastSite, 'nil')
+        self.assertIsNone(mod.siteWanted())
+        mod.site = False
+        self.assertIs(mod.siteWanted(), False)
+        mod.site = None
+        lua.globals().E2R_SITE = False
+        self.assertIs(mod.siteWanted(), False)
+        lua.globals().E2R_SITE = None
+        self.assertIsNone(mod.siteWanted())
+
+    def test_the_cliffs_stone_is_off_unless_asked_for(self):
+        # generator VEG.CLIFF: off by default since the game's frames of 16.12
+        lua, mod, _ = self.make()
+        self.assertIsNone(mod.cliffWanted())
+        lua.globals().E2R_CLIFF = True
+        self.assertIs(mod.cliffWanted(), True)
+        lua.globals().E2R_CLIFF = None
+        mod.cliff = True
+        self.assertIs(mod.cliffWanted(), True)
+        mod.cliff = False
+        self.assertIsNone(mod.cliffWanted())
+        # a mountain wood's glades as grass (generator VEG.GLADE): the same kind of switch
+        self.assertIsNone(mod.gladeWanted())
+        lua.globals().E2R_GLADE = True
+        self.assertIs(mod.gladeWanted(), True)
+        lua.globals().E2R_GLADE = None
+        self.assertIsNone(mod.gladeWanted())
+        # the shared decision of open ground (groundrule.lua): form and plants, each its own switch,
+        # on by default (16.12); false or 0 in the console or the player's false turns it off
+        for name, key, field in (('groundFormWanted', 'E2R_GROUND_FORM', 'groundForm'),
+                                 ('groundPlantsWanted', 'E2R_GROUND_PLANTS', 'groundPlants')):
+            self.assertIs(mod[name](), True)
+            lua.globals()[key] = False
+            self.assertIsNone(mod[name]())
+            lua.globals()[key] = 0
+            self.assertIsNone(mod[name]())
+            lua.globals()[key] = None
+            mod[field] = False
+            self.assertIsNone(mod[name]())
+            mod[field] = None
+            self.assertIs(mod[name](), True)
+
     def test_quality_invalidates_prepared_density_but_distance_keeps_ready_tiles(self):
         _, mod, cv = self.make()
         lat, lon = geographic(1750, 1750)
@@ -123,6 +172,7 @@ class NativeTests(unittest.TestCase):
           stubGenerator={build=function(cells,i,j,options)
             buildCalls=buildCalls+1
             lastRealStyle=options.realStyle
+            lastSite=options.site == nil and 'nil' or options.site
             if options.manualPlan then
               local t = options.tileSize
               local plan = options.manualPlan({i*t,j*t,(i+1)*t,(j+1)*t}, {}, {}, {items={}}, {})
@@ -1072,6 +1122,42 @@ class NativeV2Tests(NativeTests.__base__):
         self.assertIn('points:p', out[5][0])
         self.assertNotIn('points:q', out[5][0])
         self.assertEqual(out[6][0], '')
+
+    def test_a_track_is_kept_as_far_out_of_a_tile_as_a_road(self):
+        # (14.12) the generator makes a road of a 'path' line with highway=track, and a deck is raised over
+        # a track under it. Kept 5 m out like the other lines, a track 60 m past a tile's edge raised the S52
+        # viaduct at Piaski (50.1004, 19.8304) in the next tile alone: 1.26 m across both carriageways at the seam.
+        def path(name, x, **tags):
+            return dict(id=name, kind='path', tags=tags, points=[[x, 200, 100], [x, 300, 100]])
+        cell = dict(roads=[dict(id='r', nodes=['a', 'b'], width=6, tags={'highway': 'residential'},
+                               points=[[1610, 200, 100], [1610, 300, 100]])],
+                    junctions=[], buildings=[], areas=[], points=[],
+                    lines=[path('near', 1560, highway='track'), path('walk', 1562, highway='footway'),
+                           path('far', 1630, highway='track', tracktype='grade3'), path('in', 1400, highway='footway'),
+                           dict(id='fence', kind='fence', tags={'highway': 'track'}, points=[[1561, 200, 100], [1561, 300, 100]])],
+                    terrain=dict(rect=[1000, 0, 2000, 1000], nx=2, ny=2, heights=[100, 101, 102, 103]))
+        for fixed in (False, True):
+            data, _ = binary.encode_block({binary.slot(1, 0): binary.encode_cell(cell, (1000, 0))}, fixed)
+            lua, _, _ = self.make()
+            lua.globals().blockData = data
+            run = lua.eval('''function(keep)
+              local r = cellformat.block(blockData)[1]
+              local grid, out = {}, {}
+              -- twice with the shared grid: the second read goes by the first one's feature index
+              for k = 1, 3 do
+                local cell = cellformat.cell(blockData, r[1], r[2], 1000, 0, {1000, 0, 2000, 1000}, nil, keep, k > 1 and grid or nil)
+                local ids = {}
+                for _, kind in ipairs({'roads', 'lines'}) do
+                  for _, f in ipairs(cell[kind]) do ids[#ids + 1] = f.id end
+                end
+                out[k] = table.concat(ids, ' ')
+              end
+              return out
+            end''')
+            for keep, expected in (([1000, 0, 1500, 500], 'r near in'),        # 60 m out: the track; 130 m: not
+                                   ([1500, 0, 2000, 500], 'r near walk far fence'),
+                                   ([1000, 500, 1500, 1000], '')):
+                self.assertEqual(self.plain(run(lua.table_from(keep))), [expected] * 3, (fixed, keep))
 
     def egb3_cell(self):
         """A cell whose numbers need the escape: a road reaching 60 km out, 4.4 km mountains."""

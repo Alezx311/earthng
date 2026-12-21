@@ -21,8 +21,10 @@ Kinds of job:
     pack PLACE      build the pack of a place and publish it (cloud_fleet.py does both); the place's
                     options and revision come from cloud/packs.json when it is declared there. With
                     EARTHNG_QUEUE_CLEAN=1 (the server) its sources and the index cache are dropped
-                    once it is published
-    fleet           look at what is published and queue a pack job for all that is not current
+                    once it is published, and the files that a publication at least
+                    EARTHNG_QUEUE_PRUNE hours old (6) replaced are deleted from the bucket
+    fleet           look at what is published and queue a pack job for all that is not current;
+                    --order demand queues the most downloaded packs first (cloud/demand.json)
     update          take the deployed code, its Python packages and its native tools, then let the
                     worker start again on the new code
     command ARGS    any command line, run in the checkout
@@ -31,7 +33,7 @@ On the server (a systemd service keeps `work` alive):
 
     python earthng/cloud_queue.py work
     python earthng/cloud_queue.py add pack monaco [--first] [--fresh] [--keep]
-    python earthng/cloud_queue.py add fleet [--only ID ...] [--force]
+    python earthng/cloud_queue.py add fleet [--only ID ...] [--force] [--order demand]
     python earthng/cloud_queue.py add command -- python earthng/cloud_fleet.py plan
     python earthng/cloud_queue.py status [--json]      log JOB [--lines N]
     python earthng/cloud_queue.py cancel JOB           retry JOB | --failed [--first]
@@ -83,6 +85,16 @@ FREE_GB = float(os.environ.get('EARTHNG_QUEUE_FREE_GB', '60'))
 # Only a machine that says so drops a pack's sources after publishing it: the build server does
 # (its service sets this), a developer's computer keeps its cuts and caches.
 CLEAN = os.environ.get('EARTHNG_QUEUE_CLEAN', '0').strip() in ('1', 'yes', 'on', 'true')
+# A machine that cleans up after itself also deletes, after each pack it publishes, the files that
+# a publication at least this many hours old replaced (cloud_publish.prune): the old pack stays
+# until the new one is out and for the downloads that began before it. 0 keeps everything.
+PRUNE_HOURS = float(os.environ.get('EARTHNG_QUEUE_PRUNE', '6' if CLEAN else '0') or 0)
+# The source of the packs that wait is fetched while the one before them is built: this many packs
+# ahead. The server's OpenStreetMap source gives it about 1.2 MB/s a connection (measured 21.12:
+# Poland's 1.9 GB took 20 of the build's 82 minutes, and the machine's twelve cores stood idle for
+# all of them), so a download that starts with its build is the slowest stage of a country. One
+# more connection, the same bytes: no more is asked of the source than before. 0: no fetching ahead.
+PREFETCH = int(os.environ.get('EARTHNG_QUEUE_PREFETCH', '2' if CLEAN else '0') or 0)
 # And only the server tells the site what its queue is doing (status.json in the download bucket).
 PUBLIC = os.environ.get('EARTHNG_QUEUE_STATUS', '0').strip() in ('1', 'yes', 'on', 'true')
 
@@ -375,6 +387,94 @@ def cleanup(root, ident, emit=print, floor=None):
     return freed
 
 
+class Prefetch:
+    """The lane that fetches the sources of the packs that wait (PREFETCH). One file at a time, with
+    the build's own download (country_fetch.download: a part file that is picked up where it
+    stopped), to the place the build looks for it, so a build finds its source whole and starts on
+    the cut. A build whose source is coming at that moment waits for it (`wait`): two writers never
+    share a part file."""
+
+    def __init__(self, queue, root, say=print, ahead=None, fetch=None, floor=None, lookup=None):
+        self.queue, self.root, self.say = queue, Path(root), say
+        self.ahead = PREFETCH if ahead is None else ahead
+        self.floor = FREE_GB if floor is None else floor
+        self.fetch, self.lookup = fetch, lookup
+        self.lock = threading.Lock()
+        self.idle = threading.Condition(self.lock)
+        self.current = None
+        self.failed = {}
+
+    def source(self, place):
+        """(pack id, url, where the build wants the file) of a place, or None."""
+        import country_fetch
+        import places
+        if self.lookup is None:
+            index = places.by_id(places.load_index(self.root, emit=lambda *_: None))
+            self.lookup = index.get
+        found = self.lookup(place)
+        if not found or not found.get('pbf'):
+            return None
+        ident = places.slug(found['id'])
+        return ident, found['pbf'], country_fetch.pbf_path(self.root, ident)
+
+    def next(self):
+        """The first waiting pack, of the `ahead` first, whose source is not on disk; None when
+        there is none, the queue is paused or the disk is nearly full."""
+        if self.ahead <= 0 or self.queue.paused or free_gb(self.root) < self.floor:
+            return None
+        waiting = [job for job in self.queue.jobs('pending')
+                   if job.get('kind') == 'pack' and not job.get('review_build')][:self.ahead]
+        for job in waiting:
+            try:
+                found = self.source(job['place'])
+            except (OSError, ValueError, KeyError):
+                return None
+            if found and not found[2].is_file() and self.failed.get(found[0], 0) < 3:
+                return found
+        return None
+
+    def once(self):
+        """Fetch one source, if one is wanted. True when a file was fetched."""
+        with self.lock:
+            found = self.next()
+            if not found:
+                return False
+            self.current = found[0]
+        ident, url, dest = found
+        try:
+            if self.fetch is None:
+                import country_fetch
+                self.fetch = country_fetch.download
+            self.say(f'fetching ahead: {dest.name}')
+            self.fetch(url, dest, lambda line: None if line.endswith(' MB') else self.say(f'ahead: {line}'))
+            self.say(f'fetched ahead: {dest.name}, {dest.stat().st_size / 2**20:.0f} MB')
+            return True
+        except Exception as error:   # the build fetches it itself, and says what is wrong
+            self.failed[ident] = self.failed.get(ident, 0) + 1
+            self.say(f'not fetched ahead: {dest.name}: {type(error).__name__}: {error}')
+            return False
+        finally:
+            with self.idle:
+                self.current = None
+                self.idle.notify_all()
+
+    def wait(self, ident, emit=print):
+        """Called by the build of `ident` before it starts: until its source is no longer coming."""
+        with self.idle:
+            if self.current == ident:
+                emit('the source is already coming (fetched ahead): waiting for it')
+                while self.current == ident:
+                    self.idle.wait(5)
+
+    def run(self, stop, every=20):
+        while not stop.is_set():
+            if not self.once():
+                stop.wait(every)
+
+
+AHEAD = None    # the worker's Prefetch, when this machine fetches ahead
+
+
 def is_review(job):
     """A rebuild for shared edits: light (a few sections repacked), so it has a lane of its own."""
     return job.get('kind') == 'pack' and isinstance(job.get('review_build'), dict)
@@ -401,6 +501,8 @@ def do_pack(job, queue, emit):
         if size is None or size > queue_web_requests.MAX_SOURCE_BYTES:
             raise Refused('the source size is unavailable or exceeds the public build limit')
     row = dict(item, why=job.get('why') or 'queued')
+    if AHEAD is not None:
+        AHEAD.wait(item['id'], emit)
     result = cloud_fleet.run(api, bucket, [row], ROOT / 'out' / 'fleet', fresh=bool(job.get('fresh')), emit=emit)[0]
     if not result.get('ok'):
         log = ROOT / 'out' / 'fleet' / f'{item["id"]}.log'
@@ -412,7 +514,39 @@ def do_pack(job, queue, emit):
     if CLEAN and not job.get('keep'):
         cleanup(ROOT, item['id'], emit)
     edits_back(queue, item['id'], emit)
-    return {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
+    out = {k: result[k] for k in ('id', 'build_s', 'publish_s', 'sent', 'kept', 'megabytes', 'index') if k in result}
+    # Revisit only replaced packs, including the last one after the queue empties.
+    if PRUNE_HOURS > 0 and result.get('stale'):
+        try:
+            schedule_prune(queue, item['id'])
+        except OSError as error:
+            emit(f'could not schedule cleanup: {error}')
+    return out
+
+
+def schedule_prune(queue, ident):
+    folder = queue.folder / 'replaced'
+    folder.mkdir(exist_ok=True)
+    (folder / ident).touch()
+
+
+def prune_due(queue, emit):
+    import cloud
+    import cloud_publish
+    if PRUNE_HOURS <= 0:
+        return
+    folder = queue.folder / 'replaced'
+    try:
+        due = [p for p in folder.glob('*') if p.is_file() and queue.clock() - p.stat().st_mtime >= PRUNE_HOURS * 3600]
+        if not due:
+            return
+        api, bucket = cloud.store(), cloud.resources()['buckets'][0]['name']
+        done = cloud_publish.prune(api, bucket, PRUNE_HOURS, only={p.name for p in due}, emit=emit)
+        for p in due:
+            if p.name in done:
+                p.unlink(missing_ok=True)
+    except (cloud.CloudError, OSError, ValueError, KeyError) as error:
+        emit(f'replaced files not pruned: {type(error).__name__}: {error}')
 
 
 def edits_back(queue, pack, emit):
@@ -485,11 +619,18 @@ def do_fleet(job, queue, emit):
     before = cloud.fetch(api, bucket, 'index.json')
     rows = cloud_fleet.plan(cloud_fleet.load(), json.loads(before) if before else None)
     added, waiting = [], []
-    for row in cloud_fleet.chosen(rows, job.get('only') or None, bool(job.get('force'))):
+    todo = cloud_fleet.chosen(rows, job.get('only') or None, bool(job.get('force')))
+    if job.get('by') == 'demand':   # what players download most is built first
+        todo = cloud_fleet.by_demand(todo, cloud_fleet.demand())
+    # the jobs keep the order they are queued in whatever their number: a name sorts by its
+    # second and a two-digit counter, which a fleet of over a hundred packs added at once outruns
+    base = f'{NORMAL}-{datetime.datetime.fromtimestamp(queue.clock(), datetime.timezone.utc):%Y%m%dT%H%M%S}'
+    for row in todo:
         if queue.queued('pack', place=row['place']):
             waiting.append(row['id'])
             continue
-        queue.add('pack', place=row['place'], why=row['why'], fresh=bool(job.get('fresh')))
+        queue.add('pack', place=row['place'], why=row['why'], fresh=bool(job.get('fresh')),
+                  order=f'{base}-{len(added):04d}')
         added.append(row['id'])
         emit(f'queued {row["id"]}: {row["why"]}')
     return {'queued': added, 'already': waiting}
@@ -700,7 +841,7 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
         say(f'back in the queue after a stop: {name}')
     tell = tell or (lambda: None)   # the public status, after every change of what runs
     quiet = False
-    next_intake = 0
+    next_intake = next_prune = 0
     current = {'job': None, 'since': None}
     stop = threading.Event()
     public_lock = threading.Lock()
@@ -725,6 +866,9 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
         threading.Thread(target=side, daemon=True).start()
     try:
         while True:
+            if PRUNE_HOURS > 0 and not queue.paused and time.monotonic() >= next_prune:
+                prune_due(queue, say)
+                next_prune = time.monotonic() + 900
             if intake and time.monotonic() >= next_intake:
                 if intake():
                     quiet = False
@@ -832,7 +976,7 @@ def title_of(place, job=None):
     return places.readable(place, place)
 
 
-def public_status(queue, declared=None, hub=None, last=12, web_requests=False):
+def public_status(queue, declared=None, hub=None, last=12, web_requests=False, fleet=None):
     """The queue as the site shows it: names and times of packs, never a path or an error text."""
     packs = lambda jobs: [job for job in jobs if job['kind'] in BUILDS]
     active = queue.jobs('running')
@@ -855,6 +999,8 @@ def public_status(queue, declared=None, hub=None, last=12, web_requests=False):
     if declared is not None:   # the ids of the fleet: the site counts which of them the index has
         doc['declared'] = len(declared)
         doc['planned'] = list(declared)
+    if fleet:   # the revision the server builds now and what each brought: a pack of an older one is to be replaced
+        doc['fleet'] = fleet
     if hub:
         doc['hub'] = hub
     if web_requests:
@@ -878,7 +1024,9 @@ def announce(queue, emit=print):
                 hub = {key: int(rows[0].get(key) or 0) for key in ('edits', 'authors', 'layers')} if rows else None
             except (cloud.CloudError, OSError, LookupError, ValueError) as error:
                 emit(f'status: the hub did not answer ({error})')
-        doc = public_status(queue, [item['id'] for item in cloud_fleet.wanted(cloud_fleet.load())], hub, web_requests=True)
+        fleet = cloud_fleet.load()
+        doc = public_status(queue, [item['id'] for item in cloud_fleet.wanted(fleet)], hub, web_requests=True,
+                            fleet=dict(cloud_fleet.generations(fleet), earthng=cloud_fleet.version()))
         data = json.dumps(doc, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         cloud.put(api, wanted['buckets'][0]['name'], STATUS_KEY, data, 'index')
     except Exception as error:   # noqa: BLE001 - a sign for the site, not a part of the work
@@ -930,6 +1078,8 @@ def main(argv=None):
     add.add_argument('--keep', action='store_true', help='pack: leave its sources on disk')
     add.add_argument('--force', action='store_true', help='fleet: current packs too')
     add.add_argument('--only', nargs='*', help='fleet: these ids or places')
+    add.add_argument('--order', choices=('fleet', 'demand'), default='fleet',
+                     help='fleet: demand queues the most downloaded packs first')
     add.add_argument('--ref', help='update: another ref than origin/deploy')
     add.add_argument('--no-native', action='store_true', help='update: do not build the native tools')
     state = sub.add_parser('status')
@@ -954,6 +1104,10 @@ def main(argv=None):
             say = lambda line: print(line, flush=True)
             import review_builds
             lane = review_lane(queue, say=say, intake=review_builds.intake(queue, say, every=120)) if PUBLIC else None
+            if PREFETCH > 0 and not args.once:
+                global AHEAD
+                AHEAD = Prefetch(queue, ROOT, say)
+                threading.Thread(target=AHEAD.run, args=(threading.Event(),), daemon=True).start()
             return work(queue, args.once, say=say, tell=(lambda: announce(queue, say)) if PUBLIC else None,
                         intake=(lambda: queue_web_requests.intake(queue, ROOT, say)) if PUBLIC else None, lane=lane)
         if args.command == 'add':
@@ -965,7 +1119,8 @@ def main(argv=None):
                     job = queue.add('pack', args.first, place=place, fresh=args.fresh, keep=args.keep)
                     print(job['name'])
             elif args.kind == 'fleet':
-                print(queue.add('fleet', args.first, only=args.only, force=args.force, fresh=args.fresh)['name'])
+                print(queue.add('fleet', args.first, only=args.only, force=args.force, fresh=args.fresh,
+                                by=None if args.order == 'fleet' else args.order)['name'])
             elif args.kind == 'update':
                 print(queue.add('update', args.first, ref=args.ref, no_native=args.no_native)['name'])
             else:

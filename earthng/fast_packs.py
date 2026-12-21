@@ -348,6 +348,7 @@ COVER_KINDS = ('meadow', 'farmland', 'orchard', 'vineyard', 'scrub', 'heath', 'w
                'grass_dry', 'grass_lush', 'earth')
 UNPAVED_ROADS = ('road_gravel', 'road_dirt', 'road_track')
 GLOW = {'night': '1.8 1.8 1.8', 'cyber': '2.2 2.2 2.2', 'rain': '1.4 1.4 1.4'}      # emissive gain of lit windows
+DUSK = {'night': '0.55 0.52 0.6 1', 'cyber': '0.45 0.42 0.55 1', 'rain': '0.7 0.7 0.72 1'}     # the base colour of a library shop front
 # Only luminous objects emit. Ambient visibility belongs to the sky/exposure, not
 # to an albedo-as-emission workaround that makes the entire city glow.
 
@@ -441,7 +442,17 @@ def fields(pack, base, real):
         put('storefront', emissiveMap=f'{base}/real/storefront.glow.png', emissiveFactor=GLOW[pack])
         if 'e2rf_pin_front' in out:     # the planet's own shop fronts (pin_art.fronts)
             put('pin_front', emissiveMap=f'{base}/real/pin_front.glow.png', emissiveFactor=GLOW[pack])
+        for name in list(out):          # the picture library's fronts (shop_art)
+            if name.startswith('e2rf_shop_front_'):
+                # a white frame is as dark as its wall in the evening: the lit room and board carry it
+                put(name[5:], emissiveMap=f'{base}/real/{name[5:]}.glow.png', emissiveFactor=GLOW[pack],
+                    baseColorFactor=DUSK[pack])
         put('brand_photo', emissiveMap=f'{base}/real/brand_photo.glow.png', emissiveFactor=GLOW[pack])
+        if 'e2rf_sign_body' in out:     # lightboxes, the pharmacy's cross, a city-light's face (sign_art)
+            put('sign_body', emissiveMap=f'{base}/real/sign_body.glow.png', emissiveFactor=GLOW[pack], baseColorFactor=DUSK[pack])
+            # the room behind a display's glass is lit, and so is a poster in its case: the picture itself shines
+            put('sign_display', emissiveMap=f'{base}/real/sign_display.color.png', emissiveFactor=GLOW[pack])
+            put('sign_poster', emissiveMap=f'{base}/real/sign_poster.color.png', emissiveFactor='0.6 0.6 0.6')
     if pack == 'cyber':
         for w in walls:
             put('wall_' + w, baseColorFactor='0.45 0.42 0.55 1')
@@ -509,6 +520,11 @@ def fields(pack, base, real):
         put('water', baseColorFactor=_colour((.3, .38, .45)), roughnessFactor=.12)
         for w in walls:
             put('wall_' + w, baseColorFactor='0.92 0.94 1 1')
+    if pack == 'winter' and 'e2rf_street_bits' in out:
+        put('street_bits', opacityFactor=0)         # under the snow
+    if pack in DUSK and 'e2rf_street_bits' in out:
+        put('street_bits', baseColorFactor=DUSK[pack])
+        put('street_covers', baseColorFactor=DUSK[pack])
     if pack == 'autumn':
         for kind in GROUND_KINDS:
             if kind in style.MACRO:
@@ -524,6 +540,10 @@ def fields(pack, base, real):
         put('footway', baseColorMap=f'{art}/paving.color.png', normalMap=f'{art}/paving.normal.png')
         for w in walls:
             put('wall_' + w, baseColorFactor='1 0.97 0.92 1')
+        # the small things on the ground lie under fallen leaves (scatter_art's autumn atlas)
+        if 'e2rf_street_bits' in out:
+            put('street_bits', baseColorMap=f'{base}/real/street_bits_autumn.color.png',
+                opacityMap=f'{base}/real/street_bits_autumn_o.data.png')
         # the decal's grass is summer green and no tint turns it the autumn sheet's orange
         # (2.5 times the red): the dirt shoulder stays, the grass edge goes
         put('edge_grass', opacityFactor=0)

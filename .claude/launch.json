@@ -4,26 +4,68 @@
     {
       "name": "app-ui",
       "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
-      "runtimeArgs": ["-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", "C:\\js\\EarthNG\\app\\ui"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:\\js\\EarthNG\\app\\ui"
+      ],
       "port": 8765
     },
     {
       "name": "bridge-views",
       "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
-      "runtimeArgs": ["-m", "http.server", "8766", "--bind", "127.0.0.1", "--directory", "C:\\js\\EarthNG\\out\\bridges"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8766",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:\\js\\EarthNG\\out\\bridges"
+      ],
       "port": 8766
     },
     {
       "name": "admin",
       "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
-      "runtimeArgs": ["earthng\\admin.py", "serve", "--no-open"],
+      "runtimeArgs": [
+        "earthng\\admin.py",
+        "serve",
+        "--no-open"
+      ],
       "port": 8797
     },
     {
       "name": "site",
       "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
-      "runtimeArgs": ["-m", "http.server", "8767", "--bind", "127.0.0.1", "--directory", "C:\\js\\EarthNG\\site"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8767",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:\\js\\EarthNG\\site"
+      ],
       "port": 8767
+    },
+    {
+      "name": "site-dist",
+      "runtimeExecutable": "C:\\js\\EarthNG\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8768",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:\\js\\EarthNG-site\\dist"
+      ],
+      "port": 8768
     }
   ]
 }

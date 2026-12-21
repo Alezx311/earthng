@@ -54,10 +54,11 @@ class Game:
 
 def read_art(path):
     rel = path.split('/fast-art/', 1)[1].split('/', 1)[1]
-    f = ROOT / 'data' / 'art' / art.VERSION / rel
-    for c in (f, f.with_suffix('.dds'), f.with_suffix('.png')):
-        if c.exists():
-            return c.read_bytes()
+    for folder in ('art-distributable', 'art'):
+        f = ROOT / 'data' / folder / art.VERSION / rel
+        for c in (f, f.with_suffix('.dds'), f.with_suffix('.png')):
+            if c.exists():
+                return c.read_bytes()
     return None
 
 

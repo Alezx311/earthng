@@ -20,7 +20,9 @@ KNOWLEDGE = Path(__file__).resolve().parents[1] / 'knowledge'
 TARGET = ROOT / 'mod' / 'lua' / 'ge' / 'extensions' / 'e2r' / 'terrain_lib.lua'
 # appalachian_forest: the 1 m model under the canopy is a triangulation of sparse ground returns
 BAD = ('appalachian_forest',)
-GROUPS = ('grass', 'forest', 'rock', 'dirt', 'sand', 'mud')
+# (15.12: the open grass of a region is a ground of its own, terrain.lua M.REGION; a tilled field's
+# and a hay meadow's stay `grass`)
+GROUPS = ('grass', 'forest', 'rock', 'dirt', 'sand', 'mud', 'alp', 'upland', 'prairie', 'scrub', 'savanna', 'medit')
 # the share of each octave's amplitude that is texture (lab/terrain.py TEXTURE_SHARE)
 SHARE = {2: 1, 4: 1, 8: 1, 16: 1, 32: .5, 64: 0}
 

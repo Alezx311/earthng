@@ -19,6 +19,10 @@ subjects, built by its own rules, and land of its own; the pack's manifest names
 of every tile, and the game builds the tile by it. The north-east corner is the bridges and
 tunnels (proving_spans.py): a span a tile, by the main grid's rules. At the ring road's
 north-west corner stands the wall of supporters (proving_thanks.py).
+
+North of it all rises a real massif of the Alps (proving_massif.py): its heights, roads and land
+cover, with a coast of its own making. South of the island, over a bridge, lies the exhibition of
+the asset library (proving_expo.py), and south of that the world tour's road (proving_tour.py).
 """
 import argparse
 from collections import defaultdict
@@ -38,7 +42,7 @@ from osm_tiles import BUFFER, CELL  # noqa: E402
 ID = 'polygon'
 # the pack's title in English, as every pack's (planetMap.countryName gives the Ukrainian)
 TITLE = 'Proving ground · Point Nemo'
-VERSION = '0.2.0'
+VERSION = '0.3.0'
 POINT_NEMO = (-48.8767, -123.3933)      # lat, lon of the oceanic pole of inaccessibility
 # OSM cells (0.05 degrees) of the package, half-open: 6 x 5 cells, 22 x 28 km of ocean. The
 # frame's origin is the middle of the package box (fast_sources.source_identity): the corner of
@@ -66,19 +70,33 @@ BLOCKS = (
     {'id': 'spans', 'prefix': 'BR', 'title': 'Мости й тунелі', 'titleEn': 'Bridges and tunnels', 'tiles': (8, 13, 6, 12), 'universe': None},
     # (one tile of the ring road's corridor, at its north-west corner: the wall of supporters, proving_thanks.py)
     {'id': 'thanks', 'prefix': 'TY', 'title': 'Алея подяки', 'titleEn': 'Supporters’ wall', 'tiles': (-8, -7, 5, 6), 'universe': None},
-    # (an island of its own north of this one, one row of tiles: the world tour, proving_tour.py;
+    # (the real massif, proving_massif.py: open blocks, where only the named places are tiles of the
+    # list and every other tile is land under the block's universe, world.lua polygonUniverse)
+    {'id': 'massif', 'prefix': 'GL', 'title': 'Масив Глокнера', 'titleEn': 'Glockner massif', 'tiles': (-13, 13, 12, 26),
+     'universe': 'mountains', 'open': True},
+    {'id': 'massif-west', 'prefix': 'GW', 'title': 'Масив Глокнера, захід', 'titleEn': 'Glockner massif, west', 'tiles': (-13, -8, 6, 12),
+     'universe': 'mountains', 'open': True},
+    # (an island of its own south of this one, over a bridge: the asset library, proving_expo.py)
+    {'id': 'expo', 'prefix': 'EX', 'title': 'Виставка бібліотеки', 'titleEn': 'Library exhibition', 'tiles': (-1, 2, -17, -14),
+     'universe': None, 'island': 'expo'},
+    # (an island of its own south of that, one row of tiles: the world tour, proving_tour.py;
     # its tiles are numbered from the west, WT-01 .. WT-40)
-    {'id': 'tour', 'prefix': 'WT', 'title': 'Світова траса', 'titleEn': 'World tour', 'tiles': (-20, 20, 14, 15), 'universe': None,
+    {'id': 'tour', 'prefix': 'WT', 'title': 'Світова траса', 'titleEn': 'World tour', 'tiles': (-20, 20, -22, -21), 'universe': None,
      'island': 'tour', 'numbered': True},
 )
 BLOCK = {b['id']: b for b in BLOCKS}
-# the land every block of the main island stands on, in metres: the coastline runs SHORE outside it
-LAND = (min(b['tiles'][0] for b in BLOCKS if not b.get('island')) * TILE, min(b['tiles'][2] for b in BLOCKS if not b.get('island')) * TILE,
-        max(b['tiles'][1] for b in BLOCKS if not b.get('island')) * TILE, max(b['tiles'][3] for b in BLOCKS if not b.get('island')) * TILE)
+# the flat land the drawn blocks of the main island stand on, in metres: the coastline runs SHORE
+# outside it, and in the north, where the massif stands, where its heights meet the sea
+_DRAWN = [b['tiles'] for b in BLOCKS if not b.get('island') and not b.get('open')]
+LAND = (min(t[0] for t in _DRAWN) * TILE, min(t[2] for t in _DRAWN) * TILE,
+        max(t[1] for t in _DRAWN) * TILE, max(t[3] for t in _DRAWN) * TILE)
+OPEN_NORTH = 20000.                     # the main island's outline has no north side of its own
 # The world tour's road (proving_tour.py): west to east along y, a stop every step metres from x0 to
 # x1; its island is the road's band of depth metres each side, the coastline shore outside that,
-# round corners of the given radius. The strait to the main island is ~400 m of sea.
-TOUR = {'x0': -10000., 'x1': 10000., 'y': 7250., 'step': 100., 'depth': 160., 'shore': 300., 'corner': 450.}
+# round corners of the given radius.
+TOUR = {'x0': -10000., 'x1': 10000., 'y': -10750., 'step': 100., 'depth': 160., 'shore': 300., 'corner': 450.}
+# the exhibition's island: the coastline shore outside its tiles, round corners of the radius
+EXPO = {'shore': 320., 'corner': 400.}
 # The sun the island is lit by (world.lua reads the manifest's 'sun'): Kyiv's, which the look is
 # tuned to. Point Nemo's own June noon stands 18 degrees over the horizon: long shadows all day.
 SUN = (50.45, 30.52)
@@ -113,6 +131,8 @@ def code(i, j):
     b = block_of(i, j)
     if b is None:
         raise ValueError(f'tile {i}, {j} is in no block')
+    if b['tiles'][1] - b['tiles'][0] > 26 and not b.get('numbered'):
+        raise ValueError(f"block {b['id']} has more columns than letters")
     if b.get('numbered'):
         return f"{b['prefix']}-{i - b['tiles'][0] + 1:02d}"
     name = f"{chr(65 + i - b['tiles'][0])}{j - b['tiles'][2] + 1}"
@@ -141,12 +161,21 @@ def tour_outline():
     return (TOUR['x0'] - d, TOUR['y'] - TOUR['depth'] - d, TOUR['x1'] + d, TOUR['y'] + TOUR['depth'] + d)
 
 
+def expo_outline():
+    """The exhibition island's coastline as (west, south, east, north), radius EXPO['corner']."""
+    i0, i1, j0, j1 = BLOCK['expo']['tiles']
+    d = EXPO['shore']
+    return i0 * TILE - d, j0 * TILE - d, i1 * TILE + d, j1 * TILE + d
+
+
 def inland(x, y):
     """Metres from the coastline, positive on land: the main island is a rectangle with round
-    corners, SHORE outside the land of its blocks; the world tour's island lies north of it."""
+    corners, SHORE outside the land of its drawn blocks, its north open (the massif's heights end
+    it: proving_massif.py); the exhibition's and the world tour's islands lie south of it."""
     import numpy as np
-    main = rounded_inside(x, y, (LAND[0] - SHORE, LAND[1] - SHORE, LAND[2] + SHORE, LAND[3] + SHORE), CORNER)
-    return np.maximum(main, rounded_inside(x, y, tour_outline(), TOUR['corner']))
+    main = rounded_inside(x, y, (LAND[0] - SHORE, LAND[1] - SHORE, LAND[2] + SHORE, OPEN_NORTH), CORNER)
+    return np.maximum(np.maximum(main, rounded_inside(x, y, tour_outline(), TOUR['corner'])),
+                      rounded_inside(x, y, expo_outline(), EXPO['corner']))
 
 
 def smooth(t):
@@ -161,6 +190,7 @@ class Plan:
     geo_frame = staticmethod(frame)
     package_box = staticmethod(box)
     generator = 'EarthNG proving ground'
+    FINE_FROM = 3900.                   # the DEM is written at z13 north of this (the massif)
 
     def __init__(self):
         self.points = []                # [x, y, tags]
@@ -171,6 +201,7 @@ class Plan:
         self.carve = []                 # f(x, y, h) arrays -> h: after the relief (a river bed)
         self.tiles = {}                 # code -> {'i', 'j', 'block', 'zone', 'title', 'tags', 'views'}
         self.zones = []                 # {'id', 'title', 'titleEn', 'start': (x, y)}
+        self.land = None                # the main island as a polygon, its coast (proving_zones.coast)
 
     # --- drawing ---------------------------------------------------------------------------------
     def node(self, x, y, tag=None):
@@ -299,12 +330,16 @@ class Plan:
             for f in self.relief:
                 extra = extra + f(x, y)
             h = h + extra * smooth(d / 200.)      # no hill reaches the beach
+        import proving_massif
+        h = proving_massif.apply(x, y, h)
         for f in self.carve:
             h = f(x, y, h)
         return h
 
     def write_dem(self, index, dem):
-        """The Terrarium z12 tiles under a cut index, computed from the plan (fast_dem.audit)."""
+        """The Terrarium z12 tiles under a cut index, computed from the plan (fast_dem.audit), and
+        the z13 ones over the massif: its real heights are finer than a z12 pixel (25 m here), and a
+        pack takes z13 where a tile has it (fast_sources.dem_zoom), upsampled z12 elsewhere."""
         import numpy as np
         from PIL import Image
         import fast_dem
@@ -315,15 +350,26 @@ class Plan:
         # at the pixels' middles the whole relief lay half a pixel, 12.5 m, west and north of its roads:
         # a river's bed beside its water, a ridge beside its tunnel.
         k = np.arange(256) / 256
-        for path in paths:
+
+        def write(path, zoom):
             tx, ty = int(path.parent.name), int(path.stem)
-            lon = (tx + k) / 4096 * 360 - 180
-            lat = np.degrees(np.arctan(np.sinh(math.pi * (1 - 2 * (ty + k) / 4096))))
+            lon = (tx + k) / 2 ** zoom * 360 - 180
+            lat = np.degrees(np.arctan(np.sinh(math.pi * (1 - 2 * (ty + k) / 2 ** zoom))))
             lons, lats = np.meshgrid(lon, lat)
             x, y = fr.local(lons, lats)
+            if zoom > 12 and not (y.max() > self.FINE_FROM and x.max() > LAND[0] - SHORE and x.min() < LAND[2] + SHORE):
+                return False
             path.parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(fast_dem.terrarium_rgb(self.height(x, y)), 'RGB').save(path)
-        return len(paths)
+            return True
+        fine = 0
+        for path in paths:
+            write(path, 12)
+            tx, ty = int(path.parent.name), int(path.stem)
+            for a in (0, 1):
+                for b in (0, 1):
+                    fine += write(Path(dem) / 'terrain' / '13' / str(2 * tx + a) / f'{2 * ty + b}.png', 13)
+        return len(paths) + fine
 
     # --- output --------------------------------------------------------------------------------
     def lonlat(self, x, y):
@@ -374,18 +420,21 @@ class Plan:
                      'titleEn': t.get('titleEn') or t['title'], 'tags': t.get('tags', ''),
                      'at': geo(*t['at']), 'yaw': t.get('yaw', 90),
                      'views': [{'id': v['id'], 'eye': geo(*v['eye']), 'target': geo(*v['target']),
-                                'fov': v.get('fov', 60)} for v in t['views']]}
+                                # (a place's own camera stands in for the usual one of its name)
+                                'fov': v.get('fov', 60)} for v in {v['id']: v for v in t['views']}.values()]}
             if BLOCK[t['block']]['universe']:
                 entry['universe'] = BLOCK[t['block']]['universe']     # world.lua: the lab's default for the tile
             tiles.append(entry)
         zones = [{'id': z['id'], 'title': z['title'], 'titleEn': z['titleEn'], 'at': geo(*z['start'])}
                  for z in self.zones]
         blocks = [{'id': b['id'], 'title': b['title'], 'titleEn': b['titleEn'], 'universe': b['universe'],
-                   'cols': [b['tiles'][0], b['tiles'][1] - 1], 'rows': [b['tiles'][2], b['tiles'][3] - 1]} for b in BLOCKS]
+                   'cols': [b['tiles'][0], b['tiles'][1] - 1], 'rows': [b['tiles'][2], b['tiles'][3] - 1],
+                   **({'open': True} if b.get('open') else {})} for b in BLOCKS]
+        import proving_expo
         import proving_tour
         import proving_zones
         return {'tile': TILE, 'blocks': blocks, 'zones': zones, 'tiles': tiles, 'themes': proving_zones.themes(),
-                'tour': proving_tour.catalogue()}
+                'tour': proving_tour.catalogue(), 'expo': proving_expo.catalogue()}
 
 
 def make_plan():
@@ -401,9 +450,9 @@ def make_plan():
 def draw(plan, path, size=4200):
     """The plan as a picture: every way by its main tag, the tile grid and the codes."""
     from PIL import Image, ImageDraw
-    tw, ts, te, tn = tour_outline()
-    west, south = min(LAND[0] - SHORE, tw) - 150, min(LAND[1] - SHORE, ts) - 150
-    east, north = max(LAND[2] + SHORE, te) + 150, max(LAND[3] + SHORE, tn) + 150
+    coasts = [plan.points[n] for ids, tag in plan.ways if tag.get('natural') == 'coastline' for n in ids]
+    west, east = min(p[0] for p in coasts) - 150, max(p[0] for p in coasts) + 150
+    south, north = min(p[1] for p in coasts) - 150, max(p[1] for p in coasts) + 150
     scale = size / (east - west)
     image = Image.new('RGB', (size, round((north - south) * scale)), (36, 78, 110))
     pen = ImageDraw.Draw(image)
@@ -435,6 +484,13 @@ def draw(plan, path, size=4200):
             pen.line(line, fill=(90, 60, 40), width=1)
     for b in BLOCKS:
         colour = (255, 210, 0) if b['id'] == 'main' else (255, 140, 60)
+        if b.get('open'):
+            for name, t in plan.tiles.items():
+                if t['block'] == b['id']:
+                    x, y = px(*t['at'])
+                    pen.ellipse([x - 4, y - 4, x + 4, y + 4], fill=colour)
+                    pen.text((x + 6, y - 5), f"{name} {t['titleEn']}", fill=(120, 40, 0))
+            continue
         for i in range(b['tiles'][0], b['tiles'][1]):
             for j in range(b['tiles'][2], b['tiles'][3]):
                 x0, y0 = px(i * TILE, (j + 1) * TILE)
@@ -464,6 +520,7 @@ def build(out=ROOT / 'out' / 'polygon', jobs=2, emit=print, plan_only=False):
     import build_country
     import country_fetch
     import fast_style
+    import proving_massif
     os.environ['EARTHNG_POIS'] = '1'    # shops and doors as points, as the Map Builder builds
     fast_style.POIS = True
     # the folder's name is the region's id in the pack (build_country.grid_regions)
@@ -480,9 +537,11 @@ def build(out=ROOT / 'out' / 'polygon', jobs=2, emit=print, plan_only=False):
     map_data = build_map(pbf, work / 'map', emit=emit)
     start = plan.zones[0]['start'] if plan.zones else (0., 0.)
     lon, lat = plan.lonlat(start[0], start[1])
-    return build_country.build_country(ID, TITLE, VERSION, regions, out, emit=emit, jobs=jobs, landing=(lat, lon),
-                                       look=LOOK, map_data=map_data, experiments={'detail': True, 'shopfront': True},
+    pack = build_country.build_country(ID, TITLE, VERSION, regions, out, emit=emit, jobs=jobs, landing=(lat, lon),
+                                       look=LOOK, map_data=map_data, credits=proving_massif.CREDITS, experiments={'detail': True, 'shopfront': True},
                                        extra={'polygon': catalogue, 'sun': {'lat': SUN[0], 'lon': SUN[1]}})
+    proving_massif.add_colour(pack, emit)
+    return pack
 
 
 def main():

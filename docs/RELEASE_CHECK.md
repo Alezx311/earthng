@@ -4,6 +4,358 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.4.0, update of 2026-12-22: planet and proving ground replaced, gallery added
+
+On the owner's word («давай змінимо файли в релізі»: the site's buttons take
+`releases/latest/download/<file>`, so the files are replaced in place, under the same names).
+Uploaded as `*.new.zip`, checked by GitHub's digest, then the old assets deleted and the new ones
+renamed (22:23 UTC, 21.12). No tag was moved. The sources went to `master` after it, with the pull request of
+`feature/polygon-expo` (on top of `feature/night-city`, #75).
+
+- `earthng_planet.zip`: 526e6db, 777 449 132 bytes, sha256 5e4b70f6…; the manifest still says
+  1.4.0. Against the planet of 21.12: `expo.lua` added, seven Lua modules and the notices changed,
+  every other entry the same by CRC.
+- `earthng_polygon.zip`: 0.3.0 from 80d7234 (the massif's sources in its CREDITS.txt), 3 367 479
+  bytes, sha256 a3d6f7a2….
+- `earthng_gallery.zip`: new, 105 372 760 bytes, sha256 626680c9….
+- Not replaced: EarthNG.exe, EarthNG.json and the Linux package. They hold the planet of 21.12 and
+  a catalogue (`addons.json`) with the proving ground of v1.1.9: with it ticked, EarthNG.exe puts
+  the old one back. It does not offer the new planet either (the version is the same). The notes
+  say so.
+
+Checked: the branch's Lua in the dev session (every hall, the massif) and the affected suites;
+the ZIP's Lua is the commit's, byte for byte; the old planet with the new pack and the new planet
+with the old pack build their tiles offline. The owner's game loaded this planet's extension
+without errors. Not checked: a landing with these very ZIPs in a test profile (the owner's game
+was running). Copies of the replaced files: `out/release-1.4.0/planets/c5`,
+`out/release-1.4.0/addons`; the script and the release as it was: `out/polygon/release`.
+
+## 1.4.0 (2026-12-21): published
+
+Published 21.12 16:59 UTC on the owner's word («робимо реліз, викладаємо», after the fixes of
+dee5b15 below) as release v1.4.0 (id 491540199, latest), tag on dee5b15. The six assets checked by
+GitHub's digest and size as a draft and again after publishing; `latest/download/EarthNG.json`
+answers 1.4.0 with the exe's sha256, `latest/download/earthng_planet.zip` 777 430 556 bytes.
+
+Branch `feature/night-city`, planet and EarthNG.exe built from dee5b15. It holds 1.3.8 (84b22b1 is
+an ancestor) and the day of 21.12:
+
+- 5671e23 the fleet's revision 2: every published pack is rebuilt one by one, the most
+  downloaded first (`cloud/demand.json` from R2's operations), its old files deleted after the
+  new are out (`cloud_publish.py --prune`). a4bfbe8: the build server fetches the sources of the
+  next two packs while it builds (Geofabrik gives the server ~1.2 MB/s a connection; the download
+  was 887-1202 s of a 4362-4915 s build with all cores idle).
+- ec300ae the picture library in the generator (the work of six interrupted agents merged by
+  Codex): `facade_art` (windows, lit windows, doors, balconies, fittings: `kit_lib_<family>`),
+  `wall_art` (walls `hw_l_*`, roofs `roof_l_*`), `fence_art` (`fence_lib`), `plant_art`
+  (`plant_lib_<family>`), `sign_art` (`sign_body`, `sign_display`, `sign_mural`), more `pave_*`
+  kinds; and the tone: `kw_`, `hw_`, `pave_` kinds got a class in `fast_tone.RULES`, the maps
+  were measured again. 208 materials added after 22.11 had escaped the tone: kit walls up to a
+  linear .89 and house whites .72-.79 against the wall cap of .50, library paving up to .71
+  against .28.
+- 96d616a a kit building's fire walls and arch insides take the wall's own kind (a library wall
+  is `hw_`, not `kw_`).
+- 17fc718, e1483ca the town lawn. ec300ae had given it a cooler base (76, 85, 60) and tinted
+  blades: teal lawns at noon in the game (86 124 95 on the screen; black patches in the shade).
+  Then, on the user's word (the painted lawn's colour and texture look weak): the town layer is
+  the meadow's earth with its short dense blades on it, and the green lawn is the setting
+  `lawnPaint` («Зафарбований газон», off), applied through the palette.
+- 9782f7e version 1.4.0 (app Cargo.toml, Cargo.lock; build_mod.py since ec300ae). fdca74d the
+  picture library in THIRD_PARTY_NOTICES.md.
+- ad41071, 76eede6 the maps, on the user's word: a fourth theme `site` («EarthNG»: earthng.com's
+  palette, panels `#191F27`, text `#F4F2EB`, accent `#FF8A43`) is the default for the atlas, the
+  driving panel and the landing chooser; a settings file from before carries the old default
+  `night` whether chosen or not and moves once (`lookRev`). The landing chooser, until now the
+  old blue window with a light chart, has the atlas's layout: the chart over the whole screen
+  in the maps' theme, a bar at the top, packs and places in a card at the left, the landing in
+  a card at the bottom.
+
+- dee5b15 the owner's drive of the first candidate (76eede6, installed by them): a plant in open
+  country stops the car dead, street things are a mix of knocked down, ghosts and walls, some
+  grass and plants are the old bright green, posts stand on the asphalt where a drive enters a
+  yard (Yefremova street). Found by census of the generator's output offline
+  (`out/release-1.4.0/fix`): round a Kyiv spot 582 solid copies, 511 of them front-garden shrubs
+  of the game's tree library that `knock.specOf` did not know for plants, 41 props of pins, and
+  27 bus shelters with no collision at all; in open country nothing solid, the car was stopped
+  by the knock itself (a bush as a heavy thing of 2.5 h2 kg, anchored five times its mass at a
+  crawl). Now a plant of 1.2-7 m weighs .35 h3 kg and is not anchored, a plant is one by any of
+  its folders, a plant under 1.2 m touches nothing, the pins' props are knock kinds, the shelter
+  stands: 59 solid copies (27 shelters, 30 mapped trees over 7 m, 2 garages). The posts were a
+  porch's canopy posts, handrails and step on a yard drive widened to 5.5 m on 19.12: a stair
+  door that opens on a drive is a flat doorway, and a bend's rounded corner counts as asphalt
+  for railings (yard triangles rising from the carriageway round Yefremova street 492 at 49
+  places -> 6 at 3; railings 25 -> 14). The colours: the game's own blades, tufts, ferns, bushes
+  and broadleaves take a share of the leaves' gain by their measured colour (`palette.STOCK`,
+  27 materials), Flora's solid green parts (43 plain-colour materials named `bark`: maize at
+  sRGB 89 112 0, wheat, meadow grass) are brought under a saturation of .5 and take the gain.
+- Tests: `unittest discover` in `earthng` on dee5b15: 2698 tests OK (1 skipped), 891 s (on 76eede6:
+  2693 OK). `cargo build --release --locked`
+  and `cargo test --release --locked` on 9782f7e: 47 OK (no Rust source changed since).
+  `git diff --check 63cb361 HEAD` clean.
+- Planet 1.4.0 (`out/release-1.4.0/build_planet.py HEAD … en`, clean archive of dee5b15):
+  777 430 556 bytes, sha256 ebfa0b2e…, 22 443 entries, CRC clean, no Lua file with CRLF.
+  140 MB over 1.3.8: the library's atlases.
+- Colour of every material of the planet (`out/lib140/colour/planet_audit.py`: the map's mean in
+  linear light times the factor; run on the build of 17fc718, the art has not changed since):
+  240 `hw_` walls at Y .11-.50 (median .35), 49 `kw_` .18-.50, 49 `pave_` kinds .06-.28,
+  saturation of walls at most .31. One old material is over its cap: `wall_stucco` .57 (as in
+  1.3.8).
+- EarthNG.exe 1.4.0 (`prepare_release.py --ref HEAD`): 922 320 862 bytes, sha256 08fcd4e2…;
+  BUILD_INFO 1.4.0 / planet 1.4.0 / source dee5b15; the bundled planet equals the built one.
+  EarthNG.json sha256 b1a6b468….
+- The swap in a temporary `LOCALAPPDATA` (`out/release-1.4.0/swap/swap.py`): the published
+  1.3.8 exe as the installed file and as the helper, `--apply-update` put 1.4.0 in place in
+  17 s (sha256 equal), started it, left no `EarthNG.exe.previous` and no error; a second start
+  stayed up 25 s with runtime 1.4.0 of dee5b15 (run again on the final exe). The game's `mods` was
+  not touched.
+- In the game (dev session, the Pryluzhna spot pack, Vulkan 1280x720, noon): the yard at
+  50.46036, 30.34419, an avenue at Sviatoshyn and a meadow at 50.405, 30.262. Blocks of flats
+  have varied windows, an entrance with a porch, a shop's fascia, photographed fences; walls are
+  calmer than in 1.3.8. The lawn: three bases measured on the screen (above), then the earth
+  with blades; the setting switched on and off (the layer's map changes after ~10 s of a
+  standing car). The log has no EarthNG errors.
+- The maps in the game (the same session on ad41071's Lua, window captures in
+  `out/release-1.4.0/stills/site-*.png`): the profile's saved `night` moved to `site` at the
+  start; the chooser near (Bilychi, a marker, «Land here» in the accent) and far (zoom 7, the
+  photo under it), the atlas with its Places and Layers tabs (four swatches, the panel's own
+  theme in two rows), the driving panel. No Lua error.
+- Drive at speed, Podil (`out/release-1.4.0/q140.sh`, `ab.py`): the camera replay of 1.3.8's
+  record (18 m/s, 150 s, Normal 1280x720, the Ukraine area pack), game 0.41.0.0; a first start
+  goes through the new chooser. 1.3.8's planet three times, 1.4.0's at 17fc718 once, at e1483ca
+  three times and the final one three times; every run passes the functional checks, no Lua
+  error in the final ones' logs. The last three, back to back (1.3.8 / e1483ca / final): mean
+  frame 14.63 / 15.12 / 14.78 ms, p99 39 / 38.5 / 39 ms, frames over 33 ms 155 / 158 / 165, over
+  100 ms 13 / 17 / 16, start to driving 53.5 / 64.9 / 56.0 s, peak memory 10.5 / 11.1 / 10.8 GB.
+  Over all runs 1.3.8 / 1.4.0: mean 14.6-15.0 / 14.8-16.0 ms, p99 37-39 / 38.5-54 ms, over 33 ms
+  148-155 / 158-251, over 100 ms 13-16 / 16-23, start 53-55 / 56-66 s. 1.4.0's runs scatter more:
+  its two worst (222 and 251 frames over 33 ms) are the final build's first two, begun minutes
+  after the exe was built. Every run of both fails `frame_over_100ms`, as before. The drive met
+  87 more materials than 1.3.8's (library walls and roofs, `kit_lib_eeu`, `fence_lib`,
+  `plant_lib_eeu`, the signs, 15 more `pave_` kinds).
+- The fixes in the game (dev session on dee5b15's Lua over the first candidate's art, the Ukraine
+  pack and the flora pack, noon; `out/release-1.4.0/fix/game`): a wood at 50.295, 30.140, a
+  meadow by a field at 50.156, 30.248 and the yards at 50.464, 30.353, each with the plants' own
+  colours and with the new tone from the same camera. The palette toned 27 stock and 30 solid
+  materials in the scene; a yard's lawn blades went from the stock bright green to the tone of
+  the land under them, a beech's sunlit leaves and the ferns lost the yellow-green edge, crowns
+  near and far read as one wood. Then the final planet: one Podil replay as above (the Ukraine
+  pack; the area pack of the earlier runs is gone from `mods`): functional checks pass, no
+  EarthNG error in the log, mean frame 14.99 ms, p99 40 ms, 175 frames over 33 ms, 16 over 100 ms.
+- CI on dee5b15, pushed 21.12: `Tests` green on the push and on PR #75 (runs 50847239874,
+  50847248049); `Linux package` by dispatch (run 50847260247) green with its smoke, 2699 tests OK
+  (14 skipped) with the packaged interpreter. Its artifact (digest checked) repacked with the
+  same planet (`prepare_linux.py --repack`): `EarthNG-linux-x86_64.tar.gz`, 985 925 152 bytes,
+  sha256 fc587fb0…; the planet inside is the built one. The flora pack and
+  the proving ground are 1.2.0's files (`out/release-1.4.0/addons`).
+- The picture library's share: every one of its 19 classes is used; by name 1 415 of 12 849
+  pictures are in the chosen takes (window 331 of 1944, lit window 210 of 648, front 142 of
+  1440, door 120 of 720, plant 120 of 720, shop window 87 of 360, sign body 73 of 480 …), the
+  street bits take the first 12 or 8 of a subject. The rest are more takes of the same
+  subjects.
+- The server (21.12): Poland 5608 s, Turkey 5076 s and Ukraine 4926 s rebuilt and replaced at
+  revision 2; from New Mexico on the source is fetched ahead («the source is already coming»
+  in its log); 183 packs wait. Packs carry no art: a pack of revision 1 shows all of the above
+  with the 1.4.0 planet, a rebuilt one adds fast-35's street widths and fresh OSM.
+- Not checked of the fixes: a bush, a shrub, a pin's props and the bus shelter under the car (unit
+  tests of `knock.lua` and the census only; the owner's drive is the judge); the yards' porches
+  in the game (census and a generator test); a stock tree's baked billboard beside its toned
+  leaves at the distance where they change; the plants' tone outside Kyiv Oblast and in the
+  autumn and winter styles (their own fields; tests only). Left as it was: large trees of a wood
+  have no collision; yard furniture built as mesh (benches, playground kit, domes) is solid; 14
+  railing triangles and 6 of yard things still rise from a carriageway round Yefremova street;
+  the heights of the new knock kinds are estimates.
+- Not checked: regions other than Kyiv in the game (the British, Central European, American and
+  southern atlases are tests and sheets only); the night style with the new lit windows; the
+  cost of a tile offline (lupa) with the library layers; D3D12 stills; the chooser with a
+  mouse (clicks on pins and places are tests only), on a second monitor and at an enlarged UI,
+  and the Day and Contrast themes in it; a clean install and a map built to its end with this
+  exe; the Linux package was not started on a Linux machine here (its CI smoke only).
+- Open, as in 1.3.8: the A82 far tile 34_40 pause, the frame limit, the S52 braking, untagged
+  building heights outside `real` (BLD.LEVELS is not real's alone).
+
+## 1.3.8 (2026-12-21): published
+
+Published 21.12 08:18 UTC on the owner's word as release v1.3.8 (id 490865163, latest), tag on
+84b22b1. Assets checked by GitHub's digest and size, and by the public `latest/download` links:
+EarthNG.exe and EarthNG.json, the planet below, the flora pack and the proving ground (the same
+files as in 1.3.0 and 1.2.0) and the Linux package: the CI artifact of f4d7392 (run 50754905178,
+2668 Python tests OK with 15 skipped, 38 Rust tests OK) repacked with the planet
+(`prepare_linux.py --repack`), 846 321 370 bytes, sha256 b080b5ca…. Its smoke (Monaco built
+through the page on a bare Ubuntu) failed once with "Network is unreachable" at Geofabrik and
+passed on the rerun. The first Linux run (50752322258, dfc8ced) failed on test_demfix's Windows
+path test, which now runs on Windows only (f4d7392). `Tests` on dfc8ced: green. Scripts:
+`out/release-1.3.8/publish.py` (show | draft | linux ID | public ID | check ID). master takes the
+branch through a pull request.
+
+The candidate's record follows.
+
+Branch `feature/night-city`, code at 84b22b1 (planet and EarthNG.exe built from it). It holds the
+1.3.4 candidate (c85ccee is an ancestor) and 42 commits after it: Pryluzhna's streets and town
+ground (23c8526..daeb910), the night city's atlas, panel and jobs on M (274b2a0, 92d304f, a2f74c3),
+shop fronts from the picture library (f57be0f, 802e3c7), then the night of 20-21.12:
+
+- d72a3ef small things on the streets (scatter_art, bits_lib.lua) and the region's stones on
+  squares and footpaths (paving_art, paving_lib.lua); shares follow the quality preset.
+- 7981cbc car parks, squares and paved yards keep their paving once the terrain block holds the
+  tile (hard claims drawn with the road, the block 6 cm under them); car parks asphalt, aprons
+  concrete. test_town_ground fails without it (133 hidden triangles).
+- 9c79a72 version 1.3.8 (build_mod.py, app Cargo.toml, Cargo.lock); e87840e street atlas v2.
+- 84b22b1 a switch into or out of the real style builds the tiles again whole: the road built in
+  the style before stayed (Kontraktova was bare earth after night -> real, lawn after real ->
+  night). Found in the game check below.
+
+- Tests: `cargo build --release --locked` and `cargo test --release --locked`: 47 OK (on
+  9c79a72; `rust/` unchanged since). `unittest discover -s earthng` on 9c79a72: 2667 tests,
+  2 failures, 1 skipped. test_scatter_art's atlas table (fixed in e87840e, OK after) and
+  test_ahead TurfSetTests (`e2rTurfTrod` among the stone layers; it fails on the
+  commit before this night's work too: the test had not been told that stones lie on trodden
+  earth since fe31b4a; fixed in 1a9087f, test_ahead OK). `unittest discover -s earthng` on
+  766411f: 2668 tests OK (1 skipped). After 84b22b1: test_styles,
+  test_dev_modules, test_native, test_scatter_art, test_world, test_world_map: 131 OK.
+  `git diff --check e87840e HEAD` clean.
+- Planet 1.3.8 (`build_planet.py HEAD … en`, clean archive of 84b22b1): 637 541 957 bytes,
+  sha256 5c3ae4e9…, 22 178 entries, CRC clean, no Lua file with CRLF; 57 `pave_` files,
+  the street atlases, bits_lib.lua and paving_lib.lua inside.
+- EarthNG.exe 1.3.8 (`prepare_release.py --ref 84b22b1`): 782 301 571 bytes, sha256 5882316e…;
+  BUILD_INFO 1.3.8 / planet 1.3.8 / source 84b22b1; the bundled planet equals the built one.
+  EarthNG.json sha256 cec2736b….
+- The swap in a temporary `LOCALAPPDATA`: the 1.3.4 candidate's exe as the installed file and as
+  the helper, `--apply-update` put 1.3.8 in place (sha256 equal), started it, left no
+  `EarthNG.exe.previous` and no error; a second start stayed up 20 s. The game's `mods` was not
+  touched.
+- In the game (disposable profile, the Ukraine area pack, Vulkan 1920x1080, Podil): the day
+  stills of the square at Kontraktova and the shops of the block by it are paved, with litter
+  and benches; the night style lights the fronts' boards. The style switch, four times each way
+  on a planet with 84b22b1: the square's road shapes come from the new style's build every time
+  and the square is paved in both. The log has no EarthNG errors.
+- Cost of the street layers (lupa, offline, d72a3ef): a Podil tile +17 % median (+15 % best),
+  a Troieshchyna estate +19 % (+14 %), 84k triangles against 74k. Over the +10-15 % goal.
+- After the build, not in the planet or the exe: 36bc6b4 (the asset lab's longer list; scatter_art
+  cuts its art from the first pictures of each subject, so the growing library leaves the 1.3.8
+  tables as they are) and 1a9087f (test only).
+- Drive at speed, Podil (`out/release-1.3.8/q138.sh`, `podil-ab.txt`): camera replay 18 m/s for
+  150 s along a 4.16 km route from the area pack (`route-podil.json`), Normal 1280x720, three runs
+  each of the 1.3.4 planet (4fee213) and 1.3.8's, alternating. 1.3.4 / 1.3.8: mean frame
+  14.4-14.8 / 14.9-15.4 ms, p99 35.5-37.5 / 38-47 ms, frames over 33 ms 129-143 / 155-211,
+  over 100 ms 15-16 / 14-19, start to driving 49-50 / 54-60 s. Every run of both fails
+  `frame_over_100ms`, as 1.3.4 did. The 33-100 ms frames are shapes, forest and tile work (32 more
+  kinds met: the street sheets and bits, the fal parked cars). The start: the first road tile is
+  built 1.3 s later (7.5 -> 8.3-9 s, the street layers), the warm-up ends 2.5 s later (17.5 ->
+  20 s) and the forest takes 0.9-1.2 s of the landing against 0.1 s (parked cars as forest items:
+  717-1225 spots against 547 in 1.3.4, up to 85 cars in one commit). The corner panel costs 1.8 s of Lua over a run and takes 2.2 s of
+  the engine's RenderMisc away (the stock minimap it replaces): no loss. Run 2 of 1.3.8 landed 6 s
+  late and met 120 kinds cold: the worst of the three.
+- Not checked: regions other than Kyiv in the game (the
+  UK's York stone, Dutch clinker and the rest are tests only); the car park asphalt's lighter tint
+  (.6) in the game; D3D12; a clean install and a map built to its end with this exe; Linux; CI.
+- Open from the 1.3.4 candidate and not looked at again: the A82 far tile 34_40 pause (193-215 ms
+  on the game thread), the frame limit, the S52 braking. They still block a release by the plan's
+  rule. README's links stay on v1.3.0 until a release.
+
+## 1.3.4 candidate on branch release/1.3.4 (2026-12-18): not tagged, not published
+
+Branch `release/1.3.4`, code at c85ccee (planet and EarthNG.exe built from it). Players' base for
+every comparison: v1.3.0 (9c7e4dd). Composition: the roadside-kit series (38 commits to 75c5a63)
+merged with master's 1.3.0 record (02e9ec8, "base"), then:
+
+- 91a2f6a farBend is real's alone: the far ground's lattice refinement keeps a far mountain's
+  shape in real; the other styles keep 1.3.0's midpoint rule (probe: real 346 triangles, centre
+  60.04 m; other styles 63 triangles, 19.75 m, as v1.3.0).
+- dd6edea C1: a wall's colour is chosen apart from the floor's (a window with walls >= 6 bare
+  pixels and < 40 floor pixels keeps its walls) and blended by its confidence (the rock moves
+  from the floor's hue at conf 0 to the wall's at 1: [163,146,139] -> [219,131,70]). Inert without
+  a groundcolour layer; no layer ships with the planet.
+- 9b4d9a7 version 1.3.4 (build_mod.py, app Cargo.toml, Cargo.lock).
+- aa10453, a80ef1b, 4c341e5 style isolation: the humid upland's far ring, the near tiles past the
+  engine's block (the Glen Coe diamonds), the humid sky's palette, the mountain grassland's hold
+  and the spruce down to a bank are real's alone; switching real -> another style resets the
+  palette.
+- 4fee213 d216fc7 reverted on this branch: the far colour map (far_tex.rs) is shared by every
+  style, so its meadow blend waits for a map of real's own. `rust/` differs from v1.3.0 by the
+  version alone.
+- c85ccee groundcolour.lua classified in earthng/dev/modules.py (the one failure of the full run).
+
+Kept off by default and checked in code: groundKit, roadsideKit, groundBrink, cliff, glade. On
+for real only: groundForm, groundPlants (the open ground's rule, since 19a852d). 951b9d2 (S52
+seam) changes roads for every style: a defect fix, allowed.
+
+- Tests on 4fee213: `cargo build --release --locked` (2 m 06 s) and `cargo test --release
+  --locked`: 47 tests OK. `unittest discover -s earthng`: 2578 tests, 1 failure (test_dev_modules:
+  groundcolour unclassified, fixed in c85ccee, test_dev_modules OK after), 1 skipped
+  (test_routing BuiltRegionTests: no out/routing file). The native tests ran (exe and dll built),
+  test_rules_fingerprint and the byte comparisons of cut, cells (with the sea), index, scenes,
+  routing and DEM included. `git diff --check` and `git diff --check v1.3.0 HEAD` clean.
+- EARTHNG_NATIVE=0 on Liechtenstein (a fresh root each, no shared caches, the same PBF
+  fd7042f1…): the Python build runs every stage and stops at the far view, which only the native
+  Map Builder builds (as designed: test_player_builds_refuse_a_missing_or_incomplete_far_view).
+  The same job without the far requirement against the native pack: every name and every x/y
+  equal; 118 of 432 cells in 7 blocks differ in road and junction heights (z): 1-5 cm mostly,
+  2.25 m at most, over 707 460 points. map/index.json differs by the PBF's stamp, photos by the
+  imagery downloads. Not new in 1.3.4: the builder (earthng/ outside tests and censuses, rust/) is
+  unchanged since v1.3.0. Players get the native path.
+- Planet 1.3.4 from a clean LF `git archive c85ccee mod` with `build_mod.build(…, 'en')`:
+  547 921 964 bytes, sha256 50b96242…, 22 032 entries, CRC clean, no Lua file with CRLF. Against
+  a planet rebuilt from v1.3.0 with the same data: 11 Lua files and the manifest differ, 6 Lua
+  modules are new (demfix, groundcolour, groundkit, groundrule, roadside, site); no art differs.
+  Its entries equal the planet the game runs used (rc, built from 4fee213) CRC for CRC.
+- EarthNG.exe 1.3.4 from `prepare_release.py --ref c85ccee`: 692 558 621 bytes, sha256
+  31653211…; the runtime trailer's digest holds, BUILD_INFO 1.3.4 / planet 1.3.4 / source
+  c85ccee, the bundled planet equals the built one byte for byte. EarthNG.json sha256 68b0574f….
+- The swap in a temporary `LOCALAPPDATA` (the 1.3.0 exe is no longer on disk; `update.rs` is
+  unchanged since 1.3.0): the window's code of this tree as the helper, `--apply-update` over a
+  stand-in installed file put the 1.3.4 exe in place (sha256 equal), started it, watched it 15 s
+  and removed `EarthNG.exe.previous`; a second start stayed up, its runtime's BUILD_INFO says
+  1.3.4 / c85ccee. No build was started; the game's `mods` was not touched.
+- In the game: one BeamNG at a time, a disposable profile of `test_world.py` and a fresh `--out`
+  per run, planets side by side: v130 (rebuilt from v1.3.0 with the same data: its Lua equals the
+  published planet's), base (02e9ec8), cand (dd6edea), rc (4fee213, the entries of c85ccee). 26
+  runs of 35 planned were made; the queue was stopped by the owner at 19:00 (the PC was needed).
+  Three runs overlapped other heavy jobs on the machine and are not counted. Every run passed its
+  functional part; every run failed `performance_status`, 1.3.0's included (world.lua fails a
+  drive on a single frame over 100 ms).
+  - Glen Coe A82 (the GB pack r-w0060-n560 with flora, camera replay at 18 m/s for 150 s, real,
+    Normal, 1280x720, quality 50, tod 0). Medians: 1.3.0 (4 runs) p50 7.5 ms, p99 21.5, frames
+    over 100 ms 3, 5, 9, 8; rc (3) 8.5, 22.5, 8, 4, 8; cand (3) 8, 22, 10, 12, 6; base (5) 8.5,
+    23, 7-10. The pairs run back to back late in the session: rc 8 and 8.5 against 1.3.0's 8 and
+    8, p99 22 and 22.5 against 22.5 and 22.5; early in the session 1.3.0 had 7 and 7. Every
+    planet got slower as the session went on, so the p50 limit (+5 %) is not settled: +0-6 % in
+    pairs, +13 % over the medians. farBend costs nothing here (cand against base).
+  - A new pause against 1.3.0: far tile 34_40 (the Aonach Eagach ridge) is built on the game
+    thread in one step of 193-215 ms at ~28 s and again at ~59 s (dropped as 'behind' at 2160 m,
+    taken again 21 s later), in every base, cand and rc run and in none of 1.3.0's. The game
+    thread's 'far after start' is 517-546 ms a run against 134-150; the tile workers are busy
+    75-84 s of the drive against 58-61. Its cause is not found: the runs with the open ground's
+    rule off (`--no-ground-form --no-ground-plants`) and with `--no-site` were not made. Open; it
+    blocks the release by the plan's rule.
+  - One base run (a82-4-base) had a frame of 8.2 s at 172 s, after the drive. Not seen in rc;
+    not looked into.
+  - Glen Coe summit (High, quality 100, 1920x1080, SE/S/SW): the lattice of diamonds on the
+    slopes 1-2 km off is gone. The correlation at the lattice's 24 m north shift (acfat.py's
+    crops) was +0.25 and +0.26 with base and cand, -0.01 and 0.00 with rc; no shift over 0.1.
+  - S52 at Piaski (the Poland pack r-e0195-n500, route-ab2, physics at 25 m/s; cand and 1.3.0):
+    no assist in either. `road_audit.py` over the six tiles round the seam finds 3 steps of
+    1.2-1.3 m on the S52 (roads 588, 590, 236812) with v1.3.0's generator and cellformat and none
+    with c85ccee's. In the game both cars brake hard at x = -30450 (50.10039, 19.83038) on a
+    straight: 1.3.0's to a stop, as in the 1.3.0 record, cand's from 21.6 to 5.4 m/s; both go on
+    at 24 m/s. The trace (one sample a second) does not tell an impact from the autopilot's
+    brake. Not settled; rc was not driven there.
+  - Monument Valley (the Arizona pack with the 3DEP DEM patch, High, D3D12, 120 s; base and
+    cand): p50 7.5 ms both, p99 22 and 24; one frame of 929 and 960 ms at ~65 s
+    (engine:Render) in both. 1.3.0 and rc were not run there.
+  - Synevyr (the Ukraine pack with flora, replay at 18 m/s for 200 s; one run each): 1.3.0 p50
+    8 ms, p99 26; cand 9 and 28; 20 frames over 100 ms each.
+- Other styles were not checked in the game: the owner's call (18.12), texture packs are not
+  tested yet. The gates that keep them as in 1.3.0 have unit tests (test_palette, test_meadow,
+  test_site, test_groundrule, test_generator).
+- Not checked: the nine runs left (S52 and Synevyr on rc, the A/B of the open ground's rule and
+  site.lua, Monument Valley on 1.3.0 and rc); a long session; landings on D3D12 and Vulkan; the
+  update walked through from a real 1.3.0 window; a clean install and a map built to its end with
+  this exe; the demfix and groundcolour layers in the game (tests only); C1's look on the red
+  rock places; the new planet over an old pack without network or flora; CI (it runs on the push
+  of the branch); Linux.
+- Not ready to release: the far tile pause is new against 1.3.0 and open, the frame limit is not
+  settled, the S52 braking is not explained. README's links stay on v1.3.0 until a release.
+
 ## 1.3.0, release v1.3.0 (2026-12-14): street names keep every letter, imagery asks again, the generator pauses
 
 `v1.3.0` (latest, tag on 9c7e4dd, the merge of PR #69, the version commit; the files are built from

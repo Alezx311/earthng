@@ -158,6 +158,35 @@ class WidgetTests(unittest.TestCase):
         other = shown(lua.table_from({'area': 'kyiv', 'packageBox': lua.table_from([30.2, 50.2, 30.8, 50.6])}))
         self.assertEqual(other.split(','), ['Оболонь', 'Поділ', 'Хрещатик', 'Печерськ', 'Голосіїв', 'Біличі', 'Ірпінь', 'Бровари'])
 
+    def test_atlas_covers_the_strip_and_the_street_line(self):
+        # The compass strip and the street line are ImGui windows of their own: once they held
+        # focus (a restart at 2520x1080) they stood over the open atlas. Not drawn while it is open.
+        lua = LuaRuntime()
+        lua.execute('''
+          ui_imgui = setmetatable({ArrayChar=function() return {} end}, {__index=function() return function() end end})
+          require=function() return {} end
+          hptimer=function() return {stopAndReset=function() return 1 end, stop=function() return 1 end} end''')
+        src = (Path(__file__).resolve().parents[1] / 'mod/lua/ge/extensions/e2r/world.lua').read_text(encoding='utf8').replace('local NATIVE = true', 'local NATIVE = false')
+        lua.globals().mod = load_world(lua, src)
+        drawn = lua.eval('''function(bigMap)
+          local function up(fn, name)
+            for i=1,100 do local n,v=debug.getupvalue(fn,i); if n==name then return v end end
+          end
+          local draw, S = up(mod.onUpdate, 'drawWindow'), up(mod.tick, 'S')
+          local LIMIT = up(draw, 'LIMIT')
+          local calls = {}
+          S.state, S.bigMap, S.location, S.pickerOpen = 'driving', bigMap, {street = 'A'}, false
+          mod.compassDraw = function() calls[#calls+1] = 'compass'; return 40 end
+          mod.location = {draw = function(_, _, _, off) calls[#calls+1] = 'line@' .. tostring(off) end}
+          mod.poicard, mod.navigator = nil, nil
+          LIMIT.navpanelDraw = function() return false end
+          LIMIT.notices = function() end
+          draw()
+          return table.concat(calls, ',')
+        end''')
+        self.assertEqual(drawn(False), 'compass,line@40')
+        self.assertEqual(drawn(True), '')
+
     def native_widget(self, basemap=True, browser=False):
         """world.lua in native mode with the real planetMap, a fake native and the built base map."""
         import json
@@ -181,6 +210,7 @@ class WidgetTests(unittest.TestCase):
         lua.globals().py_exists = lambda path: path in files
         lua.globals().py_json = read_json
         lua.globals().planet_src = (root / 'mod/lua/ge/extensions/e2r/planetMap.lua').read_text(encoding='utf8')
+        lua.globals().maptheme_src = (root / 'mod/lua/ge/extensions/e2r/maptheme.lua').read_text(encoding='utf8')
         lua.globals().catalog_src = (root / 'mod/lua/ge/extensions/e2r/mapCatalog.lua').read_text(encoding='utf8')
         lua.globals().navigation_src = (root / 'mod/lua/ge/extensions/e2r/navigation.lua').read_text(encoding='utf8')
         lua.globals().navigator_src = (root / 'mod/lua/ge/extensions/e2r/navigator.lua').read_text(encoding='utf8')
@@ -193,13 +223,18 @@ class WidgetTests(unittest.TestCase):
           ui_imgui = setmetatable({ArrayChar=function(n) return require('ffi').new('char[?]', n) end,
             Button=function(label) return label == clicked end,
             Selectable1=function(label) return label == clicked end,
-            GetIO=function() return {MouseWheel=0} end,
+            GetIO=function() return {MouseWheel=0, DisplaySize={x=1280, y=720}} end,
             GetMousePos=function() return {x=-100,y=-100} end,
             GetItemRectMin=function() return {x=0,y=0} end,
             IsItemHovered=function() return false end,
             IsMouseDown=function() return false end,
             CalcTextSize=function(t) return {x=7*#t,y=13} end,
-            GetStyle=function() return {ItemSpacing={x=4}} end,
+            GetStyle=function() return {ItemSpacing={x=4}, FramePadding={x=8, y=5}} end,
+            GetWindowPos=function() return {x=380, y=620} end,
+            GetWindowSize=function() return {x=600, y=76} end,
+            GetCursorPosX=function() return 0 end, GetCursorPosY=function() return 0 end,
+            WindowFlags_NoTitleBar=16, WindowFlags_NoResize=32, WindowFlags_NoMove=64,
+            WindowFlags_NoBringToFrontOnFocus=128, WindowFlags_NoSavedSettings=256, WindowFlags_NoDocking=512,
             ImVec2=function(x, y) return {x=x, y=y} end,
             GetFontSize=function() return 13 end,
             GetFont=function() return nil end,
@@ -244,6 +279,7 @@ class WidgetTests(unittest.TestCase):
           require=function(name)
             if name == 'ge/extensions/e2r/native' then return fakeNative end
             if name == 'ge/extensions/e2r/planetMap' then return loadstring(planet_src)() end
+            if name == 'ge/extensions/e2r/maptheme' then return loadstring(maptheme_src)() end
             if name == 'ge/extensions/e2r/mapCatalog' then return loadstring(catalog_src)() end
             if name == 'ge/extensions/e2r/navigation' then return loadstring(navigation_src)() end
             if name == 'ge/extensions/e2r/navigator' then return loadstring(navigator_src)() end
@@ -348,8 +384,10 @@ class WidgetTests(unittest.TestCase):
           -- no base map here: the map's own picture is not what this test reads
           local planet = up(drawMap, 'planetMap')
           planet.draw, planet.drawLabels = function() end, function() end
+          -- (the route is a path of points stroked once; a dashed leg is lines)
           lines = 0
           ui_imgui.ImDrawList_AddLine = function() lines = lines + 1 end
+          ui_imgui.ImDrawList_PathLineTo = function() lines = lines + 1 end
           S.state, S.now, S.stream, S.pickerOpen = 'driving', 10, {tile = 500}, false
           api = LIMIT.worldApi()
           assert(api.canNavigate())
@@ -397,6 +435,29 @@ class WidgetTests(unittest.TestCase):
         # the selected pack lists its own presets, which land at the place
         lua.execute("clicked='Stone Town##preset1'; draw()")
         self.assertAlmostEqual(lua.eval('S.marker.lat'), -6.163, places=3)
+
+    def test_the_landing_chooser_has_the_atlas_design_and_the_maps_theme(self):
+        # 1.4.0: the chart over the whole screen under the maps' theme (the site's by default), the
+        # packs in a card at the left and the landing in a card at the bottom (world.lua drawPicker)
+        lua = self.native_widget(basemap=False)
+        lua.execute('''
+          begun, sized, pushedColours = {}, {}, 0
+          mod.winguard = {begin=function(_, name) begun[#begun+1] = name end, keepInside=function() end}
+          ui_imgui.Begin = function(name) begun[#begun+1] = name end
+          ui_imgui.SetNextWindowSize = function(size) sized[#sized+1] = {size.x, size.y} end
+          ui_imgui.PushStyleColor2 = function() pushedColours = pushedColours + 1 end
+          ui_imgui.PopStyleColor = function(n) pushedColours = pushedColours - (n or 1) end
+          clicked = nil; draw()''')
+        self.assertEqual(list(lua.eval('begun').values()), ['EarthNG##planet', 'EarthNG##planetcard', 'EarthNG##planetbar'])
+        self.assertEqual(list(lua.eval('sized[1]').values()), [1280, 720], 'the chart takes the whole screen')
+        self.assertEqual(lua.eval('sized[2][1]'), lua.eval("up(draw, 'LIMIT').PICK.card"))
+        self.assertEqual(lua.eval('S.look.name'), 'site')
+        self.assertEqual((lua.eval('S.mapW'), lua.eval('S.mapH')), (1280, 720 - 46 - 4))
+        self.assertEqual(lua.eval('#S.pickBoxes'), 2, 'names keep off both cards')
+        self.assertEqual(lua.eval('pushedColours'), 0, 'every colour pushed is popped')
+        # another theme: the chooser follows the maps' setting
+        lua.execute("mod.maptheme.setMap('day'); draw()")
+        self.assertEqual(lua.eval('S.look.name'), 'day')
 
     def test_shared_browser_selects_a_pack_and_lands_on_a_listed_start_only_by_request(self):
         lua = self.native_widget(basemap=False, browser=True)
@@ -520,13 +581,18 @@ class WidgetTests(unittest.TestCase):
         lua.execute('''
           ui_imgui = setmetatable({ArrayChar=function() return {} end,
             Button=function(label) return label == clicked end,
-            GetIO=function() return {MouseWheel=0} end,
+            GetIO=function() return {MouseWheel=0, DisplaySize={x=1280, y=720}} end,
             GetMousePos=function() return {x=0,y=0} end,
             GetItemRectMin=function() return {x=0,y=0} end,
             IsItemHovered=function() return false end,
             IsMouseDown=function() return false end,
             CalcTextSize=function() return {x=10,y=10} end,
-            GetStyle=function() return {ItemSpacing={x=4}} end,
+            GetStyle=function() return {ItemSpacing={x=4}, FramePadding={x=8, y=5}} end,
+            GetWindowPos=function() return {x=380, y=620} end,
+            GetWindowSize=function() return {x=600, y=76} end,
+            GetCursorPosX=function() return 0 end, GetCursorPosY=function() return 0 end,
+            WindowFlags_NoTitleBar=16, WindowFlags_NoResize=32, WindowFlags_NoMove=64,
+            WindowFlags_NoBringToFrontOnFocus=128, WindowFlags_NoSavedSettings=256, WindowFlags_NoDocking=512,
             ImVec2=function(x, y) return {x=x, y=y} end,
             GetContentRegionAvailWidth=function() return 360 end,
             GetContentRegionAvail=function() return {x=1100, y=640} end,

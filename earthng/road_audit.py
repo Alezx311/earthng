@@ -28,7 +28,10 @@ or at a junction mouth. Piers and abutments (fence_wall) are not barriers. On ne
            a 10 cm rail between its pixel centres (4.12: 40 m rails on a united deck read as 1 m2)
   step     the road's own asphalt (of the highest and lowest drawn, the one nearer the road's
            pack height) jumping by more than JUMP within a metre and not coming back within
-           RETURN m: a deck end above or below its approach, seen as a wall across the road (m)
+           RETURN m: a deck end above or below its approach, seen as a wall across the road (m);
+           or, where a road crosses from one tile into the next, the two tiles drawing its asphalt
+           more than JUMP apart: each tile builds on its own, and one that read a road the other did
+           not (a track under a deck 60 m past the seam, 14.12) stood the deck 1.26 m higher (m)
 
 --far builds the far tiles (the ring past the near radius, where the car's surroundings are
 decoration): there only the roads a far tile draws (generator.lua ROADS.far: no service streets,
@@ -125,6 +128,52 @@ def steps(points, rect, asphalt, lowest=None):
         if np.nanmin(np.abs(ahead - z[k])) < JUMP / 2 or np.nanmin(np.abs(behind - z[k + 1])) < JUMP / 2:
             continue
         out.append((float(x[k]), float(y[k]), float(abs(d))))
+    return out
+
+
+def crossings(points, rect, asphalt, lowest=None):
+    """[(seam, place, x, y, z)] where one road's centre line crosses the tile's edges: seam ('x' or 'y', the
+    edge's coordinate), place (the crossing along it, to .1 m), and the height z of the tile's own asphalt on its
+    side of the edge (of the highest and the lowest drawn, the one nearer the road's own height, as steps();
+    none drawn there: no entry). The next tile gives the same seam and place with its own z."""
+    pts = np.asarray(points, dtype=float)
+    n = asphalt.shape[0]
+    out = []
+    for a, b in zip(pts, pts[1:]):
+        for axis in (0, 1):
+            other = 1 - axis
+            for side, edge in ((0, rect[axis]), (1, rect[axis + 2])):
+                if (a[axis] < edge) == (b[axis] < edge):
+                    continue                  # (a point on the edge itself ends the chord that comes to it from below)
+                t = (edge - a[axis]) / (b[axis] - a[axis])
+                along = a[other] + (b[other] - a[other]) * t
+                if not (rect[other] + 1 <= along < rect[other + 2] - 1):
+                    continue
+                k = int((along - rect[other]) / PIXEL)
+                e = n - 1 if side else 0
+                r, c = (k, e) if axis == 0 else (e, k)
+                z = asphalt[r, c]
+                if lowest is not None and pts.shape[1] > 2 and np.isfinite(lowest[r, c]):
+                    own = a[2] + (b[2] - a[2]) * t
+                    if abs(lowest[r, c] - own) < abs(z - own):
+                        z = lowest[r, c]
+                if np.isfinite(z):
+                    x, y = (edge, along) if axis == 0 else (along, edge)
+                    out.append((('xy'[axis], round(float(edge), 1)), round(float(along), 1), float(x), float(y), float(z)))
+    return out
+
+
+def seam_steps(found):
+    """[(x, y, m, road)] where two tiles draw one road more than JUMP apart at their seam.
+    found: [(seam, place, x, y, z, road)], each tile's crossings()."""
+    sides = defaultdict(list)
+    for seam, place, x, y, z, road in found:
+        sides[(seam, place, road)].append((x, y, z))
+    out = []
+    for (_seam, _place, road), here in sides.items():
+        zs = [z for _x, _y, z in here]
+        if len(here) >= 2 and max(zs) - min(zs) > JUMP:
+            out.append((here[0][0], here[0][1], max(zs) - min(zs), road))
     return out
 
 
@@ -254,11 +303,11 @@ def rails_on_road(texts, asphalt, rect):
 _open = {}
 
 
-def _runtime(path, region, generator):
-    key = (path, region, generator)
+def _runtime(path, region, generator, cellformat=None):
+    key = (path, region, generator, cellformat)
     if key not in _open:
         pack = rq.Pack(Path(path), region)
-        lua, mods, build, data, slots = rq.lua_runtime(pack, generator)
+        lua, mods, build, data, slots = rq.lua_runtime(pack, generator, cellformat)
         # the scene's walls too (a parapet standing on a carriageway) and its rails and fences: without them in this
         # set the barrier and spike checks of near tiles read no mesh at all
         _open[key] = (pack, lua, mods, build, data, slots, lua.table_from({m: True for m in rq.COVER | {WALL, *BARRIERS}}))
@@ -285,16 +334,17 @@ def props_on_road(text, asphalt, rect):
 def audit_tile(job):
     """One tile: ({road id: [bad samples]}, {road id: samples}, {road id: (name, class, bridge)}, [(x, y, m2) of
     barriers on the asphalt], [(x, y, m) of rails and fences with a vertex at the wrong height], [(x, y, m2) of
-    deck walls on the asphalt], [(x, y, kind) of street furniture on a carriageway])."""
-    path, region, generator, far, i, j = job
-    pack, lua, mods, build, data, slots, cover = _runtime(path, region, generator)
+    deck walls on the asphalt], [(x, y, kind) of street furniture on a carriageway], [steps], [rails under a deck],
+    [rails on the asphalt], [(seam, place, x, y, z, road id): the roads' heights where they leave the tile])."""
+    path, region, generator, far, i, j = job[:6]
+    pack, lua, mods, build, data, slots, cover = _runtime(path, region, generator, *job[6:])
     size = pack.size
     rect = [i * size, j * size, (i + 1) * size, (j + 1) * size]
     res = build(mods['generator'], mods['cellformat'], data, slots, i, j, size, pack.cell,
                 pack.region.get('seaLevel'), lua.table_from({'far': 1} if far else {}), cover, 1)
     bad, total, names = {}, defaultdict(int), {}
     if res is None:
-        return bad, total, names, [], [], [], [], [], [], []
+        return bad, total, names, [], [], [], [], [], [], [], []
     rq.RES = PIXEL
     shape = (int(size / PIXEL),) * 2
     mats = dict(res.mats.items())
@@ -338,7 +388,7 @@ def audit_tile(job):
         walls = barrier_cells(barrier_pixels(np.where(inner, asphalt, np.nan), wall, wall_low), rect)
     props = [] if far else props_on_road(str(res.props or ''), asphalt, rect)
     skip = NOT_FAR if far else set()
-    seen, jumps = set(), []
+    seen, jumps, seams = set(), [], []
     lowest = np.full(shape, np.nan)
     for m in rq.CARRIAGEWAY:
         if mats.get(m):
@@ -356,11 +406,12 @@ def audit_tile(job):
         found, checked = grade(rd['points'], tags, rect, asphalt, ground)
         if not far and not under_ground(tags):
             jumps.extend((x, y, m, rd['id']) for x, y, m in steps(rd['points'], rect, asphalt, lowest))
+            seams.extend((*c, rd['id']) for c in crossings(rd['points'], rect, asphalt, lowest))
         total[rd['id']] += checked
         names[rd['id']] = (tags.get('name') or tags.get('ref') or '', tags.get('highway'), tags.get('bridge') or '')
         if found:
             bad[rd['id']] = found
-    return bad, total, names, standing, tall, walls, props, jumps, under, onroad
+    return bad, total, names, standing, tall, walls, props, jumps, under, onroad, seams
 
 
 def local(pack, lat, lon):
@@ -375,6 +426,7 @@ def main():
     p.add_argument('--pack', type=Path, required=True)
     p.add_argument('--region', help='region id of a country of several (default: the first)')
     p.add_argument('--generator', type=Path, help='another generator.lua (an A/B)')
+    p.add_argument('--cellformat', type=Path, help='another cellformat.lua (an A/B)')
     p.add_argument('--box', nargs=4, type=float, metavar=('S', 'W', 'N', 'E'), help='lat/lon box to audit')
     p.add_argument('--all', action='store_true', help='every tile of the region')
     p.add_argument('--stride', type=int, default=1, help='every n-th tile in x and y')
@@ -395,11 +447,14 @@ def main():
         y0, y1 = min(c[1] for c in corners), max(c[1] for c in corners)
         tiles = [t for t in tiles if t[0] * size < x1 and (t[0] + 1) * size > x0 and t[1] * size < y1 and (t[1] + 1) * size > y0]
     tiles = [t for t in tiles if t[0] % a.stride == 0 and t[1] % a.stride == 0]
-    jobs = [(str(a.pack), a.region, str(a.generator) if a.generator else None, a.far, i, j) for i, j in tiles]
+    jobs = [(str(a.pack), a.region, str(a.generator) if a.generator else None, a.far, i, j,
+             str(a.cellformat) if a.cellformat else None) for i, j in tiles]
     bad, total, names, standing, tall = defaultdict(list), defaultdict(int), {}, defaultdict(float), {}
     walls, props, jumps, deck_rails, on_road = defaultdict(float), {}, {}, defaultdict(int), defaultdict(int)
+    seams = []
     results = ProcessPoolExecutor(a.jobs).map(audit_tile, jobs, chunksize=4) if a.jobs > 1 else map(audit_tile, jobs)
-    for k, (b, t, nm, st, sp, wl, pr, jp, un, on) in enumerate(results):
+    for k, (b, t, nm, st, sp, wl, pr, jp, un, on, sm) in enumerate(results):
+        seams.extend(sm)
         for x, y, n in un:
             deck_rails[(round(x), round(y))] += n
         for x, y, n in on:
@@ -423,6 +478,10 @@ def main():
         names.update(nm)
         if (k + 1) % 200 == 0 or k + 1 == len(tiles):
             print(f'{k + 1}/{len(tiles)} tiles, {sum(len(v) for v in bad.values())} bad samples', flush=True)
+    for x, y, m, rid in seam_steps(seams):
+        key = (round(x / CELL), round(y / CELL))
+        if m > jumps.get(key, (0,))[0]:
+            jumps[key] = (m, x, y, rid)
     rows = []
     for rid, found in bad.items():
         for kind, length, x, y in stretches(found):

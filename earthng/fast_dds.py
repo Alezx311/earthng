@@ -33,6 +33,9 @@ def _unpack(v):
 def bc1(rgb):
     """BC1 blocks of an H x W x 3 uint8 array (H, W multiples of 4) -> bytes."""
     h, w, _ = rgb.shape
+    rows = max(4, (1 << 22) // max(1, w) // 4 * 4)      # some 4 M texels at a time: 0.8 GB, not 3 GB of an 8K map
+    if h > rows:
+        return b''.join(bc1(rgb[y:y + rows]) for y in range(0, h, rows))
     blocks = rgb.reshape(h // 4, 4, w // 4, 4, 3).transpose(0, 2, 1, 3, 4).reshape(-1, 16, 3).astype(np.float32)
     lum = blocks @ np.array([.299, .587, .114], dtype=np.float32)
     lo = blocks[np.arange(len(blocks)), lum.argmin(1)]

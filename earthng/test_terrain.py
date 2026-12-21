@@ -95,6 +95,113 @@ class TerrainTests(unittest.TestCase):
         self.assertEqual(self.terrain.groupOf('wood', 'temperate'), 'forest')
         self.assertEqual(self.terrain.texture(10.0, 20.0, 5.0, 'no such ground'), 0)
 
+    REGIONS = ('alp', 'upland', 'prairie', 'scrub', 'savanna', 'medit')
+
+    def test_the_library_has_the_ground_of_every_region(self):
+        lib = self.lua.eval("package.loaded['ge/extensions/e2r/terrain_lib']")
+        slopes, octaves = list(lib.slopes.values()), list(lib.octaves.values())
+        for group in self.REGIONS:
+            rows = lib.groups[group]
+            self.assertIsNotNone(rows, group)
+            table = np.array([[v for v in row.values()] for row in rows.values()])
+            self.assertEqual(table.shape, (len(slopes), len(octaves)), group)
+            self.assertTrue(np.isfinite(table).all() and (table >= 0).all(), group)
+            # level natural grassland: centimetres at 4-16 m (measured, 1 m LiDAR), never a field of cones
+            flat = table[0, [octaves.index(w) for w in (4, 8, 16)]]
+            self.assertGreater(float(flat.min()), .01, group)
+            self.assertLess(float(flat.max()), .25, group)
+
+    def test_open_grass_is_the_ground_of_its_region(self):
+        region = self.terrain.regionOf
+        def of(cover, climate, over=None, west=False):
+            got = region(cover, climate, over, west)
+            return got if isinstance(got, tuple) else (got, None, None)
+        for cover in ('meadow', 'heath', 'ground'):
+            self.assertEqual(of(cover, 'temperate')[0], 'grass')
+            self.assertEqual(of(cover, 'boreal')[0], 'grass')
+            self.assertEqual(of(cover, 'steppe')[0], 'prairie')
+            self.assertEqual(of(cover, 'steppe', west=True)[0], 'scrub')
+            self.assertEqual(of(cover, 'savanna')[0], 'savanna')
+            self.assertEqual(of(cover, 'rainforest')[0], 'savanna')
+            self.assertEqual(of(cover, 'mediterranean')[0], 'medit')
+            self.assertEqual(of(cover, 'tundra')[0], 'alp')
+            # by the height over the tree line: the mountain grassland, the alpine belt over it
+            self.assertEqual(of(cover, 'temperate', -1000), ('grass', None, None))
+            self.assertEqual(of(cover, 'temperate', -300), ('upland', None, None))
+            self.assertEqual(of(cover, 'temperate', 40), ('alp', None, None))
+            self.assertEqual(of(cover, 'mediterranean', 200), ('alp', None, None))
+            # a dry climate has no green belt under its line, a desert no grass at any height
+            self.assertEqual(of(cover, 'steppe', -300), ('prairie', None, None))
+            self.assertEqual(of(cover, 'steppe', 60), ('alp', None, None))
+            self.assertEqual(of(cover, 'desert', 300)[0], self.terrain.groupOf(cover, 'desert'))
+            self.assertIsNone(of(cover, 'desert', 300)[1])
+        # made and wooded ground is what it was at every height
+        for cover in ('farmland', 'park', 'forest', 'residential', 'bare_rock', 'sand', 'wetland'):
+            for climate in ('temperate', 'steppe', 'savanna', 'tundra'):
+                for over in (None, -300, 200):
+                    self.assertEqual(of(cover, climate, over),
+                                     (self.terrain.groupOf(cover, climate), None, None), (cover, climate, over))
+
+    def test_two_regions_meet_without_a_step(self):
+        region = self.terrain.regionOf
+        def share(over, want):
+            got = region('meadow', 'temperate', over, False)
+            if not isinstance(got, tuple) or got[1] is None:
+                first = got[0] if isinstance(got, tuple) else got
+                return 1.0 if first == want else 0.0
+            return float(got[2]) if got[1] == want else 1 - float(got[2])
+        for want, lo, hi in (('upland', -720, -540), ('alp', -80, 60)):
+            shares = [share(over, want) for over in np.arange(lo, hi + .5, 1.0)]
+            self.assertEqual(shares[0], 0)
+            self.assertEqual(shares[-1], 1)
+            steps = np.diff(shares)
+            self.assertGreaterEqual(float(steps.min()), 0)
+            self.assertLess(float(steps.max()), .03)
+
+    def test_a_regions_texture_is_a_slopes_not_a_cliffs(self):
+        t = self.terrain
+        for group in self.REGIONS:
+            self.assertEqual(t.textureSlope(group, 12), 12)
+            self.assertEqual(t.textureSlope(group, 40), t.REGION.steep)
+        self.assertEqual(t.textureSlope('grass', 40), 40)
+        self.assertEqual(t.textureSlope('rock', 60), 60)
+
+    def test_regional_forms_are_bounded_continuous_and_marked(self):
+        t = self.terrain
+        fall = self.lua.eval('function(cx, cy) return .3, .1 end')
+        rng = np.random.default_rng(11)
+        points = rng.uniform(-30000, 30000, (1500, 2))
+        marks = {}
+        for group in self.REGIONS:
+            reach = t.formReach(group, 'meadow')
+            self.assertGreater(reach, 0, group)
+            for slope in (3, 20):
+                seen, got = [], set()
+                for x, y in points:
+                    h = t.forms(float(x), float(y), float(x) * .2, slope, group, 'meadow', fall)
+                    got.add(int(t.mark))
+                    self.assertLessEqual(abs(h), reach + 1e-9, (group, slope))
+                    near = t.forms(float(x) + .01, float(y), float(x) * .2 + .002, slope, group, 'meadow', fall)
+                    self.assertLess(abs(near - h), .05, (group, slope))
+                    seen.append(h)
+                self.assertGreater(float(np.std(seen)), .003, (group, slope))
+                self.assertLessEqual(got, {-1, 0, 1, 2}, (group, slope))
+                marks[group, slope] = got
+        # level ground has its heaps (a prairie dog town's and a termite hill's are thrown-out soil),
+        # a slope its rills; sagebrush has no heaps, its coppice mounds are the hummocks
+        self.assertIn(1, marks['alp', 3])
+        self.assertIn(1, marks['medit', 3])
+        self.assertIn(2, marks['prairie', 3])
+        self.assertIn(2, marks['savanna', 3])
+        self.assertFalse(marks['scrub', 3] & {1, 2})
+        for group in self.REGIONS:
+            self.assertIn(-1, marks[group, 20], group)
+            self.assertNotIn(-1, marks[group, 3], group)
+        # the farm grass of a temperate lowland is what it was: no heaps, no marks on level ground
+        for x, y in points[:300]:
+            t.forms(float(x), float(y), 100.0, 3, 'grass', 'meadow', fall)
+            self.assertEqual(int(t.mark), 0)
+
 
 if __name__ == '__main__':
     unittest.main()
@@ -161,6 +268,17 @@ class GeneratorDetailTests(unittest.TestCase):
         # the same square of the Earth in the tile beside it is the same ground
         again = self.squares([cell], terrainDetail=True)
         self.assertEqual(fine, again)
+
+    def test_the_height_less_its_relief_is_the_lattices_own(self):
+        # (red rocks 18.12) relief8 held 2.54 m at .02 m: a stronger relief left the block's edge
+        # standing off the lattice beside it where it fades out (West Mitten's plinth). The unit is the grid's own.
+        cell = self.slope(30)
+        plain = self.grid([cell])
+        for strength in (2, 12):
+            fine = self.grid([cell], terrainDetail=True, reliefStrength=strength, reliefForms=4)
+            off = np.array([fine[k][0] - fine[k][2] - plain[k][0] for k in plain])
+            self.assertLess(float(np.abs(off).max()), .01, strength)
+        self.assertGreater(max(abs(v[2]) for v in fine.values()), 2.6)   # past the old i8's reach
 
     def test_no_detail_beside_the_asphalt(self):
         cell = self.slope(30)

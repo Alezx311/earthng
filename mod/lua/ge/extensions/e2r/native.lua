@@ -40,6 +40,17 @@ function M.tourTile(r, i, j, size)
   local stop = slice and M.TOUR.middle(slice, x0, y0, x0 + size, y0 + size)
   return stop and {slice = slice, stop = stop} or nil
 end
+-- The exhibition of the asset library on the proving ground (country.polygon.expo, earthng/
+-- proving_expo.py): the hall a tile of the usual size holds, or nil (expo.lua).
+do
+  local okE, expo = pcall(require, 'ge/extensions/e2r/expo')
+  M.EXPO = okE and type(expo) == 'table' and type(expo.slice) == 'function' and expo or nil
+end
+function M.expoTile(r, i, j)
+  local c = r and r.country
+  local plan = c and type(c.polygon) == 'table' and c.polygon or nil
+  return M.EXPO and plan and M.EXPO.slice(plan.expo, i, j) or nil
+end
 -- the far view's colour maps, draped over the horizon tiles once far.lua has loaded them
 local okFarModule, farModule = pcall(require, 'ge/extensions/e2r/far')
 local FARMAP = okFarModule and type(farModule) == 'table' and farModule.mapAt
@@ -971,7 +982,21 @@ end
 local quality = require('ge/extensions/e2r/quality')
 local pendingTune = quality.preset(50)
 local realStyle = true
+-- The parked cars' shapes (traffic_art.py parked_files): the fal models in a street's paints, as
+-- Forest copies along the kerbs (generator.lua ROADS.parkedStatic); nil without the cooked models
+local parkedShapes
+local function parkedShapesOf()
+  if parkedShapes == nil then
+    local path = '/levels/e2r_world/art/traffic_models.json'
+    local ok, data = pcall(function() return FS:fileExists(path) and jsonReadFile(path) or nil end)
+    parkedShapes = ok and type(data) == 'table' and type(data.parked) == 'table' and #data.parked > 0 and data.parked or false
+  end
+  return parkedShapes or nil
+end
 local unload
+
+-- whether the land is drawn in the real pack's style (the other packs keep their own colours)
+function M.isRealStyle() return realStyle end
 
 function M.setRealStyle(value)
   local nextValue = value ~= false
@@ -1589,6 +1614,73 @@ function REMOTE.fits(key, wanted)
   return true
 end
 
+-- Whether tiles get the roadside's ready-made pieces (roadside.lua: 0.41's kit). M.roadsideKit:
+-- the player's switch; the module is missing in a planet older than it and in a bench.
+function M.roadsideWanted()
+  local ok, kit = pcall(require, 'ge/extensions/e2r/roadside')
+  return ok and type(kit) == 'table' and type(kit.wanted) == 'function' and kit.wanted(M.roadsideKit) or false
+end
+
+-- The ground's ready-made pieces (groundkit.lua): the families of shapes this game has, or false.
+-- M.groundKit: the player's switch (nil: the console's E2R_GROUNDKIT, then the module's default).
+function M.groundKitWanted()
+  local ok, kit = pcall(require, 'ge/extensions/e2r/groundkit')
+  return ok and type(kit) == 'table' and type(kit.wanted) == 'function' and kit.wanted(M.groundKit) or false
+end
+
+-- The place's description in the real pack's generator (site.lua): false only when switched off.
+function M.siteWanted()
+  local on = M.site
+  if on == nil then on = rawget(_G, 'E2R_SITE') end
+  if on == false or on == 0 then return false end
+  return nil
+end
+
+-- The cliff's stone on walls of bare rock (generator.lua VEG.CLIFF): on only when asked. M.cliff:
+-- the player's switch (nil: the console's E2R_CLIFF).
+function M.cliffWanted()
+  local on = M.cliff
+  if on == nil then on = rawget(_G, 'E2R_CLIFF') end
+  return (on == true or on == 1) or nil
+end
+
+-- A mountain wood's glades as grass (generator.lua VEG.GLADE): on only when asked. M.glade: the
+-- player's switch (nil: the console's E2R_GLADE).
+function M.gladeWanted()
+  local on = M.glade
+  if on == nil then on = rawget(_G, 'E2R_GLADE') end
+  return (on == true or on == 1) or nil
+end
+
+-- The shared decision of open ground (groundrule.lua; generator.lua bio.rule): one answer for the
+-- fine relief, the block's layer and the far surface, the real pack's. On by default since the
+-- ground's plan passed its held-out places, contact and cost (16.12, four freezes); false or 0
+-- turns it off for an A/B.
+-- M.groundForm: the player's switch (nil: the console's E2R_GROUND_FORM, nil there: on).
+function M.groundFormWanted()
+  local on = M.groundForm
+  if on == nil then on = rawget(_G, 'E2R_GROUND_FORM') end
+  if on == nil then return true end
+  return (on == true or on == 1) or nil
+end
+
+-- The plants of open ground by the same decision (groundrule.lua plantsOf: fewer, never more), on
+-- by default with the form.
+-- M.groundPlants: the player's switch (nil: the console's E2R_GROUND_PLANTS, nil there: on).
+function M.groundPlantsWanted()
+  local on = M.groundPlants
+  if on == nil then on = rawget(_G, 'E2R_GROUND_PLANTS') end
+  if on == nil then return true end
+  return (on == true or on == 1) or nil
+end
+
+-- The local DEM patches mounted for a region (demfix.lua), or nil. M.demFix: the player's switch
+-- (nil: the console's E2R_DEMFIX, else on where a patch is mounted).
+function M.demFixFor(regionId)
+  local ok, fix = pcall(require, 'ge/extensions/e2r/demfix')
+  return ok and type(fix) == 'table' and type(fix.forRegion) == 'function' and fix.forRegion(regionId, M.demFix) or nil
+end
+
 -- Hand the tile to a free worker with the options buildTile made for it (its functions stay
 -- here: the worker has its own pause and sends the layers back itself). The job's id, or nil.
 function REMOTE.send(key, wanted, options, size)
@@ -1752,6 +1844,11 @@ function REMOTE.receive(key, job, roadReady, sceneReady)
   return final.road or road, final.scene or scene, final.far, final.nav or nav, final.grass
 end
 
+-- Forward an explicit opt-out to the worker. Nil lets it check the planet's files itself.
+local function artSwitch(name, enabled)
+  if enabled == false or rawget(_G, name) == false then return false end
+end
+
 local function buildTile(key, wanted)
   local r = active.region
   local size = wanted.size or r.data.tileSize
@@ -1848,9 +1945,12 @@ local function buildTile(key, wanted)
   local tourAt = size == r.data.tileSize and not wanted.horizon and not wanted.vista
     and M.tourTile(r, wanted.i, wanted.j, size) or nil
   if tourAt and type(tourAt.stop.look) == 'table' and not universe then baseLook = tourAt.stop.look end
+  -- A hall of the exhibition: its stands are what one came to see, so no tree and no bin before them.
+  local expoHall = size == r.data.tileSize and not (wanted.far or wanted.horizon or wanted.vista) and M.expoTile(r, wanted.i, wanted.j) or nil
   local climate = universes and knob.climate and universes.climate(knob.climate) or (universe and universe.climate) or nil
   local function density(name)
     if knob[name] ~= nil then return knob[name] end
+    if expoHall and M.EXPO.BARE[name] then return 0 end
     if was[name] ~= nil then return was[name] end
     return tune[name]
   end
@@ -1942,6 +2042,7 @@ local function buildTile(key, wanted)
       look = lab and lab.lookOf(baseLook, labScope) or baseLook,
       country = tourAt and tourAt.stop.country or (r.country and r.country.id), realStyle = realStyle,
       tour = tourAt and tourAt.slice or nil,
+      expo = expoHall,
       tune = labTune, kit = switch(knob.kit, kitFirst), yard = yardFirst,
       climate = climate, swap = universe and universes.swapper(universe) or nil,
       floraZone = knob.floraZone ~= 'auto' and knob.floraZone or (universe and universe.flora) or nil,
@@ -1954,10 +2055,24 @@ local function buildTile(key, wanted)
       -- (the tour's road keeps one side all its length: its lanes go on from tile to tile)
       leftHand = not tourAt and generator.keepsLeft and generator.keepsLeft(r.country and r.country.id, r.data.look) or nil,
       seaLevel = finite(r.data.seaLevel) and r.data.seaLevel or nil,
+      -- a local finer DEM mounted for this region (demfix.lua: the patch files' paths, plain data)
+      demFix = realStyle ~= false and M.demFixFor(r.descriptor.id) or nil,
+      -- the place's ground (site.lua) for the land and the woods; M.site: the player's switch
+      -- (nil: the console's E2R_SITE, else on)
+      site = M.siteWanted(),
+      cliff = M.cliffWanted(), glade = M.gladeWanted(),
+      -- the shared decision of open ground (groundrule.lua), M.groundForm the player's switch
+      groundForm = realStyle ~= false and M.groundFormWanted() or nil,
+      groundPlants = realStyle ~= false and M.groundPlantsWanted() or nil,
+      -- site.lua's brink over a wall: only where asked (M.groundBrink true; test_world.py
+      -- --ground-brink). Its look passed round 6, its cost did not: Glen Coe's tiles +4-7 % p50
+      -- with it, +2 % without (out/ground-world-20261216/cost, 17.12)
+      groundBrink = realStyle ~= false and M.groundBrink == true or nil,
       maxTrees = density('maxTrees'), maxFarTrees = tune.maxFarTrees, maxGrass = density('maxGrass'),
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),
       groundTrees = tune.groundTrees, parkedCars = tune.parkedCars, propSpacing = density('propSpacing'),
+      parkedShapes = realStyle ~= false and knob.parkedStatic ~= false and parkedShapesOf() or nil,
       detail = houseDetail, roadReady = roadReady or nil, sceneReady = sceneReady or nil,
       -- the land for the engine's block after the road (generator.lua VEG.groundGrid; a worker has its own)
       groundReady = roadReady and function(grid) REMOTE.ground(key, grid) end or nil,
@@ -1969,6 +2084,27 @@ local function buildTile(key, wanted)
       turf = realStyle ~= false and package.loaded['ge/extensions/e2r/turf'] ~= nil
         and package.loaded['ge/extensions/e2r/turf'].active() or false,
       vergeSheet = realStyle ~= false and M.vergeSheet ~= false or nil,
+      -- the small things on asphalt, pavements, paths and at the foot of walls, the library's covers
+      -- (generator.lua ROADS.BITS) and a region's own paving (ROADS.YARD.region), where the planet's
+      -- art has them: M.streetBits = false and M.streetPaving = false switch them off
+      streetBits = M.streetBits ~= false and roadDetail, streetPaving = M.streetPaving ~= false,
+      -- the picture library's fences, gates and garage doors (generator.lua BLD.FENCE), where the
+      -- planet's art has them: M.fenceArt = false or E2R_FENCES = false keeps the strips
+      fenceArt = artSwitch('E2R_FENCES', M.fenceArt),
+      facade = artSwitch('E2R_FACADE'),
+      wallLib = artSwitch('E2R_WALL_LIB'),
+      plants = artSwitch('E2R_PLANTS'),
+      signArt = artSwitch('E2R_SIGN_ART'),
+      -- how much of it by the player's quality: the street props' spacing is its measure (12 m at
+      -- Balanced: all of it; 30 m at Potato: four tenths; 6 m at OASIS: half as much again)
+      -- (no street props at all is the player's layer switch, no word on quality)
+      streetBitsShare = M.streetBitsShare or ((tonumber(density('propSpacing')) or 0) > 0
+        and 12 / math.max(8, math.min(30, tonumber(density('propSpacing')))) or 1),
+      -- the roadside from the game's own ready-made pieces (roadside.lua: 0.41's kit; M.roadsideKit
+      -- the player's switch, E2R_ROADSIDE the console's)
+      roadsideKit = realStyle ~= false and M.roadsideWanted() or nil,
+      -- the land's stones, boulders and rock sheets from the game's own pieces (groundkit.lua)
+      groundKit = realStyle ~= false and M.groundKitWanted() or nil,
       -- and the dry lands' own cover (a steppe, a savanna, a desert: turf.lua M.SETS)
       aridLawn = realStyle ~= false and package.loaded['ge/extensions/e2r/turf'] ~= nil
         and package.loaded['ge/extensions/e2r/turf'].active() or false,

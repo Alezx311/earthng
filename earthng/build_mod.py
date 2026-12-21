@@ -26,6 +26,7 @@ import ped_body  # noqa: E402
 import worker_vehicle  # noqa: E402
 import blood_art  # noqa: E402
 import turf_art  # noqa: E402
+import town_art  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MOD = HERE.parent / 'mod'
@@ -167,7 +168,7 @@ def level_files(lang='uk'):
         **worker_vehicle.vehicle_files(),
         # the hidden terrain block's layers, for the engine's grass (turf.lua), and their drawn
         # family for the land on the block where the game is installed here (turf_art.LAND)
-        **turf_art.level_files(LEVEL, turf_art.stock_materials()),
+        **turf_art.level_files(LEVEL, turf_art.stock_materials(), town_art.files()),
     }
 
 
@@ -204,7 +205,7 @@ def build(out, lang='en'):
         for name, data in level_files(lang).items():
             z.writestr(name, data)
         z.writestr('earthng/planet/manifest.json', json.dumps({
-            'schemaVersion': 1, 'kind': 'earthng-planet', 'version': '1.3.0', 'natureVersion': 1,
+            'schemaVersion': 1, 'kind': 'earthng-planet', 'version': '1.4.0', 'natureVersion': 1,
             'countrySchemaVersion': 1, 'runtime': 'lua',
         }))
         import fast_art

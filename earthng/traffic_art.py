@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 import colorsys
 import json
 import math
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -714,6 +715,140 @@ def materials(manifest):
     return {FLOW_DIR: cars, PEOPLE_DIR: peds}
 
 
+# Parked cars (generator.lua ROADS.parkedStatic): each model in three paints of a street's own,
+# the paint baked into its map (a Forest copy has no colour of its own), its shape a copy that names
+# that material. Kyiv's kerbs, 19.12 (Pryluzhna's photos 08, 11, 16): white, silver, grey and black
+# most, a few dark blue, wine, beige and green.
+PARKED_DIR, PARKED_MAT, PARKED_PX = 'art/parked', 'e2r_parkm_', 512
+PAINTS = {'white': (.97, .97, .96), 'silver': (.70, .71, .73), 'grey': (.42, .43, .45), 'black': (.07, .07, .08),
+          'blue': (.10, .16, .32), 'wine': (.38, .07, .09), 'beige': (.66, .58, .45), 'green': (.14, .24, .17)}
+PARKED_PAINTS = [('white', 'black', 'silver'), ('silver', 'grey', 'blue'), ('white', 'wine', 'grey'),
+                 ('black', 'silver', 'beige'), ('white', 'grey', 'black'), ('silver', 'black', 'green'),
+                 ('white', 'silver', 'grey'), ('grey', 'white', 'blue')]
+
+
+def parked_variants(manifest):
+    """[(name, car, paint)] of the parked copies, in the order generator.lua picks them by."""
+    return [(f"{car['name']}_{paint}", car, paint)
+            for car, paints in zip(manifest['cars'], PARKED_PAINTS) for paint in paints]
+
+
+def bake_paint(base, palette, paint):
+    """The map with its paint in: the shade (the texel's grey) times the colour where the mask is,
+    and where the chroma green the mask's soft edge left in the map shows (a white car's roof
+    came out with a green film, eyeH 19.12)."""
+    rgb = np.asarray(base.convert('RGB'), dtype=np.float32) / 255
+    m = np.asarray(palette.convert('RGB'), dtype=np.float32)[..., 0] / 255
+    hue, sat, val = hsv(rgb)
+    green = np.clip(1 - np.abs(hue - 120) / 50, 0, 1) * np.clip((sat - .08) / .2, 0, 1)
+    m = np.clip(np.maximum(m * 1.3, green), 0, 1)[..., None]
+    grey = rgb.max(axis=2, keepdims=True) * .92
+    out = rgb * (1 - m) + grey * np.array(PAINTS[paint], np.float32) * m
+    return Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8))
+
+
+# The parked copy's far detail level: its vertices clustered on a PARKED_FAR_CELL m grid (500-750 of
+# 2400-2700 triangles), drawn
+# under PARKED_FAR_PX on screen (~120 m away at 1600 px) down to PARKED_FAR_MIN (~450 m), past which it
+# is not drawn. A street holds a hundred and more of them in a tile: 2400 triangles each at any
+# distance (fal_mesh.collada writes one level).
+PARKED_FAR_CELL, PARKED_FAR_PX, PARKED_FAR_MIN = .3, 60, 15
+
+
+def cluster_lod(pos, uv, faces, cell):
+    """(positions, uvs, faces) of a mesh whose vertices are merged per grid cell: a vertex of each
+    cell (its first) stands for the rest; faces that lose a corner go."""
+    key = np.floor(pos / cell).astype(np.int64)
+    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inverse = inverse.ravel()
+    f = inverse[faces]
+    keep = (f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])
+    f = f[keep]
+    # one face per corner set
+    _, once = np.unique(np.sort(f, axis=1), axis=0, return_index=True)
+    f = f[np.sort(once)]
+    return pos[first], uv[first] if uv is not None else None, f
+
+
+def with_far_level(dae, name, cell=PARKED_FAR_CELL, size=PARKED_FAR_PX, least=PARKED_FAR_MIN):
+    """The DAE text (fal_mesh.collada's, one geometry g0 at detail 100) with a far level of its
+    own: the same mesh clustered (cluster_lod), node `{name}_a{least}`; the near one keeps 100."""
+    def floats(sid):
+        m = re.search(r'<float_array id="' + sid + r'-array" count="\d+">([^<]*)</float_array>', dae)
+        return np.array(m.group(1).split(), dtype=np.float64)
+    pos = floats('g0-pos').reshape(-1, 3)
+    uv = floats('g0-uv').reshape(-1, 2) if 'g0-uv-array' in dae else None
+    tri = re.search(r'<triangles material="([^"]+)" count="(\d+)">(.*?)<p>([^<]*)</p>', dae, re.S)
+    label = tri.group(1)
+    stride = 3 if uv is not None else 2
+    idx = np.array(tri.group(4).split(), dtype=np.int64).reshape(-1, 3, stride)[..., 0]
+    p2, uv2, f2 = cluster_lod(pos, uv, idx, cell)
+    # normals of the merged mesh (area-weighted)
+    n = np.zeros_like(p2)
+    fn = np.cross(p2[f2[:, 1]] - p2[f2[:, 0]], p2[f2[:, 2]] - p2[f2[:, 0]])
+    for k in range(3):
+        np.add.at(n, f2[:, k], fn)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+    def arr(sid, a):
+        return (f'<source id="{sid}"><float_array id="{sid}-array" count="{a.size}">'
+                + ' '.join(format(float(v), '.6g') for v in a.ravel())
+                + f'</float_array><technique_common><accessor source="#{sid}-array" count="{len(a)}" '
+                + f'stride="{a.shape[1]}">' + ''.join(f'<param name="{c}" type="float" />' for c in ('XYZ' if a.shape[1] == 3 else 'ST'))
+                + '</accessor></technique_common></source>')
+    inputs = '<input semantic="VERTEX" source="#gf-vtx" offset="0" /><input semantic="NORMAL" source="#gf-nrm" offset="1" />'
+    if uv2 is not None:
+        inputs += '<input semantic="TEXCOORD" source="#gf-uv" offset="2" set="0" />'
+    indices = ' '.join(map(str, np.repeat(f2.ravel(), stride)))
+    geometry = ('<geometry id="gf" name="gf"><mesh>' + arr('gf-pos', p2) + arr('gf-nrm', n)
+                + (arr('gf-uv', uv2) if uv2 is not None else '')
+                + '<vertices id="gf-vtx"><input semantic="POSITION" source="#gf-pos" /></vertices>'
+                + f'<triangles material="{label}" count="{len(f2)}">{inputs}<p>{indices}</p></triangles></mesh></geometry>')
+    bind = (f'<instance_material symbol="{label}" target="#{label}">'
+            + ('<bind_vertex_input semantic="UVMap" input_semantic="TEXCOORD" input_set="0" />' if uv2 is not None else '')
+            + '</instance_material>')
+    node = (f'<node id="{name}_a{least}" name="{name}_a{least}"><instance_geometry url="#gf"><bind_material>'
+            f'<technique_common>{bind}</technique_common></bind_material></instance_geometry></node>')
+    dae = dae.replace('</library_geometries>', geometry + '</library_geometries>', 1)
+    # the near level: from `size` px (its node's number)
+    dae = re.sub(r'(<node id=")([^"]+)_a100(" name=")([^"]+)_a100(")', lambda m: f'{m.group(1)}{m.group(2)}_a{size}{m.group(3)}{m.group(4)}_a{size}{m.group(5)}', dae, count=1)
+    i = dae.index('<node id="start01" name="start01">') + len('<node id="start01" name="start01">')
+    return dae[:i] + node + dae[i:], len(f2)
+
+
+def parked_files(level, manifest, out):
+    """The parked copies for the planet: {path: bytes} and the shapes' list (traffic_models.json)."""
+    files, mats, shapes = {}, {}, []
+    root = f'levels/{level}/{PARKED_DIR}/'
+    cache = out / PARKED_DIR
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, car, paint in parked_variants(manifest):
+        label = PARKED_MAT + name
+        dds = cache / f'{name}.color.dds'
+        if not dds.is_file():
+            base = Image.open(out / FLOW_DIR / f"{car['name']}.color.png")
+            palette = Image.open(out / FLOW_DIR / f"{car['name']}_pal.color.png")
+            image = bake_paint(base, palette, paint).resize((PARKED_PX, PARKED_PX), Image.LANCZOS)
+            fast_dds.save(image, dds)
+        files[root + dds.name] = dds.read_bytes()
+        dae = (out / FLOW_DIR / car['shape']).read_text(encoding='utf8')
+        flow = car['material']
+        # the label and its effect's id; a longer label that starts with this one is not this one
+        dae = re.sub(re.escape(flow) + r'(?=[-"<\s])', label, dae)
+        try:
+            dae, _ = with_far_level(dae, car['name'])
+        except (AttributeError, ValueError):
+            pass                                  # not fal_mesh.collada's: the one level it has
+        files[root + f'{name}.dae'] = dae.encode('utf8')
+        mats[label] = {'name': label, 'mapTo': label, 'class': 'Material', 'version': 1.5,
+                       'Stages': [{'baseColorMap': '/' + root + f'{name}.color.png', 'roughnessFactor': .34,
+                                   'metallicFactor': .3, 'clearCoatFactor': .4, 'clearCoatRoughnessFactor': .2},
+                                  {}, {}, {}]}
+        shapes.append('/' + root + f'{name}.dae')
+    files[root + 'parked.materials.json'] = json.dumps(mats, indent=1)
+    return files, shapes
+
+
 def cooked():
     return OUT / VERSION
 
@@ -765,8 +900,12 @@ def level_files(level):
     for ped in manifest['peds']:
         for file in ped['shapes'].values():
             files[f'levels/{level}/{PEOPLE_DIR}/{file}'] = (out / PEOPLE_DIR / file).read_bytes()
-    # what the Lua side reads (world.lua M.trafficModels): the shapes by body, the people and their looks
+    parked, parkedShapes = parked_files(level, manifest, out)
+    files.update(parked)
+    # what the Lua side reads (world.lua M.trafficModels): the shapes by body, the people and their
+    # looks, the parked copies (native.lua passes them to the generator)
     files[f'levels/{level}/art/traffic_models.json'] = json.dumps({
+        'parked': parkedShapes,
         'cars': [{'name': c['name'], 'body': c['body'], 'shape': f'/levels/{level}/{FLOW_DIR}/{c["shape"]}'} for c in manifest['cars']],
         'peds': [{'name': q['name'], 'look': q['look'],
                   # its physical body (ped_body.figure_files): the vehicle, and where its ref node stands

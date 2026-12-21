@@ -84,11 +84,30 @@ local function notify(key, value, source)
   snapshot()
 end
 
--- group{key=, label={uk=, en=}, collapsed=} — the groups are shown in the order they are made
+-- group{key=, label={uk=, en=}, collapsed=, actions={{key=, label={uk=, en=}}}} — the groups are
+-- shown in the order they are made; an action is a button under the group's rows (the page sends
+-- its key to world.lua M.optionsAction, which runs what M.action(key, fn) registered)
+local actions = {}
 function M.group(spec)
   assert(type(spec) == 'table' and type(spec.key) == 'string', 'options.group: key')
   if not groups[spec.key] then groupOrder[#groupOrder + 1] = spec.key end
-  groups[spec.key] = {key = spec.key, label = spec.label or {uk = spec.key, en = spec.key}, collapsed = spec.collapsed or nil}
+  local acts
+  for _, a in ipairs(spec.actions or {}) do
+    acts = acts or {}
+    acts[#acts + 1] = {key = a.key, label = a.label or {uk = a.key, en = a.key}}
+  end
+  groups[spec.key] = {key = spec.key, label = spec.label or {uk = spec.key, en = spec.key}, collapsed = spec.collapsed or nil,
+    actions = acts}
+end
+
+function M.action(key, fn) actions[key] = fn end
+-- runs a group's action; true when one was there and ran
+function M.run(key)
+  local fn = actions[key]
+  if not fn then return false end
+  local ok, err = pcall(fn)
+  if not ok and log then log('E', 'e2r_options', 'action ' .. tostring(key) .. ': ' .. tostring(err)) end
+  return ok
 end
 
 -- define{key=, kind=, min=, max=, step=, values=, default=, group=, label={uk=, en=}, hint={uk=, en=},
@@ -245,7 +264,7 @@ local function describe(spec)
       local value = entry.value
       if value == nil then value = entry[1] end
       local text = entry.label or (entry[2] and {uk = entry[2], en = entry[3] or entry[2]}) or tostring(value)
-      d.values[i] = {value = value, label = label(text, tostring(value))}
+      d.values[i] = {value = value, label = label(text, tostring(value)), swatch = entry.swatch}
     end
   end
   return d
@@ -266,7 +285,7 @@ function M.payload()
     local g = byGroup[d.group]
     if not g then
       local spec = groups[d.group] or {key = d.group, label = {uk = d.group, en = d.group}}
-      g = {key = spec.key, label = spec.label, collapsed = spec.collapsed, options = {}}
+      g = {key = spec.key, label = spec.label, collapsed = spec.collapsed, actions = spec.actions, options = {}}
       byGroup[d.group] = g
     end
     g.options[#g.options + 1] = d

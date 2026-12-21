@@ -216,6 +216,7 @@ WORLD_IM = '''
     if n == 'ge/extensions/e2r/parking' then return parking_mod end
     if n == 'ge/extensions/e2r/handoff' then return {SIZE=8} end
     if n == 'ge/extensions/e2r/winguard' then return winguard_mod end
+    if n == 'ge/extensions/e2r/maptheme' then return maptheme_mod end
     return {}
   end
   function up(fn, name, replacement)
@@ -243,6 +244,7 @@ class WidgetSyncTests(unittest.TestCase):
         lua = LuaRuntime()
         lua.globals().parking_mod = lua.execute((E2R / 'parking.lua').read_text(encoding='utf8'))
         lua.globals().winguard_mod = lua.execute((E2R / 'winguard.lua').read_text(encoding='utf8'))
+        lua.globals().maptheme_mod = lua.execute((E2R / 'maptheme.lua').read_text(encoding='utf8'))
         lua.execute(WORLD_IM)
         src = (E2R / 'world.lua').read_text(encoding='utf8').replace('local NATIVE = true', 'local NATIVE = false')
         mod = load_world(lua, src)
@@ -280,7 +282,7 @@ class WidgetSyncTests(unittest.TestCase):
             self.assertNotIn(key, keys)
         payload = to_py(lua.eval('o.payload()'))
         json.dumps(payload)
-        self.assertEqual([g['key'] for g in payload['groups']], ['quality', 'layers', 'relief', 'traffic', 'view', 'advanced'])
+        self.assertEqual([g['key'] for g in payload['groups']], ['quality', 'layers', 'relief', 'traffic', 'look', 'view', 'advanced'])
         # the ground's relief: two sliders in per cent, 100 as measured, 200 by default (native.setRelief, 3.12)
         ground = {d['key']: d for d in to_py(lua.eval('o.list()'))}['groundBlock']
         self.assertEqual((ground['kind'], ground['value'], ground['group']), ('bool', True, 'relief'))

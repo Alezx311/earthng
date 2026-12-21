@@ -150,9 +150,11 @@ fn ways(out: &std::path::Path) -> Result<()> {
         files: Vec<PathBuf>,
         drivable: Vec<String>,
         foot: Vec<String>,
+        #[serde(default)]
+        sides: bool,
     }
     let task: Task = serde_json::from_reader(std::io::stdin().lock())?;
-    let rules = osm::ways::Rules { drivable: task.drivable, foot: task.foot };
+    let rules = osm::ways::Rules { drivable: task.drivable, foot: task.foot, sides: task.sides };
     let read: Result<Vec<_>> = task.files.par_iter().map(|f| osm::ways::read(f, &rules)).collect();
     match read {
         Ok(tiles) => println!("ok {}", osm::ways::write(&tiles, out)?),

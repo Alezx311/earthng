@@ -701,6 +701,68 @@ class GeneratorTests(unittest.TestCase):
             self.assertAlmostEqual(west(499.9, y), east(500.1, y), places=2, msg=y)
         self.assertAlmostEqual(east(620, 262), 21.6, places=2)
 
+    def test_a_deck_over_a_track_past_the_seam_stands_at_one_height_in_both_tiles(self):
+        # (14.12) The S52 viaduct at Piaski near Krakow, 50.1004, 19.8304: a track passes under it 60 m east of
+        # a tile seam. The pack keeps a track as a 'path' line and the cell reader kept lines 5 m out of a tile
+        # (roads: 120 m), so the east tile raised the deck 2.3-3 m over the track and ran the raise down the
+        # deck at its class grade, and the west tile, which never read the track, kept the pack's height:
+        # a 1.26 m wall across both carriageways at the seam. Each tile reads the cell as the game does.
+        import country_format as binary
+        cellformat = self.lua.execute((SOURCE.parent / 'cellformat.lua').read_text(encoding='utf8'))
+        deck = {'id': 'deck', 'nodes': ['a', 'b'], 'width': 10, 'points': line(300, 250, 700, 250, 23),
+                'tags': {'highway': 'motorway', 'oneway': 'yes', 'bridge': 'viaduct', 'layer': '1'}}
+        track = {'id': 't', 'kind': 'path', 'tags': {'highway': 'track'}, 'points': line(560, 150, 560, 350, 20)}
+        cell = {'roads': [deck], 'junctions': [], 'buildings': [], 'areas': [], 'points': [], 'lines': [track],
+                'terrain': {'rect': [0, 0, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [20, 20, 20, 20]}}
+        data, _ = binary.encode_block({binary.slot(0, 0): binary.encode_cell(cell, (0, 0))}, False)
+        read = self.lua.eval('''function(cellformat, data, keep)
+          local r = cellformat.block(data)[0]
+          return {cellformat.cell(data, r[1], r[2], 0, 0, {0, 0, 1000, 1000}, nil, keep)}
+        end''')
+
+        def deck_at(i):
+            cells = read(cellformat, data, self.table([i * 500, 0, (i + 1) * 500, 500]))
+            options = self.table({'relief': False, 'tune': {'lanes': 0, 'crown': 0, 'ruts': 0}})
+            road = self.generator.build(cells, i, 0, options)[0]
+            asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major', 'e2rf_road_worn') for t in self.triangles(road, kind)]
+            return lambda x: self.surface_at(asphalt, x, 250)
+        west, east = deck_at(0), deck_at(1)
+        # over the track the deck clears it by 6 m (and the asphalt's .1), in the tile that draws it
+        self.assertAlmostEqual(east(560), 26.2, delta=.05)
+        # and at the seam, 60 m down the raise's grade, both tiles have it at one height
+        self.assertGreater(west(499.5), 23.5)
+        self.assertAlmostEqual(west(499.5), east(500.5), delta=.06)
+
+    def test_a_raised_decks_eased_ramp_ends_on_the_road_where_the_approach_dips(self):
+        # (14.12) The S52 at Piaski again: with the viaduct raised 3 m over the track in both tiles, the
+        # eased ramp (liftDecks easeSide: a smoothstep laid level from its foot's height) ran out 45 m
+        # before the viaduct, where the approach had gone on down past the foot: 0.9 m between two points
+        # of the carriageway 4 m apart. A pack's points are 20 m apart and hide it; the points ROADS.twins
+        # adds (every 8 m) do not, so this approach has a point every 4 m.
+        def dense(x0, x1, f):
+            n = round((x1 - x0) / 4)
+            return [[x0 + (x1 - x0) * k / n, 250, f(x0 + (x1 - x0) * k / n)] for k in range(n + 1)]
+
+        def approach(x):          # west of the deck: nearly level for 30 m, then 4 % down into a hollow
+            if x >= 270:
+                return 21 - (300 - x) * .005
+            return 20.85 - (270 - x) * .04 if x >= 230 else (19.25 if x >= 110 else 19.25 + (110 - x) * .03)
+        tags = {'highway': 'motorway', 'oneway': 'yes'}
+        roads = [{'id': 'w', 'nodes': ['a', 'b'], 'width': 10, 'tags': tags, 'points': dense(-200, 300, approach)},
+                 {'id': 'd', 'nodes': ['b', 'c'], 'width': 10, 'tags': {**tags, 'bridge': 'viaduct', 'layer': '1'},
+                  'points': dense(300, 360, lambda x: 21 + (x - 300) * .011)},
+                 {'id': 'e', 'nodes': ['c', 'e'], 'width': 10, 'tags': tags, 'points': dense(360, 700, lambda x: 21.66)},
+                 {'id': 'u', 'nodes': ['u1', 'u2'], 'width': 4, 'tags': {'highway': 'unclassified'},
+                  'points': line(352, 150, 352, 350, 18.57)}]
+        built = self.build([{'roads': roads, 'terrain': {'rect': [-500, -500, 1500, 1500], 'nx': 5, 'ny': 5,
+                                                         'heights': [18.5] * 25}}])
+        asphalt = [t for kind in ('e2rf_road', 'e2rf_road_major', 'e2rf_road_worn') for t in self.triangles(built[0], kind)]
+        heights = [self.surface_at(asphalt, x + .5, 250) for x in range(100, 345, 2)]
+        self.assertAlmostEqual(self.surface_at(asphalt, 340.5, 250), 21.45 + 3.1, delta=.4)    # raised over the road under it
+        self.assertAlmostEqual(heights[0], 19.65, delta=.05)                                    # and not out in the hollow
+        # the motorway's grade (5 %), not a wall: it was 1.6 m in 8 m
+        self.assertLess(max(abs(b - a) / 2 for a, b in zip(heights, heights[1:])), .056)
+
     def test_close_carriageways_on_the_ground_share_a_paved_median_and_a_barrier(self):
         # Two carriageways of a divided road a few metres apart had a strip of verge between their
         # lanes: grass and an edge decal down either side. The median is paved, and between a
@@ -1940,7 +2002,8 @@ class GeneratorTests(unittest.TestCase):
                  'points': [[200, 262, 10], [200, 330, 10]]}
         nav = self.build([{'roads': [quiet, drive], 'lines': lines, 'buildings': houses}])[3]
         walks = {nav.walks[k][1]: [nav.walks[k][i] for i in (2, 6, 8, 9, 11, 12)] for k in range(1, len(nav.walks) + 1)}
-        self.assertEqual(walks, {'pwalk': ['f', 1, 50, 50, 50, 200], 'sdrive': ['s', 2.5, 200, 262, 200, 330]})
+        # (the drive drawn 6 m wide, ROADS.YARD.least: walked 3 m off its axis)
+        self.assertEqual(walks, {'pwalk': ['f', 1, 50, 50, 50, 200], 'sdrive': ['s', 3, 200, 262, 200, 330]})
         # a mapped entrance and a shop's node: a door a metre out of the nearest wall, facing in
         shop = {'id': 'shop', 'height': 9, 'tags': {'building': 'retail'},
                 'rings': [[[100, 100], [140, 100], [140, 130], [100, 130]]]}
@@ -2470,10 +2533,43 @@ class GeneratorTests(unittest.TestCase):
         for dx, dy in doors:
             # the railing keeps 2 m either side of the door clear in front of it
             self.assertFalse([p for p in rails if dx < p[0] < dx + 5 and abs(p[1] - dy) < 2.1], (dx, dy))
-            # a step in front of the door and a canopy ~2.9 m over it
+            # a landing with a step in front of the door, down into the yard, and a canopy ~2.6 m over
+            # the landing under its sheet (YARD.PORCH)
             here = [p for p in porch if dx - .1 < p[0] < dx + 1.8 and abs(p[1] - dy) < 1.5]
             self.assertTrue(here, (dx, dy))
-            self.assertAlmostEqual(max(p[2] for p in here) - min(p[2] for p in here), 2.94 + .3, 1)
+            self.assertTrue(3.1 < max(p[2] for p in here) - min(p[2] for p in here) < 3.6, (dx, dy))
+
+    def test_a_door_that_opens_on_a_drive_has_a_flat_doorway_and_no_railing_in_a_bend(self):
+        # 21.12, the user at Yefremova street: posts on the asphalt where a drive enters a yard. They
+        # were a porch's canopy posts, handrails and step: a yard drive was widened to 5.5 m on 19.12
+        # and ran over the landings of the doors beside it.
+        block = {'id': 'flats', 'height': 27, 'tags': {'building': 'apartments'},
+                 'rings': [[[200, 200], [214, 200], [214, 280], [200, 280]]]}
+        far = {'id': 'flats2', 'height': 27, 'tags': {'building': 'apartments'},
+               'rings': [[[60, 200], [74, 200], [74, 280], [60, 280]]]}
+        doors = [{'id': 'd0', 'kind': 'entrance', 'tags': {'entrance': 'staircase'}, 'pos': [214, 240, 10]},
+                 {'id': 'd1', 'kind': 'entrance', 'tags': {'entrance': 'staircase'}, 'pos': [74, 240, 10]}]
+        # the drive runs along the first block's wall 3 m off it, then turns away at a right angle
+        drive = {'id': 'drive', 'width': 3, 'tags': {'highway': 'service'},
+                 'points': [[217, 150, 10], [217, 300, 10], [300, 300, 10]]}
+        scene, _ = self.yard([{'buildings': [block, far], 'points': doors, 'roads': [drive]}], maxTrees=0)
+        porch = [p for t in self.triangles(scene, 'e2rf_yard') for p in t]
+        ground = min(p[2] for p in porch if 74 - .1 < p[0] < 76 and abs(p[1] - 240) < 1.6)
+
+        def at(x):
+            return [p for p in porch if x - .1 < p[0] < x + 1.9 and abs(p[1] - 240) < 1.6]
+        open_door, on_drive = at(74), at(214)
+        self.assertTrue(open_door and on_drive)
+        # the open yard's porch stands its posts and step a metre and more off the wall
+        self.assertTrue([p for p in open_door if p[0] > 74 + 1.0 and p[2] < ground + 2])
+        # the one on the drive keeps nothing below the canopy past its sill
+        self.assertFalse([p for p in on_drive if p[0] > 214 + .3 and p[2] < ground + 2])
+        self.assertLess(max(p[0] for p in on_drive), 214 + .7)
+        # and no railing stands within the bend's rounded corner (the disc of YARD.BEND)
+        rails = [p for kind in ('railing_blue', 'railing_green', 'railing_dark')
+                 for t in self.triangles(scene, 'e2rf_' + kind) for p in t]
+        self.assertFalse([p for p in rails if math.hypot(p[0] - 217, p[1] - 300) < 2.75 + 1.5])
+
 
     def test_street_furniture_follows_the_ground_a_path_runs_through(self):
         # a footway through a park, one past a building, one in the fields beyond the town
@@ -2659,6 +2755,23 @@ class GeneratorTests(unittest.TestCase):
         self.assertFalse(verges(horizon))
         for item, _mesh in self.meshes(horizon):
             self.assertLessEqual(len(item.meshes), 4)
+
+    def test_a_look_palette_read_off_photos_picks_the_walls_of_blocks(self):
+        # research/pryluzhna: the place's own mix of panel and loggia walls rides in the pack's look
+        blocks = [{'id': f'b{k}', 'height': 30 + k, 'tags': {'building': 'apartments'},
+                   'rings': [[[60 * k, 100], [60 * k + 40, 100], [60 * k + 40, 112], [60 * k, 112]]]} for k in range(6)]
+        look = {'block': 'postsoviet', 'buildings': 'panel', 'palette': {'panel': 'pnl_blue 1', 'loggia': 'lgg_pink 1', 'new': 'lgg_pink 1'}}
+        scene = self.build([{'buildings': blocks}], terrainStep=100, look=look)[1]
+        walls = {mesh.material for _, mesh in self.meshes(scene) if str(mesh.material).startswith('e2rf_wall_')}
+        self.assertTrue(walls)
+        self.assertLessEqual({w.removesuffix('_end') for w in walls}, {'e2rf_wall_pnl_blue', 'e2rf_wall_lgg_pink'}, walls)
+        # its shares of families: blocks the old mix made panel are brick when the photos showed brick
+        bricks = dict(look, palette={'share': 'brick 1', 'brick': 'brk_white 1'})
+        scene = self.build([{'buildings': blocks}], terrainStep=100, look=bricks)[1]
+        walls_b = {mesh.material for _, mesh in self.meshes(scene) if str(mesh.material).startswith('e2rf_wall_')}
+        self.assertEqual({w.removesuffix('_end') for w in walls_b}, {'e2rf_wall_brk_white'}, walls_b)
+        plain = self.build([{'buildings': blocks}], terrainStep=100, look=dict(look, palette=None))[1]
+        self.assertNotEqual(walls, {mesh.material for _, mesh in self.meshes(plain) if str(mesh.material).startswith('e2rf_wall_')})
 
     def test_photo_loggia_facades_use_33_metre_uv_repeat(self):
         source = [{'buildings': [{'id': 'a', 'height': 33, 'tags': {'building:material': 'concrete'},
@@ -2869,11 +2982,12 @@ class GeneratorTests(unittest.TestCase):
                    'rings': [[[x, 250 + side * 12], [x + 16, 250 + side * 12], [x + 16, 250 + side * 28],
                               [x, 250 + side * 28]]]}
                   for side in (1, -1) for x in range(-100, 600, 20) if not 230 <= x <= 260]
+        # (the street 6 m, the least a road is drawn, ROADS.YARD.least; a yard's driveway keeps its 4 m)
         tags = {'highway': 'residential', 'oneway': 'yes'}
-        west = {'id': 'w', 'width': 4, 'nodes': [1, 2], 'points': line(-50, 250, 250, 250), 'tags': tags}
-        east = {'id': 'e', 'width': 4, 'nodes': [2, 3], 'points': line(250, 250, 550, 250), 'tags': tags}
+        west = {'id': 'w', 'width': 6, 'nodes': [1, 2], 'points': line(-50, 250, 250, 250), 'tags': tags}
+        east = {'id': 'e', 'width': 6, 'nodes': [2, 3], 'points': line(250, 250, 550, 250), 'tags': tags}
         drive = {'id': 'd', 'width': 4, 'nodes': [2, 4], 'points': [[250, 250, 20], [250, 150, 20]],
-                 'tags': {'highway': 'service'}}
+                 'tags': {'highway': 'service', 'service': 'driveway'}}
         walks = [{'id': f'fw{y}', 'kind': 'path', 'points': line(-60, y, 560, y),
                   'tags': {'highway': 'footway', 'footway': 'sidewalk'}} for y in (255.5, 244.5)]
         cell = dict(self.edge_cell(west, east, drive), buildings=houses, lines=walks)
@@ -2885,15 +2999,15 @@ class GeneratorTests(unittest.TestCase):
         for tri in self.triangles(road, 'e2rf_ground'):
             x, y = sum(p[0] for p in tri) / 3, sum(p[1] for p in tri) / 3
             top = max(p[2] for p in tri) > 20.2
-            self.assertFalse(top and 230 < x < 270 and 248.5 < abs(y - 250) + 250 < 255.5, (x, y))
+            self.assertFalse(top and 230 < x < 270 and 249.5 < abs(y - 250) + 250 < 255.5, (x, y))
         # north (the left of the one-way street): paved from the kerb to the footway's far edge
         self.assertIsNotNone(self.surface_at(paving, 150, 255))
         # and on through the junction on the side without the drive
         for x in range(240, 261, 2):
             self.assertIsNotNone(self.surface_at(paving, x + .25, 255), x)
         # south: the drive's mouth stays asphalt, the paving turns the corner up to its edge,
-        # which now widens by the drive's kerb radius (service, 3 m): 0.5 m off the drive's own edge
-        # at 2 m from the kerb is asphalt. (Where the paving is wider than that radius its ring
+        # which now widens by the drive's kerb radius: 0.5 m off the drive's own edge at 1 m from
+        # the kerb (247) is asphalt. (Where the paving is wider than that radius its ring
         # closes 0.8 m short of the footway's far edge for 3 m beside the drive: a notch of ground.)
         self.assertIsNone(self.surface_at(paving, 250, 244))
         self.assertIsNotNone(self.surface_at(paving, 150, 245))
@@ -3160,7 +3274,7 @@ class GeneratorTests(unittest.TestCase):
         corners = self.wall_corners(pair)
         self.assertFalse(on_seam(corners))
         # a lower neighbour: the taller wall only from the neighbour's top up, in bare brick
-        step = self.build([{'buildings': [block('a', 100, 100, 130, 112, 15), block('b', 130, 100, 160, 112, 9)]}],
+        step = self.build([{'buildings': [block('a', 100, 100, 130, 112, 15), block('b', 130, 100, 160, 112, 9, **{'building:levels': '3'})]}],
                           terrainStep=100)[1]
         seam = on_seam(self.wall_corners(step))
         self.assertTrue(seam)
@@ -3882,6 +3996,65 @@ class GeneratorTests(unittest.TestCase):
         self.assertGreater(abs(self.surface_at(coarse_tris, 250, 250) - reference), 20)
         self.assertGreater(len(far_tris), len(coarse_tris))
         self.assertEqual(self.border(near, 500, surface=True), self.border(far, 500, surface=True))
+
+    def test_far_ground_takes_the_lattice_where_the_land_bends_and_keeps_100_m_on_a_plain(self):
+        # a knot on the 25 m lattice between the 50 m vertices: refined twice in `real` (17.12)
+        n = 41
+        heights = [20.0] * (n * n)
+        heights[11 * n + 11] = 60.0
+        cell = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': heights}}
+        flat = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': [20.0] * (n * n)}}
+
+        def far(c, **options):
+            return self.build([c], far=True, farStep=100, adaptiveFar=True, land=False, **options)[2]
+
+        def ground(manifest):
+            return list(self.triangles(manifest, 'e2rf_ground'))
+
+        near = self.build([cell], land=False)[0]
+        reference = self.surface_at(ground(near), 275, 275)
+        real = far(cell)
+        self.assertLess(abs(self.surface_at(ground(real), 275, 275) - reference), .01)
+        self.assertEqual(self.border(near, 500, surface=True), self.border(real, 500, surface=True))
+        # a plain bends by nothing: its far tile stays coarse
+        plain = ground(far(flat))
+        self.assertGreater(len(ground(real)), 2.5 * len(plain))
+        self.assertEqual(len(ground(far(flat, tune={'farBend': 0}))), len(plain))
+        # tune.farBend = 0: `real` as before 1.3.4, the midpoints' rule alone (the knot unseen)
+        before = far(cell, tune={'farBend': 0})
+        self.assertEqual(len(ground(before)), len(plain))
+        self.assertGreater(abs(self.surface_at(ground(before), 275, 275) - reference), 30)
+        self.assertEqual(self.border(near, 500, surface=True), self.border(before, 500, surface=True))
+
+    def test_far_ground_of_the_other_styles_keeps_the_midpoints_rule(self):
+        # release 1.3.4: the lattice refinement is `real`'s; another style's far tile is as in 1.3.0
+        # (the same knot as above unseen, a plain as coarse, the edge its near tile's)
+        n = 41
+        heights = [20.0] * (n * n)
+        heights[11 * n + 11] = 60.0
+        cell = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': heights}}
+        flat = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': [20.0] * (n * n)}}
+
+        def far(c, **options):
+            return self.build([c], far=True, farStep=100, adaptiveFar=True, land=False, realStyle=False, **options)[2]
+
+        def ground(manifest):
+            return list(self.triangles(manifest, 'e2rf_ground'))
+
+        near = self.build([cell], land=False, realStyle=False)[0]
+        other = far(cell)
+        plain = ground(far(flat))
+        self.assertEqual(len(ground(other)), len(plain))
+        self.assertLess(abs(self.surface_at(ground(other), 275, 275) - 20), 1)
+        self.assertEqual(self.border(near, 500, surface=True), self.border(other, 500, surface=True))
+        # the same tune as `real` changes nothing there
+        self.assertEqual(ground(far(cell, tune={'farBend': 0})), ground(other))
+        self.assertEqual(ground(far(cell, tune={'farBend': .5})), ground(other))
+        # a hill the midpoints see is still refined, as in 1.3.0
+        hill = [20.0] * (n * n)
+        hill[10 * n + 10] = 80.0
+        sharp = {'terrain': {'rect': [0, 0, 1000, 1000], 'nx': n, 'ny': n, 'heights': hill}}
+        self.assertGreater(len(ground(far(sharp))), len(plain))
 
     def test_far_ridge_normals_tilt_away_from_the_crest(self):
         heights = [300.0 if ix == 1 else 20.0 for iy in range(5) for ix in range(5)]

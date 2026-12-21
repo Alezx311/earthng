@@ -197,7 +197,7 @@ def fields(base):
                    'clad_metal': 'wall_block', 'clad_tin': 'wall_block', 'plinth': 'paved',
                    'pipe': 'wall_block', 'bridge_steel': 'wall_block', 'bridge_cable': 'wall_block', 'ac_unit': 'wall_block', 'dish': 'wall_block', 'manhole': 'road', 'drain': 'road', 'patch': 'road', 'wire': 'wall_block', 'roof_gold': 'roof_metal', 'plate': 'wall_block', 'glyphs': 'mark', 'paint_red': 'wall_block', 'fascia': 'wall_block',
                    'sign_yellow': 'wall_block', 'sign_green': 'wall_block', 'sign_blue': 'wall_block', 'sign_black': 'wall_block',
-                   'glyphs_red': 'mark', 'poi_marks': 'mark', 'poi_marks_dark': 'mark', 'tour_names': 'mark', 'tour_names_dark': 'mark', 'flags': 'car',
+                   'glyphs_red': 'mark', 'poi_marks': 'mark', 'poi_marks_dark': 'mark', 'tour_names': 'mark', 'tour_names_dark': 'mark', **{k: 'mark' for k in style.TYPE_KINDS}, 'flags': 'car',
                    'gable': 'wall_plaster', 'hw_white': 'wall_stucco', 'hw_yellow': 'wall_plaster',
                    'hw_blue': 'wall_pls_blue', 'hw_green': 'wall_pls_green', 'hw_pink': 'wall_pls_peach',
                    'hw_aged': 'wall_plaster', 'hw_brick_red': 'wall_brick_red', 'hw_silicate': 'wall_brick_white',
@@ -206,7 +206,8 @@ def fields(base):
                    'hw_siding': 'wall_stucco', 'hw_wood': 'fence_wall', 'win_pvc': 'water', 'win_wood': 'water',
                    'door_house': 'wall_block', 'plinth_brown': 'paved',
                    'chimney': 'wall_brick_red', 'yard': 'car', 'home_trim': 'car', 'sand': 'trodden', 'railing_blue': 'fence_mesh',
-                   'railing_green': 'fence_mesh', 'railing_dark': 'fence_mesh'}.get(kind, kind)
+                   'railing_green': 'fence_mesh', 'railing_dark': 'fence_mesh',
+                   'forest_far': 'forest', 'cliff': 'paved', **{k: 'sidewalk' for k in style.PAVE_KINDS}}.get(kind, kind)
         if kind.startswith('wall_'):
             texture = 'wall_' + fast_facade.like(kind[5:])
         elif kind in style.SHEET_KINDS:
@@ -217,6 +218,10 @@ def fields(base):
                  emissiveFactor='0 0 0', roughnessFactor=.9, metallicFactor=0)
         if kind in ('brand_sign', 'brand_photo', 'storefront', 'pin_front'):
             f['baseColorMap'] = f'{base}/real/{kind}.color.png'
+        if kind in style.SHOP_FRONTS:
+            f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png')
+        if kind in ('street_bits', 'street_covers'):    # the real pack's and its seasons' alone
+            f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png', opacityFactor=0)
         if kind == 'mark_yellow':
             f['baseColorFactor'] = '0.95 0.75 0.12 1'
         fast_art.stylised_decal(kind, f)

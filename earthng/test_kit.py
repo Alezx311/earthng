@@ -139,6 +139,27 @@ class KitTests(unittest.TestCase):
         self.assertIn('stalin', seen)
         self.assertNotIn('panel', seen)
 
+    def test_a_look_palette_picks_the_kit_styles_and_walls(self):
+        # a pack's palette read off photos (looks.py): the kit's blocks are of its families and walls
+        kit = self.lua.globals().kit
+        t = self.lua.table_from
+        look = t({'palette': t({'share': 'panel 1', 'panel': 'pnl_grey 1 pnl_white 1'})})
+        options = t({'kit': True, 'look': look})
+        palette = kit.paletteOf(options)
+        styles = {kit.styleOf(t({'building': 'apartments'}), 40, h, 'postsoviet', None, palette) for h in range(60)}
+        self.assertEqual(styles, {'panel'})
+        kinds = {kit.farKind(t({'building': 'apartments'}), 40, 600, h, 'postsoviet', options) for h in range(60)}
+        self.assertEqual(kinds, {'wall_pnl_grey', 'wall_pnl_white'})
+        # a family the kit draws no wall after keeps the style's own; the mapped year still wins
+        brick = t({'kit': True, 'look': t({'palette': t({'share': 'brick 1', 'brick': 'brk_d_sil 1'})})})
+        kinds = {kit.farKind(t({'building': 'apartments'}), 20, 600, h, 'postsoviet', brick) for h in range(40)}
+        self.assertEqual(kinds, {'wall_brk_white'})
+        self.assertEqual(kit.styleOf(t({'building': 'apartments', 'start_date': '1952'}), 20, 5, 'postsoviet', None,
+                                     kit.paletteOf(brick)), 'stalin')
+        # no palette: as before, more than one wall
+        kinds = {kit.farKind(t({'building': 'apartments'}), 40, 600, h, 'postsoviet', t({'kit': True})) for h in range(60)}
+        self.assertGreater(len(kinds), 2)
+
     def test_every_style_refers_to_built_art(self):
         kit = self.lua.globals().kit
         data = kit.data

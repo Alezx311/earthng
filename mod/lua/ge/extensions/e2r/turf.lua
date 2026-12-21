@@ -109,10 +109,13 @@ M.GRID_MATERIALS = false
 -- generator.lua VEG.fine)
 -- (and four more kinds of bare ground: sand, mud, scree and the worn patches of a meadow)
 M.LAYERS = {'e2rTurfNone', 'e2rTurfGrass', 'e2rTurfLush', 'e2rTurfDry', 'e2rTurfCrop', 'e2rTurfForest', 'e2rTurfPine',
-  'e2rTurfVerge', 'e2rTurfRock', 'e2rTurfRocky', 'e2rTurfSand', 'e2rTurfMud', 'e2rTurfScree', 'e2rTurfWorn'}
--- the layers nothing grows on: no set has a definition for them
+  'e2rTurfVerge', 'e2rTurfRock', 'e2rTurfRocky', 'e2rTurfSand', 'e2rTurfMud', 'e2rTurfScree', 'e2rTurfWorn',
+  -- (19.12) a town's mown lawn and its trodden earth (generator.lua VEG.townGround)
+  'e2rTurfTown', 'e2rTurfTrod'}
+-- the layers nothing grows on: no set has a plant for them (stones lie on four of them with the
+-- land's ready-made pieces on, M.STONES)
 M.BARE = {e2rTurfNone = true, e2rTurfRock = true, e2rTurfRocky = true, e2rTurfSand = true, e2rTurfMud = true,
-  e2rTurfScree = true, e2rTurfWorn = true}
+  e2rTurfScree = true, e2rTurfWorn = true, e2rTurfTrod = true}
 -- (1.12, the user: the grass and the plants are drawn again all the time, and it shows. The full
 -- layers came under 50 km/h and went over 60, so a town's pace made and dropped half the plants at
 -- every touch of the pedal; and a still definition never grows in the cells the car comes to, so
@@ -200,6 +203,10 @@ M.SOURCES = {
 -- square metre on bare land. At these a slope is a meadow to 80 m and the frame is the same
 -- (Vytachiv, Balanced, 1280 x 720: 6.5 ms with and without, a block move 20 ms; hyperreal probe-01).
 M.LONG = {radius = 90, dissolveRadius = 60}
+-- Every open layer (grass, lush, dry) of every set has a moving cover that reaches this far, m,
+-- at distance factor 1 (test_turf.py reads the stock radii). The close covers end at 50-60 m: on
+-- a moor with none past them the grass stopped in a ring the user saw from a summit (17.12).
+M.FAR_REACH = 90
 M.DEFS = {
   -- the common lawn: short grass, long grass over it
   {source = 'hirochi', src = 'small_grass_close', layer = 'e2rTurfGrass', share = 1.8},
@@ -210,6 +217,8 @@ M.DEFS = {
   -- dry ground: dry grass with some green in it; ripe wheat: the dry grass, dense
   {source = 'hirochi', src = 'small_grass_close', name = 'small_grass_close_dry', layer = 'e2rTurfDry', share = .75},
   {source = 'wcusa', src = 'grass_dry_1', layer = 'e2rTurfDry', share = 1.8},
+  -- and its long dry grass to 120 m: the close covers end at 50-60 m (M.FAR_REACH)
+  {source = 'italy2', src = 'long_dry_grass_distant', layer = 'e2rTurfDry', share = .6},
   {source = 'wcusa', src = 'grass_dry_1', name = 'grass_dry_1_crop', layer = 'e2rTurfCrop', share = 3},
   -- a broadleaf wood's floor: ferns in clumps and the low herbs between them
   {source = 'floor', src = 'fern1', layer = 'e2rTurfForest', share = 1.3},
@@ -262,13 +271,16 @@ local CROP = D('wcusa', 'grass_dry_1', CR, 3, N('grass_dry_1_crop'))
 M.SETS = {
   temperate = M.DEFS,
   -- The oceanic west (Britain, the Low Countries, New Zealand): a short green sward with daisies
-  -- and buttercups in it at any speed, bluebells under the trees.
+  -- and buttercups in it at any speed, bluebells under the trees. Its dry ground is a moor's acid
+  -- grass, green in summer (17.12, the recipe of photo 07): at grass_dry_1 .9 and seeded heads .6
+  -- Glen Coe's slope stood in sheaves of straw and white heads the photo does not have.
   atlantic = {
     D('hirochi', 'small_grass_close', G, 2.1), D('hirochi', 'long_grass_distant', G, .7, LONG()),
     D('eca2', 'buttercups_distant', G, .3),
     D('hirochi', 'small_grass_close', LU, 1.3, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 2, LONG('long_grass_distant_lush')),
-    D('hirochi', 'small_grass_close', DR, 1.1, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, .9),
+    D('hirochi', 'small_grass_close', DR, 1.6, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, .3),
+    D('hirochi', 'long_grass_distant', DR, .6, LONG('long_grass_distant_dry')),
     CROP,
     D('floor', 'fern1', FO, 1.7), D('floor', 'Forest_weed', FO, 1.2),
     D('floor', 'Forest_weed', PI, .9, N('Forest_weed_pine')), D('floor', 'fern1', PI, .7, N('fern1_pine')),
@@ -276,7 +288,7 @@ M.SETS = {
     D('eca', 'long_grass_clump_close_03', G, .5, STILL), D('hirochi', 'medium_grass_close', G, 1, STILL),
     D('wet', 'wet_weed_01', LU, .2, STILL), D('eca2', 'buttercups_close', LU, 1.8, S('buttercups_lush')),
     D('hirochi', 'medium_grass_close', LU, 2, S('medium_grass_lush')),
-    D('eca', 'long_grass_clump_close_03', DR, .6, S('seeded_dry')),
+    D('eca', 'long_grass_clump_close_03', DR, .2, S('seeded_dry')),
     D('floor', 'Purple_flowers', FO, 1.4, STILL), D('nettles', 'Nettles_01', FO, .25, STILL), D('forest', 'Weed2', FO, .5, STILL),
     D('forest', 'Weed2', PI, .6, S('Weed2_pine')), D('floor', 'Purple_flowers', PI, .5, S('Purple_flowers_pine')),
   },
@@ -288,6 +300,7 @@ M.SETS = {
     D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 2.2, LONG('long_grass_distant_lush')),
     D('hirochi', 'small_grass_close', DR, .75, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, 1.8),
+    D('italy2', 'long_dry_grass_distant', DR, .5),
     CROP,
     D('floor', 'fern1', FO, 1.6), D('floor', 'Forest_weed', FO, 1),
     D('floor', 'Forest_weed', PI, .8, N('Forest_weed_pine')), D('wcusa', 'forest_grass', PI, 6),
@@ -305,6 +318,7 @@ M.SETS = {
     D('hirochi', 'small_grass_close', LU, 1.1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 1.5, LONG('long_grass_distant_lush')),
     D('hirochi', 'small_grass_close', DR, .6, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, 1.2),
+    D('cliff', 'grass_dry_7', DR, .3, N('grass_dry_7_dry')),
     CROP,
     D('floor', 'Forest_weed', FO, 1.5), D('floor', 'fern1', FO, 1),
     D('floor', 'Forest_weed', PI, 1.1, N('Forest_weed_pine')), D('floor', 'fern1', PI, .6, N('fern1_pine')),
@@ -319,6 +333,7 @@ M.SETS = {
   -- The steppe: feather grass and dry bunches with a few flowers; green only where it is watered.
   steppe = {
     D('hirochi', 'small_grass_close', G, 1.2), D('italy', 'small_grass_dry_close', G, 3),
+    D('italy2', 'long_dry_grass_distant', G, .4, N('long_dry_grass_distant_grass')),
     D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 1.3, LONG('long_grass_distant_lush')),
     D('italy2', 'long_dry_grass_distant', DR, .9), D('italy3', 'small_grass_dry_close_02', DR, .6),
@@ -338,6 +353,7 @@ M.SETS = {
   -- steppe's red poppies, 5.12); green only where it is watered.
   basin = {
     D('hirochi', 'small_grass_close', G, 1.2), D('italy', 'small_grass_dry_close', G, 3),
+    D('italy2', 'long_dry_grass_distant', G, .4, N('long_dry_grass_distant_grass')),
     D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, 1.3, LONG('long_grass_distant_lush')),
     D('wcusa', 'grass_dry_1', DR, .7), D('utah', 'Dry_grass_clump', DR, .3), D('utah', 'grey_bush', DR, .3),
@@ -388,6 +404,7 @@ M.SETS = {
   -- is watered.
   desert = {
     D('italy', 'small_grass_dry_close', G, 3), D('hirochi', 'small_grass_close', G, .6),
+    D('italy2', 'long_dry_grass_distant', G, .3, N('long_dry_grass_distant_grass')),
     D('hirochi', 'small_grass_close', LU, 1, N('small_grass_close_lush')),
     D('hirochi', 'long_grass_distant', LU, .8, LONG('long_grass_distant_lush')),
     D('valley', 'dirt_grass_dry', DR, .12), D('utah', 'Dry_grass_clump', DR, .12),
@@ -421,6 +438,7 @@ M.SETS = {
     D('jungle', 'long_grass_distant', G, .8, LONG()),
     D('jungle', 'long_grass_distant', LU, 1.2, LONG('long_grass_distant_lush')), D('jungle', 'Tall_grasses', LU, .15),
     D('hirochi', 'small_grass_close', DR, .75, N('small_grass_close_dry')), D('wcusa', 'grass_dry_1', DR, 1.2),
+    D('jungle', 'small_grass_distant', DR, .5, N('small_grass_distant_dry')),
     CROP,
     D('jungle', 'forest_plants', FO, .35), D('jungle', 'Forest_bushes', FO, .3),
     D('jungle', 'forest_plants', PI, .2, N('forest_plants_pine')), D('floor', 'Forest_weed', PI, .6, N('Forest_weed_pine')),
@@ -453,6 +471,45 @@ M.VERGE = {
 for name, defs in pairs(M.SETS) do
   for _, d in ipairs(M.VERGE.drySets[name] and M.VERGE.dry or M.VERGE.green) do defs[#defs + 1] = d end
 end
+-- A town's mown lawn (e2rTurfTown, 19.12, Pryluzhna's courtyards): short dense grass at any speed,
+-- a daisy here and there; no flowers in drifts, no long clumps. Its trodden earth (e2rTurfTrod): a
+-- broken blade or two, to a standing car (it is a bare layer). The same in every climate: a lawn in
+-- a town is watered or it is not one.
+-- (the stock's 0.6-1.2 m type stood in rows of tall clumps over the mown lawn, eyeI 19.12)
+M.TOWN = {D('hirochi', 'small_grass_close', 'e2rTurfTown', 5, {name = 'small_grass_town', short = .35}),
+  D('hirochi', 'medium_grass_close', 'e2rTurfTown', .15, N('medium_grass_town')),
+  D('eca', 'Daisies', 'e2rTurfTown', .2, S('Daisies_town')),
+  D('hirochi', 'small_grass_close', 'e2rTurfTrod', .12, S('small_grass_trod'))}
+for _, defs in pairs(M.SETS) do
+  for _, d in ipairs(M.TOWN) do defs[#defs + 1] = d end
+end
+-- Stones on the bare layers (15.12, the small end of groundkit.lua's pieces). A level's rocky
+-- ground is not a picture of stones: Johnson Valley, the Cliff and Snowy Mountain lay the same five
+-- definitions of `Ground_cover_rocks` over theirs, pebbles to fist-sized stones of 0.1-0.5 m, up
+-- to 122 000 within 70 m, placed and culled by the engine. Here they lie on our scree, rocky
+-- ground, rock and worn ground in every climate; the shares are over the level's own counts. Only
+-- with the land's ready-made pieces on (M.stonesOn), and never on a planet without the layers.
+M.SOURCES.stones = {materials = '/levels/johnson_valley/art/shapes/rocks/main.materials.json',
+  items = '/levels/johnson_valley/main/MissionGroup/level_object/vegetation/Ground_cover_rocks/items.level.json'}
+M.STONES = {
+  D('stones', 'dirt_rocky', 'e2rTurfScree', 1, {name = 'stones_scree', stones = true}),
+  D('stones', 'dirt_rocky_large', 'e2rTurfScree', 1, {name = 'stones_scree_large', stones = true}),
+  D('stones', 'rockydirt', 'e2rTurfRocky', 1, {name = 'stones_rocky', stones = true}),
+  D('stones', 'dirt_loose_dusty', 'e2rTurfRock', 1, {name = 'stones_rock', stones = true}),
+  D('stones', 'Dirt', 'e2rTurfWorn', 1, {name = 'stones_worn', stones = true}),
+  D('stones', 'Dirt', 'e2rTurfTrod', .6, {name = 'stones_trod', stones = true}),
+}
+for _, defs in pairs(M.SETS) do
+  for _, d in ipairs(M.STONES) do defs[#defs + 1] = d end
+end
+-- whether the stones are wanted: groundkit.lua's switch, asked once (nil: not asked yet)
+function M.stonesOn()
+  if M.stones == nil then
+    local ok, kit = pcall(require, 'ge/extensions/e2r/groundkit')
+    M.stones = ok and type(kit) == 'table' and type(kit.wanted) == 'function' and kit.wanted() and true or false
+  end
+  return M.stones
+end
 
 -- climate group (biome.lua) -> set; the temperate group by its class (14 Cfa humid subtropical,
 -- 15 and 16 Cfb and Cfc oceanic), the Mediterranean by its ocean
@@ -478,8 +535,11 @@ end
 -- common and the lush grass are drawn in copies of their materials with the base colour factor
 -- multiplied by M.TINT, about half of the way from the stock green to the picture's olive: less
 -- green, more red and blue. Flowers, ferns and the dry grass keep their materials.
-M.TINT = {1.18, .96, 1.3}
+M.TINT = {1.08, .89, 1.26}
 M.TINTED = {m_grass_green_short_01 = true, m_grass_green_long_01 = true}
+-- (not a town's mown lawn: Pryluzhna's courtyard lawns are the watered green of the stock blades
+-- in the photos, 19.12; tinted, they read as a straw meadow at noon, and by the tint of 21.12 as
+-- teal blades round the camera)
 M.TINT_LAYERS = {e2rTurfGrass = true, e2rTurfLush = true, e2rTurfVerge = true}
 
 -- Pure: the copy of a stock material definition `m` under `name` with its colour factor tinted.
@@ -555,6 +615,13 @@ function M.dbgBlock() return block end
 -- the layer (0-based index into M.LAYERS) of a lawn sample's flags (generator.lua lawnCarpet:
 -- 16 a lush hollow, 32 thin on dry ground, 64 ripe wheat, 128 a field's rows)
 function M.layerOf(flags)
+  -- a town's grounds (generator.lua VEG.townGround: 524288 its mown lawn, 1048576 its trodden
+  -- earth; a planet without these layers: the roadside's short grass and the worn ground)
+  if flags >= 524288 then
+    if M.townLayers ~= false then return flags >= 1048576 and 15 or 14 end
+    if flags >= 1048576 then return M.bareLayers == false and 0 or 13 end
+    return M.vergeLayer == false and 1 or 7
+  end
   -- bare ground by its kind (generator.lua VEG.fine.flags): worn, scree, mud, sand (a planet
   -- without these layers: scree is rocky ground, the rest the plain bare ground)
   if flags >= 32768 then
@@ -623,9 +690,21 @@ end
 -- not hold (the lattice land is drawn there, with no fine relief), the relief fades out over FADE
 -- m, and the row past the tile's edge lies SKIRT m under it: the block's wall down to its floor
 -- stays under the lattice land beside it.
+-- (red rocks 18.12) Past that row the block went down to its floor (DEEP m under its lowest land)
+-- within one square. The engine draws a far part of its block with every 8th, 16th, 32nd sample,
+-- by the error on the screen, and such a square across the edge leant from the land to the floor:
+-- past a kilometre the edge sank metres under the ground beside it, and a dark seam with the sky
+-- in it ran along every open edge on a slope (West Mitten's plinth, Zion's walls; gone at a 6
+-- degree view of the same spot, where the engine draws every sample). APRON: `rows` squares past
+-- an open edge go on from it, `drop` m a square lower each, and down with the land where it falls
+-- away (never up: a rise beside stays over them), then the floor: under the land beside, and a
+-- far square across the edge now leans a metre or so, not to the floor. (B15m, a morning sky: the
+-- engine's squares that straddle the edge still sagged to the first row, SKIRT m under it, and a
+-- dashed light line ran along the edge: SKIRT .5 -> .1.)
 local land = {grids = {}, count = 0}
 M.heldRevision = 0     -- bumped when the tiles the block holds change
-M.FADE, M.SKIRT = 12, .5
+M.FADE, M.SKIRT = 12, .1
+M.APRON = {rows = 32, drop = .25}
 
 -- (the report's turf.groundLog: a grid taken, taken again or dropped, how far from the car its
 -- middle lies, kind@clock/m)
@@ -738,6 +817,21 @@ local function filled(count, fill, pause, slot)
   end
   return t
 end
+-- N * N marks that are not cleared between gatherings: a slot is marked in this one when it holds
+-- the number nextMark() gave it
+local function marks(count)
+  local t = scratch.marks
+  if not t or (scratch.marksn or 0) < count then
+    t = tableNew(count, 0)
+    for k = 1, count do t[k] = 0 end
+    scratch.marks, scratch.marksn = t, count
+  end
+  return t
+end
+local function nextMark()
+  scratch.mark = (scratch.mark or 0) + 1
+  return scratch.mark
+end
 
 -- Pure: the block at (x0, y0) from the grids that lie wholly in it. Returns what M.gather does,
 -- and the tiles held ({key = grid}); nil when no grid lies in it.
@@ -757,7 +851,9 @@ function M.gatherGround(x0, y0, pause, keep)
   local zs, layers = filled(N * N, BIG, pause, 'z'), filled(N * N, 0, pause, 'l')
   local low, high, squares = BIG, -BIG, 0
   local fadeN = max(1, floor(M.FADE / SQ + .5))
-  local skirts = {}
+  -- the aprons' samples as pairs (slot, z) in a list kept from one gathering to the next (ns used)
+  local skirts, ns = scratch.skirts or {}, 0
+  scratch.skirts = skirts
   for _, g in pairs(held) do
     local H, L = g.heights, g.layers
     local R = type(g.relief8) == 'string' and #g.relief8 == g.n * g.n and g.relief8 or nil
@@ -803,14 +899,42 @@ function M.gatherGround(x0, y0, pause, keep)
       end
       if pause then pause() end
     end
-    -- the rows past the open edges (their corners too), under the edge's own heights
+    -- the rows past the open edges (their corners too), under the edge's own heights (its relief
+    -- out, as the edge is drawn), on down with the land's fall across the edge (APRON)
+    local A = M.APRON
+    local function plain(k)
+      local z = g.base + (byte(H, 2 * k + 1) + byte(H, 2 * k + 2) * 256) * scale - M.SINK
+      if R then
+        local r = byte(R, k + 1)
+        z = z - (r < 128 and r or r - 256) * unit
+      end
+      return z
+    end
     local function skirt(ex, ey, dx, dy)
-      local bx, by = ox + ex + dx, oy + ey + dy
-      if bx < 0 or by < 0 or bx >= N or by >= N then return end
       local k = ey * n + ex
       if byte(L, k + 1) == hole then return end
-      skirts[#skirts + 1] = by * N + bx + 1
-      skirts[#skirts + 1] = g.base + (byte(H, 2 * k + 1) + byte(H, 2 * k + 2) * 256) * scale - M.SINK - M.SKIRT
+      local z0, fall = plain(k), 0
+      local ix, iy = ex - dx, ey - dy
+      if ix >= 0 and iy >= 0 and ix <= last and iy <= last and byte(L, iy * n + ix + 1) ~= hole then
+        fall = min(0, z0 - plain(iy * n + ix))
+      end
+      -- an edge: its rows straight out; a corner: the whole square beyond it, each sample as far
+      -- out as its farther side
+      for r = 1, A.rows do
+        for t = (dx ~= 0 and dy ~= 0) and 1 or r, r do
+          for side = 1, (t < r) and 2 or 1 do
+            local sx, sy = r, r
+            if dx ~= 0 and dy ~= 0 then
+              if side == 1 then sy = t else sx = t end
+            end
+            local bx, by = ox + ex + dx * sx, oy + ey + dy * sy
+            if bx >= 0 and by >= 0 and bx < N and by < N then
+              ns = ns + 2
+              skirts[ns - 1], skirts[ns] = by * N + bx + 1, z0 + fall * r - M.SKIRT - A.drop * (r - 1)
+            end
+          end
+        end
+      end
     end
     for v = 0, last do
       if W then skirt(0, v, -1, 0) end
@@ -822,15 +946,19 @@ function M.gatherGround(x0, y0, pause, keep)
     if SE then skirt(last, 0, 1, -1) end
     if NW then skirt(0, last, -1, 1) end
     if NE then skirt(last, last, 1, 1) end
+    if pause then pause() end
   end
   if squares == 0 then return nil end
-  -- (a skirt only where no tile has a sample: one held tile's edge row is another's ground)
-  for k = 1, #skirts, 2 do
+  -- (a skirt only where no tile has a sample: one held tile's edge row is another's ground; where
+  -- two aprons cross, the lower)
+  local apron, gen = marks(N * N), nextMark()
+  for k = 1, ns, 2 do
     local b, z = skirts[k], skirts[k + 1]
-    if zs[b] >= BIG then
-      zs[b] = z
+    if zs[b] >= BIG or (apron[b] == gen and z < zs[b]) then
+      zs[b], apron[b] = z, gen
       if z < low then low = z end
     end
+    if pause and k % 65536 == 1 then pause() end
   end
   -- (3.12) room below and above for the tiles still to come: lower land coming in made the block
   -- be written whole at its own place (a new file, a frame of 222 ms in t4-lead)
@@ -1037,6 +1165,7 @@ function M.ready()
     M.vergeLayer = M.readyState and scenetree.findObject(M.LAYERS[8]) ~= nil
     M.rockLayers = M.readyState and scenetree.findObject(M.LAYERS[10]) ~= nil
     M.bareLayers = M.readyState and scenetree.findObject(M.LAYERS[14]) ~= nil
+    M.townLayers = M.readyState and scenetree.findObject(M.LAYERS[16]) ~= nil
   end
   return M.readyState
 end
@@ -1061,13 +1190,16 @@ local RADIUS = {radius = true, dissolveRadius = true, shapeCullRadius = true}
 -- herb of a wood on a dark square (Holosiiv, 5.12; on Hirochi's dark floor it hardly shows).
 -- At Weed2's size (0.15-0.3) it is the shade at a herb's foot. Shadows are not it: it stays
 -- with them off and goes with the SSAO.
-M.SIZE = {Forest_weed = .55}
+-- A town's lawn is mown: its blades at 0.6 of the stock's, more of them (in rows of clumps at the
+-- stock's size, eyeH 19.12)
+M.SIZE = {Forest_weed = .55, small_grass_town = .6}
 
 -- Pure: the setField calls {field, index, value} that make a stock definition on `layer`, its
 -- element count times `share`, its radii times `dist`.
-function M.fieldsFor(def, layer, share, dist, null)
+-- short: the tallest type (sizeMax, m) that grows; a taller one grows nowhere (a mown lawn's)
+function M.fieldsFor(def, layer, share, dist, null, size, short)
   local calls = {}
-  local size = M.SIZE[def.name]
+  size = size or M.SIZE[def.name]
   for k, v in pairs(def) do
     if not SKIP[k] and v ~= null then
       if k == 'maxElements' then v = max(1, floor((tonumber(v) or 0) * share + .5)) end
@@ -1079,7 +1211,7 @@ function M.fieldsFor(def, layer, share, dist, null)
     for k, v in pairs(t) do
       if v ~= nil and v ~= null then
         -- every type the stock definition grows somewhere grows on our layer
-        if k == 'layer' then v = (v ~= '' and layer or '') end
+        if k == 'layer' then v = (v ~= '' and not (short and (tonumber(t.sizeMax) or 0) > short) and layer or '') end
         if size and (k == 'sizeMin' or k == 'sizeMax') and tonumber(v) then v = tonumber(v) * size end
         calls[#calls + 1] = {k, i - 1, fieldValue(v)}
       end
@@ -1118,6 +1250,12 @@ function M.wanted(d)
   if d.still and not M.still then return false end
   if M.woodLayers == false and (d.layer == M.LAYERS[6] or d.layer == M.LAYERS[7]) then return false end
   if M.vergeLayer == false and d.layer == M.LAYERS[8] then return false end
+  if d.stones then
+    if M.rockLayers == false and (d.layer == M.LAYERS[9] or d.layer == M.LAYERS[10]) then return false end
+    if M.bareLayers == false and (d.layer == M.LAYERS[13] or d.layer == M.LAYERS[14]) then return false end
+    if M.townLayers == false and (d.layer == M.LAYERS[15] or d.layer == M.LAYERS[16]) then return false end
+    return M.stonesOn()
+  end
   return true
 end
 
@@ -1162,7 +1300,8 @@ local function makeCover(d, name)
   if old then old:delete() end
   local gc = createObject('GroundCover')
   local dist = M.distance
-  for _, c in ipairs(M.fieldsFor(def, M.layerName(d.layer), d.share * M.density * dist * dist, dist, jsonNull)) do
+  for _, c in ipairs(M.fieldsFor(def, M.layerName(d.layer), d.share * M.density * dist * dist, dist, jsonNull,
+      d.name and M.SIZE[d.name] or nil, d.short)) do
     gc:setField(c[1], c[2], c[3])
   end
   for k, v in pairs(d.fields or {}) do
@@ -1517,11 +1656,23 @@ end
 
 -- The quality's grass settings as the turf's own (quality.lua: Balanced is 100 m and 9000 tufts):
 -- how far it is drawn and how thick it stands.
+-- The player's amount of grass (16.12, the user: "off, little, medium, a lot", little for now: the
+-- grass had grown thick to hide a poor ground) over the quality's: M.AMOUNT[M.amount] times it.
+M.AMOUNT = {off = 0, low = .3, medium = .65, high = 1}
+M.amount = 'low'
 function M.factors(tune)
+  local share = M.AMOUNT[M.amount] or 1
   local reach, budget = tonumber(tune and tune.grassM), tonumber(tune and tune.grassBudget)
-  if not reach or not budget then return 1, 1 end
+  if share <= 0 then return 0, 0 end
+  if not reach or not budget then return share, 1 end
   if reach <= 0 or budget <= 0 then return 0, 0 end
-  return max(.3, min(1.5, budget / 9000)), max(.6, min(1.4, reach / 100))
+  return max(.3, min(1.5, budget / 9000)) * share, max(.6, min(1.4, reach / 100))
+end
+-- the amount in force from the next frame (M.step reads the quality's factors again)
+function M.setAmount(name)
+  if not M.AMOUNT[name] or name == M.amount then return false end
+  M.amount, M.tune = name, nil
+  return true
 end
 
 -- (3.12, the user: the grass is drawn again all the time while driving.) The block moved only once
@@ -1775,12 +1926,13 @@ function M.sinkForCollision()
 end
 
 -- density ('low', 'normal', 'high' or a factor) and distance: the objects are made again
+-- (after none, M.amount 'off': the covers come back over the block that stands, not at its next move)
 function M.set(density, distance)
   local d, r = tonumber(density) or M.density, tonumber(distance) or M.distance
-  if d == M.density and r == M.distance then return end
+  if d == M.density and r == M.distance and (#covers > 0 or not block) then return end
   M.density, M.distance = d, r
-  if #covers > 0 then
-    removeCovers()
+  if #covers > 0 or block then
+    if #covers > 0 then removeCovers() end
     if ensureCovers() and flushGroundCoverGrids then flushGroundCoverGrids(); note('flush:quality'); M.stale = false end
   end
 end
@@ -1851,11 +2003,11 @@ function M.setGround(on, set)
     -- (the drawn family has every layer: an older planet's missing ones do not matter to it)
     M.ready()
     if M.landReady() then
-      G.was.layers = {M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers}
-      M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers = true, true, true, true
+      G.was.layers = {M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers, M.townLayers}
+      M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers, M.townLayers = true, true, true, true, true
     end
   elseif G.was then
-    if G.was.layers then M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers = unpack(G.was.layers) end
+    if G.was.layers then M.woodLayers, M.vergeLayer, M.rockLayers, M.bareLayers, M.townLayers = unpack(G.was.layers) end
     M.N, M.SINK, M.EDGE, M.BUDGET, M.PATCH_MAX = G.was.n, G.was.sink, G.was.edge, G.was.budget, G.was.patchMax
     M.PHYSICS_FREE = G.was.free
   end

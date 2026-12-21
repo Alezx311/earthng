@@ -1,4 +1,4 @@
-"""The world tour: a straight road on an island of its own north of the proving ground, a city of
+"""The world tour: a straight road on an island of its own south of the proving ground, a city of
 the world every 100 m (5.12, the user: show in 1.2 how far the regions differ now, and keep one
 road to test them on later).
 

@@ -38,7 +38,7 @@ class TurfLayersTest(unittest.TestCase):
         self.assertLess(factor[1], .89)
         self.assertGreater(factor[2], .82)
         self.assertEqual(list(stock.Stages[1].baseColorFactor.values()), [.88, .89, .82, 1])
-        # only the common and the lush grass: flowers, ferns and dry grass keep their materials
+        # only the common and the lush grass: flowers, ferns, dry grass and a town's lawn keep their materials
         self.assertEqual(set(self.turf.TINT_LAYERS), {'e2rTurfGrass', 'e2rTurfLush', 'e2rTurfVerge'})
         self.assertEqual(set(self.turf.TINTED), {'m_grass_green_short_01', 'm_grass_green_long_01'})
 
@@ -54,11 +54,15 @@ class TurfLayersTest(unittest.TestCase):
             self.assertGreater(d.share, 0)
 
     def test_every_layer_that_grows_has_something_to_drive_past(self):
-        moving = {d.layer for d in self.turf.DEFS.values() if not d.still}
+        # (the stones of the bare layers are the land's ready-made pieces': M.STONES, off without them)
+        moving = {d.layer for d in self.turf.DEFS.values() if not d.still and not d.stones}
         self.assertEqual(moving, set(self.turf.LAYERS.values()) - set(self.turf.BARE.keys()))
 
     def test_standing_still_adds_definitions_and_moving_takes_them_back(self):
-        defs = list(self.turf.DEFS.values())
+        every = list(self.turf.DEFS.values())
+        defs = [d for d in every if not d.stones]
+        self.assertEqual(len(every) - len(defs), 6)
+        self.assertFalse(any(self.turf.wanted(d) for d in every if d.stones))
         moving = [d for d in defs if self.turf.wanted(d)]
         self.assertTrue(all(not d.still for d in moving))
         self.turf.still = True
@@ -70,6 +74,14 @@ class TurfLayersTest(unittest.TestCase):
         old = [d for d in defs if self.turf.wanted(d)]
         self.assertTrue(all(d.layer not in ('e2rTurfForest', 'e2rTurfPine') for d in old))
         self.assertLess(len(old), len(standing))
+        # the stones: with the pieces on, and only on layers the planet has
+        self.turf.stones = True
+        self.assertEqual(len([d for d in every if d.stones and self.turf.wanted(d)]), 6)
+        self.turf.rockLayers = False
+        self.assertEqual({d.layer for d in every if d.stones and self.turf.wanted(d)}, {'e2rTurfScree', 'e2rTurfWorn', 'e2rTurfTrod'})
+        # (a planet without the bare layers has no town layers either: they come after them)
+        self.turf.bareLayers, self.turf.townLayers = False, False
+        self.assertEqual([d for d in every if d.stones and self.turf.wanted(d)], [])
 
     def drive(self, x, t, speed, seconds, step=.05):
         """Move at `speed` m/s for `seconds`; the answers of every step, the place and the time."""

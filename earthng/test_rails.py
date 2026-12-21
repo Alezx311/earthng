@@ -339,6 +339,37 @@ class GeneratorTests(unittest.TestCase):
         # no bank within reach of the road
         self.assertFalse([p for p in self.corners(layers, 'e2rf_ballast') if abs(p[0] - 250) < 4 + 2])
 
+    def test_a_trolleybus_street_has_two_pairs_of_wires_on_spans_between_masts(self):
+        # Kyiv maps trolley_wire=yes on the street; none was drawn before 18.12
+        street = {'id': 'pryluzhna', 'width': 14, 'tags': {'highway': 'secondary', 'trolley_wire': 'yes'},
+                  'points': [[10, 250, 0], [490, 250, 0]]}
+        layers = self.build_with({'relief': False}, roads=[street])
+        wire, masts = self.corners(layers, 'e2rf_wire'), self.corners(layers, 'e2rf_pipe')
+        self.assertTrue(wire and masts)
+        road_z = 0
+        contact = [p for p in wire if abs(p[2] - road_z - 5.8) < .2]
+        # four contact wires along the street: two pairs, 0.6 m apart in a pair, over each half
+        ys = sorted({round(p[1], 1) for p in contact if 100 < p[0] < 400})
+        self.assertEqual(len(ys), 4, ys)
+        self.assertAlmostEqual(ys[1] - ys[0], .6, delta=.05)
+        self.assertAlmostEqual(ys[3] - ys[2], .6, delta=.05)
+        self.assertTrue(ys[1] < 250 < ys[2])
+        # masts past both edges of the carriageway, every 32 m of the way, as tall as 8.6 m
+        feet = sorted({(round(p[0]), round(p[1])) for p in masts if p[2] < 1})
+        sides = {y > 250 for _, y in feet}
+        self.assertEqual(sides, {True, False})
+        self.assertTrue(all(abs(abs(y - 250) - 7.9) < .5 for _, y in feet), feet)
+        xs = sorted({x for x, _ in feet})
+        self.assertTrue(all(abs((x - 10) % 32) < 1 or abs((x - 10) % 32 - 32) < 1 for x in xs), xs)
+        self.assertGreater(max(p[2] for p in masts), 8.4)
+        # a one-way street has one pair; a street without the tag none
+        one = dict(street, tags={'highway': 'secondary', 'trolley_wire': 'yes', 'oneway': 'yes'})
+        ys = {round(p[1], 1) for p in self.corners(self.build_with({'relief': False}, roads=[one]), 'e2rf_wire')
+              if abs(p[2] - 5.8) < .2 and 100 < p[0] < 400}
+        self.assertEqual(len(ys), 2, ys)
+        plain = dict(street, tags={'highway': 'secondary'})
+        self.assertFalse(self.corners(self.build_with({'relief': False}, roads=[plain]), 'e2rf_wire'))
+
     def test_an_electrified_line_has_its_masts_and_wires(self):
         tags = dict(BROAD, electrified='contact_line')
         layers = self.build_with({'relief': False}, lines=[self.track([[20, 300], [480, 300]], tags)])

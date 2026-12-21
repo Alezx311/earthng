@@ -97,9 +97,9 @@ def runtime(pack, flora=None, climate=None):
       require = function(name) return mods[name:match('[^/]+$')] end
     ''')
     load = lua.eval('function(source, name) return assert(load(source, "@" .. name))() end')
-    for name in ('tour', 'biome', 'universe', 'flora', 'lab', 'countries', 'coordinates', 'cellformat', 'kit_cells', 'kit',
+    for name in ('tour', 'expo', 'biome', 'universe', 'flora', 'lab', 'countries', 'coordinates', 'cellformat', 'kit_cells', 'kit',
                  'house_lib', 'houses', 'generator',
-                 'quality', 'manual', 'manual_editor', 'native'):
+                 'quality', 'manual', 'manual_editor', 'osmrules', 'edits', 'editstore', 'groundrule', 'native'):
         g.mods[name] = load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua')
         if name == 'biome':
             lua.execute('mods.biome.present = true')      # a given climate is taken; the grid itself is not here

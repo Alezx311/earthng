@@ -73,7 +73,9 @@ NAMES = {
     # --- roads and streets ---------------------------------------------------------------------------
     'Кільцева (захід)': 'Ring Road (west)', 'Кільцева (південь)': 'Ring Road (south)',
     'Кільцева (північ)': 'Ring Road (north)', 'Кільцева (схід)': 'Ring Road (east)',
-    'До оази': 'To the oasis', 'До південного берега': 'To the south shore', 'До станції': 'To the station',
+    'Дорога до гір': 'Road to the mountains', 'До оази': 'To the oasis', 'До південного берега': 'To the south shore', 'До станції': 'To the station',
+    'Дорога до виставки': 'Exhibition road', 'Міст до виставки': 'Exhibition bridge', 'Західна дорога': 'West road',
+    'Друга дорога': 'Second road', 'Третя дорога': 'Third road', 'Східна дорога': 'East road',
     'Дорога крізь джунглі': 'Jungle Road', 'Дорога на плантацію': 'Plantation Road',
     'Дорога на полонину': 'Alpine Meadow Road', 'Дорога на столову гору': 'Mesa Road',
     'Перевальна дорога': 'Pass Road', 'Пустельне шосе': 'Desert Highway', 'Торфова дорога': 'Peat Road',

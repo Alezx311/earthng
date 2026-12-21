@@ -13,6 +13,16 @@ After a change that needs the packs built again, raise `revision` in cloud/packs
     python earthng/cloud_fleet.py run --fresh          take today's OpenStreetMap, not the cached cut
     python earthng/cloud_fleet.py run --from DIR       publish DIR/earthng_<id>.zip where it exists
                                                        instead of building it
+    python earthng/cloud_fleet.py plan --order demand  the same rows, the most downloaded first
+
+A replacement is gradual: the published pack of a country stays downloadable until the moment its
+new build is published in its place (the index is rewritten last), then the old files are deleted
+(cloud_publish.py --prune). `--order demand` builds first what players download most
+(cloud/demand.json: downloads a pack, written by `cloud_fleet.py demand [--days N]` on the
+developer's computer from the store's own count of the bytes it served for each file), so the
+packs most in use are the first to get the new build. What a build holds is
+written beside it: the recipe names the revision, the version of EarthNG that built it and the
+commit, and cloud/packs.json `builds` says in words what each revision brought.
 
 Packs go one at a time: a country build takes the machine's memory, and two would fight for it.
 A pack that fails is written down and the next one starts; the command ends with 1 if any failed.
@@ -49,7 +59,45 @@ def load(path=None):
     fleet = json.loads(Path(path or ROOT / 'cloud' / 'packs.json').read_text(encoding='utf-8'))
     if fleet.get('schema') != SCHEMA or not isinstance(fleet.get('revision'), int):
         raise ValueError(f'the fleet needs "schema": "{SCHEMA}" and a whole number "revision"')
+    builds = fleet.get('builds') or {}
+    if not isinstance(builds, dict) or any(not isinstance(b, dict) for b in builds.values()):
+        raise ValueError('the fleet\'s "builds" is {revision: {"earthng": version, "brings": [...]}}')
     return fleet
+
+
+def version(root=None):
+    """The version of EarthNG in this checkout (the planet's, build_mod.py): a pack records the
+    version that built it."""
+    import re
+    try:
+        text = (Path(root or ROOT) / 'earthng' / 'build_mod.py').read_text(encoding='utf-8')
+    except OSError:
+        return None
+    found = re.search(r"'kind': 'earthng-planet', 'version': '([\d.]+)'", text)
+    return found.group(1) if found else None
+
+
+def generations(fleet):
+    """What the site says of the fleet's builds: the revision the server builds now and, for every
+    revision that has notes, the version it began with and what it brought."""
+    notes = {str(k): {key: v[key] for key in ('earthng', 'since', 'brings') if v.get(key)}
+             for k, v in sorted((fleet.get('builds') or {}).items(), key=lambda kv: int(kv[0]))}
+    return {'revision': fleet['revision'], 'builds': notes, 'versions': fleet.get('versions', {})}
+
+
+def demand(path=None):
+    """{pack id: downloads} of cloud/demand.json; {} when there is none."""
+    try:
+        doc = json.loads(Path(path or ROOT / 'cloud' / 'demand.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    counts = doc.get('downloads') if isinstance(doc, dict) else None
+    return {str(k): v for k, v in (counts or {}).items() if isinstance(v, (int, float)) and v > 0}
+
+
+def by_demand(rows, counts):
+    """The rows with the most downloaded first; the rest keep the order of the fleet after them."""
+    return sorted(rows, key=lambda row: -counts.get(row['id'], 0))
 
 
 def wanted(fleet):
@@ -193,7 +241,8 @@ def run(api, bucket, rows, work, fresh=False, source=None, keep=False, emit=prin
             else:
                 pack = made = builder(item, work, fresh, emit)
             built = clock()
-            recipe = dict(item['recipe'], built=_stamp(built)[:10], commit=commit(), osm=source_date(item['id']))
+            recipe = dict(item['recipe'], built=_stamp(built)[:10], commit=commit(), osm=source_date(item['id']),
+                          earthng=version())
             recipe = {k: v for k, v in recipe.items() if v is not None}
             # the players' field-guide articles of the last weekly update (encyclopedia_week.py)
             guide = encyclopedia_week.cached_articles()
@@ -224,14 +273,75 @@ def _stamp(seconds):
     return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
-def table(rows):
+def table(rows, counts=None):
     width = max([len(row['id']) for row in rows] + [4])
-    return '\n'.join(f'{row["id"]:<{width}}  {row["state"]:<10}  {row["why"]}' for row in rows)
+    asked = (lambda row: f'{counts.get(row["id"], 0):>7}  ') if counts else (lambda row: '')
+    return '\n'.join(f'{row["id"]:<{width}}  {asked(row)}{row["state"]:<10}  {row["why"]}' for row in rows)
+
+
+DEMAND_QUERY = """query($a:String!,$s:Date!,$e:Date!,$b:String!){viewer{accounts(filter:{accountTag:$a}){
+ rows: r2OperationsAdaptiveGroups(limit:10000,orderBy:[sum_requests_DESC],
+   filter:{date_geq:$s,date_leq:$e,bucketName:$b,actionType:"GetObject"}){
+   sum{responseBytes} dimensions{objectName responseStatusCode}}}}}"""
+DEMAND_SOURCE = ('the store\'s count of the bytes it served (GetObject 200/206): a whole-country zip\'s bytes over its size, '
+                 'plus the sections\' bytes over the size of all the country\'s sections; a file of up to 512 MB is '
+                 'cached at the edge, so its number is a floor')
+
+
+def served(api, bucket, days, today=None, window=3):
+    """{object key: bytes served} over the last `days` days, read a few days at a time (the
+    store answers at most 10000 rows a question). Needs the account's token: not for the server."""
+    import datetime
+    end = today or datetime.datetime.now(datetime.timezone.utc).date()
+    day, out = end - datetime.timedelta(days=days - 1), {}
+    while day <= end:
+        last = min(day + datetime.timedelta(days=window - 1), end)
+        doc = api.call('POST', '/graphql', whole=True, body={
+            'query': DEMAND_QUERY, 'variables': {'a': api.account, 's': str(day), 'e': str(last), 'b': bucket}})
+        if doc.get('errors'):
+            raise ValueError('the store\'s analytics: ' + str(doc['errors'][0].get('message', ''))[:200])
+        accounts = ((doc.get('data') or {}).get('viewer') or {}).get('accounts') or [{}]
+        for row in accounts[0].get('rows') or []:
+            where = row.get('dimensions') or {}
+            if where.get('responseStatusCode') in (200, 206):
+                key = where.get('objectName')
+                out[key] = out.get(key, 0) + ((row.get('sum') or {}).get('responseBytes') or 0)
+        day = last + datetime.timedelta(days=1)
+    return out
+
+
+def downloads(index, bytes_by_key):
+    """{pack id: downloads} from the bytes served a file: a download in parts counts once, by size."""
+    out = {}
+    for country in (index or {}).get('countries') or []:
+        prefix = f'packs/{country["id"]}/'
+        whole = country.get('whole') or {}
+        mine = {key: n for key, n in bytes_by_key.items() if key and key.startswith(prefix) and key.endswith('.zip')}
+        entire = mine.pop(whole.get('key'), 0)
+        count = (entire / whole['size'] if whole.get('size') else 0) + \
+                (sum(mine.values()) / country['size'] if country.get('size') else 0)
+        if count > 0:
+            out[country['id']] = round(count, 1)
+    return out
+
+
+def write_demand(counts, source, days, path=None, now=None):
+    """cloud/demand.json: what `--order demand` reads. In Git, so that the server orders its queue
+    by the same numbers the developer saw."""
+    stamp = _stamp(time.time() if now is None else now)
+    doc = {'schema': 'earthng-demand-v1', 'updated': stamp, 'source': source, 'days': days,
+           'downloads': dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))}
+    path = Path(path or ROOT / 'cloud' / 'demand.json')
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + '\n', encoding='utf-8', newline='\n')
+    return path
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('command', choices=('plan', 'run'))
+    parser.add_argument('command', choices=('plan', 'run', 'demand'))
+    parser.add_argument('--days', type=int, default=30, help='demand: how many days back to count')
+    parser.add_argument('--order', choices=('fleet', 'demand'), default='fleet',
+                        help='demand: the most downloaded packs first (cloud/demand.json)')
     parser.add_argument('--only', nargs='*', help='ids or places of the fleet')
     parser.add_argument('--force', action='store_true', help='build what is current too')
     parser.add_argument('--fresh', action='store_true', help="drop the cached cut: today's OpenStreetMap")
@@ -246,10 +356,21 @@ def main(argv=None):
         bucket = args.bucket or cloud.resources()['buckets'][0]['name']
         before = cloud.fetch(api, bucket, 'index.json')
         rows = plan(fleet, json.loads(before) if before else None)
+        if args.command == 'demand':
+            # the analytics answer the account's token only, never the server's bucket key
+            counts = downloads(json.loads(before) if before else None,
+                               served(cloud.Api(cloud.credentials()), bucket, args.days))
+            print(f'{len(counts)} packs with downloads in {args.days} days -> {write_demand(counts, DEMAND_SOURCE, args.days)}')
+            return 0
+        counts = demand() if args.order == 'demand' else None
+        if counts:
+            rows = by_demand(rows, counts)
         if args.command == 'plan':
-            print(table(rows))
+            print(table(rows, counts))
             return 0
         todo = chosen(rows, args.only, args.force)
+        if counts:
+            todo = by_demand(todo, counts)
         if not todo:
             print('nothing to build: every chosen pack is current')
             return 0

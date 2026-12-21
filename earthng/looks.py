@@ -6,6 +6,8 @@ alike (post-Soviet panel housing, for one). The user can override any slot.
 """
 from __future__ import annotations
 
+import re
+
 
 # slot id -> {choice id: label shown in the window}
 SLOTS = {
@@ -195,6 +197,33 @@ def canonical(look):
         if value not in choices:
             raise ValueError(f'unknown {slot}: {value}')
         out[slot] = value
+    palette = look.get('palette')
+    if palette is not None:
+        out['palette'] = canonical_palette(palette)
+    return out
+
+
+# A place's own mix of walls, roofs and fences, read off photos of it (research/pryluzhna): the
+# generator's BLD.spec words ('pnl_grey 3 lgg_grey 2'), one list per family, over the block's;
+# share: how many blocks are of each family ('panel 7 loggia 2 brick 1').
+PALETTE_KEYS = ('panel', 'loggia', 'brick', 'plaster', 'new', 'houses', 'roofs', 'fences', 'share', 'trees')
+PALETTE_WORD = re.compile(r'^([a-z][a-z0-9_]* [1-9][0-9]?)( [a-z][a-z0-9_]* [1-9][0-9]?)*$')
+
+
+def canonical_palette(palette):
+    if not isinstance(palette, dict):
+        raise ValueError('palette must be an object')
+    unknown = set(palette) - set(PALETTE_KEYS)
+    if unknown:
+        raise ValueError(f'unknown palette lists: {", ".join(sorted(unknown))}')
+    out = {}
+    for key in PALETTE_KEYS:
+        words = palette.get(key)
+        if words is None:
+            continue
+        if not isinstance(words, str) or not PALETTE_WORD.match(words):
+            raise ValueError(f"palette {key} must be 'kind weight' words")
+        out[key] = words
     return out
 
 

@@ -128,6 +128,24 @@ class PinArtScene(test_pins.PinScene):
     def props(self, scene):
         return [it for it in scene['items'].values() if '_pin_' in str(it.name)]
 
+    def test_a_blocks_stair_doors_and_plinth_are_pictures_of_the_atlas(self):
+        # (19.12, the user: entrances missing, the foot of the houses bare) two mapped stair doors on a
+        # block's yard wall: a steel door's picture over each landing (pin_lib fronts.doors), a plinth
+        # strip between and beyond them (fronts.plinths) and none in front of a door
+        cells = [{'buildings': [{'id': 'flats', 'height': 27, 'tags': {'building': 'apartments'},
+                                 'rings': [[[40, 60], [54, 60], [54, 140], [40, 140]]]}],
+                  'points': [{'id': f'door{n}', 'kind': 'entrance', 'tags': {'entrance': 'staircase'},
+                              'pos': [54, 60 + dy, 10]} for n, dy in enumerate((22, 57))]}]
+        pictures = self.corners(self.build(cells, propSpacing=12), 'e2rf_pin_front')
+        self.assertTrue(pictures)
+        for dy in (22, 57):
+            door = [p for p in pictures if abs(p[0] - 54) < .1 and abs(p[1] - 60 - dy) < .8]
+            self.assertTrue(door, dy)
+            self.assertFalse([p for p in pictures if abs(p[0] - 54.07) < .02 and abs(p[1] - 60 - dy) < 1.7], dy)
+        plinth = [p for p in pictures if abs(p[0] - 54.07) < .02]
+        self.assertTrue([p for p in plinth if 85 < p[1] < 115])
+        self.assertTrue(all(p[2] < 10 + 1.2 for p in plinth))
+
     def test_a_monument_is_a_shape_of_the_planet_by_its_kind(self):
         if not list(self.lib.shapes.keys()):
             self.skipTest('pin_lib.lua has no models yet')
@@ -295,9 +313,11 @@ class PinArtScene(test_pins.PinScene):
                   pin('deep', 70, 'shop_map', y=70, shop='toys', e2r_in='yes')]
         scene = self.build([{'roads': [STREET], 'buildings': [block], 'points': points}], pinArt=True)
         glass = self.corners(scene, 'e2rf_pin_front')
-        self.assertEqual(len(self.near(glass, 55, 84, 4)), 2 * QUAD, 'the florist: a door and a window')
-        self.assertEqual(len(self.near(glass, 85, 84, 5)), 2 * QUAD, 'the bookshop')
-        self.assertEqual(len(glass), 4 * QUAD, 'none for a kiosk, none for a shop inside a mall')
+        # a shop holds a unit of the ground floor (BLD.SHOP.part.unit: 9-16 m), three to five 3 m bays
+        florist, books = len(self.near(glass, 55, 84, 9)) // QUAD, len(self.near(glass, 85, 84, 9)) // QUAD
+        self.assertTrue(3 <= florist <= 5, f'the florist: a door and its windows ({florist})')
+        self.assertTrue(3 <= books <= 5, f'the bookshop ({books})')
+        self.assertEqual(len(glass), (florist + books) * QUAD, 'none for a kiosk, none for a shop inside a mall')
         self.assertTrue(all(p[1] > 83.9 for p in glass), 'on the wall to the street')
         # the named one writes its name over its front; the nameless one keeps the wall
         letters = self.corners(scene, 'e2rf_glyphs')

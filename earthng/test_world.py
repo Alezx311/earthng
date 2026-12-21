@@ -175,6 +175,21 @@ def main():
                    help="the relief settings in per cent (world.lua reliefStrength, reliefForms; the default is 200,200)")
     p.add_argument('--no-pool', action='store_true', help='no tile workers: every tile is built on the game thread, as before (A/B)')
     p.add_argument('--no-park', action='store_true', help="a worker builds a tile to its end, its grass at once, as until 24.11 (A/B)")
+    p.add_argument('--no-site', action='store_true', help="the real pack's land and woods without the place's description (site.lua, A/B)")
+    p.add_argument('--no-demfix', action='store_true', help='no local DEM patch even where one is mounted (demfix.lua, A/B)')
+    p.add_argument('--cliff', action='store_true', help="walls of bare rock in the cliff's stone (generator.lua VEG.CLIFF, off by default; A/B)")
+    p.add_argument('--ground-form', action='store_true',
+                   help="the shared decision of open ground (groundrule.lua: relief, layer, surface); on by default, kept for old scripts")
+    p.add_argument('--ground-plants', action='store_true',
+                   help="open ground's plants by the same decision (groundrule.lua plantsOf); on by default, kept for old scripts")
+    p.add_argument('--no-ground-form', action='store_true', help='the shared decision of open ground off (A/B)')
+    p.add_argument('--no-ground-plants', action='store_true', help="open ground's plants as before the decision (A/B)")
+    p.add_argument('--ground-brink', action='store_true',
+                   help="site.lua's brink: the wall under a plateau's edge (off by default: its cost, options.groundBrink)")
+    p.add_argument('--no-ground-brink', action='store_true', help="the land without site.lua's brink (A/B)")
+    p.add_argument('--ground-kit', action='store_true',
+                   help="the game's own stones, boulders and rock sheets laid over the land (groundkit.lua, off by default; A/B)")
+    p.add_argument('--glade', action='store_true', help="a mountain wood's glades as grass (generator.lua VEG.GLADE, off by default; A/B)")
     p.add_argument('--workers', help='JSON of workers.lua fields for an A/B, e.g. \'{"ADAPT": {"on": false}}\'')
     p.add_argument('--collision', help='JSON of collision.lua fields for an A/B, e.g. \'{"KEEP_RING": 2}\'')
     p.add_argument('--slices', help="the workers' ms a frame by need (far ring only, near owed, road due): 2,4,6 in the mod (A/B)")
@@ -284,6 +299,18 @@ def main():
         'userLanguage': GAME_LANG[a.lang]}
     if fresh_settings:
         (profile / 'settings/settings.json').write_text(json.dumps(game_settings), encoding='utf8')
+    else:
+        # A game update turns the mods of a profile off (core_modmanager, disableModsAfterUpdate):
+        # the session's own mods never loaded and the landing never came (15.12, the first start on
+        # 0.41 sat in the main menu for its 600 s). The profile is the test's own: they stay on.
+        kept_path = profile / 'settings/settings.json'
+        try:
+            kept = json.loads(kept_path.read_text(encoding='utf8'))
+        except ValueError:
+            kept = None
+        if isinstance(kept, dict) and kept.get('disableModsAfterUpdate'):
+            kept['disableModsAfterUpdate'] = False
+            kept_path.write_text(json.dumps(kept), encoding='utf8')
     # EarthNG's UI language, whatever the planet was built with (world.lua loadLang)
     earthng_settings = {}
     if a.dev and (profile / 'settings/earthng.json').exists():
@@ -427,6 +454,28 @@ def main():
         test['turfWarm'] = True
     if a.no_park:
         test['park'] = False
+    if a.no_site:
+        test['site'] = False
+    if a.no_demfix:
+        test['demFix'] = False
+    if a.cliff:
+        test['cliff'] = True
+    if a.glade:
+        test['glade'] = True
+    if a.ground_brink:
+        test['groundBrink'] = True
+    if a.no_ground_brink:
+        test['groundBrink'] = False
+    if a.ground_kit:
+        test['groundKit'] = True
+    if a.ground_form:
+        test['groundForm'] = True
+    if a.ground_plants:
+        test['groundPlants'] = True
+    if a.no_ground_form:
+        test['groundForm'] = False
+    if a.no_ground_plants:
+        test['groundPlants'] = False
     if a.no_boost:
         test['boost'] = False
     if a.slices:

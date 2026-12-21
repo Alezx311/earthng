@@ -6,7 +6,7 @@
 -- one for a tile of its own (the proving ground's four corners of the island).
 --
 -- A universe is a table of rules, each optional:
---   climate  {class = Köppen 1..30, treeline = m, snowline = m}: biome.lua forced()
+--   climate  {class = Köppen 1..30, treeline = m, snowline = m, humid = 0..1}: biome.lua forced()
 --   look     slots of the pack's look (looks.py): block, asphalt, markings, verge, ...
 --   tune     generator.lua TUNE fields
 --   option   fields of generator.build's options (densities, land = false)
@@ -22,7 +22,9 @@ M.order = {'mountains', 'desert', 'snow', 'mud', 'jungle'}
 
 -- every asphalt and paving the generator lays, by family
 local PAVED = {'^road$', '^road_major$', '^road_worn$', '^road_.*lane$', '^road_sett$', '^road_broken$'}
-local UNPAVED = {'^road_gravel$', '^road_dirt$', '^road_track$', '^footway$', '^trodden$'}
+local UNPAVED = {'^road_gravel$', '^road_dirt$', '^road_track$', '^footway$', '^trodden$',
+  -- (the picture library's unpaved roads and paths, paving_art.FEEL)
+  '^pave_dirt', '^pave_path$', '^pave_clay$', '^pave_gravel$', '^pave_pea$', '^pave_laterite$', '^pave_coral$', '^pave_sand$'}
 local ROOFS = {'^roof', '^sh_roof', '^kw_bitumen$'}
 -- the open land's sheets and the pairs they pass into one another by (fast_style LANDS)
 local LANDS = {'^ground$', '^meadow$', '^grass_dry$', '^grass_lush$', '^earth$', '^fade_', '^cut_'}
@@ -44,13 +46,17 @@ local function join(...)
 end
 
 M.list = {
-  -- A range with every belt on one slope: a boreal valley, the tree line at 420 m, scree and
-  -- rock over it, snow from 900 m. (The real lines of this latitude stand at 1600 and 2700 m:
-  -- a massif that high needs twenty kilometres.) Central European walls and roofs.
+  -- A range with every belt on one slope: a boreal valley, the tree line at 860 m, scree and
+  -- rock over it, snow from 1700 m. These are the High Tauern's own lines (2000 and 2840 m)
+  -- lowered with the piece of them that stands on the proving ground: its valley floor, 1137 m
+  -- high in Austria, is the island's level (earthng/proving_massif.py). Central European walls and roofs.
   mountains = {label = {uk = 'Гори', en = 'Mountains'},
-    about = {uk = 'Усі пояси на одному схилі: тайга в долині, вище межі лісу осип і скеля, ще вище сніг.',
-      en = 'Every belt on one slope: boreal forest in the valley, scree and rock over the tree line, snow above.'},
-    climate = {class = 27, treeline = 420, snowline = 900},
+    about = {uk = 'Усі пояси на одному схилі: ялиновий ліс у долині, вище межі лісу осип і скеля, ще вище сніг.',
+      en = 'Every belt on one slope: spruce forest in the valley, scree and rock over the tree line, snow above.'},
+    -- (humid: 2-3 m of rain and snow a year keep the sward on slopes of 40 deg; the class alone
+    -- would make every slope over 30 deg brown rubble)
+    climate = {class = 27, treeline = 860, snowline = 1700, humid = .9},
+    flora = 'alps',
     look = {block = 'central', verge = 'gravel'},
     feel = true},
   -- A hot desert: bare ground, dunes where sand is mapped, palms in the towns, no grass edge
@@ -72,10 +78,19 @@ M.list = {
     look = {block = 'nordic', markings = 'none'},
     tune = {lanes = 0, wear = 0},
     swap = {sidewalk = 'snow', sidewalk_tile = 'snow', sidewalk_asphalt = 'snow', footway_asphalt = 'snow',
+      pave_usa = 'snow', pave_flag = 'snow', pave_york = 'snow', pave_calcada = 'snow', pave_brick = 'snow',
+      pave_granite = 'snow', pave_block = 'snow', pave_square = 'snow', pave_slab = 'snow',
+      pave_plate = 'snow', pave_hex = 'snow', pave_mix = 'snow', pave_tram = 'snow', pave_dutch = 'snow',
+      pave_redgrey = 'snow', pave_terra = 'snow', pave_lot = 'snow', pave_conc = 'snow', pave_slabs = 'snow',
+      pave_walk = 'snow', pave_walkpatch = 'snow', pave_yard = 'snow', pave_patched = 'snow', pave_cracked = 'snow',
+      pave_red = 'snow', pave_fem = 'snow', pave_cobble = 'snow', pave_fan = 'snow', pave_basalt = 'snow',
+      pave_broom = 'snow', pave_exposed = 'snow', pave_conroad = 'snow', pave_grass = 'snow', pave_rubber = 'snow',
+      pave_sandplay = 'snow', pave_ballast = 'snow', pave_dirt = 'snow', pave_dirtyard = 'snow', pave_path = 'snow',
+      pave_clay = 'snow', pave_gravel = 'snow', pave_pea = 'snow', pave_laterite = 'snow', pave_coral = 'snow', pave_sand = 'snow',
       paved = 'snow_edge', ballast = 'snow_edge', beach = 'snow', wetland = 'snow', orchard = 'snow', vineyard = 'snow',
       bare_ground = 'snow',
       mark = false, mark_yellow = false, edge_grass = false, edge_dirt = false, track = false,
-      crack_net = false, crack_line = false, wear = false},
+      crack_net = false, crack_line = false, wear = false, street_bits = false, street_covers = false},
     patterns = join(rules('snow_edge', PAVED, UNPAVED), rules('snow', ROOFS, {'^farmland'}), rules(false, {'^ruts_'})),
     option = {maxGrass = 0, maxRocks = 0},
     feel = true},
@@ -171,7 +186,8 @@ function M.describe(id)
   if u.climate then
     local name
     for key, class in pairs(CLIMATES) do if class == u.climate.class then name = key end end
-    out.climate = {class = u.climate.class, name = name, treeline = u.climate.treeline, snowline = u.climate.snowline}
+    out.climate = {class = u.climate.class, name = name, treeline = u.climate.treeline, snowline = u.climate.snowline,
+      humid = u.climate.humid}
   end
   for _, field in ipairs({'look', 'tune', 'option'}) do
     if u[field] then

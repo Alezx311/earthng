@@ -36,15 +36,18 @@ CLASSES = {
     'prop': (.70, .28, .28, .60, .45, False),
 }
 # glass towers (their colour is the sky they mirror), signs, paint, lights, water and snow keep theirs
-SKIP = re.compile(r'(^wall_off_|glass|windows|^wall_shop_|roof_gold|lens|glyph|plate|paint_red|^mark|brand|'
-                  r'^car$|wire|water|sign|fascia|snow|glacier|^farmap_|^col_|storefront|^pin_front$|^pin_picture$)')
+SKIP = re.compile(r'(^wall_off_|glass|windows|^wall_shop_|roof_gold|lens|glyph|^type_|plate|paint_red|^mark|brand|'
+                  r'^car$|wire|water|sign|fascia|snow|glacier|^farmap_|^col_|storefront|^pin_front$|^shop_front_|^street_bits$|^street_covers$|^pin_picture$)')
 RULES = (
     ('crop', re.compile(r'^farmland')),
     # (not a wood's floor: it lies in the canopy's shade, lit by the sky alone, and under the
     # land's cap of saturation its leaf litter was grey-blue beside green ferns: flora-04)
     ('land', re.compile(r'^(cut_|fade_|edge_grass|edge_dirt|ground$|meadow|grass_|dry_grass|earth$|scrub|'
                         r'heath|orchard|park$|steppe|vineyard|wetland|bare_ground|road_track|tundra|verge$)')),
-    ('wall', re.compile(r'^(hw_|wall_|gable|plinth|chimney|fence_|clad_|parapet)')),
+    # (kw_: the building kit's walls, hw_: houses and library walls; pave_: the paving library's squares and
+    # walks: drawn later than the tone, they kept their maps' own light, white walls at a linear
+    # .75-.9 and pale paving at .6-.7 against the caps of .50 and .28: the city read too bright, 21.12)
+    ('wall', re.compile(r'^(hw_|kw_|wall_|gable|plinth|chimney|fence_|clad_|parapet)')),
     ('roof', re.compile(r'^roof_')),
     ('pave', re.compile(r'^(sidewalk|curb|footway$|trodden|yard$|paved$|track$|manhole|drain)')),
     ('prop', re.compile(r'^(ac_unit|dish|door_|pipe|win_|rail$)')),
@@ -103,6 +106,11 @@ def means():
 
 
 def klass(kind):
+    # The slabs of a plaza (pave_plate) are paving, not number plates.
+    if kind.startswith('pave_'):
+        return 'pave'
+    if kind == 'kw_bitumen':
+        return 'roof'
     if SKIP.search(kind):
         return None
     for name, rule in RULES:

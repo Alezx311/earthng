@@ -1,0 +1,23 @@
+{
+ "_about": "What the 20 street photos show, read by eye (Claude, 18.12) to score the model's answers (judge.py). Species where the crown, bark or form says it; 'unsure' otherwise. Coarse classes on purpose.",
+ "p00": {"species": ["unsure"], "season": "green", "road": "asphalt_worn", "ground": "lawn", "fence": "none", "poles": "metal", "trolley": true, "power": false, "kerb": "yes", "cars": "many", "kiosk": true},
+ "p01": {"species": ["unsure"], "season": "bare", "road": "none", "ground": "soil", "fence": "mesh", "poles": "concrete", "trolley": false, "power": false, "kerb": "no", "cars": "none", "kiosk": false},
+ "p02": {"species": ["unsure"], "season": "bare", "road": "none", "ground": "lawn", "fence": "none", "poles": "none", "trolley": false, "power": false, "kerb": "no", "cars": "few", "kiosk": false},
+ "p03": {"species": ["lombardy_poplar", "unsure", "conifer"], "season": "green", "road": "none", "ground": "long_grass", "fence": "mesh", "poles": "concrete", "trolley": false, "power": false, "kerb": "no", "cars": "none", "kiosk": false},
+ "p04": {"species": ["unsure"], "season": "green", "road": "asphalt", "ground": "lawn", "fence": "metal_rail", "poles": "concrete", "trolley": true, "power": false, "kerb": "yes", "cars": "none", "kiosk": false},
+ "p05": {"species": ["unsure"], "season": "green", "road": "asphalt", "ground": "lawn", "fence": "slab_wall", "poles": "concrete", "trolley": false, "power": false, "kerb": "yes", "cars": "few", "kiosk": false},
+ "p06": {"species": ["black_poplar", "unsure"], "season": "green", "road": "asphalt_worn", "ground": "lawn", "fence": "none", "poles": "concrete", "trolley": false, "power": true, "kerb": "yes", "cars": "few", "kiosk": false},
+ "p07": {"species": ["conifer", "unsure"], "season": "green", "road": "none", "ground": "worn_grass", "fence": "mesh", "poles": "none", "trolley": false, "power": true, "kerb": "no", "cars": "few", "kiosk": false},
+ "p08": {"species": ["willow", "black_poplar", "unsure"], "season": "green", "road": "asphalt", "ground": "lawn", "fence": "metal_rail", "poles": "none", "trolley": false, "power": false, "kerb": "yes", "cars": "many", "kiosk": true},
+ "p09": {"species": ["fruit_tree"], "season": "green", "road": "asphalt", "ground": "long_grass", "fence": "metal_rail", "poles": "none", "trolley": false, "power": false, "kerb": "yes", "cars": "many", "kiosk": false},
+ "p10": {"species": ["lilac", "unsure", "lombardy_poplar"], "season": "green", "road": "asphalt", "ground": "lawn", "fence": "none", "poles": "metal", "trolley": false, "power": false, "kerb": "no", "cars": "few", "kiosk": true},
+ "p11": {"species": ["unsure"], "season": "green", "road": "asphalt", "ground": "lawn", "fence": "none", "poles": "metal", "trolley": false, "power": false, "kerb": "yes", "cars": "many", "kiosk": false},
+ "p12": {"species": ["pine", "unsure", "conifer"], "season": "green", "road": "none", "ground": "lawn", "fence": "metal_rail", "poles": "none", "trolley": false, "power": false, "kerb": "no", "cars": "none", "kiosk": false},
+ "p13": {"species": ["unsure"], "season": "autumn", "road": "dirt", "ground": "long_grass", "fence": "sheet", "poles": "none", "trolley": false, "power": true, "kerb": "no", "cars": "none", "kiosk": false},
+ "p14": {"species": ["unsure"], "season": "green", "road": "none", "ground": "long_grass", "fence": "pillars_sheet", "poles": "none", "trolley": false, "power": false, "kerb": "no", "cars": "none", "kiosk": false},
+ "p15": {"species": ["birch", "unsure"], "season": "autumn", "road": "asphalt_worn", "ground": "soil", "fence": "planks", "poles": "concrete", "trolley": false, "power": true, "kerb": "no", "cars": "none", "kiosk": false},
+ "p16": {"species": ["unsure"], "season": "bare", "road": "asphalt", "ground": "lawn", "fence": "none", "poles": "metal", "trolley": true, "power": false, "kerb": "yes", "cars": "many", "kiosk": true},
+ "p17": {"species": ["unsure"], "season": "autumn", "road": "dirt", "ground": "soil", "fence": "sheet", "poles": "concrete", "trolley": false, "power": true, "kerb": "no", "cars": "none", "kiosk": false},
+ "p18": {"species": ["unsure"], "season": "autumn", "road": "dirt", "ground": "soil", "fence": "pillars_sheet", "poles": "concrete", "trolley": false, "power": true, "kerb": "no", "cars": "none", "kiosk": false},
+ "p19": {"species": ["unsure", "conifer"], "season": "bare", "road": "asphalt", "ground": "lawn", "fence": "none", "poles": "none", "trolley": false, "power": false, "kerb": "yes", "cars": "few", "kiosk": false}
+}

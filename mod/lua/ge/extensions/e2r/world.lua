@@ -40,11 +40,17 @@ M.compass = NATIVE and require('ge/extensions/e2r/compass') or nil
 -- the world map on M: points of interest, filters, OSM facts on hover (worldmap.lua)
 M.worldmap = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/worldmap')) or nil
 if type(M.worldmap) ~= 'table' then M.worldmap = nil end
+-- jobs at the wheel on the packs' points (missions.lua): offers, the GPS's one owner while one runs
+M.missions = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/missions')) or nil
+if type(M.missions) ~= 'table' then M.missions = nil end
 -- how a map view moves (a real zoom, a thrown map, flights) and the roads on it at every zoom
 M.mapmotion = require('ge/extensions/e2r/mapmotion')
 M.maproads = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/maproads')) or nil
 if type(M.maproads) ~= 'table' then M.maproads = nil end
 -- the game's own minimap on our level: a wider scale and the points of interest (minimap.lua)
+M.maptheme = require('ge/extensions/e2r/maptheme')   -- the maps' colours (maptheme.lua)
+M.navpanel = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/navpanel')) or nil   -- the corner panel
+if type(M.navpanel) ~= 'table' or not M.navpanel.draw then M.navpanel = nil end
 M.minimap = NATIVE and select(2, pcall(require, 'ge/extensions/e2r/minimap')) or nil
 if type(M.minimap) ~= 'table' or not M.minimap.install then M.minimap = nil end
 M.signals = NATIVE and require('ge/extensions/e2r/signals') or nil
@@ -68,10 +74,16 @@ M.useBatches = true
 M.pedHit = require('ge/extensions/e2r/pedhit')   -- a physical body in a walker's place before a hit
 M.knock = require('ge/extensions/e2r/knock')   -- street furniture a vehicle knocks down (knock.lua)
 M.breakaway = require('ge/extensions/e2r/breakaway')   -- the shapes of what breaks off a road (guard rails)
+M.roadside = require('ge/extensions/e2r/roadside')   -- the roadside's ready-made pieces (0.41's kit)
+M.groundkit = require('ge/extensions/e2r/groundkit') -- the land's: stones, boulders, rock sheets
 M.driven = require('ge/extensions/e2r/driven')   -- the roads the player has driven (driven.lua)
 M.winguard = require('ge/extensions/e2r/winguard')   -- widget windows stay on the game screen (winguard.lua)
 M.waterfx = require('ge/extensions/e2r/waterfx')     -- the water's look by the weather (waterfx.lua)
 M.palette = require('ge/extensions/e2r/palette')     -- the land's colours by place (palette.lua)
+do   -- the measured colour of a place's bare land (groundcolour.lua), where a layer is mounted
+  local ok, gc = pcall(require, 'ge/extensions/e2r/groundcolour')
+  M.groundcolour = ok and type(gc) == 'table' and gc or nil
+end
 M.far = NATIVE and require('ge/extensions/e2r/far') or nil   -- the land to the horizon (far.lua)
 -- The tile workers (workers.lua): near tiles are built in the Lua VMs of bodiless vehicles, off
 -- this thread, and come back as compiled shapes (Knowledge/docs/FAST_TILES.md). M.poolSize: how
@@ -604,10 +616,12 @@ local function plantDataFor(shape)
     -- shape .. '#knock': a prop knock.lua can knock down; no static collision, since an item that
     -- leaves the Forest keeps its collision until the next reloadCollision (p24_knock_forest)
     local knockFile = shape:match('^(.-)#knock$')
-    setPlantField(created, 'shapeFile', file or knockFile or shape)
+    -- shape .. '#still': a piece that neither collides nor sways (roadside.lua's kit)
+    local stillFile = shape:match('^(.-)#still$')
+    setPlantField(created, 'shapeFile', file or knockFile or stillFile or shape)
     setPlantField(created, 'collidable', file and '1' or '0')
     -- props do not sway (a small tree that can be knocked down does)
-    file = file or knockFile
+    file = file or knockFile or stillFile
     if file and vegetationShape(file) then file = nil end
     setPlantField(created, 'windScale', file and '0' or '0.35')
     setPlantField(created, 'branchAmp', file and '0' or '0.08')
@@ -726,8 +740,11 @@ local function spawnForestItem(it, tile)
   -- a knockable prop (knock.lua's table) has no static collision while knocking is on
   -- (and a small tree or a shrub, a prop or a wood's own: knock.lua specOf; one kind a shape,
   -- no spelling by cells, so knock.lua's hide finds the item by its shape)
-  local spec = not S.knockOff and (M.knock.specOf and M.knock.specOf(it) or (it.prop and M.knock.kindOf(it.shape)))
-  local key = it.prop and it.shape .. (spec and '#knock' or '#solid')
+  local spec = not it.still and not S.knockOff and (M.knock.specOf and M.knock.specOf(it) or (it.prop and M.knock.kindOf(it.shape)))
+  -- (21.12: a plant too low to meet, knock.lua low, is no solid prop: a shrub of a front garden
+  -- scaled under 1.2 m stood as hard as a bollard)
+  local key = it.prop and it.shape .. (it.still and '#still' or spec and '#knock'
+      or (M.knock.low and M.knock.low(it)) and '#still' or '#solid')
     or (spec and it.shape .. '#knock')
     or M.variantShape(it.shape, it.pos[1], it.pos[2])
   if it.prop then
@@ -859,17 +876,19 @@ function M.commitKind(name, q, data, limit)
     if kind and not tile.dropped and not tile.vegetationDropped and (tile.forestGen or 0) == entry[3] then
       euler.z = yawOf(it.rot)
       m:setFromEuler(euler)
-      if it.pitch and it.pitch ~= 0 and m.setColumn then
+      if (it.pitch and it.pitch ~= 0 or it.roll and it.roll ~= 0) and m.setColumn then
         -- a section tipped along its own length (breakaway.lua: a rail on a slope). The engine turns
         -- a yaw the other way round (its x axis to (cos, -sin)), and its Euler pitch is about the
         -- world's axis after the yaw, not the model's own (research/goal/p_matrix.lua): the columns
         -- are set outright: x along the slope, y level, z their cross.
-        local hx, hy, cp, sp = math.cos(euler.z), -math.sin(euler.z), math.cos(it.pitch), math.sin(it.pitch)
+        -- (it.roll, roadside.lua's pieces: then turned about its own x, its y up by the roll)
+        local hx, hy, cp, sp = math.cos(euler.z), -math.sin(euler.z), math.cos(it.pitch or 0), math.sin(it.pitch or 0)
+        local cr, sr = math.cos(it.roll or 0), math.sin(it.roll or 0)
         at.x, at.y, at.z = hx * cp, hy * cp, sp
         m:setColumn(0, at)
-        at.x, at.y, at.z = -hy, hx, 0
+        at.x, at.y, at.z = -hy * cr - sp * hx * sr, hx * cr - sp * hy * sr, cp * sr
         m:setColumn(1, at)
-        at.x, at.y, at.z = -sp * hx, -sp * hy, cp
+        at.x, at.y, at.z = hy * sr - sp * hx * cr, -hx * sr - sp * hy * cr, cp * cr
         m:setColumn(2, at)
       end
       at.x, at.y, at.z = it.pos[1], it.pos[2], it.pos[3]
@@ -973,7 +992,12 @@ function M.forestWarmStep(ms)
     local name = W.list[W.k]
     W.k = W.k + 1
     local q = S.forestQ and S.forestQ[name]
-    if not (q and (q.keep or q.met)) then
+    -- (the land's toned rocks are this profile's own copies, drawn with a material groundkit.lua
+    -- makes only with the pieces on: a profile that once had them warmed 37 shapes without it,
+    -- [NO-MATERIAL] e2rk_rock_toned, 15.12)
+    local K = M.groundkit
+    local toned = K and K.TONE and not K.toneReady and name:find(K.TONE.dir, 1, true)
+    if not toned and not (q and (q.keep or q.met)) then
       -- The kind's material files first, as a tile's manifest names them (generator.lua
       -- VEG.stockFor): a shape loaded before its materials draws orange, "No Texture", for the
       -- session. The warm-up came before any manifest, so every flora model, the junipers and the
@@ -1039,7 +1063,7 @@ end
 -- in one shape of the warm-up (a TSStatic, the way the tiles draw them, not a ProceduralMesh).
 LIMIT.matWarm = {max = 320, dir = '/temp/e2r_warm/',
   fixed = {'^e2rf_fade_', '^e2rf_cut_', '^e2rf_ruts', '^e2rf_crack', '^e2rf_edge_', '^e2rf_manhole$', '^e2rf_patch$',
-    '^e2rf_wear$', '^e2rf_drain$', '^e2rf_mark$', '^e2rf_mark_yellow$',
+    '^e2rf_wear$', '^e2rf_drain$', '^e2rf_mark$', '^e2rf_mark_yellow$', '^e2rf_street_bits$', '^e2rf_street_covers$',
     -- the far tiles' wall families (tileshapes.lua PALETTE): every far tile's files draw with them
     '^e2rf_fv_'}}
 -- a shape of one quad per material to warm (nil when none): the profile's met ones, most met
@@ -2053,7 +2077,15 @@ function LIMIT.palettePlace(p, vel)
       local ok, lon, lat = pcall(native.lonlatAt, x, y)
       if not ok or not lon then return nil end
       local okPlace, place = pcall(native.placeAt, x, y)
-      return lon, lat, okPlace and place or nil
+      -- the measured colour of the bare land there (groundcolour.lua, a mod of its own), the real pack's
+      local bare
+      local real = not native.isRealStyle or native.isRealStyle() and true or false
+      if M.groundcolour and real then
+        local okBare, b = pcall(M.groundcolour.at, lon, lat)
+        bare = okBare and b or nil
+      end
+      -- (and the humid sky: palette.lua M.at, another style's palette as in 1.3.0)
+      return lon, lat, okPlace and place or nil, bare, real
     end
   end
   local T = detail.turf
@@ -2473,11 +2505,14 @@ function M.minimapStep()
   if not mm then return end
   if S.state ~= 'driving' or not S.stream then
     if mm.active() then mm.restore(); mm.clear() end
+    if M.navpanel and S.navpanelOn then M.navpanel.restore(); S.navpanelOn = nil end
     return
   end
+  S.navpanelOn = true
   if S.now >= (S.minimapAt or 0) then
     S.minimapAt = S.now + 1   -- the game may have reloaded its modules
     mm.install()
+    if M.navpanel then M.navpanel.install() end
   end
   local index = M.worldmap and M.worldmap.index
   local colour = rawget(_G, 'color')
@@ -5760,7 +5795,13 @@ local function applyPack(name)
   S.pack = name
   -- (the engine's grass is the real pack's: turf.lua)
   if detail.turf then detail.turf.setReal(name == 'real'); S.turfSync = true end
-  if native and native.setRealStyle and native.setRealStyle(name == 'real') and applyTune then applyTune(true) end
+  local realSwitched = native and native.setRealStyle and native.setRealStyle(name == 'real')
+  if realSwitched and applyTune then applyTune(true) end
+  -- (release 1.3.4) the palette's humid sky and measured bare land are the real pack's: a switch in
+  -- or out of it takes the place's colours anew and whole (M.toward kept a key, the crag's, that the
+  -- new target lacks, and drifted from real's dark wet rock)
+  if S.paletteReal ~= nil and S.paletteReal ~= (name == 'real') and M.palette and M.palette.reset then M.palette.reset() end
+  S.paletteReal = name == 'real'
   S.envAgain, S.exposurePending = nil, nil
   local timer = hptimer()
   -- a field the previous pack set and this one does not goes back to the material's own value
@@ -5825,6 +5866,12 @@ local function applyPack(name)
   result.pack, result.packSwitchMs = name, timer:stop()
   result.packSwitches = result.packSwitches or {}
   table.insert(result.packSwitches, {name, math.floor(tMats), math.floor(result.packSwitchMs)})
+  -- (release 1.3.8) into or out of the real pack the tiles are built again whole, the road too
+  -- (applyTune keeps the road meshes): the lattice land and the paved squares of a road built in
+  -- the pack before stayed, as the block's bare earth in real and as lawn at night. Each tile
+  -- stands until its new one does (LIMIT.stage). Here, after the switch is done: a rebuild before
+  -- the end of applyPack left some tiles of the pack before (style-switch runs, 21.12).
+  if realSwitched and M.tileAgain then M.tileAgain(nil) end
 end
 
 -- --- arrival ------------------------------------------------------------------------------------
@@ -5932,9 +5979,32 @@ local function beginArrival(job, early)
     '/levels/east_coast_usa/art/shapes/trees/ECA_coast_bush/main.materials.json',
     '/levels/east_coast_usa/art/shapes/groundcover/main.materials.json',
     '/levels/automation_test_track/art/shapes/trees/trees_poplar/main.materials.json'}
+  -- the roadside kit of 0.41's Snowy Mountain (roadside.lua)
+  for _, path in ipairs(M.roadside and M.roadside.MATERIALS or {}) do stockMaterials[#stockMaterials + 1] = path end
   for _, path in ipairs(stockMaterials) do
     if FS:fileExists(path) then loadJsonMaterialsFile(path) end
   end
+  -- the moss and snow families of the land's ready-made pieces (groundkit.lua): their two
+  -- definitions alone, out of a level's file that defines Johnson Valley's own rock anew as well
+  pcall(function()
+    local K = M.groundkit and M.groundkit.MATERIALS
+    if not K or M.groundkitMaterials or not FS:fileExists(K.file) then return end
+    local defs, out = jsonReadFile(K.file), {}
+    for _, name in ipairs(K.names) do
+      if type(defs) == 'table' and type(defs[name]) == 'table' then
+        out[name] = defs[name]
+        out[name].persistentId = nil
+      end
+    end
+    if next(out) then
+      jsonWriteFile('e2r_world/groundkit_materials.json', out, false)
+      loadJsonMaterialsFile('/e2r_world/groundkit_materials.json')
+      M.groundkitMaterials = true
+    end
+  end)
+  -- (the plain family in the colour of the place's rock is made by groundkit.lua itself when the
+  -- pieces are first asked for: M.wanted, M.TONE)
+  if M.groundkit and M.groundkit.toneWhy then log('W', logTag, 'ground kit tone: ' .. M.groundkit.toneWhy) end
   -- the shapes of what breaks off a road (breakaway.lua), before the first tile names them
   -- (once a session: a file written again under a shape the Forest holds is a resource reload)
   if not M.breakaway.ready then
@@ -6468,28 +6538,55 @@ end
 
 -- a round button drawn on the map (imgui items over the map's InvisibleButton never get the
 -- hover); returns hovered, clicked
-local function mapButton(dl, x, y, size, label, mouse, clicked)
+-- look: the maps' theme colours (maptheme.colours), nil for the old white buttons; a label
+-- 'fit' or 'world' is drawn as a mark (the fonts have no such glyphs)
+local function mapButton(dl, x, y, size, label, mouse, clicked, look)
   local hover = mouse.x >= x and mouse.x <= x + size and mouse.y >= y and mouse.y <= y + size
-  im.ImDrawList_AddRectFilled(dl, im.ImVec2(x, y), im.ImVec2(x + size, y + size), hover and col(0.93, 0.95, 0.97) or col(1, 1, 1), 5)
-  im.ImDrawList_AddRect(dl, im.ImVec2(x, y), im.ImVec2(x + size, y + size), col(0, 0, 0, 0.25), 5, 0, 1)
-  local t = im.CalcTextSize(label)
-  im.ImDrawList_AddText1(dl, im.ImVec2(x + (size - t.x) / 2, y + (size - t.y) / 2), col(0.2, 0.2, 0.22), label)
+  local face = look and (hover and look.buttonHover or look.panel) or (hover and col(0.93, 0.95, 0.97) or col(1, 1, 1))
+  local ink = look and look.text or col(0.2, 0.2, 0.22)
+  local radius = look and math.min(8, look.radius * .6) or 5
+  im.ImDrawList_AddRectFilled(dl, im.ImVec2(x, y), im.ImVec2(x + size, y + size), face, radius)
+  im.ImDrawList_AddRect(dl, im.ImVec2(x, y), im.ImVec2(x + size, y + size), look and look.rule or col(0, 0, 0, 0.25), radius, 0, 1)
+  local cx, cy = x + size / 2, y + size / 2
+  if look and (label == '+' or label == '-') then
+    local a = size * .22
+    im.ImDrawList_AddLine(dl, im.ImVec2(cx - a, cy), im.ImVec2(cx + a, cy), ink, 2)
+    if label == '+' then im.ImDrawList_AddLine(dl, im.ImVec2(cx, cy - a), im.ImVec2(cx, cy + a), ink, 2) end
+  elseif label == 'fit' then
+    local a, b = size * .24, size * .12
+    for _, c in ipairs({{-1, -1}, {1, -1}, {-1, 1}, {1, 1}}) do
+      local px, py = cx + c[1] * a, cy + c[2] * a
+      im.ImDrawList_AddLine(dl, im.ImVec2(px, py), im.ImVec2(px - c[1] * b, py), ink, 1.8)
+      im.ImDrawList_AddLine(dl, im.ImVec2(px, py), im.ImVec2(px, py - c[2] * b), ink, 1.8)
+    end
+  elseif label == 'world' then
+    im.ImDrawList_AddCircle(dl, im.ImVec2(cx, cy), size * .28, ink, 20, 1.5)
+    im.ImDrawList_AddLine(dl, im.ImVec2(cx - size * .28, cy), im.ImVec2(cx + size * .28, cy), ink, 1.2)
+    im.ImDrawList_AddLine(dl, im.ImVec2(cx, cy - size * .28), im.ImVec2(cx, cy + size * .28), ink, 1.2)
+  elseif label == 'car' and look then
+    local s = size * .26
+    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(cx, cy - s * 1.2), im.ImVec2(cx - s, cy + s), im.ImVec2(cx + s, cy + s), look.car)
+  else
+    local t = im.CalcTextSize(label)
+    im.ImDrawList_AddText1(dl, im.ImVec2(x + (size - t.x) / 2, y + (size - t.y) / 2), ink, label)
+  end
   return hover, hover and clicked
 end
 
 -- metres per pixel at a latitude -> a 1/2/5 x 10^k bar up to ~110 px
-local function drawScale(dl, x, y, lat, z)
+local function drawScale(dl, x, y, lat, z, look)
   local mpp = 156543.03392 * math.cos(math.rad(lat)) / 2 ^ z
   local metres = mpp * 110
   local p = 10 ^ math.floor(math.log10(metres))
   local nice = metres / p >= 5 and 5 * p or metres / p >= 2 and 2 * p or p
   local px = nice / mpp
   local label = nice >= 1000 and string.format('%g %s', nice / 1000, L('км', 'km')) or string.format('%g %s', nice, L('м', 'm'))
-  im.ImDrawList_AddRectFilled(dl, im.ImVec2(x - 4, y - 18), im.ImVec2(x + px + 4, y + 4), col(1, 1, 1, 0.75), 3)
-  im.ImDrawList_AddLine(dl, im.ImVec2(x, y), im.ImVec2(x + px, y), col(0.2, 0.2, 0.22), 2)
-  im.ImDrawList_AddLine(dl, im.ImVec2(x, y), im.ImVec2(x, y - 5), col(0.2, 0.2, 0.22), 2)
-  im.ImDrawList_AddLine(dl, im.ImVec2(x + px, y), im.ImVec2(x + px, y - 5), col(0.2, 0.2, 0.22), 2)
-  im.ImDrawList_AddText1(dl, im.ImVec2(x + 2, y - 17), col(0.2, 0.2, 0.22), label)
+  local ink = look and look.text or col(0.2, 0.2, 0.22)
+  im.ImDrawList_AddRectFilled(dl, im.ImVec2(x - 4, y - 18), im.ImVec2(x + px + 4, y + 4), look and look.panelSoft or col(1, 1, 1, 0.75), 3)
+  im.ImDrawList_AddLine(dl, im.ImVec2(x, y), im.ImVec2(x + px, y), ink, 2)
+  im.ImDrawList_AddLine(dl, im.ImVec2(x, y), im.ImVec2(x, y - 5), ink, 2)
+  im.ImDrawList_AddLine(dl, im.ImVec2(x + px, y), im.ImVec2(x + px, y - 5), ink, 2)
+  im.ImDrawList_AddText1(dl, im.ImVec2(x + 2, y - 17), ink, label)
 end
 
 -- view: {center = {lat, lon}, zoom, follow}; pick: a click sets the landing marker
@@ -6519,8 +6616,11 @@ local function drawMap(width, height, view, pick)
   local mouse = im.GetMousePos()
   local clicked = hovered and im.IsMouseClicked(0)
   local onControl = false   -- the mouse is over something of the map's own (no pan, no marker)
+  -- the maps' theme (maptheme.lua): worldmap.lua sets the atlas's view.look, the landing chooser
+  -- its own (drawPicker); the companion's old map has none
+  local look = (view.world or pick) and view.look or nil
   im.ImDrawList_PushClipRect(dl, r0, r1, true)
-  im.ImDrawList_AddRectFilled(dl, r0, r1, col(0.67, 0.75, 0.8))
+  im.ImDrawList_AddRectFilled(dl, r0, r1, look and look.water or col(0.67, 0.75, 0.8))
   -- z: the zoom; zl: the whole level nearest to it, where the caches by zoom are kept, and zf
   -- the stretch of that level's pixels to the zoom's
   local z = view.zoom
@@ -6539,7 +6639,14 @@ local function drawMap(width, height, view, pick)
   local credit = '© OpenStreetMap contributors'
   local photoSource
   if NATIVE then
-    view.photo = S.mapPhoto ~= false
+    view.photo = LIMIT.photoOn()
+    -- the overview's light chart tinted to the theme, the sea in its water (planetMap.draw)
+    if look then
+      local rgba = M.maptheme.rgba('map')
+      view.tint, view.sea = look.tint, rgba.water
+    else
+      view.tint, view.sea = nil, nil
+    end
     photoSource = planetMap.draw(im, dl, r0, width, height, view, merc, unmerc, col)
     credit = (photoSource or 'Natural Earth') .. ' · ' .. credit
   else
@@ -6575,7 +6682,8 @@ local function drawMap(width, height, view, pick)
   -- where a landing works: one even tint (pick only; the minimap stays clean)
   loadCoverage()
   if pick or not NATIVE or (view.world and view.coverage) then
-    local green = col(0.12, 0.62, 0.28, 0.12)
+    -- under a look: its accent, and fainter from a town's zoom (the whole view is in a pack there)
+    local green = look and (z < 10.5 and look.cover or look.coverNear) or col(0.12, 0.62, 0.28, 0.12)
     for _, c in ipairs(mergedCoverage(S.coverage)) do
       if c[3] >= west and c[1] <= east and c[4] >= south and c[2] <= north then
         -- whole pixels: neighbours share an edge exactly, no lighter seam between them
@@ -6590,7 +6698,11 @@ local function drawMap(width, height, view, pick)
   end
   -- the roads of the installed packs at every zoom: overview tiles when far, strokes by class
   -- closer, the blocks' streets closest (maproads.lua, LIMIT.mapRoads)
-  if NATIVE then LIMIT.mapRoads(dl, z, zl, r0, x0, y0, width, height, north, west, south, east, photoSource) end
+  if NATIVE then
+    if M.maproads then M.maproads.theme = look end
+    LIMIT.mapRoads(dl, z, zl, r0, x0, y0, width, height, north, west, south, east, photoSource)
+    if M.maproads then M.maproads.theme = nil end
+  end
   if NATIVE and S.stream and z >= 11.5 and not pick and not view.world then
     -- the loaded tiles' lanes on a map without the packs' streets: projected once per manifest,
     -- drawn only where the view is (all of them every frame, unculled, took 11 ms and 1 MB of
@@ -6629,15 +6741,17 @@ local function drawMap(width, height, view, pick)
     end
   end
   -- the roads driven so far, under the route (driven.lua): green
-  if not S.drivenOff and M.driven and M.driven.draw then
+  if not S.drivenOff and not (view.world and S.drivenHidden) and M.driven and M.driven.draw then
     local t = M.drivenRecord()
     if t and t.count > 0 then
       M.driven.draw(t, im, dl, zl, r0.x - x0, r0.y - y0, merc, col(.1, .72, .36, .85), north, west, south, east, zf)
     end
   end
+  -- a job's plan (missions.lua through worldmap.lua): the legs after the active one, dashed
+  if view.planDraw then view.planDraw(im, dl, zl, r0.x - x0, r0.y - y0, merc, north, west, south, east, zf) end
   -- the route and its flag, over the streets and under the labels
   if M.navigator and S.state == 'driving' then
-    M.navigator.draw(im, dl, zl, r0.x - x0, r0.y - y0, merc, col, north, west, south, east, zf)
+    M.navigator.draw(im, dl, zl, r0.x - x0, r0.y - y0, merc, col, north, west, south, east, zf, look)
   end
   -- the controls' corners and the pins keep the labels off
   local creditWidth = im.CalcTextSize(credit).x + 10
@@ -6646,7 +6760,11 @@ local function drawMap(width, height, view, pick)
   local creditBottom = r1.y
   if NATIVE then
     planetMap.beginLabels(r0, r1)
-    if hovered or not view.follow then planetMap.reserve(r1.x - 44, r0.y, r1.x, r0.y + (car and 106 or 72)) end
+    if hovered or not view.follow or view.world then
+      planetMap.reserve(r1.x - (look and 56 or 44), r0.y, r1.x, r0.y + (view.world and (look and 248 or 178)
+        or look and (car and 150 or 100) or car and 106 or 72))
+    end
+    if view.reserve then view.reserve(planetMap) end
     planetMap.reserve(r0.x, r1.y - 26, r0.x + 140, r1.y)
     planetMap.reserve(r1.x - creditWidth, creditBottom - 18, r1.x, creditBottom)
     if car then
@@ -6661,18 +6779,19 @@ local function drawMap(width, height, view, pick)
   -- the installed packs as pins until their streets show: a click flies to the pack
   local pinHit
   if NATIVE and pick and z < 10 then
-    local blue, rim = col(0.13, 0.4, 0.85), col(1, 1, 1)
+    -- under a look: dark discs with the accent in them, the chosen pack filled with it
+    local blue, rim = look and look.panel or col(0.13, 0.4, 0.85), look and look.accent or col(1, 1, 1)
     for _, country in ipairs(S.status and S.status.countries or {}) do
       local at = country.available and country.landing
       if at and at.lat <= north + 1 and at.lat >= south - 1 and at.lon >= west - 1 and at.lon <= east + 1 then
         local x, y = screen(at.lat, at.lon)
         local selected = S.selectedPack == country.id
-        local c = selected and col(0.1, 0.6, 0.3) or blue
+        local c = selected and (look and look.action or col(0.1, 0.6, 0.3)) or blue
         im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y - 12), 8, rim)
         im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x - 6, y - 9), im.ImVec2(x + 6, y - 9), im.ImVec2(x, y), rim)
         im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y - 12), 6.5, c)
         im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(x - 4.8, y - 9.5), im.ImVec2(x + 4.8, y - 9.5), im.ImVec2(x, y - 1.5), c)
-        im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y - 12), 2.5, rim)
+        im.ImDrawList_AddCircleFilled(dl, im.ImVec2(x, y - 12), 2.5, selected and look and look.actionText or rim)
         -- the name where it fits (packs of one country crowd together; a hover names any pin)
         local t = im.CalcTextSize(country.title)
         local lx, ly = x + 11, y - 12 - t.y / 2 - 2
@@ -6680,8 +6799,9 @@ local function drawMap(width, height, view, pick)
         local hover = mouse.x >= x - 9 and mouse.y >= y - 22 and mouse.y <= y + 2 and mouse.x <= (named and lx + t.x + 8 or x + 9)
         if named then
           im.ImDrawList_AddRectFilled(dl, im.ImVec2(lx, ly), im.ImVec2(lx + t.x + 8, ly + t.y + 4),
-            hover and col(1, 1, 0.85) or col(1, 1, 1, 0.92), 4)
-          im.ImDrawList_AddText1(dl, im.ImVec2(lx + 4, ly + 2), selected and col(0.05, 0.4, 0.2) or col(0.1, 0.2, 0.45), country.title)
+            look and (hover and look.buttonHover or look.panelSoft) or hover and col(1, 1, 0.85) or col(1, 1, 1, 0.92), 4)
+          im.ImDrawList_AddText1(dl, im.ImVec2(lx + 4, ly + 2),
+            look and (selected and look.accent or look.text) or selected and col(0.05, 0.4, 0.2) or col(0.1, 0.2, 0.45), country.title)
         else
           planetMap.reserve(x - 9, y - 22, x + 9, y + 2)
         end
@@ -6692,6 +6812,7 @@ local function drawMap(width, height, view, pick)
   -- cities and countries
   local placeHit
   if NATIVE then
+    view.labelInk, view.labelHalo = look and look.label or nil, look and look.labelHalo or nil
     placeHit = planetMap.drawLabels(im, dl, r0, width, height, view, merc, unmerc, col, lang, hovered and mouse or nil)
   end
   -- World points and streamed pins share the space left by geographic names.
@@ -6702,16 +6823,22 @@ local function drawMap(width, height, view, pick)
   if NATIVE and S.stream and z >= 12 and not view.noPins then
     local box = M.pinBox
     box.n, box.s, box.e, box.w = north, south, east, west
-    M.pins.draw(im, dl, S.tiles, z, box, worldToGeo, screen, col, M.brandStyles, planetMap, view.acceptPin)
+    M.pins.draw(im, dl, S.tiles, z, box, worldToGeo, screen, col, M.brandStyles, planetMap, view.acceptPin, look)
   end
+  if view.planTop then view.planTop(im, dl, zl, r0.x - x0, r0.y - y0, merc, north, west, south, east, zf) end
   if S.marker then
     local mx, my = screen(S.marker.lat, S.marker.lon)
-    -- a red pin on the landing point
-    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 9, col(1, 1, 1))
-    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(mx - 7, my - 11), im.ImVec2(mx + 7, my - 11), im.ImVec2(mx, my), col(1, 1, 1))
-    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 7.5, col(0.86, 0.15, 0.12))
-    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(mx - 5.6, my - 11.5), im.ImVec2(mx + 5.6, my - 11.5), im.ImVec2(mx, my - 1.5), col(0.86, 0.15, 0.12))
-    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 3, col(0.5, 0.05, 0.05))
+    -- a pin on the landing point: red, or the look's destination colour with a light rim
+    local rim, face, dot = col(1, 1, 1), col(0.86, 0.15, 0.12), col(0.5, 0.05, 0.05)
+    if look then
+      rim, face, dot = look.text, look.dest, look.destInk
+      im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 20, look.routeGlow, 24)
+    end
+    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 9, rim)
+    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(mx - 7, my - 11), im.ImVec2(mx + 7, my - 11), im.ImVec2(mx, my), rim)
+    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 7.5, face)
+    im.ImDrawList_AddTriangleFilled(dl, im.ImVec2(mx - 5.6, my - 11.5), im.ImVec2(mx + 5.6, my - 11.5), im.ImVec2(mx, my - 1.5), face)
+    im.ImDrawList_AddCircleFilled(dl, im.ImVec2(mx, my - 14), 3, dot)
   end
   if car then
     -- an arrow along the heading, with a white rim for any background
@@ -6727,30 +6854,46 @@ local function drawMap(width, height, view, pick)
         im.ImVec2(px - dx * 8 * s - dy * 8 * s, py - dy * 8 * s + dx * 8 * s),
         im.ImVec2(px - dx * 8 * s + dy * 8 * s, py - dy * 8 * s - dx * 8 * s), c)
     end
-    arrow(1.35, col(1, 1, 1))
-    arrow(1, col(0.1, 0.45, 0.95))
+    if look then im.ImDrawList_AddCircleFilled(dl, im.ImVec2(px, py), 22, look.carGlow, 24) end
+    arrow(1.35, look and look.carRim or col(1, 1, 1))
+    arrow(1, look and look.car or col(0.1, 0.45, 0.95))
   end
-  -- zoom buttons and the scale
+  -- zoom buttons and the scale; the atlas has two more: the selection or the route in view, the world
   local zoomStep
-  if hovered or not view.follow then
-    local bx, size = r1.x - 38, 28
-    local hIn, cIn = mapButton(dl, bx, r0.y + 10, size, '+', mouse, clicked)
-    local hOut, cOut = mapButton(dl, bx, r0.y + 10 + size + 4, size, '-', mouse, clicked)
+  if hovered or not view.follow or view.world then
+    local bx, size = r1.x - (look and 52 or 38), look and 40 or 28
+    local by = r0.y + 10
+    local hIn, cIn = mapButton(dl, bx, by, size, '+', mouse, clicked, look)
+    local hOut, cOut = mapButton(dl, bx, by + size + 2, size, '-', mouse, clicked, look)
     local hCar, cCar = false, false
+    local row = by + (size + 2) * 2 + 8
     if car then
-      hCar, cCar = mapButton(dl, bx, r0.y + 10 + (size + 4) * 2, size, '@', mouse, clicked)
+      hCar, cCar = mapButton(dl, bx, row, size, look and 'car' or '@', mouse, clicked, look)
       if cCar then
         view.center = {lat = car.lat, lon = car.lon}
         if not pick then view.follow = true end
       end
       if hCar and hovered then im.SetTooltip(L('До авто', 'Center on car')) end
+      row = row + size + 8
     end
-    onControl = hIn or hOut or hCar
+    local hFit, hWorld = false, false
+    if view.world and view.onFit then
+      local c
+      hFit, c = mapButton(dl, bx, row, size, 'fit', mouse, clicked, look)
+      if c then view.onFit(width, height) end
+      if hFit and hovered then im.SetTooltip(view.fitTip or L('Показати вибране', 'Show the selection')) end
+      row = row + size + 2
+      hWorld, c = mapButton(dl, bx, row, size, 'world', mouse, clicked, look)
+      if c then view.center, view.zoom, view.zoomTo, view.follow = {lat = 30, lon = 15}, 2, 2, false end
+      if hWorld and hovered then im.SetTooltip(L('Весь світ', 'Whole world')) end
+    end
+    onControl = hIn or hOut or hCar or hFit or hWorld
     if cIn then zoomStep = 1 elseif cOut then zoomStep = -1 end
   end
-  drawScale(dl, r0.x + 10, r1.y - 8, view.center.lat, z)
-  im.ImDrawList_AddRectFilled(dl, im.ImVec2(r1.x - creditWidth, creditBottom - 18), im.ImVec2(r1.x, creditBottom), col(.06, .12, .15, .84), 3)
-  im.ImDrawList_AddText1(dl, im.ImVec2(r1.x - creditWidth + 5, creditBottom - 17), col(.98, .99, 1), creditLabel)
+  drawScale(dl, r0.x + (view.scaleLeft or 10), r1.y - 8, view.center.lat, z, look)
+  im.ImDrawList_AddRectFilled(dl, im.ImVec2(r1.x - creditWidth, creditBottom - 18), im.ImVec2(r1.x, creditBottom),
+    look and look.panelSoft or col(.06, .12, .15, .84), 3)
+  im.ImDrawList_AddText1(dl, im.ImVec2(r1.x - creditWidth + 5, creditBottom - 17), look and look.muted or col(.98, .99, 1), creditLabel)
   if creditLabel ~= credit and hovered and mouse.x >= r1.x - creditWidth and mouse.y >= creditBottom - 18 then
     im.SetTooltip(credit)
     onControl = true
@@ -6759,8 +6902,9 @@ local function drawMap(width, height, view, pick)
   if pick and hovered and not onControl and (pinHit or placeHit) then
     local tip = pinHit and (pinHit.title .. L(' - показати пакет', ' - show the pack')) or (placeHit.name .. L(' - поставити точку', ' - set the point'))
     local t = im.CalcTextSize(tip)
-    im.ImDrawList_AddRectFilled(dl, im.ImVec2(mouse.x + 14, mouse.y + 16), im.ImVec2(mouse.x + 22 + t.x, mouse.y + 20 + t.y), col(0.12, 0.13, 0.15, 0.92), 4)
-    im.ImDrawList_AddText1(dl, im.ImVec2(mouse.x + 18, mouse.y + 18), col(1, 1, 1), tip)
+    im.ImDrawList_AddRectFilled(dl, im.ImVec2(mouse.x + 14, mouse.y + 16), im.ImVec2(mouse.x + 22 + t.x, mouse.y + 20 + t.y),
+      look and look.panelSoft or col(0.12, 0.13, 0.15, 0.92), 4)
+    im.ImDrawList_AddText1(dl, im.ImVec2(mouse.x + 18, mouse.y + 18), look and look.text or col(1, 1, 1), tip)
   end
   im.ImDrawList_PopClipRect(dl)
   -- a tile asked long ago and still not here: the companion could not download it
@@ -6885,6 +7029,8 @@ local function drawSidebar(mapW, mapH)
       selectPack = function(c)
         if c then flyToPack(c.country, S.mapW, S.mapH) else S.selectedPack = nil end
       end,
+      -- the chooser's own look (drawPicker), the old window's colours without one
+      theme = function() return S.pickStyle or api.theme() end,
     }, {__index = api})
     M.worldmap.drawBrowser(S.pickerApi, S, S.pickerBrowser, function(p)
       if p.kind == 'country' then
@@ -6908,14 +7054,18 @@ end
 
 -- under the map: the point, the landing button, coordinates
 local function drawLandingBar()
+  -- (the look's colours where the chooser has one: the one filled button is its action)
+  local style = S.pickStyle
+  local theme = style or theme
   if S.marker then
     local country = NATIVE and native.at(S.marker.lat, S.marker.lon)
     if not NATIVE or country then
-      im.PushStyleColor2(im.Col_Button, theme.green)
-      im.PushStyleColor2(im.Col_ButtonHovered, theme.greenHover)
-      im.PushStyleColor2(im.Col_ButtonActive, theme.greenActive)
+      im.PushStyleColor2(im.Col_Button, style and style.action or theme.green)
+      im.PushStyleColor2(im.Col_ButtonHovered, style and style.action or theme.greenHover)
+      im.PushStyleColor2(im.Col_ButtonActive, style and style.action or theme.greenActive)
+      if style then im.PushStyleColor2(im.Col_Text, style.actionText) end
       if im.Button(L('Висадитися тут', 'Land here'), im.ImVec2(200, 30)) then land('Land here in the picker') end
-      im.PopStyleColor(3)
+      im.PopStyleColor(style and 4 or 3)
       im.SameLine()
       -- while driving: the route to the point instead of a new landing (the driven region only)
       if M.navigator and S.state == 'driving' then
@@ -6947,12 +7097,12 @@ local function drawLandingBar()
         land('a finished in-game download')
       end
     else
-      im.TextColored(theme.warn, string.format(L('%.5f, %.5f - тут немає даних. Оберіть зелену зону або встановіть пакет.',
-        '%.5f, %.5f - no data here. Pick a green area or install a pack.'), S.marker.lat, S.marker.lon))
+      im.TextColored(theme.warn, string.format(L('%.5f, %.5f - тут немає даних. Оберіть підсвічену зону або встановіть пакет.',
+        '%.5f, %.5f - no data here. Pick a highlighted area or install a pack.'), S.marker.lat, S.marker.lon))
     end
   else
-    im.TextColored(theme.muted, L('Клікніть на мапі в зеленій зоні, щоб обрати точку висадки.',
-      'Click inside a green area to pick the landing point.'))
+    im.TextColored(theme.muted, L('Клікніть на мапі в підсвіченій зоні, щоб обрати точку висадки.',
+      'Click inside a highlighted area to pick the landing point.'))
   end
   im.SetNextItemWidth(220)
   im.InputTextWithHint('##coords', L('широта, довгота', 'latitude, longitude'), coordBuf, 64)
@@ -6990,25 +7140,64 @@ local function drawLangButton()
   if im.IsItemHovered() then im.SetTooltip(L('Switch to English', 'Перемкнути на українську')) end
 end
 
+-- The landing chooser in the atlas's design (worldmap.lua M.draw): the chart over the whole
+-- screen in the maps' theme, a bar at the top, the packs and places in a card at the left, the
+-- landing in a card at the bottom. (Until 1.4.0 it was a window of the old blue style with a
+-- light chart.) LIMIT.PICK: the bar's height, the card's width, the gap from the edges.
+LIMIT.PICK = {top = 46, card = 344, edge = 12}
 local function drawPicker()
-  im.SetNextWindowSize(im.ImVec2(1180, 720), im.Cond_FirstUseEver)
-  im.SetNextWindowSizeConstraints(im.ImVec2(820, 500), im.ImVec2(8000, 8000))
-  M.winguard.begin(im, L('EarthNG - планета', 'EarthNG - Planet') .. '###planet',
-    im.WindowFlags_NoCollapse + im.WindowFlags_NoScrollbar + im.WindowFlags_NoScrollWithMouse)
-  if im.Button(L('Приховати', 'Hide')) then S.widgetHidden = true end
-  drawLangButton()
-  if S.pickerOpen then
-    im.SameLine()
-    if im.Button(L('Повернутися до їзди', 'Back to driving')) then S.pickerOpen = false end
+  local G = LIMIT.PICK
+  local mt = M.maptheme
+  local style = mt and mt.style and mt.style(im, 'map') or nil
+  S.look = mt and mt.colours and mt.colours('map', col) or nil
+  S.pickStyle = style
+  local pushed = 0
+  if style then
+    for _, c in ipairs(style.colors) do im.PushStyleColor2(c[1], c[2]) end
+    pushed = #style.colors
   end
-  im.SameLine()
-  im.TextColored(theme.muted, L('Оберіть пакет зліва або місце на мапі', 'Pick a pack on the left or a place on the map'))
-  drawProblems()
-  local avail = im.GetContentRegionAvail()
-  local sideW = 290
-  local barH = 2 * im.GetFrameHeightWithSpacing() + 8
-  local mapW = math.max(200, avail.x - sideW - im.GetStyle().ItemSpacing.x)
-  local mapH = math.max(200, avail.y - barH)
+  local io = im.GetIO()
+  local w, h = io.DisplaySize.x, io.DisplaySize.y
+  local viewport = im.GetMainViewport and im.GetMainViewport()
+  if viewport and viewport.Size.x > 0 and viewport.Size.y > 0 then w, h = viewport.Size.x, viewport.Size.y end
+  local ox, oy = viewport and viewport.Pos.x or 0, viewport and viewport.Pos.y or 0
+  local fixed = im.WindowFlags_NoTitleBar + im.WindowFlags_NoResize + im.WindowFlags_NoMove + im.WindowFlags_NoCollapse
+  im.PushStyleVar2(im.StyleVar_WindowPadding, im.ImVec2(0, 0))
+  im.SetNextWindowPos(im.ImVec2(ox, oy), im.Cond_Always)
+  im.SetNextWindowSize(im.ImVec2(w, h), im.Cond_Always)
+  -- the chart's window stays behind the cards (it never comes to the front when clicked)
+  M.winguard.begin(im, 'EarthNG##planet', fixed + im.WindowFlags_NoBringToFrontOnFocus + im.WindowFlags_NoScrollbar
+    + im.WindowFlags_NoScrollWithMouse)
+  im.PopStyleVar()
+  -- the bar: the name, what to do, then the language, hide and (while driving) back at the right
+  im.BeginChild1('##planettop', im.ImVec2(w, G.top), false, im.WindowFlags_NoScrollbar + im.WindowFlags_NoScrollWithMouse)
+  im.SetCursorPos(im.ImVec2(16, 9))
+  im.SetWindowFontScale(1.25)
+  im.TextColored(style and style.accent or theme.accent, 'EarthNG')
+  im.SetWindowFontScale(1)
+  im.SameLine(0, 22)
+  im.SetCursorPosY(im.GetCursorPosY() + 3)
+  im.TextColored(style and style.muted or theme.muted, L('Оберіть, де висадитися: пакет зліва або місце на мапі',
+    'Choose where to land: a pack on the left or a place on the map'))
+  local hide, back, tongue = L('Приховати', 'Hide'), L('Повернутися до їзди', 'Back to driving'), lang == 'en' and 'UA' or 'EN'
+  local pad = im.GetStyle().FramePadding.x * 2
+  local right = im.CalcTextSize(hide).x + im.CalcTextSize(tongue).x + 2 * pad + 8 + 16
+  if S.pickerOpen then right = right + im.CalcTextSize(back).x + pad + 8 end
+  im.SameLine(math.max(im.GetCursorPosX() + 12, w - right))
+  im.SetCursorPosY(7)
+  if S.pickerOpen then
+    if im.Button(back) then S.pickerOpen = false end
+    im.SameLine(0, 8)
+  end
+  if im.Button(tongue .. '##lang') then
+    setLang(lang == 'en' and 'uk' or 'en')
+    S.viewDirty = true
+  end
+  if im.IsItemHovered() then im.SetTooltip(L('Switch to English', 'Перемкнути на українську')) end
+  im.SameLine(0, 8)
+  if im.Button(hide) then S.widgetHidden = true end
+  im.EndChild()
+  local mapW, mapH = math.max(200, w), math.max(200, h - G.top - 4)
   S.mapW, S.mapH = mapW, mapH
   -- the part of the world with the most packs in view on the first opening (all of them
   -- together can span the planet)
@@ -7035,15 +7224,42 @@ local function drawPicker()
     end
     S.fitAll = nil
   end
-  im.BeginChild1('##side', im.ImVec2(sideW, avail.y), true)
-  drawSidebar(mapW, mapH)
-  im.EndChild()
-  im.SameLine()
-  im.BeginGroup()
+  local x0, y0 = ox + G.edge, oy + G.top + G.edge
+  local cardH = mapH - 2 * G.edge - 34
+  -- the cards keep the names and the markers off the chart's covered parts
+  S.pickBoxes = S.pickBoxes or {}
+  S.pickBoxes[1] = {x0, y0, x0 + G.card, y0 + cardH}
+  S.reserve = S.reserve or function(place)
+    for _, b in ipairs(S.pickBoxes) do place.reserve(b[1], b[2], b[3], b[4]) end
+  end
+  S.scaleLeft = 10
+  im.SetCursorScreenPos(im.ImVec2(ox, oy + G.top))
   drawMap(mapW, mapH, S, true)
-  drawLandingBar()
-  im.EndGroup()
   im.End()
+  -- the card: the packs and their places (worldmap.drawBrowser), what is wrong above them
+  local float = fixed + im.WindowFlags_NoSavedSettings + (im.WindowFlags_NoDocking or 0)
+  im.SetNextWindowPos(im.ImVec2(x0, y0), im.Cond_Always)
+  im.SetNextWindowSize(im.ImVec2(G.card, cardH), im.Cond_Always)
+  if viewport and im.SetNextWindowViewport then im.SetNextWindowViewport(viewport.ID) end
+  im.Begin('EarthNG##planetcard', nil, float)
+  im.TextColored(style and style.accent or theme.accent, L('Куди висадитися', 'Where to land'))
+  im.Separator()
+  im.PushTextWrapPos(0)
+  drawProblems()
+  im.PopTextWrapPos()
+  drawSidebar(mapW, mapH)
+  im.End()
+  -- the landing: the point, the one filled button, the coordinates; in the middle of the chart's
+  -- free part, over its lower edge
+  local free = w - G.card - 2 * G.edge
+  im.SetNextWindowPos(im.ImVec2(x0 + G.card + G.edge + free / 2, oy + h - G.edge - 26), im.Cond_Always, im.ImVec2(.5, 1))
+  if viewport and im.SetNextWindowViewport then im.SetNextWindowViewport(viewport.ID) end
+  im.Begin('EarthNG##planetbar', nil, float + im.WindowFlags_AlwaysAutoResize)
+  drawLandingBar()
+  local at, size = im.GetWindowPos(), im.GetWindowSize()
+  S.pickBoxes[2] = {at.x, at.y, at.x + size.x, at.y + size.y}
+  im.End()
+  if pushed > 0 then im.PopStyleColor(pushed) end
 end
 
 -- Live density and draw distance. Density rebuilds scenes while roads stay in
@@ -7259,11 +7475,18 @@ function LIMIT.bigMapKey()
   S.bigMap = not S.bigMap
 end
 
+-- a job of missions.lua holds the GPS (the player's own routes wait until it ends)
+function LIMIT.missionActive()
+  local m = M.missions
+  return type(m) == 'table' and type(m.active) == 'function' and m.active() or false
+end
+
 -- what the world map (worldmap.lua) may use of this file, made once
 function LIMIT.worldApi()
   if LIMIT.api then return LIMIT.api end
   LIMIT.api = {
-    im = im, col = col, L = L, lang = function() return lang end, theme = function() return theme end,
+    im = im, col = col, L = L, lang = function() return lang end, theme = function() return S.atlasTheme or theme end,
+    atlasTheme = function(t) S.atlasTheme = t end,
     pushTheme = pushTheme, popTheme = popTheme, winguard = M.winguard, planetMap = planetMap,
     drawMap = function(w, h, view) drawMap(w, h, view) end,
     packs = function() return packInfo().items end,
@@ -7271,13 +7494,17 @@ function LIMIT.worldApi()
       local country = native.at(lat, lon)
       return country and country.id
     end,
-    photo = function() return S.mapPhoto ~= false end,
+    photo = function() return LIMIT.photoOn() end,
     setPhoto = function(on) M.options.set('mapPhoto', on, 'map') end,
     car = carOnMap,
     start = function() return S.center, S.state == 'driving' and 14 or S.zoom end,
     -- the route followed: its lines for the panel, and dropping it
     route = function() return M.navigator and S.state == 'driving' and M.navigator.lines(L) or nil end,
-    clearRoute = function() if M.navigator then M.navigator.clear() end end,
+    -- (a job's route goes with the job: its Cancel in the Missions tab)
+    clearRoute = function()
+      if M.navigator and not LIMIT.missionActive() then M.navigator.clear() end
+    end,
+    missionActive = function() return LIMIT.missionActive() end,
     canLand = function(lat, lon) return NATIVE and native.at(lat, lon) or nil end,
     land = function(lat, lon)
       setMarker(lat, lon)
@@ -7288,6 +7515,7 @@ function LIMIT.worldApi()
     -- one more point on the route in hand: true, 'full' (the route has its most stops), or false
     addStop = function(lat, lon)
       if not (M.navigator and M.navigator.addStop and S.state == 'driving') then return false end
+      if LIMIT.missionActive() then return false end
       local car, x, y = focus(), native.localPoint(lat, lon)
       if not (car and x) then return false end
       return M.navigator.addStop(x, y, lat, lon, car, lang) and true or 'full'
@@ -7301,14 +7529,116 @@ function LIMIT.worldApi()
     end,
     navigate = function(lat, lon)
       if not (M.navigator and S.state == 'driving') then return false end
+      if LIMIT.missionActive() then return false end
       local car, x, y = focus(), native.localPoint(lat, lon)
       if not (car and x) then return false end
       M.navigator.setDestination(x, y, lat, lon, car, lang)
       return true
     end,
     close = function() S.bigMap = false end,
+    -- the look (maptheme.lua): the atlas's colours and window style, a theme's colours for its
+    -- sample, the options it is kept in
+    mapLook = function() return M.maptheme.colours('map', col) end,
+    mapStyle = function() return M.maptheme.style(im, 'map') end,
+    themeColours = function(name) return M.maptheme.colours(name, col) end,
+    option = function(key) return M.options and M.options.get(key) end,
+    setOption = function(key, value) if M.options then M.options.set(key, value, 'map') end end,
+    resetLook = function() if M.options then M.options.run('lookReset') end end,
+    showDriven = function() return not S.drivenHidden end,
+    setShowDriven = function(on) S.drivenHidden = not on end,
+    -- the route as numbers (navigator.state), its stops, its box (south, west, north, east)
+    routeState = function() return M.navigator and S.state == 'driving' and M.navigator.state() or nil end,
+    routeStops = function() return M.navigator and M.navigator.stops() or {} end,
+    routeBox = function()
+      local _, route = M.navigator and M.navigator.info()
+      if not (route and route.chunks) then return nil end
+      local s, w, n, e = math.huge, math.huge, -math.huge, -math.huge
+      for _, c in ipairs(route.chunks) do
+        local b = c.box
+        s, w, n, e = math.min(s, b[1]), math.min(w, b[2]), math.max(n, b[3]), math.max(e, b[4])
+      end
+      return s < n and {s, w, n, e} or nil
+    end,
+    -- a change of the manual route's stops: the new route is found first, the old one stays
+    -- until it is (navigator.preview, then adopt)
+    editStops = function(what, k) LIMIT.editStops(what, k) end,
+    distance = function(m) return M.navigator.distance(m, L) end,
+    -- the street and its district and town (short: the first two parts of the line under it)
+    place = function(short)
+      local t = S.location
+      if not t or not t.main then return nil end
+      local rest = t.rest
+      if rest and short then
+        local a, b = rest:match('^([^,]+),%s*([^,(]+)')
+        rest = a and (a .. ', ' .. b:gsub('%s+$', '')) or rest:match('^[^,]+')
+      end
+      return rest and (t.main .. ' · ' .. rest) or t.main
+    end,
+    missions = M.missions,
   }
   return LIMIT.api
+end
+
+-- missions.lua's view of the world: the GPS, the packs' points, the car (the one driven, not the
+-- camera's focus), what does not count (a free camera, a replay), its file of totals
+function LIMIT.missionsStep()
+  local missions = M.missions
+  if not (type(missions) == 'table' and missions.step and M.navigator) then return end
+  local env = S.missionsEnv
+  if not env then
+    local car, flags = {}, {}
+    env = {
+      index = function() return M.worldmap and M.worldmap.index or nil end,
+      toLocal = function(lat, lon) return native.localPoint(lat, lon) end,
+      toGeo = function(x, y) return native.toGeo(x, y) end,
+      lang = function() return lang end,
+      car = function()
+        local veh = getPlayerVehicle(0)
+        if not veh then return nil end
+        local p, v = veh:getPosition(), veh:getVelocity()
+        car.x, car.y, car.vx, car.vy = p.x, p.y, v.x, v.y
+        car.speed = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+        car.id = veh:getID()
+        car.lat, car.lon = native.toGeo(p.x, p.y)
+        return car
+      end,
+      flags = function()
+        local camera = rawget(_G, 'commands')
+        flags.freeCam = type(camera) == 'table' and type(camera.isFreeCamera) == 'function' and camera.isFreeCamera() or false
+        local replay = rawget(_G, 'core_replay')
+        flags.replay = S.replayPose ~= nil
+          or (type(replay) == 'table' and type(replay.getState) == 'function' and replay.getState() == 'playback') or false
+        return flags
+      end,
+      read = function() return jsonReadFile(missions.FILE) end,
+      write = function(t) jsonWriteFile(missions.FILE, t, true) end,
+    }
+    S.missionsEnv = env
+  end
+  -- (a module swapped in by the developer's loop gets the same view: the table stays, its locals not)
+  if not missions.attached() then missions.attach(env) end
+  env.navigator = M.navigator
+  missions.step(S.now, S.dtSim or 0)
+end
+
+function LIMIT.editStops(what, k)
+  local navigator = M.navigator
+  if not (navigator and navigator.preview and S.state == 'driving') then return end
+  local list = {}
+  for i, p in ipairs(navigator.stops()) do list[i] = p end
+  if what == 'remove' then table.remove(list, k)
+  elseif what == 'up' and k > 1 then list[k - 1], list[k] = list[k], list[k - 1] end
+  if #list == 0 then navigator.clear(); return end
+  local car = focus()
+  if not car then return end
+  local wm = M.worldmap and M.worldmap.state
+  if wm then wm.stopsBusy, wm.stopsFailed = true, false end
+  if S.stopsPreview then navigator.cancelPreview(S.stopsPreview) end
+  S.stopsPreview = navigator.preview(car.x, car.y, list, lang, function(state, route)
+    if wm then wm.stopsBusy = false end
+    if state == 'ok' and route then navigator.adopt(route, list, lang, nil)
+    elseif wm then wm.stopsFailed = true end
+  end)
 end
 
 function LIMIT.drawBigMap()
@@ -7390,9 +7720,14 @@ end
 
 local function drawWindow()
   if test and test.clean then return end   -- a clean screen for recorded video
-  M.compassOffset = M.compassDraw()
-  if M.location and S.location and S.state == 'driving' and not S.locationOff then
-    M.location.draw(im, S.location, M.navigator and M.navigator.lines(L), M.compassOffset)
+  -- The atlas covers the screen and names the street in its own top bar. The strip and the line
+  -- are windows of their own: once they took focus (a restart at 2520x1080, 20.12) they stood
+  -- over the atlas, so they are not drawn while it is open.
+  M.compassOffset = not S.bigMap and M.compassDraw() or 0
+  -- the corner panel (navpanel.lua) says the next turn itself: the line at the top keeps the street
+  local panel = LIMIT.navpanelDraw()
+  if M.location and S.location and S.state == 'driving' and not S.locationOff and not S.bigMap then
+    M.location.draw(im, S.location, not panel and M.navigator and M.navigator.lines(L) or nil, M.compassOffset)
   end
   if M.poicard and S.poi and S.state == 'driving' and not S.poiCardOff and not S.bigMap and not S.pickerOpen then
     M.poicard.draw(im, S.poi, M.pins)
@@ -7538,6 +7873,19 @@ function LIMIT.poolStart()
   -- test_world.py --no-park / --no-shell, or E2R_PARK = false / E2R_SHELL = false in the console
   -- before a landing: the pool and the collision as they were until 24.11, for an A/B on one planet
   if native.park and ((test and test.park == false) or rawget(_G, 'E2R_PARK') == false) then native.park(false) end
+  -- test_world.py --no-site / --no-demfix: the place's description (site.lua) and the local DEM
+  -- patches (demfix.lua) off, for an A/B on one planet
+  if test and test.site == false then native.site = false end
+  if test and test.demFix == false then native.demFix = false end
+  if test and test.cliff == true then native.cliff = true end
+  if test and test.glade == true then native.glade = true end
+  -- test_world.py --ground-kit: the game's own stones over the land (groundkit.lua, off by default)
+  if test and test.groundKit == true then native.groundKit = true end
+  -- test_world.py --ground-brink / --no-ground-brink: site.lua's brink over a wall (on by default)
+  if test and test.groundBrink ~= nil then native.groundBrink = test.groundBrink == true end
+  -- (the shared decision of open ground is on by default: --no-ground-form / --no-ground-plants)
+  if test and test.groundForm ~= nil then native.groundForm = test.groundForm == true end
+  if test and test.groundPlants ~= nil then native.groundPlants = test.groundPlants == true end
   if (test and test.shell == false) or rawget(_G, 'E2R_SHELL') == false then
     native.shell = false
     collision.KEEP_RING = collision.WANT_RING
@@ -7999,8 +8347,10 @@ function LIMIT.poolStop()
 end
 
 function M.onExtensionUnloaded()
+  if M.missions then pcall(M.missions.stop) end
   pcall(M.forestWarmSave); pcall(M.matWarmSave)
   if M.minimap then M.minimap.restore() end
+  if M.navpanel then pcall(M.navpanel.restore) end
   if type(M.worldmap) == 'table' and M.worldmap.closed then M.worldmap.closed() end   -- the world is rendered again
   LIMIT.poolStop()
   M.gc.step(false)
@@ -8014,7 +8364,9 @@ function M.onExtensionUnloaded()
 end
 
 function M.onClientEndMission()
+  if M.missions then pcall(M.missions.stop) end
   if M.minimap then M.minimap.restore(); M.minimap.clear() end
+  if M.navpanel then pcall(M.navpanel.restore); S.navpanelOn = nil end
   if M.services and S.svc then pcall(M.services.stop, S.svc) end
   if type(M.worldmap) == 'table' and M.worldmap.closed then M.worldmap.closed() end
   S.bigMap = false
@@ -8938,6 +9290,7 @@ function M.onUpdate(dtReal, dtSim)
   if M.api and M.api.host then M.api.step(S.now) end
   -- the lanterns, a far town's lights and the real pack's lamps with the night (LIMIT.night)
   LIMIT.night.step()
+  if S.polygonSettle then M.polygonStep() end
   -- the simulation's own step: 0 while paused, a fraction of dtReal in slow motion
   S.dtSim = dtSim or dtReal
   S.forestTimer = S.forestTimer or hptimer()
@@ -9307,6 +9660,7 @@ function M.tick(dt)
       M.drivenStep()
       M.poiStep()
       M.serviceStep()
+      LIMIT.missionsStep()
       local tp = timer:stop()
       M.minimapStep()
       local tm = timer:stop()
@@ -9675,6 +10029,17 @@ function LIMIT.reliefMigrate(cfg)
   return true
 end
 
+-- The maps' theme is the site's by default since 1.4.0 (maptheme.lua DEFAULT). A file saved
+-- before carries 'night', the default of then, whether the player chose it or not: it moves once,
+-- and a file written since says lookRev = LOOK_REV, so a night chosen afterwards stays.
+LIMIT.LOOK_REV = 2
+function LIMIT.lookMigrate(cfg)
+  if type(cfg) ~= 'table' or cfg.mapTheme == nil or (tonumber(cfg.lookRev) or 0) >= LIMIT.LOOK_REV then return false end
+  if cfg.mapTheme == 'night' and M.maptheme then cfg.mapTheme = M.maptheme.DEFAULT end
+  cfg.lookRev = LIMIT.LOOK_REV
+  return true
+end
+
 function M.optionsBind()
   local o = M.options
   if not o then return end
@@ -9682,11 +10047,13 @@ function M.optionsBind()
     read = function()
       local ok, cfg = pcall(jsonReadFile, LANG_FILE)
       cfg = ok and type(cfg) == 'table' and cfg or {}
-      if LIMIT.reliefMigrate(cfg) then pcall(jsonWriteFile, LANG_FILE, cfg, true) end
+      local relief, look = LIMIT.reliefMigrate(cfg), LIMIT.lookMigrate(cfg)
+      if relief or look then pcall(jsonWriteFile, LANG_FILE, cfg, true) end
       return cfg
     end,
     write = function(cfg)
       if type(cfg.relief) == 'table' then cfg.relief.rev = LIMIT.RELIEF_REV end
+      cfg.lookRev = LIMIT.LOOK_REV
       pcall(jsonWriteFile, LANG_FILE, cfg, true)
     end}
   local function driving() return S.state == 'driving' end
@@ -9711,6 +10078,8 @@ function M.optionsBind()
   o.group{key = 'layers', label = {uk = 'Шари світу', en = 'World layers'}}
   o.group{key = 'relief', label = {uk = 'Рельєф землі', en = 'Ground relief'}}
   o.group{key = 'traffic', label = {uk = 'Трафік і люди', en = 'Traffic and people'}}
+  o.group{key = 'look', label = {uk = 'Вигляд', en = 'Look'},
+    actions = {{key = 'lookReset', label = {uk = 'Скинути оформлення', en = 'Reset the look'}}}}
   o.group{key = 'view', label = {uk = 'Інтерфейс і стиль', en = 'Interface and style'}}
   o.group{key = 'advanced', label = {uk = 'Точні налаштування', en = 'Advanced settings'}, collapsed = true}
   -- the generator's mode (M.setMode); the sliders below are the player's own and act in auto
@@ -9934,6 +10303,15 @@ function M.optionsBind()
       pcall(function() require('ge/extensions/e2r/s2').enabled = v end)
       if M.far then M.far.realColour = v end
     end}
+  -- a town's lawn: the soil under its grass (the default), or painted green (palette.lua M.lawnPaint)
+  o.define{key = 'lawnPaint', kind = 'bool', group = 'quality', default = false, path = {'lawnPaint'},
+    label = {uk = 'Зафарбований газон', en = 'Painted lawns'},
+    hint = {uk = 'Газон у місті зафарбовано зеленим. Без цього газон — трава на землі, як за містом; діє за кілька секунд, коли машина стоїть',
+      en = "A town's lawn is painted green. Without it the lawn is grass on the earth, as in the country; "
+        .. 'in force a few seconds after the car stops'},
+    available = function() return M.palette ~= nil and M.palette.setLawnPaint ~= nil end,
+    read = function() return M.palette ~= nil and M.palette.lawnPaint == true end,
+    apply = function(v) if M.palette and M.palette.setLawnPaint then M.palette.setLawnPaint(v) end end}
   o.define{key = 'lodSpeed', kind = 'bool', group = 'quality', default = true, path = {'lodSpeed'},
     label = {uk = 'Деталізація моделей за швидкістю', en = 'Model detail by speed'},
     hint = {uk = 'Від 110 км/год дерева середньої відстані поступово лишаються білбордами й не міняють модель на ходу; повільніше діє повна деталізація. Лише в режимі «Авто»',
@@ -10018,12 +10396,61 @@ function M.optionsBind()
     read = function() return not detail.turf or detail.turf.enabled ~= false end,
     -- (a block taken away keeps its collision until a rebuild, as one moved: updateCollision)
     apply = function(v) if detail.turf then detail.turf.setEnabled(v); S.turfSync = true end end}
+  -- how much of the engine's grass stands (turf.lua M.AMOUNT, over the quality's): little by default
+  -- since 16.12 (the user: the grass had grown thick to hide a poor ground)
+  o.define{key = 'grassAmount', kind = 'enum', group = 'quality', default = 'low', path = {'grassAmount'},
+    label = {uk = 'Трава', en = 'Grass'},
+    hint = {uk = 'Скільки трави рушія стоїть на землі: вимкнено, мало, середньо, багато; діє одразу',
+      en = "How much of the engine's grass stands on the ground: off, little, medium, a lot; at once"},
+    values = {{value = 'off', label = {uk = 'Вимк.', en = 'Off'}}, {value = 'low', label = {uk = 'Мало', en = 'Low'}},
+      {value = 'medium', label = {uk = 'Середньо', en = 'Medium'}}, {value = 'high', label = {uk = 'Багато', en = 'High'}}},
+    read = function() return detail.turf and detail.turf.amount or 'low' end,
+    apply = function(v) if detail.turf and detail.turf.setAmount then detail.turf.setAmount(v) end end}
   -- interface and style
-  o.define{key = 'mapPhoto', kind = 'bool', group = 'view', default = true, path = {'mapPhoto'},
+  -- the look of the two maps (maptheme.lua, docs/MAP.md «Вигляд»): one theme for the atlas and the
+  -- panel, the panel's own if the player wants it, and the game's own minimap in its place
+  if M.maptheme then
+    local mt = M.maptheme
+    local function themeValues(withInherit)
+      local out = {}
+      if withInherit then out[1] = {value = 'inherit', label = {uk = mt.NAMES.inherit[1], en = mt.NAMES.inherit[2]}} end
+      for _, name in ipairs(mt.THEMES) do
+        out[#out + 1] = {value = name, label = {uk = mt.NAMES[name][1], en = mt.NAMES[name][2]}, swatch = mt.swatch(name)}
+      end
+      return out
+    end
+    o.define{key = 'mapTheme', kind = 'enum', group = 'look', default = mt.DEFAULT, path = {'mapTheme'},
+      label = {uk = 'Тема карт', en = 'Map theme'},
+      hint = {uk = 'Велика карта на M, вибір місця висадки і панель у кутку за кермом; діє одразу',
+        en = 'The big map on M, the landing chooser and the panel in the corner while driving; at once'},
+      values = themeValues(false), read = function() return mt.map() end,
+      apply = function(v) mt.setMap(v) end}
+    o.define{key = 'minimapTheme', kind = 'enum', group = 'look', default = 'inherit', path = {'minimapTheme'},
+      label = {uk = 'Тема мінікарти', en = 'Minimap theme'},
+      hint = {uk = 'Своя тема для панелі за кермом або та сама, що на великій карті',
+        en = 'Its own theme for the driving panel, or the one of the big map'},
+      values = themeValues(true), read = function() return mt.minimapSetting() end,
+      apply = function(v) mt.setMinimap(v) end}
+    o.define{key = 'earthngMinimap', kind = 'enum', group = 'look', default = 'styled', path = {'earthngMinimap'},
+      label = {uk = 'Мінікарта', en = 'Minimap'},
+      hint = {uk = 'Панель EarthNG з підказкою повороту або стокова мінікарта гри (її власне налаштування форми не змінюється)',
+        en = "EarthNG's panel with the next turn, or the game's own minimap (its own shape setting stays as it is)"},
+      values = {{value = 'styled', label = {uk = 'Панель EarthNG', en = "EarthNG's panel"}},
+        {value = 'stock', label = {uk = 'Стокова', en = "The game's own"}}},
+      read = function() return S.minimapStyle or 'styled' end,
+      apply = function(v)
+        S.minimapStyle = v
+        if M.navpanel then M.navpanel.setMode(v) end
+      end}
+  end
+  -- a profile that has driven before keeps the photo it had (nil was «on» before 20.12); a new one
+  -- starts on the drawn chart (S.mapPhotoOld: onExtensionLoaded)
+  o.define{key = 'mapPhoto', kind = 'bool', group = 'look', default = false, path = {'mapPhoto'},
     label = {uk = 'Фотопідкладка мапи', en = 'Map imagery'},
-    read = function() return S.mapPhoto ~= false end, apply = function(v) S.mapPhoto = v end}
+    read = function() if S.mapPhoto == nil then return S.mapPhotoOld == true end return S.mapPhoto end,
+    apply = function(v) S.mapPhoto = v end}
   if M.minimap then
-    o.define{key = 'minimapZoom', kind = 'enum', group = 'view', default = '3', path = {'minimapZoom'},
+    o.define{key = 'minimapZoom', kind = 'enum', group = 'look', default = '3', path = {'minimapZoom'},
       label = {uk = 'Огляд міні-карти', en = 'Minimap range'},
       hint = {uk = 'У скільки разів далі за стокову міні-карту видно довкола авто (стокова показує 200 м)',
         en = "How many times farther than the game's own minimap you see round the car (the game shows 200 m)"},
@@ -10090,13 +10517,76 @@ function M.optionsBind()
       return out
     end,
     read = function() return S.pack or 'real' end, apply = function(v) applyPack(v) end}
+  -- only the look: the themes, the panel, the photo and the range back to their defaults
+  o.action('lookReset', function()
+    for _, key in ipairs({'mapTheme', 'minimapTheme', 'earthngMinimap', 'mapPhoto', 'minimapZoom'}) do
+      if o.has(key) then
+        o.set(key, LIMIT.lookDefault(key), 'reset')
+      end
+    end
+  end)
   o.onChange(function() M.optionsList() end, 'ui')
+end
+
+-- The corner panel while driving (navpanel.lua), over the place of the game's minimap: only where
+-- the game's own would show (the UI on, no menu, not on the atlas, the picker or the editor).
+-- Returns whether it drew.
+function LIMIT.navpanelDraw()
+  local panel = M.navpanel
+  if not (panel and S.navpanelOn and S.state == 'driving') or S.bigMap or S.pickerOpen then return false end
+  if S.uiPlay == false or (editor and editor.active) then return false end
+  local vis = rawget(_G, 'ui_visibility')
+  if vis and vis.getCef and vis.getCef() == false then return false end
+  local veh = getPlayerVehicle(0)
+  if not veh then return false end
+  local env = S.navpanelEnv
+  if not env then
+    env = {im = im, L = L, car = {x = 0, y = 0, fx = 0, fy = 1, speed = 0}}
+    S.navpanelEnv = env
+  end
+  local p, d, vel = veh:getPosition(), veh:getDirectionVector(), veh:getVelocity()
+  local car = env.car
+  car.x, car.y = p.x, p.y
+  local l = math.sqrt(d.x * d.x + d.y * d.y)
+  if l > .01 then car.fx, car.fy = d.x / l, d.y / l end
+  car.speed = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+  env.L, env.lang, env.now, env.dt = L, lang, S.now, S.dtReal or S.dt or .016
+  env.nav, env.navVersion = S.nav, S.navVersion
+  env.zoom = M.minimap and M.minimap.zoom or 3
+  local navigator = M.navigator
+  env.route = navigator and navigator.routePoints() or nil
+  env.state = navigator and navigator.state and navigator.state() or nil
+  env.mission = M.missions and M.missions.hud and M.missions.hud() or nil
+  local ok, drew = pcall(panel.draw, env, M.maptheme.colours('minimap', col))
+  if not ok then
+    if S.lastPanelError ~= drew then log('E', logTag, 'navpanel: ' .. tostring(drew)); S.lastPanelError = drew end
+    return false
+  end
+  return drew
+end
+
+-- the default each look option returns to (the photo's is the profile's: off on a new one)
+function LIMIT.lookDefault(key)
+  if key == 'mapTheme' then return M.maptheme.DEFAULT end
+  if key == 'minimapTheme' then return 'inherit' end
+  if key == 'earthngMinimap' then return 'styled' end
+  if key == 'mapPhoto' then return false end
+  if key == 'minimapZoom' then return '3' end
+end
+function LIMIT.photoOn()
+  if S.mapPhoto == nil then return S.mapPhotoOld == true end
+  return S.mapPhoto
 end
 
 -- the UI app's two calls (bngApi.engineLua): the list now, and a change; both answer with the hook
 -- EarthNGOptions carrying options.payload()
 function M.optionsList()
   if M.options and guihooks then guihooks.trigger('EarthNGOptions', M.options.payload()) end
+end
+
+-- a group's button on the page (options.group actions): «Скинути оформлення» and the like
+function M.optionsAction(key)
+  if M.options and M.options.run(key) then M.optionsList() end
 end
 
 function M.optionsSet(key, value)
@@ -10133,8 +10623,7 @@ function M.labBind()
     -- the universe a pack names for a tile of its own (the proving ground's plan)
     universeOf = function(scope)
       local i, j = tostring(scope):match(':(-?%d+)_(-?%d+)$')
-      local tile = i and M.polygonHere(tonumber(i), tonumber(j))
-      return tile and tile.universe or nil
+      return i and M.polygonUniverse(tonumber(i), tonumber(j)) or nil
     end,
     look = function() return native.regionLook and native.regionLook() or nil end,
     quality = function(key) return S.appliedTune and S.appliedTune[key] or (S.tune and S.tune[key]) end}
@@ -10488,6 +10977,26 @@ function M.polygonHere(i, j)
   return S.polygonIndex[i .. '_' .. j]
 end
 
+-- the plan's block a tile is in (its columns and rows, both ends its own), nil outside them
+function M.polygonBlock(i, j)
+  local plan = M.polygonHere(i, j) and S.polygonFor or M.polygonPlan()
+  local stream = S.status and S.status.stream
+  if not (plan and i and stream and S.polygonFor == plan) then return nil end
+  for _, b in ipairs(plan.blocks or {}) do
+    if type(b.cols) == 'table' and type(b.rows) == 'table' and i >= b.cols[1] and i <= b.cols[2]
+      and j >= b.rows[1] and j <= b.rows[2] then return b end
+  end
+end
+
+-- The universe the plan names for a tile: the tile's own, else its block's. (An open block, the
+-- massif, lists only its named places as tiles; the rest of it is land under the same universe.)
+function M.polygonUniverse(i, j)
+  local tile = M.polygonHere(i, j)
+  if tile then return tile.universe end
+  local block = M.polygonBlock(i, j)
+  return block and block.open and block.universe or nil
+end
+
 -- What the page tells about the tile under the car (or the pinned one): what the plan built
 -- there (its subject, theme, block, tags) and by which rules the generator builds it now: the
 -- universe in force with what it changes, the asset set, the climate and the lab's own changes.
@@ -10503,6 +11012,9 @@ function M.polygonDetail()
       if b.id == tile.block then out.block = {id = b.id, title = b.title, titleEn = b.titleEn} end
     end
     out.theme = type(plan.themes) == 'table' and plan.themes[tile.zone] or nil
+  elseif plan then
+    local b = M.polygonBlock(i, j)
+    if b then out.block = {id = b.id, title = b.title, titleEn = b.titleEn} end
   end
   local lab = NATIVE and native.lab
   if lab and lab.report then
@@ -10586,7 +11098,10 @@ function M.polygonView(code, viewId)
       if d and d > 0 and d < 8000 then z = 4000 - d end
     end)
     if not z then pcall(function() z = be:getSurfaceHeightBelow(vec3(x, y, 4000)) end) end
-    if not z or z < -1000 then z = 20 end
+    if not z or z < -1000 then
+      z = 20                    -- (the car's own height is nearer than any constant)
+      pcall(function() z = be:getPlayerVehicle(0):getPosition().z - .5 end)
+    end
     return vec3(x, y, z + (geo[3] or 0))
   end
   local eye, target = point(view.eye), point(view.target)
@@ -10598,8 +11113,26 @@ function M.polygonView(code, viewId)
     S.polygonFov0 = S.polygonFov0 or core_camera.getFovDeg()
     core_camera.setFOV(0, view.fov or S.polygonFov0)
   end)
-  if ok then S.polygonView = {code = code, id = viewId} end
+  if not ok then S.polygonSettle = nil; M.polygonList(); return end
+  -- Collision is built round the camera: the first camera of a hall some way from the car meets
+  -- nothing, or the sea's bed, and stood under the ground. Measured again for some seconds, and set
+  -- again only where the ground turned out to be elsewhere (a camera moved by hand stays).
+  local was = S.polygonSettle
+  S.polygonView = {code = code, id = viewId}
+  S.polygonSettle = {code = code, id = viewId, at = S.now + .3, till = was and was.code == code and was.id == viewId
+    and S.now < was.till and was.till or S.now + 5, eye = eye.z, target = target.z,
+    point = function() return point(view.eye), point(view.target) end}
   M.polygonList()
+end
+-- every frame (onUpdate): the camera set again once the ground under it has come
+function M.polygonStep()
+  local r = S.polygonSettle
+  if not r or S.now < r.at then return end
+  local v = S.polygonView
+  if S.now > r.till or not v or v.code ~= r.code or v.id ~= r.id then S.polygonSettle = nil; return end
+  r.at = S.now + .3
+  local eye, target = r.point()
+  if eye and target and math.max(math.abs(eye.z - r.eye), math.abs(target.z - r.target)) > .3 then M.polygonView(r.code, r.id) end
 end
 
 function M.polygonViewOff()
@@ -10672,8 +11205,11 @@ function M.apiBind()
         if list then for i = 1, #list do visit(list[i]) end end
       end
     end,
+    -- a job of missions.lua holds the GPS: other mods neither set nor clear it meanwhile
+    missionActive = function() return LIMIT.missionActive() end,
     navigate = function(lat, lon)
       if not (M.navigator and S.state == 'driving' and native) then return false end
+      if LIMIT.missionActive() then return false end
       local car, x, y = focus(), native.localPoint(lat, lon)
       if not (car and x) then return false end
       M.navigator.setDestination(x, y, lat, lon, car, lang)
@@ -10707,6 +11243,8 @@ function M.onExtensionLoaded()
     -- the world's style: the landing applies S.pack once the planet's styles are read
     local style = ok and type(cfg) == 'table' and cfg.style or nil
     if type(style) == 'string' and style ~= 'real' and not S.pack then S.pack = style end
+    -- a profile that has landed before (its tune is saved) and never chose the photo kept it on
+    S.mapPhotoOld = ok and type(cfg) == 'table' and type(cfg.tune) == 'table' or false
   end
   if M.options then
     M.optionsBind()

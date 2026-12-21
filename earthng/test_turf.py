@@ -45,6 +45,62 @@ class LevelFilesTests(unittest.TestCase):
         self.assertIn('levels/e2r_world/art/terrains/turf_b.png', files)
 
 
+def _game_levels():
+    try:
+        import fast_art
+        root = fast_art.game_dir()
+    except Exception:
+        return None
+    levels = root and root / 'content' / 'levels'
+    return levels if levels and levels.is_dir() else None
+
+
+@unittest.skipIf(LuaRuntime is None, 'needs lupa.luajit21')
+@unittest.skipIf(_game_levels() is None, 'needs the game: its levels hold the stock covers')
+class StockReachTests(unittest.TestCase):
+    """What the stock definitions say, read from the game's own level files."""
+
+    def setUp(self):
+        import zipfile
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.turf = self.lua.execute((LUA / 'turf.lua').read_text(encoding='utf8'))
+        self.zips = {p.stem.lower(): p for p in _game_levels().glob('*.zip')}
+        self.zipfile, self.cache = zipfile, {}
+
+    def stock(self, source, src):
+        items = self.turf.SOURCES[source]['items'].strip('/')
+        if items not in self.cache:
+            with self.zipfile.ZipFile(self.zips[items.split('/')[1].lower()]) as z:
+                name = next(n for n in z.namelist() if n.lower() == items.lower())
+                defs = {}
+                for line in z.read(name).decode('utf-8', 'replace').splitlines():
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if d.get('class') == 'GroundCover':
+                        defs[d.get('name')] = d
+            self.cache[items] = defs
+        return self.cache[items].get(src)
+
+    def test_every_open_layers_grass_reaches_past_the_close_covers(self):
+        # (17.12, the user from a summit: the patch the grass grows on had a clear edge. The close
+        # covers end at 50-60 m, and the dry moor had nothing past them.)
+        reach = self.turf.FAR_REACH
+        self.assertGreaterEqual(reach, 90)
+        for name, defs in self.turf.SETS.items():
+            for layer in ('e2rTurfGrass', 'e2rTurfLush', 'e2rTurfDry'):
+                radii = []
+                for d in defs.values():
+                    if d.layer != layer or d.still:
+                        continue
+                    stock = self.stock(d.source, d.src)
+                    self.assertIsNotNone(stock, (name, d.source, d.src))
+                    radii.append((d.fields and d.fields.radius) or stock.get('radius') or 0)
+                if radii:
+                    self.assertGreaterEqual(max(radii), reach, (name, layer, radii))
+
+
 @unittest.skipIf(LuaRuntime is None, 'needs lupa.luajit21')
 class TurfTests(unittest.TestCase):
     def setUp(self):
@@ -258,6 +314,19 @@ class TurfTests(unittest.TestCase):
         self.assertNotIn(('name', 0), got)
         self.assertNotIn(('position', 0), got)
 
+    def test_a_mown_lawn_grows_its_short_types_alone_and_smaller(self):
+        null = object()
+        types = [self.lua.table_from({'layer': 'Grass', 'sizeMin': .15, 'sizeMax': .3}),
+                 self.lua.table_from({'layer': 'Grass2', 'sizeMin': .6, 'sizeMax': 1.2})]
+        stock = self.lua.table_from({'name': 'small_grass_close', 'class': 'GroundCover', 'maxElements': 1000,
+                                     'Types': self.lua.table_from(types)})
+        got = {(c[1], c[2]): c[3] for c in self.turf.fieldsFor(stock, 'e2rTurfTown', 1, 1, null, .6, .35).values()}
+        self.assertEqual((got[('layer', 0)], got[('layer', 1)]), ('e2rTurfTown', ''))
+        self.assertAlmostEqual(float(got[('sizeMax', 0)]), .18)
+        town = [d for d in self.turf.TOWN.values() if d.layer == 'e2rTurfTown' and d.name == 'small_grass_town'][0]
+        self.assertEqual(town.short, .35)
+        self.assertEqual(self.turf.SIZE[town.name], .6)
+
     def test_a_sparse_herbs_billboards_are_drawn_smaller(self):
         null = object()
         types = [self.lua.table_from({'layer': 'forest_floor', 'sizeMin': .3, 'sizeMax': .5}) for _ in range(2)]
@@ -320,6 +389,7 @@ class TurfTests(unittest.TestCase):
 
     def test_the_qualitys_grass_settings_scale_it(self):
         f = self.turf.factors
+        self.assertTrue(self.turf.setAmount('high'))
         self.assertEqual(f(self.lua.table_from({'grassM': 100, 'grassBudget': 9000})), (1, 1))
         density, distance = f(self.lua.table_from({'grassM': 45, 'grassBudget': 600}))
         self.assertAlmostEqual(density, .3)
@@ -329,6 +399,19 @@ class TurfTests(unittest.TestCase):
         self.assertAlmostEqual(distance, 1.4)
         # no grass asked for at all
         self.assertEqual(f(self.lua.table_from({'grassM': 0, 'grassBudget': 9000})), (0, 0))
+
+    def test_the_players_amount_of_grass_scales_the_qualitys(self):
+        # (16.12, the user: off, little, medium, a lot over the quality; little by default for now)
+        f, q = self.turf.factors, self.lua.table_from({'grassM': 100, 'grassBudget': 9000})
+        self.assertEqual(self.turf.amount, 'low')
+        self.assertAlmostEqual(f(q)[0], .3)
+        self.assertTrue(self.turf.setAmount('medium'))
+        self.assertAlmostEqual(f(q)[0], .65)
+        self.assertFalse(self.turf.setAmount('medium'))       # the same: nothing to make again
+        self.assertFalse(self.turf.setAmount('plenty'))       # not a name
+        self.assertTrue(self.turf.setAmount('off'))
+        self.assertEqual(f(q), (0, 0))
+        self.assertIsNone(self.turf.tune)                     # M.step reads the factors again
 
 
 if __name__ == '__main__':
@@ -351,17 +434,17 @@ class GroundBlockTests(unittest.TestCase):
         # a small block for the tests: 64 samples, 126 m
         self.turf.N = 64
 
-    def grid(self, x0, y0, size, z, code=1, relief=0, hole=None):
+    def grid(self, x0, y0, size, z, code=1, relief=0, hole=None, rise=0.0):
         """A tile's grid as generator.lua VEG.groundGrid makes it: every sample at z (m, its relief
-        `relief` units of 2 cm included), layer `code`."""
+        `relief` units of 2 cm included), layer `code`; `rise` m a sample higher eastward."""
         n = size // 2 + 1
-        base, rng = int(z) - 1, 64
-        q = round((z - base) * 65535 / rng)
+        base, rng = int(z) - 1 - int(abs(rise) * n + 1), 64 + int(2 * abs(rise) * n + 2)
+        qs = [round((z + rise * (k % n) - base) * 65535 / rng) for k in range(n * n)]
         layers = bytearray([code] * (n * n))
         if hole is not None:
             layers[hole[1] * n + hole[0]] = 255
         return self.lua.table_from({'x0': x0, 'y0': y0, 'n': n, 'step': 2, 'size': size, 'base': base, 'range': rng,
-                                    'heights': struct.pack('<%dH' % (n * n), *([q] * (n * n))),
+                                    'heights': struct.pack('<%dH' % (n * n), *qs),
                                     'layers': bytes(layers), 'relief8': bytes([relief & 255] * (n * n)),
                                     'codes': self.lua.table_from(CODES), 'hole': 255, 'relief': .02})
 
@@ -379,6 +462,7 @@ class GroundBlockTests(unittest.TestCase):
         return read(self.turf, x0, y0)
 
     def test_a_tiles_grid_becomes_the_blocks_samples(self):
+        self.turf.APRON.rows = 3
         self.assertTrue(self.turf.takeGround('a', self.grid(40, 40, 40, 100.5, code=1)))
         out = self.gather()
         self.assertEqual(list(out.held.values()), ['a'])
@@ -387,14 +471,18 @@ class GroundBlockTests(unittest.TestCase):
         # the tile's corner at (40, 40) is the block's sample (20, 20); its layer the flag's (16: lush)
         self.assertAlmostEqual(out.z(30, 30), 100.5 - sink, delta=.003)
         self.assertEqual(out.l(30, 30), self.turf.layerOf(16))
-        # the row past an edge with no tile beside it lies SKIRT m under the edge; farther the floor
+        # the row past an edge with no tile beside it lies SKIRT m under the edge, the apron's on
+        # (level land: `drop` a square lower each); past it the floor
+        drop = self.turf.APRON.drop
         self.assertAlmostEqual(out.z(19, 30), 100.5 - sink - self.turf.SKIRT, delta=.003)
         self.assertAlmostEqual(out.z(30, 41), 100.5 - sink - self.turf.SKIRT, delta=.003)
-        self.assertIsNone(out.z(17, 30))
+        self.assertAlmostEqual(out.z(17, 30), 100.5 - sink - self.turf.SKIRT - 2 * drop, delta=.003)
+        self.assertIsNone(out.z(16, 30))
         self.assertLessEqual(out.base, 100 - self.turf.DEEP)
 
     def test_the_blocks_samples_are_rows_of_strings_and_a_new_tile_changes_only_its_rows(self):
         # (3.12: FFI arrays are not compiled by the game's LuaJIT, 42 ns an element; earthng/probe/jit_ffi_forms.lua)
+        self.turf.APRON.rows = 1
         self.turf.takeGround('a', self.grid(40, 40, 40, 100.5, code=1))
         run = self.lua.eval('''function(turf, b)
           local N = turf.N
@@ -463,6 +551,56 @@ class GroundBlockTests(unittest.TestCase):
         self.assertAlmostEqual(out.z(40, row), 100.2 - sink, delta=.003)
         # the south edge is open for both: faded there too
         self.assertAlmostEqual(out.z(40, 20), 100 - sink, delta=.003)
+
+    def test_past_an_open_edge_the_block_goes_on_under_the_land_beside_not_down_to_its_floor(self):
+        # (red rocks 18.12: a far square of the engine's across the edge leant to the floor, DEEP m
+        # down, and a seam with the sky in it ran along the edge past a kilometre)
+        self.turf.APRON.rows = 4
+        # the land rises 0.4 m a sample eastward: it falls away past the west edge, rises past the east
+        self.turf.takeGround('a', self.grid(40, 40, 40, 100.0, rise=.4))
+        out = self.gather()
+        sink, skirt, drop = self.turf.SINK, self.turf.SKIRT, self.turf.APRON.drop
+        row = 30
+        west, east = 100.0 - sink, 100.0 + .4 * 20 - sink
+        self.assertAlmostEqual(out.z(20, row), west, delta=.01)
+        self.assertAlmostEqual(out.z(40, row), east, delta=.01)
+        # west: down with the land's fall, under it
+        for r in (1, 2, 4):
+            self.assertAlmostEqual(out.z(20 - r, row), west - .4 * r - skirt - drop * (r - 1), delta=.01)
+        # east: never up with a rise beside, only its own drop
+        for r in (1, 2, 4):
+            self.assertAlmostEqual(out.z(40 + r, row), east - skirt - drop * (r - 1), delta=.01)
+        # past the apron the floor; the floor stays DEEP m under the lowest of it all
+        self.assertIsNone(out.z(15, row))
+        self.assertIsNone(out.z(45, row))
+        self.assertLessEqual(out.base, west - .4 * 4 - skirt - drop * 3 - self.turf.DEEP)
+
+    def test_two_aprons_that_cross_keep_the_lower_and_none_lies_on_a_held_tile(self):
+        self.turf.APRON.rows = 6
+        self.turf.takeGround('a', self.grid(20, 40, 20, 100.0))      # samples 10..20
+        self.turf.takeGround('b', self.grid(60, 40, 20, 104.0))      # samples 30..40, a gap of 9 between
+        self.turf.takeGround('c', self.grid(44, 40, 4, 90.0))        # samples 22..24
+        out = self.gather()
+        sink, skirt, drop = self.turf.SINK, self.turf.SKIRT, self.turf.APRON.drop
+        row = 21                                                       # a row all three hold
+        # the gap's samples 21 and 25..29: each the lowest apron that reaches it
+        self.assertAlmostEqual(out.z(21, row), 90 - sink - skirt, delta=.01)
+        self.assertAlmostEqual(out.z(26, row), min(90 - sink - skirt - drop, 104 - sink - skirt - 3 * drop,
+                                                   100 - sink - skirt - 5 * drop), delta=.01)
+        # a held tile's own samples are its own
+        self.assertAlmostEqual(out.z(23, row), 90 - sink, delta=.01)
+        self.assertAlmostEqual(out.z(30, row), 104 - sink, delta=.01)
+        self.assertAlmostEqual(out.z(20, row), 100 - sink, delta=.01)
+
+    def test_past_an_open_corner_the_apron_fills_the_whole_square(self):
+        self.turf.APRON.rows = 3
+        self.turf.takeGround('a', self.grid(40, 40, 20, 100.0))      # samples 20..30
+        out = self.gather()
+        sink, skirt, drop = self.turf.SINK, self.turf.SKIRT, self.turf.APRON.drop
+        for sx, sy in ((31, 31), (33, 31), (31, 33), (32, 33), (33, 33), (19, 17), (17, 18)):
+            r = max(abs(sx - (30 if sx > 30 else 20)), abs(sy - (30 if sy > 30 else 20)))
+            self.assertAlmostEqual(out.z(sx, sy), 100 - sink - skirt - drop * (r - 1), delta=.01, msg=(sx, sy))
+        self.assertIsNone(out.z(34, 33))
 
     def test_a_tunnel_mouth_is_no_ground(self):
         self.turf.takeGround('a', self.grid(40, 40, 40, 100.0, hole=(10, 10)))
@@ -567,6 +705,28 @@ class LandFamilyTests(unittest.TestCase):
         # without the game the planet is the old one
         plain = json.loads(turf_art.level_files('e2r_world')['levels/e2r_world/art/terrains/main.materials.json'])
         self.assertFalse([k for k in plain if k.startswith('e2rLand')])
+
+    def test_the_grass_layers_are_a_meadows_floor_not_a_picture_of_grass(self):
+        # (17.12, the user: no green that saturated in life; the grass grows on the ground, the
+        # ground need not be drawn as grass)
+        import colorsys
+        # (21.12, the user again, on the town's lawn painted green: the lawn is its grass on the
+        # earth; the painted one is an option)
+        for name in ('Grass', 'Lush', 'Verge', 'Town'):
+            source, colour = turf_art.LAND[name]
+            self.assertLessEqual(colorsys.rgb_to_hsv(*[c / 255 for c in colour])[1], .35, name)
+            self.assertNotIn(source, ('Grass', 'Grass2', 'Grass3', 'Grass4'), name)
+        self.assertEqual(turf_art.LAND['Town'], turf_art.LAND['Grass'])
+        self.assertNotIn('Town', turf_art.OWN_DETAIL)
+        # the painted lawn keeps its blue well under half of its green (it read teal otherwise)
+        self.assertLess(turf_art.LAWN[2], turf_art.LAWN[1] / 2)
+        stock = turf_art.stock_materials()
+        if stock is None:
+            self.skipTest('needs the game')
+        for name in ('Grass', 'Lush', 'Verge'):
+            detail = stock['materials'][turf_art.LAND[name][0]]['baseColorDetailTex']
+            self.assertTrue(detail.startswith('/assets/'), detail)
+            self.assertFalse(any(w in detail for w in ('t_grass_0', 'buttercup')), detail)
 
     @unittest.skipUnless(LuaRuntime, 'lupa is not installed')
     def test_the_land_is_written_in_the_drawn_names_and_the_hidden_block_in_the_flat_ones(self):

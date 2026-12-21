@@ -346,6 +346,36 @@ KINDS['tour_names_dark'] = ('tour_names', [.03, .03, .035, 1], 'METAL', 1.0, 'wa
 TOUR_NAMES_REF = 110
 for _kind in ('tour_names', 'tour_names_dark'):
     EXTRA[_kind] = {'alphaTest': True, 'alphaRef': TOUR_NAMES_REF, 'castShadows': False}
+# The letters of shop signs (type_art.py, generator.lua BLD.TYPE): a proportional face an atlas, each
+# light (on a coloured band) and dark (on a pale fascia); their white is the plates' glyphs.color.
+import shop_art as _shop
+# Whole shop fronts of the picture library by region (shop_art.py, generator.lua BLD.libFront), cut by
+# their outlines, lit by night like storefront's. Only where the library is there.
+SHOP_FRONTS = tuple(f'shop_front_{_r}' for _r in _shop.regions()) if _shop.ready() else ()
+for _kind in SHOP_FRONTS:
+    TEXTURES[_kind] = {'baseColorMap': f'{ART}/real/{_kind}.color.png', 'opacityMap': f'{ART}/real/{_kind}_o.data.png'}
+    KINDS[_kind] = (_kind, [1, 1, 1, 1], 'METAL', 1.0, 'wall')
+    EXTRA[_kind] = {'alphaTest': True, 'alphaRef': _shop.REF, 'castShadows': False}
+# What stands off a shop's wall, the goods behind its glass, and a town's murals and posters
+# (sign_art.py, generator.lua BLD.SIGN): the cut objects an atlas with its outlines, the rest whole
+# pictures. Only where the library is there.
+import sign_art as _sign  # noqa: E402
+SIGN_KINDS = _sign.KINDS if _sign.ready() else ()
+for _kind in SIGN_KINDS:
+    TEXTURES[_kind] = {'baseColorMap': f'{ART}/real/{_kind}.color.png', 'roughnessFactor': .7}
+    KINDS[_kind] = (_kind, [1, 1, 1, 1], 'METAL', 1.0, 'wall')
+if SIGN_KINDS:
+    TEXTURES['sign_body']['opacityMap'] = f'{ART}/real/sign_body_o.data.png'
+    EXTRA['sign_body'] = {'alphaTest': True, 'alphaRef': _sign.REF, 'castShadows': False, 'doubleSided': True}
+import type_art as _type
+TYPE_REF = 110
+TYPE_KINDS = {}
+for _face in _type.FACES:
+    TEXTURES[f'type_{_face}'] = {'baseColorMap': f'{ART}/real/glyphs.color.png', 'opacityMap': f'{ART}/real/type_{_face}_o.data.png'}
+    for _kind, _rgb in ((f'type_{_face}', [.96, .96, .94, 1]), (f'type_{_face}_dark', [.03, .03, .035, 1])):
+        KINDS[_kind] = (f'type_{_face}', _rgb, 'METAL', 1.0, 'wall')
+        EXTRA[_kind] = {'alphaTest': True, 'alphaRef': TYPE_REF, 'castShadows': False}
+        TYPE_KINDS[_kind] = _rgb
 # covers in the asphalt (generator.lua ROADS.covers): the Italy manhole sheet and the grid
 # drain, cut by their opacity like the lines; drawn only where the game has these maps
 TEXTURES['manhole'] = _maps('/assets/materials/baked_props/italy_ground_parts', 't_manhole_01_decal', 'b', 'nm', 'r', 'ao', 'o')
@@ -356,6 +386,18 @@ TEXTURES['patch'] = _maps(f'{_DR}/asphalt/road_patches1', 't_asphalt_patchstrip'
 KINDS['patch'] = ('patch', [.17, .17, .18, 1], 'ASPHALT', 1.0, 'strip')
 for _k in ('manhole', 'drain', 'patch'):
     EXTRA[_k] = {'alphaTest': True, 'alphaRef': 77, 'castShadows': False}
+    BUILDING_FALLBACK[_k] = None
+# Small things on the ground (generator.lua ROADS.BITS, scatter_art.py): sheets of leaves, grit, litter
+# and weeds cut from the picture library, an atlas cut by its outlines. The autumn pack has its own
+# (the same sheets under fallen leaves); without the library there is no kind.
+import scatter_art as _bits  # noqa: E402
+STREET_BITS = _bits.KINDS if _bits.ready() else ()
+for _k in STREET_BITS:
+    TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'opacityMap': f'{ART}/real/{_k}_o.data.png'}
+    if _k == 'street_bits_autumn':
+        continue  # alternate texture for street_bits
+    KINDS[_k] = (_k, [1, 1, 1, 1], 'METAL' if _k == _bits.COVER_KIND else 'ASPHALT', 1.0, 'strip')
+    EXTRA[_k] = {'alphaTest': True, 'alphaRef': _bits.REF, 'castShadows': False}
     BUILDING_FALLBACK[_k] = None
 # The wear of a seated road's asphalt (generator.lua ROADS.covers `worn`), the game's own decal
 # sheets cut by their opacity: a net of cracks and a single long crack (their colour is the
@@ -471,6 +513,11 @@ TEXTURES['far_tree'] = {'baseColorMap': f'{ART}/real/far_trees.color.png', 'opac
 KINDS['far_tree'] = ('far_tree', [.22, .30, .16, 1], 'GRASS', 1.0, 'strip')
 EXTRA['far_tree'] = {'alphaTest': True, 'alphaRef': 96, 'doubleSided': True, 'castShadows': False}
 FAR_TREE_MIP_REF = 96
+# A wood's floor in a far tile (generator.lua emitTri) is its crowns in their own shade, not the
+# litter of the near floor: the leaves' photo (fast_photo forest: leaves_brown) read rust-brown
+# between the far cards from 1-4 km (visual night 16.12, Kukul's ridges). far_tree_art's dark and
+# mid crowns, flat: no map, nothing to stream.
+KINDS['forest_far'] = (None, [.14, .21, .10, 1], 'GRASS', 24.0, 'plan')
 # a playground's sand: a flat colour (the beach sheet read as grey asphalt in the yard)
 KINDS['sand'] = (None, [.80, .71, .53, 1], 'SAND', 3.0, 'plan')
 # the photo ground covers a 24 m sheet (fast_photo.GROUND_M)
@@ -486,6 +533,7 @@ TINT['glyphs_dark'] = [.03, .03, .035, 1]
 TINT['glyphs_red'] = [.72, .08, .06, 1]
 TINT['poi_marks_dark'] = [.03, .03, .035, 1]
 TINT['tour_names_dark'] = [.03, .03, .035, 1]
+TINT.update({_k: _v for _k, _v in TYPE_KINDS.items() if _k.endswith('_dark')})
 TINT.update({_k: [_c / 255 for _c in _rgb] + [1] for _k, _rgb in RAILINGS.items()})
 # Lines as East Coast paints them. The edge grass tint was set from linear means but acts as an
 # sRGB factor (_factor below); in game it sits at .9 of the verge, so it stays. The dirt edge is
@@ -536,6 +584,18 @@ for _name, _path in {
     TEXTURES[_name] = {'baseColorMap': _base + '_b.color.dds',
                        'normalMap': _base + '_nm.normal.dds',
                        'roughnessMap': _base + '_r.data.dds'}
+
+# A rock wall (generator.lua VEG.CLIFF: bare rock steeper than 50 deg, with the place's description):
+# the game's cliff stone, its layers across the wall, at a wall's scale; its own detail map for the
+# grain up close. The macro rock of bare_rock is gravel 12 m a repeat: from a kilometre a Dolomite
+# tower's face was one smooth grey (visual night 16.12). The cliff's base colour has no .dds in the
+# game (0.40): the .png is the file the game loads.
+_cliff = '/assets/materials/terrain/rock/t_rock_cliff_01/t_rock_cliff_01'
+TEXTURES['cliff'] = {'baseColorMap': _cliff + '_b.png', 'normalMap': _cliff + '_nm.normal.dds',
+                     'roughnessMap': _cliff + '_r.data.dds', 'detailMap': _cliff + '_detail_b.data.dds',
+                     'detailScale': [10, 10], 'detailBaseColorMapStrength': .35}
+KINDS['cliff'] = ('cliff', [.88, .86, .80, 1], 'ROCK', 40, 'plan')
+TINT['cliff'] = KINDS['cliff'][1]
 
 # Macrocolour comes from mapped land use; fine grain uses existing tileable PBR.
 for _kind, _tex, _tint, _ground, _scale in (
@@ -1389,6 +1449,24 @@ if _kit.ready():
     KINDS['kit_trim'] = ('kit_trim', [.8, .78, .72, 1], 'ROCK', 3.0, 'wall')
     KIT_KINDS = tuple(_k for _k in KINDS if _k.startswith(('kw_', 'kit_')))
 
+# Regional facade cells share the kit's glass maps. The outlines keep holes in rails and shutters.
+import facade_art as _facade
+import plant_art as _plants
+FACADE_KINDS = _facade.kinds()
+LIT_KINDS = _facade.lit_kinds()
+PLANT_KINDS = tuple(_plants.kind(f) for f in _plants.families()) if _plants.ready() else ()
+for _k in FACADE_KINDS + LIT_KINDS + PLANT_KINDS:
+    TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'roughnessFactor': .9}
+    KINDS[_k] = (_k, [1, 1, 1, 1], 'GRASS' if _k in PLANT_KINDS else 'ROCK', 1.0, 'wall')
+    if _k in LIT_KINDS:
+        TEXTURES[_k].update(emissiveMap=TEXTURES[_k]['baseColorMap'], emissiveFactor=[.65, .58, .49])
+    if _k in FACADE_KINDS:
+        TEXTURES[_k].update(roughnessMap=f'{ART}/real/{_k}_r.data.png', metallicMap=f'{ART}/real/{_k}_m.data.png', metallicFactor=.5)
+    if _k not in LIT_KINDS:
+        TEXTURES[_k]['opacityMap'] = f'{ART}/real/{_k}_o.data.png'
+        EXTRA[_k] = {'alphaTest': True, 'alphaRef': _plants.REF if _k in PLANT_KINDS else _facade.REF,
+                     'doubleSided': True, 'castShadows': False}
+
 # A town's walking surfaces (street_art: fal-made, the sources kept out of Git): the block paving
 # of a main street's sidewalk and the cracked asphalt of the rest (generator.lua
 # ROADS.YARD.paving). Only where the sources are present, as the kit's.
@@ -1400,6 +1478,52 @@ if _street.ready():
                         'roughnessMap': f'{ART}/real/{_k}.data.png'}
         KINDS[_k] = (_k, [.5, .5, .5, 1], 'ASPHALT', _m, 'plan')
     STREET_KINDS = tuple(_street.MATERIALS)
+
+# Photographed fences, gates and garage doors (fence_art: objects of the library cut with their holes,
+# generator.lua BLD.FENCE): one atlas for every region, cut by its opacity, a panel seen from both
+# sides. Only where the library is.
+import fence_art as _fence
+FENCE_LIB = (_fence.KIND,) if _fence.ready() else ()
+for _k in FENCE_LIB:
+    TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'opacityMap': f'{ART}/real/{_k}_o.data.png', 'roughnessFactor': .85}
+    KINDS[_k] = (_k, [.5, .48, .45, 1], 'METAL', 1.0, 'wall')
+    EXTRA[_k] = {'alphaTest': True, 'alphaRef': _fence.REF, 'doubleSided': True}
+    BUILDING_FALLBACK[_k] = None
+    FALLBACK[_k] = None
+
+# A region's own pavements (paving_art: seamless pictures of the library, generator.lua
+# ROADS.YARD.region). Only where the library is.
+import paving_art as _paving
+PAVE_KINDS = ()
+if _paving.ready():
+    for _k, _m in _paving.MATERIALS.items():
+        TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'normalMap': f'{ART}/real/{_k}.normal.png',
+                        'roughnessMap': f'{ART}/real/{_k}.data.png'}
+        # (an unpaved kind is what the tyres feel: dirt, gravel, sand)
+        KINDS[_k] = (_k, [.55, .55, .52, 1], _paving.FEEL.get(_k, 'ASPHALT'), _m[3], 'plan')
+        if _paving.tint(_k):
+            TINT[_k] = _paving.tint(_k)
+    PAVE_KINDS = tuple(_paving.MATERIALS)
+
+# A region's own walls and roofs (wall_art: seamless pictures of the library; wall_lib.lua says
+# who builds of what: kit.lua's blocks, houses.lua's houses, generator.lua's outbuildings, sheds
+# and roofs). A painted one is a grey sheet under each of its paints. Only where the library is.
+import wall_art as _wall
+WALL_LIB_KINDS = ()
+if _wall.ready():
+    for _tex, (_cls, _painted) in _wall.textures().items():
+        TEXTURES[_tex] = {'baseColorMap': f'{ART}/real/{_tex}.color.png', 'normalMap': f'{ART}/real/{_tex}.normal.png',
+                          'roughnessFactor': _wall.ROUGH[_cls][0], 'metallicFactor': _wall.ROUGH[_cls][1]}
+    for _uv, _kinds in (('wall', _wall.wall_kinds()), ('roof', _wall.roof_kinds())):
+        for _k, (_tex, _rgb, _m, _cls, _flat) in _kinds.items():
+            KINDS[_k] = (_tex, [_c / 255 for _c in _flat] + [1], 'METAL' if _cls in ('metal', 'sheet') else 'ROCK', _m, _uv)
+            if _rgb:
+                TINT[_k] = _factor(_rgb, _wall.GREY)
+            if _uv == 'roof':
+                EXTRA[_k] = {'doubleSided': True}
+    ROOFS += tuple(_wall.roof_kinds())
+    WALL_LIB_KINDS = (*_wall.wall_kinds(), *_wall.roof_kinds())
+    SHEET_KINDS += WALL_LIB_KINDS       # the other packs draw them as their plain sheets
 
 # What a map point looks like (pin_art: fal-made, the sources kept out of Git): the atlas of
 # fronts of street machines and kiosks, the atlas of billboard posters, and plain surfaces for

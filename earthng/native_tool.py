@@ -740,7 +740,7 @@ def build_scene(store, entry, out):
 
 
 # ways_fingerprint() of the read_ways osm/src/ways.rs follows; a change in Python turns it off
-WAYS = 'c35e1433d79fc412'
+WAYS = 'cdc955a522728616'
 
 
 def ways_fingerprint():
@@ -750,7 +750,7 @@ def ways_fingerprint():
     import fast_sources
     digest = hashlib.sha256()
     try:
-        for f in (fast_sources.read_ways, fast_sources.foot_bridge):
+        for f in (fast_sources.read_ways, fast_sources.foot_bridge, fast_sources.side_way):
             digest.update(inspect.getsource(f).encode('utf-8'))
     except (OSError, TypeError):
         return None
@@ -777,7 +777,7 @@ def read_ways(files, shas):
         if hashlib.sha256(Path(path).read_bytes()).hexdigest() != sha:
             raise ValueError(f'OSM checksum mismatch: {path}')
     task = {'files': [str(f) for f in files], 'drivable': sorted(fast_sources.DRIVABLE),
-            'foot': sorted(fast_sources.FOOT_WIDTH)}
+            'foot': sorted(fast_sources.FOOT_WIDTH), 'sides': True}
     with tempfile.TemporaryDirectory(prefix='earthng-ways-') as folder:
         out = Path(folder) / 'ways.bin'
         result = subprocess.run([str(exe), 'ways', '--out', str(out)], input=json.dumps(task).encode('utf-8'),
@@ -795,17 +795,27 @@ def read_ways(files, shas):
         array = np.frombuffer(data, dtype=dtype, count=n, offset=at)
         at += array.nbytes
         return array
-    tile, kind, ident, nodes = take('<u4', count).tolist(), take('u1', count).tolist(), take('<i8', count).tolist(), take('<u4', count)
+    tile, kind, ident, nodes = take('<u4', count), take('u1', count), take('<i8', count), take('<u4', count)
     total = int(take('<u8', 1)[0])
-    refs = take('<i8', total).tolist()
-    lon = (take('<i4', total).astype(np.float64) / 1e7).tolist()
-    lat = (take('<i4', total).astype(np.float64) / 1e7).tolist()
+    refs, lon, lat = take('<i8', total), take('<i4', total).astype(np.float64) / 1e7, take('<i4', total).astype(np.float64) / 1e7
     tags = json.loads(data[at:])
-    start = np.concatenate([[0], np.cumsum(nodes, dtype=np.int64)]).tolist()
-    parts = [({}, {}, {}) for _ in files]
-    for k in range(count):
-        a, b = start[k], start[k + 1]
-        roads, feet, decks = parts[tile[k]]
+    # the foot ways on the ground (kind 3) stay arrays: a country has millions of them
+    side = kind == 3
+    of_side = np.repeat(side, nodes)
+    parts = [({}, {}, {}, fast_sources.no_sides()) for _ in files]
+    side_lon, side_lat, side_tile = lon[of_side], lat[of_side], np.repeat(tile[side], nodes[side])
+    for t in np.unique(tile[side]).tolist():
+        ks = np.flatnonzero(side & (tile == t))
+        mine = side_tile == t
+        parts[t] = parts[t][:3] + ((ident[ks].astype(np.int64), nodes[ks].astype(np.int64), side_lon[mine], side_lat[mine]),)
+    keep = ~of_side
+    lone = np.flatnonzero(~side)
+    head = np.concatenate([[0], np.cumsum(nodes[lone], dtype=np.int64)]).tolist()
+    refs, lon, lat = refs[keep].tolist(), lon[keep].tolist(), lat[keep].tolist()
+    tile, kind, ident = tile.tolist(), kind.tolist(), ident.tolist()
+    for m, k in enumerate(lone.tolist()):
+        a, b = head[m], head[m + 1]
+        roads, feet, decks, _ = parts[tile[k]]
         if kind[k] == 2:
             decks[ident[k]] = list(zip(lon[a:b], lat[a:b]))
         else:

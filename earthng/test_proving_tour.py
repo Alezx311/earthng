@@ -19,7 +19,7 @@ from fast_sources import DRIVABLE
 
 ROOT = Path(__file__).resolve().parents[1]
 LUA = ROOT / 'mod/lua/ge/extensions/e2r'
-SOUTH = ground.tour_outline()[1]
+NORTH = ground.tour_outline()[3]
 
 
 def centre(plan, ids):
@@ -74,7 +74,7 @@ class PlanTests(unittest.TestCase):
         return self.stops[k] if 0 <= k < len(self.stops) else None
 
     def on_island(self, ids):
-        return min(self.plan.points[n][1] for n in ids) >= SOUTH
+        return max(self.plan.points[n][1] for n in ids) <= NORTH
 
     def test_roads_are_one_net_end_to_end(self):
         parent = {}
@@ -101,7 +101,7 @@ class PlanTests(unittest.TestCase):
     def test_every_stop_has_its_signs_and_its_place(self):
         signs, places = defaultdict(list), defaultdict(list)
         for x, y, tag in self.plan.points:
-            if y < SOUTH:
+            if y > NORTH:
                 continue
             if tag.get('traffic_sign') == 'city_limit':
                 signs[self.stop_at(x).id].append(tag)
@@ -173,8 +173,8 @@ class PlanTests(unittest.TestCase):
         self.assertGreater(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:])), 0)   # counter-clockwise
         xs = np.linspace(ground.TOUR['x0'], ground.TOUR['x1'], 41)
         self.assertTrue((ground.inland(xs, np.full_like(xs, tour.Y)) > 150).all())
-        # the strait between the two islands is sea
-        strait = (ground.LAND[3] + ground.SHORE + SOUTH) / 2
+        # the strait between it and the exhibition's island is sea
+        strait = (ground.expo_outline()[1] + NORTH) / 2
         self.assertTrue((ground.inland(xs, np.full_like(xs, strait)) < 0).all())
 
     def test_catalogue_is_what_the_game_reads(self):

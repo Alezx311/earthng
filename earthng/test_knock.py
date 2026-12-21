@@ -104,6 +104,62 @@ class KnockTest(unittest.TestCase):
         self.assertAlmostEqual(r[4], 3.2, delta=.3)
         self.assertEqual(r[5:], (True, True, 'heavy'))
 
+    def test_a_plant_by_any_of_its_folders(self):
+        # 21.12: a front garden's shrub of the game's tree library stood solid (511 of them round a
+        # Kyiv spot) while the same shrub of a level's folder gave way
+        r = self.run_lua('''
+          local lib = "/assets/meshes/foliage/trees_library/beech/tree_beech_bush_b.dae"
+          local shrub = knock.specOf({shape = lib, scale = .6, prop = true})
+          local wood = knock.specOf({shape = lib, scale = .6})
+          return shrub ~= nil and shrub.tree, wood ~= nil and wood.tree, knock.plant(lib),
+            knock.plant("/art/shapes/earthng/flora/hazel/hazel_a.cdae"),
+            knock.plant("/levels/east_coast_usa/art/shapes/rocks/rock_a.dae"),
+            knock.plant("/levels/east_coast_usa/art/shapes/groundcover/3d_grass_test/s_grass_green_short_01.dae"),
+            knock.plant("/levels/west_coast_usa/art/shapes/objects/garbage_bin_a.dae"),
+            -- a plant under TREE_MIN is no obstacle at all (a prop of it stands as a still copy)
+            knock.low({shape = lib, scale = .3}), knock.low({shape = lib, scale = .6}),
+            knock.low({shape = "/levels/west_coast_usa/art/shapes/objects/garbage_bin_a.dae", scale = .1})
+        ''')
+        self.assertEqual(r, (True, True, True, True, False, False, False, True, False, False))
+
+    def test_a_bush_does_not_stop_a_car(self):
+        # the user, 21.12: in open country a plant stops the car dead. A bush weighed 2.5 h2 kg and,
+        # as a heavy thing, stood anchored against a slow car: five times its mass at a crawl.
+        r = self.run_lua('''
+          local lib = "/assets/meshes/foliage/trees_library/beech/tree_beech_bush_b.dae"
+          local out = {}
+          for k, v in ipairs({.83, 5.5, 14}) do
+            local K, api = knock.new(), fakeApi()
+            local spec = knock.specOf({shape = lib, scale = .8})
+            knock.register(K, 't', lib, 10, .2, 0, 0, 1, .8, spec)
+            local c = car(1, 10 - 2.3 - .6 - .3, 0, v)
+            drive(K, api, {c}, v < 1 and 8 or 3)
+            out[k] = c.vx / v
+            out[k + 3] = K.stats.knocked
+          end
+          return out[1], out[2], out[3], out[4], out[5], out[6], knock.treeSpec(2.4).mass, knock.treeSpec(6.5).mass
+        ''')
+        self.assertEqual(r[3:6], (1, 1, 1))
+        self.assertGreater(r[0], .85)       # at 3 km/h the car keeps its pace
+        self.assertGreater(r[1], .95)
+        self.assertGreater(r[2], .97)
+        self.assertLess(r[6], 6)            # a bush of 2.4 m: a few kg of twigs
+        self.assertGreater(r[7], 80)        # a young tree of 6.5 m is still felt
+
+    def test_yard_and_workshop_things_give_way(self):
+        # 21.12: a pin's props (a garage's drums and crates, a shop's pallets) stood solid
+        r = self.run_lua('''
+          local out = {}
+          for _, f in ipairs({"road_cone.dae", "metal_drum_a.dae", "metal_drum_old_b.dae", "wood_crate_a.dae",
+              "pallet_stack.dae", "s_tire_rack.dae", "s_big_toolbox_01.dae", "s_garage_workbench_02.dae",
+              "ind_gastank_rack.dae"}) do
+            local k = knock.kindOf("/art/shapes/x/" .. f)
+            out[#out + 1] = k and k.class or "none"
+          end
+          return table.concat(out, " ")
+        ''')
+        self.assertEqual(r, 'light light light heavy heavy heavy heavy heavy heavy')
+
     def test_a_small_tree_registers_with_its_own_spec(self):
         r = self.run_lua('''
           local K = knock.new{}

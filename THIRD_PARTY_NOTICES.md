@@ -46,6 +46,13 @@ of the following data and assets:
   © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021)
   processed by ESA WorldCover consortium.
   [Registry of Open Data on AWS](https://registry.opendata.aws/esa-worldcover-vito-composites/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- The proving ground's mountains (`earthng/proving_massif.*`) are a piece of the Hohe Tauern,
+  Austria. Heights: Terrain Tiles on AWS (Mapzen, Tilezen Joerd); Austria terrain data
+  © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich
+  ([attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)).
+  Land cover, roads and names: © OpenStreetMap contributors, ODbL 1.0. Colour from afar: one
+  Sentinel-2 L2A scene of 15 August 2026 from the open bucket `sentinel-cogs`, toned to the
+  generator's own ground. Contains modified Copernicus Sentinel data 2026.
 - The engine's grass on a hidden terrain block (`mod/lua/ge/extensions/e2r/turf.lua`) follows
   BeamNG.Earth by TecnaGamer (MIT, https://github.com/TecnaGamer/BeamNG.Earth): that a
   TerrainBlock which is not drawn still carries GroundCover, CPU placement with
@@ -205,3 +212,20 @@ none is a likeness of a real product or person.
 Upstream model pages: [Nano Banana 2](https://fal.ai/models/fal-ai/nano-banana-2),
 [Tripo H3.1](https://fal.ai/models/tripo3d/h3.1/image-to-3d),
 [Meshy Rigging](https://fal.ai/models/fal-ai/meshy/rigging/multi-animation). Provider terms apply.
+
+## Picture library (Z-Image Turbo, 20-21 December 2026)
+
+The shop fronts, the windows, doors, balconies and facade fittings of blocks of flats, the
+regional walls and roofs, the fences and gates, the garden plants, the awnings, signs' bodies
+and shop displays, the town's pictures, the paving and the small things on the ground
+(`shop_front_*`, `kit_lib_*`, `hw_l_*`, `roof_l_*`, `fence_lib`, `plant_lib_*`, `sign_*`,
+`pave_*` and the street sheets in the planet's art; recipes in `earthng/shop_art.py`,
+`facade_art.py`, `wall_art.py`, `fence_art.py`, `plant_art.py`, `sign_art.py`, `paving_art.py`
+and `scatter_art.py`) are cut from EarthNG's own picture library: 12 849 pictures generated
+with Z-Image Turbo (Apache 2.0) on rented GPUs by `earthng/assetlab`. The prompts and seeds of
+every picture are in the library's `manifest.jsonl`, kept out of Git with the pictures; the
+chosen takes are listed in the JSON files beside the recipes. No text, brands or people were
+asked for, and takes with letters are left out. They are invented objects and surfaces of
+regional types, not photographs of real buildings, shops or places.
+
+Upstream model page: [Z-Image Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo).

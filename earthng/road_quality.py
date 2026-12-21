@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lupa.luajit21 import LuaRuntime
 import country_format as binary
 import nature
+import paving_art
 
 LUA = ROOT / 'mod/lua/ge/extensions/e2r'
 RES = .25          # m per raster pixel
@@ -45,6 +46,10 @@ STEP = .05         # m: a jump inside the asphalt between neighbouring pixels
 CARRIAGEWAY = {'e2rf_road', 'e2rf_road_major', 'e2rf_road_worn', 'e2rf_road_gravel',
                'e2rf_road_dirt', 'e2rf_road_broken', 'e2rf_road_track', 'e2rf_road_sett',
                'e2rf_road_lane', 'e2rf_road_major_lane', 'e2rf_road_worn_lane'}
+# Only the library roles that ROADS.YARD.surface can use for a vehicle lane.
+CARRIAGEWAY.update('e2rf_' + kind for region in paving_art.GROUND.values()
+                   for role in ('yard', 'sett', 'paving', 'grasspave', 'gravel', 'dirt', 'sand')
+                   for kind in region.get(role, ()) if kind)
 WALK = {'e2rf_sidewalk', 'e2rf_curb'}
 GROUND = {'e2rf_ground'} | {'e2rf_' + k for k in nature.NATURAL}
 # ground cover from the scene layer: it lies on the ground and shows through the asphalt as well
@@ -184,10 +189,11 @@ class Pack:
         return g[3] + g[6] * x + g[7] * y, g[2] + g[4] * x + g[5] * y
 
 
-def lua_runtime(pack, generator=None):
+def lua_runtime(pack, generator=None, cellformat=None):
+    """generator, cellformat: other copies of generator.lua and cellformat.lua (an A/B)."""
     lua = LuaRuntime(unpack_returned_tuples=True)
     load = lua.eval('function(source, name) return assert(load(source, "@" .. name))() end')
-    sources = {'cellformat': LUA / 'cellformat.lua', 'generator': Path(generator or LUA / 'generator.lua')}
+    sources = {'cellformat': Path(cellformat or LUA / 'cellformat.lua'), 'generator': Path(generator or LUA / 'generator.lua')}
     mods = {name: load(path.read_text(encoding='utf8'), f'{name}.lua') for name, path in sources.items()}
     build = lua.eval('function(src) return assert(load(src, "@road_quality")) end')(BUILD)
 

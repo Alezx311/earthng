@@ -99,16 +99,26 @@ def _side(plan, side, d):
     return _round(plan, side, (OUTLINE[0] + d, OUTLINE[1] + d, OUTLINE[2] - d, OUTLINE[3] - d), CORNER - d)
 
 
-def band(plan, side, d0, d1, tag):
-    plan.area(_side(plan, side, d0) + _side(plan, side, d1)[::-1], tag)
-
-
 def coast(plan):
-    plan.area(sum((_side(plan, s, 0)[:-1] for s in 'senw'), []), tags('natural=coastline'))
-    band(plan, 's', 3, 150, tags('natural=beach surface=sand', name='Південний пляж'))
-    band(plan, 'w', 3, 150, tags('natural=beach surface=sand', name='Західний пляж'))
-    band(plan, 'e', 3, 120, tags('natural=shingle', name='Галька'))
-    band(plan, 'n', 3, 110, tags('natural=bare_rock', name='Північні скелі'))
+    """The island's coastline: the drawn rectangle in the south, the massif's own coast in the
+    north (proving_massif.coast), its islets; beaches along the drawn part."""
+    import shapely
+    import proving_massif
+    seam = 2700.                                    # the drawn outline ends here, inside flat land
+    drawn = shapely.Polygon(sum((_side(plan, s, 0)[:-1] for s in 'senw'), [])).intersection(
+        shapely.box(OUTLINE[0], OUTLINE[1], OUTLINE[2], seam))
+    parts = proving_massif.coast(plan.height, drawn)
+    plan.land = parts[0]
+    for part in parts:
+        plan.area(list(part.exterior.coords)[:-1], tags('natural=coastline'))
+    south = plan.land.buffer(-3).intersection(shapely.box(OUTLINE[0], OUTLINE[1], OUTLINE[2], 3000.))
+    for side, depth, tag in (('s', 150, tags('natural=beach surface=sand', name='Південний пляж')),
+                             ('w', 150, tags('natural=beach surface=sand', name='Західний пляж')),
+                             ('e', 120, tags('natural=shingle', name='Галька'))):
+        strip = shapely.Polygon(_side(plan, side, 3) + _side(plan, side, depth)[::-1]).buffer(0).intersection(south)
+        for piece in getattr(strip, 'geoms', [strip]):
+            if piece.geom_type == 'Polygon' and piece.area > 1000:
+                plan.area(list(piece.exterior.coords)[:-1], tag)
     # a pier and a harbour basin on the east shore, a lighthouse on the north-east corner
     hx = OUTLINE[2]
     plan.way([(hx - 160, 600), (hx + 180, 600)], tags('man_made=pier highway=footway', name='Пірс'))
@@ -1613,6 +1623,30 @@ THEMES = {
     'tour': ('Світова траса', 'World tour',
              'Пряма дорога крізь 200 міст світу, нове місто кожні 100 м: клімат, рослини, хати й стіни — як у ньому.',
              'A straight road through 200 cities of the world, a new one every 100 m: climate, plants, houses and walls as there.'),
+    'expo-entrance': ('Вхід і вітрини', 'Entrance and shop fronts',
+                      'Дошка з лічильником усього, що є в бібліотеці, а далі вулиці крамниць чотирьох регіонів: кожна вітрина стоїть раз.',
+                      'A board that counts everything in the library, then streets of shops of four regions: every front stands once.'),
+    'expo-facades': ('Вікна, двері, балкони', 'Windows, doors, balconies',
+                     'П’ять регіонів, стіна на регіон: кожен знімок вікна, дверей, балкона й кондиціонера з назвою, над вікнами — їхні нічні пари.',
+                     'Five regions, a wall each: every take of a window, a door, a balcony and a fitting with its name, night windows above.'),
+    'expo-street': ('Вивіски, паркани, рослини', 'Signs, fences, plants',
+                    'Корпуси вивісок, вміст вітрин, афіші й шрифти, усі паркани та ворота, садові рослини трьох регіонів.',
+                    'Sign bodies, shop displays, posters and lettering, all the fences and gates, garden plants of three regions.'),
+    'expo-walls': ('Стіни й дахи', 'Walls and roofs',
+                   'Хата на кожну стіну бібліотеки, дахи чергуються: на табличці назви обох матеріалів.',
+                   'A house for every wall of the library, the roofs by turn: the plate names both materials.'),
+    'expo-flora': ('Дерева, кущі, трави', 'Trees, shrubs, herbs',
+                   'Усі моделі рослин за абеткою, від алоказії до ялини: спереду зразок, позаду гайок із нього.',
+                   'Every plant model by name: the sample in front, a small grove of it behind.'),
+    'expo-ground': ('Бруківка, листя, моделі', 'Pavings, litter, models',
+                    'Доріжки, якими можна їхати: усі види бруківки, дороги й земля, листя й тріщини; далі пам’ятники, авто й люди.',
+                    'Strips to drive on: every paving, roads and land, leaves and cracks; then monuments, cars and people.'),
+    'expo-gallery': ('Уся бібліотека', 'The whole library',
+                     'Кожна картинка бібліотеки, і взята, і відкинута, на довгих стінах. Потрібен окремий архів earthng_gallery.zip.',
+                     'Every picture of the library, kept or passed over, on long walls. Needs its own archive, earthng_gallery.zip.'),
+    'massif': ('Справжні гори', 'Real mountains',
+               'Шматок Високих Тауернів метр у метр: рельєф 10 м, дороги, ліси, осипи й льодовики з мапи. Висоти на 1137 м нижчі за справжні.',
+               'A piece of the Hohe Tauern, metre for metre: 10 m relief, the map’s roads, woods, screes and glaciers. Heights are 1137 m under the real ones.'),
     'wild': ('Земля всесвіту', 'The universe’s own land',
              'Рельєф і природа, заради яких блок існує: тут видно клімат, підміну матеріалів і фізику ґрунту всесвіту.',
              'The relief and nature the block exists for: the universe’s climate, swapped materials and ground physics show here.'),
@@ -1652,5 +1686,7 @@ def build(plan):
     proving_spans.build(plan)
     import proving_thanks
     proving_thanks.build(plan)
+    import proving_expo
+    proving_expo.build(plan)
     import proving_tour
     proving_tour.build(plan)

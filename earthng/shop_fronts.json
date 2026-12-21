@@ -1,0 +1,2886 @@
+{
+ "eeu": {
+  "grocery": [
+   {
+    "file": "front-grocery_eeu-03.png",
+    "at": [
+     6,
+     0
+    ],
+    "w": 654,
+    "fascia": [
+     6,
+     14,
+     647,
+     104
+    ],
+    "colour": [
+     231,
+     237,
+     240
+    ]
+   },
+   {
+    "file": "front-grocery_eeu-01.png",
+    "at": [
+     910,
+     2560
+    ],
+    "w": 687,
+    "fascia": [
+     11,
+     27,
+     682,
+     105
+    ],
+    "colour": [
+     232,
+     237,
+     239
+    ]
+   }
+  ],
+  "supermarket": [
+   {
+    "file": "front-supermarket_eeu-00.png",
+    "at": [
+     672,
+     0
+    ],
+    "w": 777,
+    "fascia": [
+     4,
+     12,
+     773,
+     105
+    ],
+    "colour": [
+     239,
+     243,
+     245
+    ]
+   },
+   {
+    "file": "front-supermarket_eeu-02.png",
+    "at": [
+     1609,
+     2560
+    ],
+    "w": 923,
+    "fascia": [
+     3,
+     15,
+     918,
+     97
+    ],
+    "colour": [
+     237,
+     239,
+     241
+    ]
+   }
+  ],
+  "bakery": [
+   {
+    "file": "front-bakery_eeu-00.png",
+    "at": [
+     1461,
+     0
+    ],
+    "w": 730,
+    "fascia": [
+     13,
+     23,
+     715,
+     121
+    ],
+    "colour": [
+     238,
+     241,
+     244
+    ]
+   },
+   {
+    "file": "front-bakery_eeu-02.png",
+    "at": [
+     2544,
+     2560
+    ],
+    "w": 715,
+    "fascia": [
+     9,
+     19,
+     705,
+     111
+    ],
+    "colour": [
+     229,
+     233,
+     235
+    ]
+   }
+  ],
+  "pharmacy": [
+   {
+    "file": "front-pharmacy_eeu-00.png",
+    "at": [
+     2203,
+     0
+    ],
+    "w": 810,
+    "fascia": [
+     6,
+     16,
+     802,
+     109
+    ],
+    "colour": [
+     231,
+     237,
+     240
+    ]
+   },
+   {
+    "file": "front-pharmacy_eeu-03.png",
+    "at": [
+     6,
+     3072
+    ],
+    "w": 946,
+    "fascia": [
+     5,
+     15,
+     941,
+     99
+    ],
+    "colour": [
+     232,
+     237,
+     239
+    ]
+   }
+  ],
+  "cafe": [
+   {
+    "file": "front-cafe_eeu-01.png",
+    "at": [
+     3025,
+     0
+    ],
+    "w": 784,
+    "fascia": [
+     11,
+     35,
+     777,
+     130
+    ],
+    "colour": [
+     229,
+     235,
+     237
+    ]
+   },
+   {
+    "file": "front-cafe_eeu-00.png",
+    "at": [
+     964,
+     3072
+    ],
+    "w": 1012,
+    "fascia": [
+     10,
+     23,
+     1002,
+     112
+    ],
+    "colour": [
+     232,
+     240,
+     241
+    ]
+   }
+  ],
+  "restaurant": [
+   {
+    "file": "front-restaurant_eeu-00.png",
+    "at": [
+     6,
+     512
+    ],
+    "w": 1142,
+    "fascia": [
+     17,
+     32,
+     1126,
+     122
+    ],
+    "colour": [
+     229,
+     235,
+     239
+    ]
+   },
+   {
+    "file": "front-restaurant_eeu-01.png",
+    "at": [
+     1988,
+     3072
+    ],
+    "w": 867,
+    "fascia": [
+     8,
+     23,
+     858,
+     110
+    ],
+    "colour": [
+     228,
+     235,
+     239
+    ]
+   }
+  ],
+  "clothes": [
+   {
+    "file": "front-clothes_eeu-01.png",
+    "at": [
+     1160,
+     512
+    ],
+    "w": 992,
+    "fascia": [
+     13,
+     25,
+     979,
+     128
+    ],
+    "colour": [
+     229,
+     236,
+     239
+    ]
+   },
+   {
+    "file": "front-clothes_eeu-04.png",
+    "at": [
+     2867,
+     3072
+    ],
+    "w": 883,
+    "fascia": [
+     18,
+     38,
+     865,
+     133
+    ],
+    "colour": [
+     236,
+     241,
+     244
+    ]
+   }
+  ],
+  "shoes": [
+   {
+    "file": "front-shoes_eeu-01.png",
+    "at": [
+     2164,
+     512
+    ],
+    "w": 721,
+    "fascia": [
+     13,
+     24,
+     705,
+     115
+    ],
+    "colour": [
+     241,
+     243,
+     247
+    ]
+   },
+   {
+    "file": "front-shoes_eeu-00.png",
+    "at": [
+     6,
+     3584
+    ],
+    "w": 979,
+    "fascia": [
+     24,
+     31,
+     953,
+     116
+    ],
+    "colour": [
+     231,
+     236,
+     240
+    ]
+   }
+  ],
+  "hairdresser": [
+   {
+    "file": "front-hairdresser_eeu-01.png",
+    "at": [
+     2897,
+     512
+    ],
+    "w": 810,
+    "fascia": [
+     2,
+     12,
+     808,
+     107
+    ],
+    "colour": [
+     238,
+     240,
+     242
+    ]
+   },
+   {
+    "file": "front-hairdresser_eeu-00.png",
+    "at": [
+     3271,
+     2560
+    ],
+    "w": 698,
+    "fascia": [
+     15,
+     21,
+     685,
+     106
+    ],
+    "colour": [
+     233,
+     237,
+     241
+    ]
+   },
+   {
+    "file": "front-hairdresser_eeu-02.png",
+    "at": [
+     3543,
+     2048
+    ],
+    "w": 536,
+    "fascia": [
+     7,
+     18,
+     528,
+     101
+    ],
+    "colour": [
+     239,
+     241,
+     245
+    ]
+   }
+  ],
+  "flowers": [
+   {
+    "file": "front-flowers_eeu-00.png",
+    "at": [
+     6,
+     1024
+    ],
+    "w": 695,
+    "fascia": [
+     17,
+     38,
+     679,
+     128
+    ],
+    "colour": [
+     227,
+     231,
+     233
+    ]
+   },
+   {
+    "file": "front-flowers_eeu-02.png",
+    "at": [
+     997,
+     3584
+    ],
+    "w": 772,
+    "fascia": [
+     13,
+     25,
+     760,
+     108
+    ],
+    "colour": [
+     228,
+     232,
+     235
+    ]
+   }
+  ],
+  "butcher": [
+   {
+    "file": "front-butcher_eeu-01.png",
+    "at": [
+     713,
+     1024
+    ],
+    "w": 864,
+    "fascia": [
+     9,
+     18,
+     854,
+     113
+    ],
+    "colour": [
+     231,
+     238,
+     242
+    ]
+   },
+   {
+    "file": "front-butcher_eeu-03.png",
+    "at": [
+     1781,
+     3584
+    ],
+    "w": 875,
+    "fascia": [
+     15,
+     22,
+     861,
+     116
+    ],
+    "colour": [
+     224,
+     231,
+     236
+    ]
+   }
+  ],
+  "electronics": [
+   {
+    "file": "front-electronics_eeu-02.png",
+    "at": [
+     1589,
+     1024
+    ],
+    "w": 845,
+    "fascia": [
+     3,
+     17,
+     839,
+     122
+    ],
+    "colour": [
+     231,
+     237,
+     241
+    ]
+   },
+   {
+    "file": "front-electronics_eeu-00.png",
+    "at": [
+     2668,
+     3584
+    ],
+    "w": 810,
+    "fascia": [
+     9,
+     27,
+     800,
+     136
+    ],
+    "colour": [
+     239,
+     241,
+     244
+    ]
+   }
+  ],
+  "books": [
+   {
+    "file": "front-books_eeu-03.png",
+    "at": [
+     2446,
+     1024
+    ],
+    "w": 768,
+    "fascia": [
+     11,
+     22,
+     755,
+     119
+    ],
+    "colour": [
+     229,
+     236,
+     240
+    ]
+   }
+  ],
+  "hardware": [
+   {
+    "file": "front-hardware_eeu-00.png",
+    "at": [
+     3226,
+     1024
+    ],
+    "w": 634,
+    "fascia": [
+     7,
+     19,
+     627,
+     116
+    ],
+    "colour": [
+     235,
+     241,
+     244
+    ]
+   }
+  ],
+  "pet": [
+   {
+    "file": "front-pet_eeu-01.png",
+    "at": [
+     6,
+     1536
+    ],
+    "w": 946,
+    "fascia": [
+     8,
+     19,
+     941,
+     117
+    ],
+    "colour": [
+     226,
+     231,
+     235
+    ]
+   }
+  ],
+  "alcohol": [
+   {
+    "file": "front-alcohol_eeu-02.png",
+    "at": [
+     964,
+     1536
+    ],
+    "w": 600,
+    "fascia": [
+     18,
+     36,
+     580,
+     122
+    ],
+    "colour": [
+     230,
+     234,
+     237
+    ]
+   }
+  ],
+  "greengrocer": [
+   {
+    "file": "front-greengrocer_eeu-02.png",
+    "at": [
+     1576,
+     1536
+    ],
+    "w": 781,
+    "fascia": [
+     13,
+     22,
+     768,
+     108
+    ],
+    "colour": [
+     229,
+     234,
+     238
+    ]
+   }
+  ],
+  "chemist": [
+   {
+    "file": "front-chemist_eeu-01.png",
+    "at": [
+     2369,
+     1536
+    ],
+    "w": 863,
+    "fascia": [
+     9,
+     23,
+     855,
+     126
+    ],
+    "colour": [
+     233,
+     239,
+     243
+    ]
+   }
+  ],
+  "bank": [
+   {
+    "file": "front-bank_eeu-00.png",
+    "at": [
+     6,
+     2048
+    ],
+    "w": 941,
+    "fascia": [
+     1,
+     10,
+     934,
+     116
+    ],
+    "colour": [
+     230,
+     233,
+     237
+    ]
+   }
+  ],
+  "jewellery": [
+   {
+    "file": "front-jewellery_eeu-00.png",
+    "at": [
+     3244,
+     1536
+    ],
+    "w": 806,
+    "fascia": [
+     19,
+     22,
+     793,
+     128
+    ],
+    "colour": [
+     230,
+     235,
+     239
+    ]
+   }
+  ],
+  "toys": [
+   {
+    "file": "front-toys_eeu-02.png",
+    "at": [
+     959,
+     2048
+    ],
+    "w": 791,
+    "fascia": [
+     14,
+     23,
+     784,
+     119
+    ],
+    "colour": [
+     229,
+     237,
+     240
+    ]
+   }
+  ],
+  "furniture": [
+   {
+    "file": "front-furniture_eeu-01.png",
+    "at": [
+     1762,
+     2048
+    ],
+    "w": 774,
+    "fascia": [
+     10,
+     21,
+     764,
+     114
+    ],
+    "colour": [
+     235,
+     240,
+     244
+    ]
+   }
+  ],
+  "optician": [
+   {
+    "file": "front-optician_eeu-03.png",
+    "at": [
+     2548,
+     2048
+    ],
+    "w": 983,
+    "fascia": [
+     9,
+     25,
+     973,
+     111
+    ],
+    "colour": [
+     231,
+     235,
+     238
+    ]
+   }
+  ],
+  "post": [
+   {
+    "file": "front-post_eeu-03.png",
+    "at": [
+     6,
+     2560
+    ],
+    "w": 892,
+    "fascia": [
+     20,
+     27,
+     874,
+     103
+    ],
+    "colour": [
+     229,
+     235,
+     239
+    ]
+   }
+  ]
+ },
+ "ceu": {
+  "grocery": [
+   {
+    "file": "front-grocery_ceu-01.png",
+    "at": [
+     6,
+     0
+    ],
+    "w": 848,
+    "fascia": [
+     51,
+     51,
+     798,
+     120
+    ],
+    "colour": [
+     219,
+     220,
+     218
+    ]
+   },
+   {
+    "file": "front-grocery_ceu-00.png",
+    "at": [
+     6,
+     2560
+    ],
+    "w": 772,
+    "fascia": [
+     41,
+     49,
+     736,
+     113
+    ],
+    "colour": [
+     221,
+     219,
+     216
+    ]
+   }
+  ],
+  "supermarket": [
+   {
+    "file": "front-supermarket_ceu-04.png",
+    "at": [
+     866,
+     0
+    ],
+    "w": 901,
+    "fascia": [
+     8,
+     25,
+     893,
+     112
+    ],
+    "colour": [
+     242,
+     238,
+     223
+    ]
+   },
+   {
+    "file": "front-supermarket_ceu-03.png",
+    "at": [
+     790,
+     2560
+    ],
+    "w": 1033,
+    "fascia": [
+     5,
+     12,
+     1025,
+     91
+    ],
+    "colour": [
+     243,
+     243,
+     241
+    ]
+   }
+  ],
+  "bakery": [
+   {
+    "file": "front-bakery_ceu-00.png",
+    "at": [
+     1779,
+     0
+    ],
+    "w": 686,
+    "fascia": [
+     70,
+     35,
+     616,
+     99
+    ],
+    "colour": [
+     51,
+     52,
+     56
+    ]
+   },
+   {
+    "file": "front-bakery_ceu-02.png",
+    "at": [
+     1835,
+     2560
+    ],
+    "w": 731,
+    "fascia": [
+     68,
+     48,
+     673,
+     100
+    ],
+    "colour": [
+     63,
+     63,
+     70
+    ]
+   }
+  ],
+  "pharmacy": [
+   {
+    "file": "front-pharmacy_ceu-03.png",
+    "at": [
+     2477,
+     0
+    ],
+    "w": 826,
+    "fascia": [
+     18,
+     37,
+     805,
+     121
+    ],
+    "colour": [
+     233,
+     237,
+     239
+    ]
+   },
+   {
+    "file": "front-pharmacy_ceu-01.png",
+    "at": [
+     2578,
+     2560
+    ],
+    "w": 832,
+    "fascia": [
+     17,
+     30,
+     810,
+     110
+    ],
+    "colour": [
+     229,
+     233,
+     237
+    ]
+   }
+  ],
+  "cafe": [
+   {
+    "file": "front-cafe_ceu-00.png",
+    "at": [
+     6,
+     512
+    ],
+    "w": 777,
+    "fascia": [
+     62,
+     31,
+     692,
+     106
+    ],
+    "colour": [
+     61,
+     56,
+     60
+    ]
+   },
+   {
+    "file": "front-cafe_ceu-01.png",
+    "at": [
+     6,
+     3072
+    ],
+    "w": 819,
+    "fascia": [
+     70,
+     38,
+     745,
+     100
+    ],
+    "colour": [
+     56,
+     59,
+     68
+    ]
+   }
+  ],
+  "restaurant": [
+   {
+    "file": "front-restaurant_ceu-04.png",
+    "at": [
+     795,
+     512
+    ],
+    "w": 1014,
+    "fascia": [
+     91,
+     59,
+     925,
+     117
+    ],
+    "colour": [
+     224,
+     225,
+     225
+    ]
+   },
+   {
+    "file": "front-restaurant_ceu-03.png",
+    "at": [
+     837,
+     3072
+    ],
+    "w": 816,
+    "fascia": [
+     80,
+     51,
+     733,
+     110
+    ],
+    "colour": [
+     57,
+     59,
+     68
+    ]
+   }
+  ],
+  "clothes": [
+   {
+    "file": "front-clothes_ceu-00.png",
+    "at": [
+     1821,
+     512
+    ],
+    "w": 892,
+    "fascia": [
+     34,
+     9,
+     850,
+     120
+    ],
+    "colour": [
+     67,
+     71,
+     81
+    ]
+   },
+   {
+    "file": "front-clothes_ceu-02.png",
+    "at": [
+     1665,
+     3072
+    ],
+    "w": 797,
+    "fascia": [
+     59,
+     21,
+     743,
+     97
+    ],
+    "colour": [
+     52,
+     34,
+     37
+    ]
+   }
+  ],
+  "shoes": [
+   {
+    "file": "front-shoes_ceu-03.png",
+    "at": [
+     3315,
+     0
+    ],
+    "w": 729,
+    "fascia": [
+     64,
+     33,
+     673,
+     108
+    ],
+    "colour": [
+     59,
+     55,
+     59
+    ]
+   },
+   {
+    "file": "front-shoes_ceu-00.png",
+    "at": [
+     2474,
+     3072
+    ],
+    "w": 918,
+    "fascia": [
+     53,
+     42,
+     867,
+     103
+    ],
+    "colour": [
+     224,
+     225,
+     225
+    ]
+   }
+  ],
+  "hairdresser": [
+   {
+    "file": "front-hairdresser_ceu-03.png",
+    "at": [
+     2725,
+     512
+    ],
+    "w": 860,
+    "fascia": [
+     35,
+     10,
+     819,
+     97
+    ],
+    "colour": [
+     54,
+     51,
+     60
+    ]
+   },
+   {
+    "file": "front-hairdresser_ceu-01.png",
+    "at": [
+     6,
+     3584
+    ],
+    "w": 752,
+    "fascia": [
+     27,
+     28,
+     721,
+     93
+    ],
+    "colour": [
+     51,
+     51,
+     61
+    ]
+   }
+  ],
+  "flowers": [
+   {
+    "file": "front-flowers_ceu-03.png",
+    "at": [
+     6,
+     1024
+    ],
+    "w": 745,
+    "fascia": [
+     76,
+     40,
+     676,
+     101
+    ],
+    "colour": [
+     66,
+     63,
+     69
+    ]
+   },
+   {
+    "file": "front-flowers_ceu-01.png",
+    "at": [
+     770,
+     3584
+    ],
+    "w": 748,
+    "fascia": [
+     82,
+     52,
+     677,
+     107
+    ],
+    "colour": [
+     70,
+     76,
+     85
+    ]
+   }
+  ],
+  "electronics": [
+   {
+    "file": "front-electronics_ceu-01.png",
+    "at": [
+     763,
+     1024
+    ],
+    "w": 977,
+    "fascia": [
+     31,
+     51,
+     950,
+     137
+    ],
+    "colour": [
+     221,
+     224,
+     228
+    ]
+   },
+   {
+    "file": "front-electronics_ceu-02.png",
+    "at": [
+     1530,
+     3584
+    ],
+    "w": 771,
+    "fascia": [
+     41,
+     62,
+     730,
+     109
+    ],
+    "colour": [
+     92,
+     97,
+     108
+    ]
+   }
+  ],
+  "books": [
+   {
+    "file": "front-books_ceu-03.png",
+    "at": [
+     1752,
+     1024
+    ],
+    "w": 876,
+    "fascia": [
+     72,
+     30,
+     803,
+     110
+    ],
+    "colour": [
+     48,
+     47,
+     55
+    ]
+   },
+   {
+    "file": "front-books_ceu-01.png",
+    "at": [
+     2313,
+     3584
+    ],
+    "w": 770,
+    "fascia": [
+     71,
+     28,
+     698,
+     87
+    ],
+    "colour": [
+     58,
+     53,
+     56
+    ]
+   }
+  ],
+  "hardware": [
+   {
+    "file": "front-hardware_ceu-00.png",
+    "at": [
+     2640,
+     1024
+    ],
+    "w": 784,
+    "fascia": [
+     17,
+     37,
+     764,
+     111
+    ],
+    "colour": [
+     231,
+     237,
+     235
+    ]
+   },
+   {
+    "file": "front-hardware_ceu-01.png",
+    "at": [
+     3436,
+     1024
+    ],
+    "w": 639,
+    "fascia": [
+     42,
+     44,
+     600,
+     99
+    ],
+    "colour": [
+     221,
+     222,
+     220
+    ]
+   }
+  ],
+  "pet": [
+   {
+    "file": "front-pet_ceu-01.png",
+    "at": [
+     6,
+     1536
+    ],
+    "w": 900,
+    "fascia": [
+     31,
+     69,
+     865,
+     134
+    ],
+    "colour": [
+     98,
+     106,
+     118
+    ]
+   },
+   {
+    "file": "front-pet_ceu-02.png",
+    "at": [
+     3095,
+     3584
+    ],
+    "w": 928,
+    "fascia": [
+     19,
+     54,
+     904,
+     110
+    ],
+    "colour": [
+     94,
+     103,
+     116
+    ]
+   }
+  ],
+  "alcohol": [
+   {
+    "file": "front-alcohol_ceu-03.png",
+    "at": [
+     918,
+     1536
+    ],
+    "w": 807,
+    "fascia": [
+     75,
+     35,
+     731,
+     95
+    ],
+    "colour": [
+     63,
+     48,
+     53
+    ]
+   }
+  ],
+  "greengrocer": [
+   {
+    "file": "front-greengrocer_ceu-00.png",
+    "at": [
+     1737,
+     1536
+    ],
+    "w": 756,
+    "fascia": [
+     76,
+     50,
+     684,
+     112
+    ],
+    "colour": [
+     61,
+     59,
+     63
+    ]
+   }
+  ],
+  "chemist": [
+   {
+    "file": "front-chemist_ceu-02.png",
+    "at": [
+     2505,
+     1536
+    ],
+    "w": 805,
+    "fascia": [
+     35,
+     43,
+     777,
+     108
+    ],
+    "colour": [
+     219,
+     219,
+     221
+    ]
+   }
+  ],
+  "bank": [
+   {
+    "file": "front-bank_ceu-01.png",
+    "at": [
+     6,
+     2048
+    ],
+    "w": 968,
+    "fascia": [
+     14,
+     35,
+     953,
+     116
+    ],
+    "colour": [
+     223,
+     229,
+     232
+    ]
+   }
+  ],
+  "jewellery": [
+   {
+    "file": "front-jewellery_ceu-03.png",
+    "at": [
+     3322,
+     1536
+    ],
+    "w": 671,
+    "fascia": [
+     68,
+     30,
+     605,
+     107
+    ],
+    "colour": [
+     47,
+     44,
+     49
+    ]
+   },
+   {
+    "file": "front-jewellery_ceu-00.png",
+    "at": [
+     3422,
+     2560
+    ],
+    "w": 632,
+    "fascia": [
+     62,
+     34,
+     567,
+     109
+    ],
+    "colour": [
+     40,
+     43,
+     53
+    ]
+   },
+   {
+    "file": "front-jewellery_ceu-01.png",
+    "at": [
+     3404,
+     3072
+    ],
+    "w": 654,
+    "fascia": [
+     67,
+     31,
+     590,
+     104
+    ],
+    "colour": [
+     46,
+     45,
+     49
+    ]
+   }
+  ],
+  "furniture": [
+   {
+    "file": "front-furniture_ceu-02.png",
+    "at": [
+     986,
+     2048
+    ],
+    "w": 962,
+    "fascia": [
+     37,
+     48,
+     923,
+     116
+    ],
+    "colour": [
+     231,
+     234,
+     234
+    ]
+   }
+  ],
+  "optician": [
+   {
+    "file": "front-optician_ceu-00.png",
+    "at": [
+     1960,
+     2048
+    ],
+    "w": 817,
+    "fascia": [
+     28,
+     31,
+     791,
+     94
+    ],
+    "colour": [
+     231,
+     235,
+     238
+    ]
+   }
+  ],
+  "post": [
+   {
+    "file": "front-post_ceu-01.png",
+    "at": [
+     2789,
+     2048
+    ],
+    "w": 1039,
+    "fascia": [
+     46,
+     25,
+     994,
+     72
+    ],
+    "colour": [
+     46,
+     50,
+     57
+    ]
+   }
+  ]
+ },
+ "med": {
+  "supermarket": [
+   {
+    "file": "front-supermarket_med-04.png",
+    "at": [
+     6,
+     0
+    ],
+    "w": 1070,
+    "fascia": [
+     82,
+     72,
+     987,
+     159
+    ],
+    "colour": [
+     44,
+     27,
+     21
+    ]
+   }
+  ],
+  "pharmacy": [
+   {
+    "file": "front-pharmacy_med-03.png",
+    "at": [
+     1088,
+     0
+    ],
+    "w": 710,
+    "fascia": [
+     27,
+     26,
+     683,
+     96
+    ],
+    "colour": [
+     235,
+     235,
+     235
+    ]
+   },
+   {
+    "file": "front-pharmacy_med-02.png",
+    "at": [
+     2964,
+     1536
+    ],
+    "w": 748,
+    "fascia": [
+     51,
+     53,
+     699,
+     121
+    ],
+    "colour": [
+     225,
+     231,
+     234
+    ]
+   },
+   {
+    "file": "front-pharmacy_med-00.png",
+    "at": [
+     2304,
+     2560
+    ],
+    "w": 683,
+    "fascia": [
+     48,
+     44,
+     637,
+     103
+    ],
+    "colour": [
+     239,
+     241,
+     239
+    ]
+   }
+  ],
+  "cafe": [
+   {
+    "file": "front-cafe_med-03.png",
+    "at": [
+     1810,
+     0
+    ],
+    "w": 777,
+    "fascia": [
+     51,
+     67,
+     728,
+     127
+    ],
+    "colour": [
+     229,
+     223,
+     215
+    ]
+   },
+   {
+    "file": "front-cafe_med-01.png",
+    "at": [
+     6,
+     2048
+    ],
+    "w": 701,
+    "fascia": [
+     77,
+     58,
+     626,
+     120
+    ],
+    "colour": [
+     231,
+     228,
+     221
+    ]
+   }
+  ],
+  "restaurant": [
+   {
+    "file": "front-restaurant_med-00.png",
+    "at": [
+     2599,
+     0
+    ],
+    "w": 812,
+    "fascia": [
+     86,
+     52,
+     725,
+     114
+    ],
+    "colour": [
+     224,
+     217,
+     209
+    ]
+   }
+  ],
+  "clothes": [
+   {
+    "file": "front-clothes_med-03.png",
+    "at": [
+     6,
+     512
+    ],
+    "w": 906,
+    "fascia": [
+     44,
+     42,
+     862,
+     111
+    ],
+    "colour": [
+     224,
+     219,
+     209
+    ]
+   },
+   {
+    "file": "front-clothes_med-02.png",
+    "at": [
+     719,
+     2048
+    ],
+    "w": 677,
+    "fascia": [
+     60,
+     53,
+     622,
+     112
+    ],
+    "colour": [
+     221,
+     220,
+     213
+    ]
+   },
+   {
+    "file": "front-clothes_med-01.png",
+    "at": [
+     2999,
+     2560
+    ],
+    "w": 802,
+    "fascia": [
+     61,
+     54,
+     741,
+     110
+    ],
+    "colour": [
+     229,
+     225,
+     215
+    ]
+   }
+  ],
+  "shoes": [
+   {
+    "file": "front-shoes_med-04.png",
+    "at": [
+     3423,
+     0
+    ],
+    "w": 658,
+    "fascia": [
+     66,
+     44,
+     598,
+     113
+    ],
+    "colour": [
+     42,
+     44,
+     47
+    ]
+   },
+   {
+    "file": "front-shoes_med-03.png",
+    "at": [
+     1408,
+     2048
+    ],
+    "w": 654,
+    "fascia": [
+     45,
+     45,
+     611,
+     94
+    ],
+    "colour": [
+     226,
+     223,
+     214
+    ]
+   },
+   {
+    "file": "front-shoes_med-00.png",
+    "at": [
+     6,
+     3072
+    ],
+    "w": 791,
+    "fascia": [
+     49,
+     41,
+     744,
+     89
+    ],
+    "colour": [
+     223,
+     219,
+     209
+    ]
+   }
+  ],
+  "flowers": [
+   {
+    "file": "front-flowers_med-04.png",
+    "at": [
+     924,
+     512
+    ],
+    "w": 688,
+    "fascia": [
+     78,
+     51,
+     609,
+     110
+    ],
+    "colour": [
+     34,
+     37,
+     42
+    ]
+   },
+   {
+    "file": "front-flowers_med-01.png",
+    "at": [
+     2074,
+     2048
+    ],
+    "w": 716,
+    "fascia": [
+     61,
+     51,
+     652,
+     104
+    ],
+    "colour": [
+     219,
+     209,
+     197
+    ]
+   },
+   {
+    "file": "front-flowers_med-00.png",
+    "at": [
+     809,
+     3072
+    ],
+    "w": 866,
+    "fascia": [
+     88,
+     44,
+     775,
+     98
+    ],
+    "colour": [
+     237,
+     234,
+     229
+    ]
+   }
+  ],
+  "electronics": [
+   {
+    "file": "front-electronics_med-00.png",
+    "at": [
+     1624,
+     512
+    ],
+    "w": 688,
+    "fascia": [
+     154,
+     89,
+     585,
+     146
+    ],
+    "colour": [
+     135,
+     108,
+     93
+    ]
+   }
+  ],
+  "books": [
+   {
+    "file": "front-books_med-01.png",
+    "at": [
+     2324,
+     512
+    ],
+    "w": 635,
+    "fascia": [
+     42,
+     53,
+     591,
+     110
+    ],
+    "colour": [
+     225,
+     220,
+     214
+    ]
+   }
+  ],
+  "hardware": [
+   {
+    "file": "front-hardware_med-00.png",
+    "at": [
+     2971,
+     512
+    ],
+    "w": 686,
+    "fascia": [
+     9,
+     32,
+     660,
+     86
+    ],
+    "colour": [
+     229,
+     228,
+     223
+    ]
+   },
+   {
+    "file": "front-hardware_med-01.png",
+    "at": [
+     2802,
+     2048
+    ],
+    "w": 631,
+    "fascia": [
+     74,
+     63,
+     564,
+     120
+    ],
+    "colour": [
+     222,
+     223,
+     219
+    ]
+   },
+   {
+    "file": "front-hardware_med-03.png",
+    "at": [
+     1687,
+     3072
+    ],
+    "w": 782,
+    "fascia": [
+     70,
+     78,
+     712,
+     130
+    ],
+    "colour": [
+     227,
+     221,
+     212
+    ]
+   }
+  ],
+  "pet": [
+   {
+    "file": "front-pet_med-01.png",
+    "at": [
+     6,
+     1024
+    ],
+    "w": 917,
+    "fascia": [
+     59,
+     29,
+     853,
+     85
+    ],
+    "colour": [
+     235,
+     235,
+     228
+    ]
+   },
+   {
+    "file": "front-pet_med-03.png",
+    "at": [
+     6,
+     2560
+    ],
+    "w": 842,
+    "fascia": [
+     90,
+     50,
+     732,
+     106
+    ],
+    "colour": [
+     114,
+     91,
+     71
+    ]
+   }
+  ],
+  "alcohol": [
+   {
+    "file": "front-alcohol_med-00.png",
+    "at": [
+     935,
+     1024
+    ],
+    "w": 762,
+    "fascia": [
+     209,
+     7,
+     568,
+     57
+    ],
+    "colour": [
+     44,
+     21,
+     13
+    ]
+   }
+  ],
+  "greengrocer": [
+   {
+    "file": "front-greengrocer_med-01.png",
+    "at": [
+     1709,
+     1024
+    ],
+    "w": 632,
+    "fascia": [
+     39,
+     54,
+     594,
+     124
+    ],
+    "colour": [
+     227,
+     221,
+     214
+    ]
+   },
+   {
+    "file": "front-greengrocer_med-03.png",
+    "at": [
+     3445,
+     2048
+    ],
+    "w": 610,
+    "fascia": [
+     67,
+     42,
+     545,
+     102
+    ],
+    "colour": [
+     225,
+     223,
+     215
+    ]
+   }
+  ],
+  "chemist": [
+   {
+    "file": "front-chemist_med-00.png",
+    "at": [
+     2353,
+     1024
+    ],
+    "w": 795,
+    "fascia": [
+     39,
+     44,
+     757,
+     104
+    ],
+    "colour": [
+     229,
+     219,
+     211
+    ]
+   }
+  ],
+  "bank": [
+   {
+    "file": "front-bank_med-00.png",
+    "at": [
+     3160,
+     1024
+    ],
+    "w": 736,
+    "fascia": [
+     55,
+     21,
+     685,
+     90
+    ],
+    "colour": [
+     221,
+     227,
+     228
+    ]
+   },
+   {
+    "file": "front-bank_med-02.png",
+    "at": [
+     860,
+     2560
+    ],
+    "w": 743,
+    "fascia": [
+     26,
+     34,
+     715,
+     97
+    ],
+    "colour": [
+     216,
+     225,
+     233
+    ]
+   },
+   {
+    "file": "front-bank_med-01.png",
+    "at": [
+     2481,
+     3072
+    ],
+    "w": 840,
+    "fascia": [
+     63,
+     58,
+     778,
+     121
+    ],
+    "colour": [
+     229,
+     235,
+     238
+    ]
+   }
+  ],
+  "toys": [
+   {
+    "file": "front-toys_med-00.png",
+    "at": [
+     6,
+     1536
+    ],
+    "w": 817,
+    "fascia": [
+     69,
+     44,
+     750,
+     103
+    ],
+    "colour": [
+     214,
+     207,
+     197
+    ]
+   },
+   {
+    "file": "front-toys_med-01.png",
+    "at": [
+     1615,
+     2560
+    ],
+    "w": 677,
+    "fascia": [
+     95,
+     57,
+     594,
+     107
+    ],
+    "colour": [
+     226,
+     218,
+     209
+    ]
+   }
+  ],
+  "furniture": [
+   {
+    "file": "front-furniture_med-01.png",
+    "at": [
+     835,
+     1536
+    ],
+    "w": 650,
+    "fascia": [
+     81,
+     49,
+     578,
+     105
+    ],
+    "colour": [
+     61,
+     44,
+     48
+    ]
+   }
+  ],
+  "optician": [
+   {
+    "file": "front-optician_med-02.png",
+    "at": [
+     1497,
+     1536
+    ],
+    "w": 671,
+    "fascia": [
+     25,
+     28,
+     644,
+     77
+    ],
+    "colour": [
+     231,
+     231,
+     225
+    ]
+   }
+  ],
+  "post": [
+   {
+    "file": "front-post_med-02.png",
+    "at": [
+     2180,
+     1536
+    ],
+    "w": 772,
+    "fascia": [
+     115,
+     101,
+     648,
+     153
+    ],
+    "colour": [
+     55,
+     41,
+     31
+    ]
+   }
+  ]
+ },
+ "usa": {
+  "grocery": [
+   {
+    "file": "front-grocery_usa-00.png",
+    "at": [
+     6,
+     0
+    ],
+    "w": 989,
+    "fascia": [
+     1,
+     12,
+     987,
+     115
+    ],
+    "colour": [
+     227,
+     233,
+     235
+    ]
+   },
+   {
+    "file": "front-grocery_usa-01.png",
+    "at": [
+     6,
+     3072
+    ],
+    "w": 811,
+    "fascia": [
+     1,
+     22,
+     809,
+     125
+    ],
+    "colour": [
+     225,
+     228,
+     228
+    ]
+   }
+  ],
+  "supermarket": [
+   {
+    "file": "front-supermarket_usa-00.png",
+    "at": [
+     1007,
+     0
+    ],
+    "w": 881,
+    "fascia": [
+     0,
+     11,
+     880,
+     118
+    ],
+    "colour": [
+     233,
+     238,
+     242
+    ]
+   },
+   {
+    "file": "front-supermarket_usa-03.png",
+    "at": [
+     829,
+     3072
+    ],
+    "w": 1024,
+    "fascia": [
+     8,
+     19,
+     1016,
+     151
+    ],
+    "colour": [
+     227,
+     233,
+     235
+    ]
+   }
+  ],
+  "bakery": [
+   {
+    "file": "front-bakery_usa-00.png",
+    "at": [
+     1900,
+     0
+    ],
+    "w": 792,
+    "fascia": [
+     0,
+     17,
+     789,
+     129
+    ],
+    "colour": [
+     231,
+     237,
+     240
+    ]
+   },
+   {
+    "file": "front-bakery_usa-03.png",
+    "at": [
+     1865,
+     3072
+    ],
+    "w": 790,
+    "fascia": [
+     6,
+     18,
+     787,
+     138
+    ],
+    "colour": [
+     227,
+     233,
+     237
+    ]
+   }
+  ],
+  "pharmacy": [
+   {
+    "file": "front-pharmacy_usa-00.png",
+    "at": [
+     2704,
+     0
+    ],
+    "w": 957,
+    "fascia": [
+     0,
+     15,
+     956,
+     124
+    ],
+    "colour": [
+     227,
+     234,
+     238
+    ]
+   },
+   {
+    "file": "front-pharmacy_usa-03.png",
+    "at": [
+     2667,
+     3072
+    ],
+    "w": 947,
+    "fascia": [
+     0,
+     12,
+     940,
+     126
+    ],
+    "colour": [
+     225,
+     232,
+     235
+    ]
+   }
+  ],
+  "cafe": [
+   {
+    "file": "front-cafe_usa-03.png",
+    "at": [
+     6,
+     512
+    ],
+    "w": 747,
+    "fascia": [
+     2,
+     13,
+     745,
+     146
+    ],
+    "colour": [
+     231,
+     235,
+     237
+    ]
+   },
+   {
+    "file": "front-cafe_usa-01.png",
+    "at": [
+     6,
+     3584
+    ],
+    "w": 870,
+    "fascia": [
+     3,
+     22,
+     867,
+     140
+    ],
+    "colour": [
+     229,
+     234,
+     236
+    ]
+   }
+  ],
+  "restaurant": [
+   {
+    "file": "front-restaurant_usa-03.png",
+    "at": [
+     765,
+     512
+    ],
+    "w": 972,
+    "fascia": [
+     1,
+     34,
+     971,
+     137
+    ],
+    "colour": [
+     223,
+     227,
+     229
+    ]
+   },
+   {
+    "file": "front-restaurant_usa-00.png",
+    "at": [
+     888,
+     3584
+    ],
+    "w": 928,
+    "fascia": [
+     2,
+     21,
+     927,
+     136
+    ],
+    "colour": [
+     228,
+     235,
+     239
+    ]
+   }
+  ],
+  "clothes": [
+   {
+    "file": "front-clothes_usa-00.png",
+    "at": [
+     1749,
+     512
+    ],
+    "w": 993,
+    "fascia": [
+     1,
+     10,
+     984,
+     114
+    ],
+    "colour": [
+     233,
+     241,
+     241
+    ]
+   },
+   {
+    "file": "front-clothes_usa-02.png",
+    "at": [
+     1828,
+     3584
+    ],
+    "w": 855,
+    "fascia": [
+     7,
+     13,
+     846,
+     119
+    ],
+    "colour": [
+     230,
+     237,
+     240
+    ]
+   }
+  ],
+  "shoes": [
+   {
+    "file": "front-shoes_usa-00.png",
+    "at": [
+     2754,
+     512
+    ],
+    "w": 974,
+    "fascia": [
+     4,
+     31,
+     970,
+     140
+    ],
+    "colour": [
+     225,
+     231,
+     234
+    ]
+   },
+   {
+    "file": "front-shoes_usa-02.png",
+    "at": [
+     2695,
+     3584
+    ],
+    "w": 1024,
+    "fascia": [
+     2,
+     16,
+     1015,
+     129
+    ],
+    "colour": [
+     226,
+     233,
+     235
+    ]
+   }
+  ],
+  "hairdresser": [
+   {
+    "file": "front-hairdresser_usa-02.png",
+    "at": [
+     6,
+     1024
+    ],
+    "w": 939,
+    "fascia": [
+     0,
+     16,
+     938,
+     139
+    ],
+    "colour": [
+     233,
+     239,
+     241
+    ]
+   }
+  ],
+  "flowers": [
+   {
+    "file": "front-flowers_usa-01.png",
+    "at": [
+     957,
+     1024
+    ],
+    "w": 798,
+    "fascia": [
+     1,
+     17,
+     796,
+     133
+    ],
+    "colour": [
+     231,
+     235,
+     238
+    ]
+   }
+  ],
+  "butcher": [
+   {
+    "file": "front-butcher_usa-03.png",
+    "at": [
+     1767,
+     1024
+    ],
+    "w": 1026,
+    "fascia": [
+     1,
+     19,
+     1025,
+     137
+    ],
+    "colour": [
+     220,
+     227,
+     231
+    ]
+   }
+  ],
+  "electronics": [
+   {
+    "file": "front-electronics_usa-03.png",
+    "at": [
+     2805,
+     1024
+    ],
+    "w": 863,
+    "fascia": [
+     1,
+     15,
+     861,
+     131
+    ],
+    "colour": [
+     227,
+     234,
+     238
+    ]
+   }
+  ],
+  "books": [
+   {
+    "file": "front-books_usa-03.png",
+    "at": [
+     6,
+     1536
+    ],
+    "w": 946,
+    "fascia": [
+     1,
+     17,
+     945,
+     140
+    ],
+    "colour": [
+     222,
+     230,
+     234
+    ]
+   }
+  ],
+  "hardware": [
+   {
+    "file": "front-hardware_usa-00.png",
+    "at": [
+     964,
+     1536
+    ],
+    "w": 835,
+    "fascia": [
+     2,
+     28,
+     828,
+     144
+    ],
+    "colour": [
+     229,
+     231,
+     230
+    ]
+   }
+  ],
+  "pet": [
+   {
+    "file": "front-pet_usa-00.png",
+    "at": [
+     1811,
+     1536
+    ],
+    "w": 961,
+    "fascia": [
+     2,
+     24,
+     960,
+     141
+    ],
+    "colour": [
+     231,
+     236,
+     239
+    ]
+   }
+  ],
+  "alcohol": [
+   {
+    "file": "front-alcohol_usa-00.png",
+    "at": [
+     2784,
+     1536
+    ],
+    "w": 758,
+    "fascia": [
+     3,
+     24,
+     746,
+     125
+    ],
+    "colour": [
+     231,
+     234,
+     236
+    ]
+   }
+  ],
+  "greengrocer": [
+   {
+    "file": "front-greengrocer_usa-02.png",
+    "at": [
+     6,
+     2048
+    ],
+    "w": 787,
+    "fascia": [
+     2,
+     33,
+     778,
+     133
+    ],
+    "colour": [
+     227,
+     233,
+     235
+    ]
+   }
+  ],
+  "chemist": [
+   {
+    "file": "front-chemist_usa-01.png",
+    "at": [
+     805,
+     2048
+    ],
+    "w": 993,
+    "fascia": [
+     1,
+     16,
+     991,
+     133
+    ],
+    "colour": [
+     225,
+     232,
+     236
+    ]
+   }
+  ],
+  "bank": [
+   {
+    "file": "front-bank_usa-02.png",
+    "at": [
+     1810,
+     2048
+    ],
+    "w": 917,
+    "fascia": [
+     0,
+     11,
+     916,
+     105
+    ],
+    "colour": [
+     229,
+     235,
+     240
+    ]
+   }
+  ],
+  "jewellery": [
+   {
+    "file": "front-jewellery_usa-00.png",
+    "at": [
+     2739,
+     2048
+    ],
+    "w": 965,
+    "fascia": [
+     0,
+     11,
+     958,
+     133
+    ],
+    "colour": [
+     225,
+     235,
+     243
+    ]
+   }
+  ],
+  "toys": [
+   {
+    "file": "front-toys_usa-00.png",
+    "at": [
+     6,
+     2560
+    ],
+    "w": 758,
+    "fascia": [
+     1,
+     19,
+     750,
+     124
+    ],
+    "colour": [
+     233,
+     235,
+     239
+    ]
+   }
+  ],
+  "furniture": [
+   {
+    "file": "front-furniture_usa-00.png",
+    "at": [
+     776,
+     2560
+    ],
+    "w": 903,
+    "fascia": [
+     0,
+     13,
+     896,
+     136
+    ],
+    "colour": [
+     228,
+     231,
+     230
+    ]
+   }
+  ],
+  "optician": [
+   {
+    "file": "front-optician_usa-03.png",
+    "at": [
+     1691,
+     2560
+    ],
+    "w": 858,
+    "fascia": [
+     7,
+     26,
+     845,
+     127
+    ],
+    "colour": [
+     228,
+     233,
+     237
+    ]
+   }
+  ],
+  "post": [
+   {
+    "file": "front-post_usa-00.png",
+    "at": [
+     2561,
+     2560
+    ],
+    "w": 904,
+    "fascia": [
+     0,
+     12,
+     902,
+     115
+    ],
+    "colour": [
+     225,
+     231,
+     233
+    ]
+   }
+  ]
+ }
+}

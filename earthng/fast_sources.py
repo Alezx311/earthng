@@ -24,7 +24,7 @@ import shapely
 from shapely.geometry import LineString, MultiPoint, Point
 from shapely.ops import transform
 
-VERSION = 'fast-34'         # source index cache: road heights by the exact profile solve (fast_profile.EXACT)
+VERSION = 'fast-35'         # source index cache: main streets' widths read off their sidewalks (infer_widths)
 GEOMETRY = 'fast-33'         # mesh/material semantics; bump to reject tiles built by older code
 TILE = 500.0
 ROAD_LIFT = 0.12            # road surface over its profile (the ground mesh sits 0.25 under the DEM)
@@ -203,6 +203,98 @@ def infer_lanes(roads):
     return changed
 
 
+# A main street's carriageway read off the sidewalks mapped either side of it (infer_widths), for a
+# way with no width tag. lanes=2 counts the marked lanes: Kyiv's Pryluzhna and Irpinska are mapped
+# lanes=2 and drawn 6 m, the user drives two lanes each way on them (19.12). Written to the way
+# under WIDTH_KEY: road_width takes it where no width is tagged, the generator two lanes each way
+# from WIDTH_PAIR m (generator.lua ROADS.lanes).
+WIDTH_KEY = 'e2r:width'
+WIDTH_CLASSES = {'primary': 24., 'secondary': 21., 'tertiary': 15.}    # the most it is drawn
+WIDTH_STEP, WIDTH_SAMPLES = 20., 16     # a sample every STEP m along a way, at most SAMPLES
+WIDTH_RAY = 17.                         # how far out a sidewalk is looked for
+WIDTH_NEAR = 2.5                        # nearer is a crossing or the road's own footway: not a side
+WIDTH_KERB = 1.2                        # a sidewalk's middle from the kerb
+WIDTH_HALF = 7.5                        # a sidewalk behind a lawn: the half width it says at most
+WIDTH_LEAST = 3                         # samples with both sides found, and a third of them
+WIDTH_GAIN = 1.                         # m over the class's own width before it counts
+
+
+def infer_widths(roads, walks):
+    """Write WIDTH_KEY into the tags of two-way main streets (WIDTH_CLASSES) with no width tag and
+    at most two lanes tagged: at samples along the way, the nearest footway running alongside
+    (within 25 degrees) on each side, WIDTH_NEAR..WIDTH_RAY m out; each side gives its distance
+    less WIDTH_KERB, at most WIDTH_HALF; the median sum over the samples with both, when it is
+    WIDTH_GAIN m over road_width. roads: {way id: (tags, [(node, lon, lat), ...])}; walks: the foot
+    ways on the ground, [(lon array, lat array)] (read_ways). Returns the ways changed."""
+    if not walks or not roads:
+        return 0
+    # metres on a sinusoidal grid round the roads' middle meridian: true across a street anywhere
+    # in a country (one cos for all made Uzhhorod's x 2 km off Kyiv's scale)
+    lon0 = float(np.median([nodes[0][1] for _, nodes in roads.values() if nodes]))
+    def grid(lon, lat):
+        return np.column_stack([(lon - lon0) * np.cos(np.radians(lat)) * 111320., lat * 110540.])
+    def xy(nodes):
+        return grid(np.array([q[1] for q in nodes]), np.array([q[2] for q in nodes])), None
+    segs = [grid(np.asarray(lon, float), np.asarray(lat, float)) for lon, lat in walks if len(lon) >= 2]
+    if not segs:
+        return 0
+    a = np.concatenate([q[:-1] for q in segs]); b = np.concatenate([q[1:] for q in segs])
+    length = np.hypot(*(b - a).T)
+    ok = length > .5
+    a, b, length = a[ok], b[ok], length[ok]
+    unit = (b - a) / length[:, None]
+    tree = shapely.STRtree(shapely.linestrings(np.stack([a, b], axis=1)))
+    centres, normals, owner, wanted = [], [], [], []
+    for wid in sorted(roads):
+        tags, nodes = roads[wid]
+        klass = tags.get('highway')
+        if (klass not in WIDTH_CLASSES or oneway(tags) or 'width' in tags or len(nodes) < 2
+                or (tagged_lanes(tags) or 2) > 2 or tags.get('junction') in ('roundabout', 'circular')
+                or tags.get('bridge') not in (None, 'no') or tags.get('tunnel') not in (None, 'no')):
+            continue
+        pts, _ = xy(nodes)
+        d = np.hypot(*np.diff(pts, axis=0).T)
+        cum = np.concatenate([[0.], np.cumsum(d)])
+        if cum[-1] < WIDTH_STEP:
+            continue
+        at = np.linspace(cum[-1] * .1, cum[-1] * .9, int(min(WIDTH_SAMPLES, max(3, cum[-1] // WIDTH_STEP))))
+        k = np.clip(np.searchsorted(cum, at, side='right') - 1, 0, len(d) - 1)
+        keep = d[k] > .5
+        at, k = at[keep], k[keep]
+        u = (pts[k + 1] - pts[k]) / d[k][:, None]
+        centres.append(pts[k] + u * (at - cum[k])[:, None]); normals.append(np.column_stack([-u[:, 1], u[:, 0]]))
+        owner.append(np.full(len(k), len(wanted))); wanted.append(wid)
+    if not wanted:
+        return 0
+    c, n, own = np.concatenate(centres), np.concatenate(normals), np.concatenate(owner)
+    best = np.full((len(c), 2), np.inf)
+    for side, sign in ((0, 1.), (1, -1.)):
+        rays = shapely.linestrings(np.stack([c + n * sign * WIDTH_NEAR, c + n * sign * WIDTH_RAY], axis=1))
+        i, j = tree.query(rays, predicate='intersects')
+        along = np.abs(unit[j, 0] * n[i, 1] - unit[j, 1] * n[i, 0])      # |cos| between footway and road
+        i, j = i[along > .9], j[along > .9]
+        # the distance out along the normal where the ray meets the footway's line
+        rel = a[j] - c[i]
+        denom = unit[j, 0] * n[i, 1] * sign - unit[j, 1] * n[i, 0] * sign
+        t = (rel[:, 0] * unit[j, 1] - rel[:, 1] * unit[j, 0]) / -np.where(np.abs(denom) < 1e-9, 1e-9, denom)
+        np.minimum.at(best[:, side], i, np.abs(t))
+    both = np.isfinite(best).all(axis=1)
+    half = np.minimum(best - WIDTH_KERB, WIDTH_HALF)
+    total = half.sum(axis=1)
+    changed = 0
+    for m, wid in enumerate(wanted):
+        mine = own == m
+        hits = total[mine & both]
+        if len(hits) < WIDTH_LEAST or len(hits) * 3 < mine.sum():
+            continue
+        tags = roads[wid][0]
+        width = min(WIDTH_CLASSES[tags['highway']], float(np.median(hits)))
+        if width >= road_width(tags) + WIDTH_GAIN:
+            tags[WIDTH_KEY] = f'{width:.1f}'
+            changed += 1
+    return changed
+
+
 def road_width(tags):
     klass = tags.get('highway', '').replace('_link', '')
     if klass in FOOT_WIDTH:
@@ -231,7 +323,7 @@ def road_width(tags):
             # a circulating carriageway is wider than its lanes: long vehicles track inside it
             fallback = max(5.5, lanes * 4.)
         fallback = max(3.2, fallback) + sum(shoulder(tags))
-    return min(35., max(2.5, number(tags.get('width'), fallback)))
+    return min(35., max(2.5, number(tags.get('width'), number(tags.get(WIDTH_KEY), fallback))))
 
 
 def utm_crs(lon, lat):
@@ -495,14 +587,29 @@ def foot_bridge(tags):
             and tags.get('tunnel') in (None, 'no') and tags.get('indoor') in (None, 'no'))
 
 
+def side_way(tags):
+    """A foot or cycle way on the ground: what a street's sidewalks are mapped as (infer_widths).
+    Not steps, a bridge, a tunnel, an area or a building's corridor, nor on another layer."""
+    return (tags.get('highway') in FOOT_WIDTH and tags.get('highway') != 'steps' and tags.get('bridge') in (None, 'no')
+            and tags.get('area') != 'yes' and tags.get('tunnel') in (None, 'no') and tags.get('indoor') in (None, 'no')
+            and tags.get('layer') in (None, '0'))
+
+
+def no_sides():
+    return (np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0), np.zeros(0))
+
+
 def read_ways(path, sha256):
     """The ways of one source tile the height solve needs: drivable ones and foot bridges, both
-    {way id: (tags, [(node, lon, lat), ...])}, and the closed man_made=bridge outlines
-    {way id: [(lon, lat), ...]}."""
+    {way id: (tags, [(node, lon, lat), ...])}, the closed man_made=bridge outlines
+    {way id: [(lon, lat), ...]}, and the foot ways on the ground (side_way) as arrays: way ids,
+    node counts, lon, lat (no tags: there are millions of them in a country)."""
     import osmium
     if hashlib.sha256(Path(path).read_bytes()).hexdigest() != sha256:
         raise ValueError(f'OSM checksum mismatch: {path}')
     roads, feet, decks = {}, {}, {}
+    side_ids, side_n, side_lon, side_lat = [], [], [], []
+    sides_seen = set()
 
     class Reader(osmium.SimpleHandler):
         def way(self, w):
@@ -513,6 +620,14 @@ def read_ways(path, sha256):
             h = w.tags.get('highway', '')
             drivable = h in DRIVABLE or h.endswith('_link')
             if not drivable and not foot_bridge(w.tags):
+                if (side_way(w.tags) and w.id not in sides_seen and w.tags.get('access') != 'no'):
+                    nodes = [(n.lon, n.lat) for n in w.nodes if n.location.valid()]
+                    if len(nodes) != len(w.nodes):
+                        raise ValueError(f'incomplete OSM way {w.id}')
+                    if len(nodes) >= 2:
+                        sides_seen.add(w.id)
+                        side_ids.append(w.id); side_n.append(len(nodes))
+                        side_lon.extend(q[0] for q in nodes); side_lat.extend(q[1] for q in nodes)
                 return
             found = roads if drivable else feet
             if w.id in found or w.tags.get('area') == 'yes' or w.tags.get('access') == 'no':
@@ -524,7 +639,8 @@ def read_ways(path, sha256):
                 found[w.id] = (dict(w.tags), nodes)
 
     Reader().apply_file(str(path), locations=True)
-    return roads, feet, decks
+    sides = (np.array(side_ids, np.int64), np.array(side_n, np.int64), np.array(side_lon), np.array(side_lat))
+    return roads, feet, decks, sides
 
 
 def read_roads(path, sha256):
@@ -933,17 +1049,27 @@ def _prepare(source, output, dem, emit=print, point=None, cancelled=None, box=No
             parts = list(pool.map(read_ways, files, shas, chunksize=4))
     else:
         parts = [read_ways(f, h) for f, h in zip(files, shas)]
-    roads, feet, decks = {}, {}, {}
-    for part, foot, deck in parts:
+    roads, feet, decks, walks = {}, {}, {}, []
+    seen_walks = set()
+    for part, foot, deck, side in parts:
         for wid, road in part.items():
             roads.setdefault(wid, road)
         for wid, road in foot.items():
             feet.setdefault(wid, road)
         decks.update(deck)
-    del parts
+        # (a way in two tiles is the same way: the first copy)
+        ids, counts, lon, lat = side
+        ends = np.cumsum(counts)
+        for k, wid in enumerate(ids.tolist()):
+            if wid not in seen_walks:
+                seen_walks.add(wid)
+                walks.append((lon[ends[k] - counts[k]:ends[k]], lat[ends[k] - counts[k]:ends[k]]))
+    del parts, seen_walks
     emit(f'roads parsed in {time.perf_counter()-started:.1f}s')
     check()
     emit(f'lanes carried over to {infer_lanes(roads)} untagged ways')
+    emit(f'widths read off the sidewalks of {infer_widths(roads, walks)} main streets')
+    del walks
     order = sorted(roads)
     lens = [len(roads[w][1]) for w in order]
     lon = [n[1] for w in order for n in roads[w][1]]; lat = [n[2] for w in order for n in roads[w][1]]

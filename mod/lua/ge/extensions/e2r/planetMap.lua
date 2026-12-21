@@ -509,6 +509,8 @@ function M.drawLabels(im, dl, r0, width, height, view, merc, unmerc, col, lang, 
   local name = lang == 'en' and 4 or 5
   local white, ink, inkCountry = col(1, 1, 1, 0.95), col(.10, .17, .20), col(.25, .23, .34)
   local dark = col(.03, .05, .06, .92)   -- the rim of a name on a photograph
+  -- a theme's ink and halo for the names on the chart (view.labelInk/labelHalo, maptheme.lua)
+  if view.labelInk then ink, inkCountry, white = view.labelInk, view.labelInk, view.labelHalo or white end
   if view.photo == false then photoCount = 0 end
   local fontSize = im.GetFontSize() or 13
   local hovered
@@ -568,12 +570,14 @@ end
 -- the sea, then the land tiles (or the coastline fallback)
 function M.draw(im, dl, r0, width, height, view, merc, unmerc, col)
   frame, loads = frame + 1, 0
-  local sea = M.SEA
+  -- view.sea {r, g, b} and view.tint (an engine colour the chart's tiles are multiplied by): the
+  -- atlas's theme (maptheme.lua); without them the chart's own colours
+  local sea = view.sea or M.SEA
   im.ImDrawList_AddRectFilled(dl, r0, im.ImVec2(r0.x + width, r0.y + height), col(sea[1], sea[2], sea[3]))
   local cx, cy = merc(view.center.lat, view.center.lon, view.zoom)
   local x0, y0 = cx - width / 2, cy - height / 2
   if loadIndex() then
-    drawTiles(im, dl, r0, width, height, x0, y0, view.zoom, col(1, 1, 1))
+    drawTiles(im, dl, r0, width, height, x0, y0, view.zoom, view.tint or col(1, 1, 1))
   else
     local north = unmerc(x0, y0, view.zoom)
     local south = unmerc(x0, y0 + height, view.zoom)

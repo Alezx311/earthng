@@ -133,11 +133,18 @@ class RoadLaneTests(unittest.TestCase):
         self.assertEqual(count(7, {'highway': 'secondary', 'width': '7'}), 2)
         self.assertEqual(count(11, {'highway': 'secondary', 'width': '11'}), 2)
         self.assertEqual(count(7.5, {'highway': 'primary', 'oneway': 'yes', 'width': '7.5'}), 2)
+        # a main street the pack measured between its sidewalks (e2r:width): lanes=2 counts the marked
+        # lanes, two a direction from 10 m (19.12, Pryluzhna 11.1 m, Irpinska 15 m)
+        self.assertEqual(count(11.1, {'highway': 'tertiary', 'lanes': '2', 'e2r:width': '11.1'}), 4)
+        self.assertEqual(count(8.6, {'highway': 'tertiary', 'lanes': '2', 'e2r:width': '8.6'}), 2)
+        self.assertEqual(count(15, {'highway': 'tertiary', 'e2r:width': '15'}), 4)
         # never a lane under 2.5 m
         self.assertEqual(count(6, {'highway': 'residential', 'lanes': '4'}), 2)
-        self.assertEqual(count(4, {'highway': 'service', 'width': '4'}), 1)
-        # (an untagged service way is drawn 5 m wide, a yard's driveway: generator ROADS.YARD)
+        # (a service way with no width tag is drawn 6 m wide, ROADS.YARD.least: two lanes; one tagged
+        # 4 m is drawn 5.5, ROADS.YARD.width: two lanes of 2.75; a yard's driveway keeps one)
+        self.assertEqual(count(4, {'highway': 'service', 'width': '4'}), 2)
         self.assertEqual(count(4, {'highway': 'service'}), 2)
+        self.assertEqual(count(4, {'highway': 'service', 'service': 'driveway'}), 1)
 
     def marks(self, width, tags):
         manifest = self.build([{'roads': [self.road(width, tags)]}])[0]
