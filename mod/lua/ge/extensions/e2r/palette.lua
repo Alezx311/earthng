@@ -662,11 +662,24 @@ local function layerMap(layer, c)
   return '/' .. file
 end
 
+-- The player's switch (world.lua 'lawnPaint'): a town's lawn painted green, not the soil under its
+-- grass. Off by default (21.12, the user: the painted lawn's colour and texture look weak; the
+-- grass grown on earth with a good texture is the lawn, the painted one an option).
+M.lawnPaint = false
+function M.setLawnPaint(on)
+  on = on and true or false
+  if M.lawnPaint == on then return end
+  M.lawnPaint = on
+  -- the layers are coloured again at the next look, as after a landing
+  S.current, S.label, S.at, S.held, S.swapAt = nil, nil, nil, nil, nil
+end
+
 -- the layers' colours of a palette's gains (sRGB): each layer's planet colour times its key's gain
 function M.layerColours(g)
   local out = {}
   for layer, key in pairs(M.LAYER_KEY) do
     local base = LIB.layers and LIB.layers[layer]
+    if layer == 'e2rLandTown' and M.lawnPaint and LIB.lawn then base = LIB.lawn end
     if base then
       local c = {}
       for i = 1, 3 do c[i] = min(255, floor(enc(lin(base[i]) * g[key][i]) * 255 + .5)) end

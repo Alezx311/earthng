@@ -10203,6 +10203,15 @@ function M.optionsBind()
       pcall(function() require('ge/extensions/e2r/s2').enabled = v end)
       if M.far then M.far.realColour = v end
     end}
+  -- a town's lawn: the soil under its grass (the default), or painted green (palette.lua M.lawnPaint)
+  o.define{key = 'lawnPaint', kind = 'bool', group = 'quality', default = false, path = {'lawnPaint'},
+    label = {uk = 'Зафарбований газон', en = 'Painted lawns'},
+    hint = {uk = 'Газон у місті зафарбовано зеленим. Без цього газон — трава на землі, як за містом; діє за кілька секунд, коли машина стоїть',
+      en = "A town's lawn is painted green. Without it the lawn is grass on the earth, as in the country; "
+        .. 'in force a few seconds after the car stops'},
+    available = function() return M.palette ~= nil and M.palette.setLawnPaint ~= nil end,
+    read = function() return M.palette ~= nil and M.palette.lawnPaint == true end,
+    apply = function(v) if M.palette and M.palette.setLawnPaint then M.palette.setLawnPaint(v) end end}
   o.define{key = 'lodSpeed', kind = 'bool', group = 'quality', default = true, path = {'lodSpeed'},
     label = {uk = 'Деталізація моделей за швидкістю', en = 'Model detail by speed'},
     hint = {uk = 'Від 110 км/год дерева середньої відстані поступово лишаються білбордами й не міняють модель на ходу; повільніше діє повна деталізація. Лише в режимі «Авто»',

@@ -104,7 +104,7 @@ MODULES = {
 
     'options': _m(C, note="the settings' registry and its listeners"),
     'pace': _m(C, note="the world's gate keeps the old metatable"),
-    'palette': _m(B, carry=['where', 'BLOCK'], before='mod.restore()',
+    'palette': _m(B, carry=['where', 'BLOCK', 'lawnPaint'], before='mod.restore()',
                   note="the planet's colours are put back first; the palette is chosen again at the next look"),
     'palette_lib': _m(DATA, holders=['palette']),
     'parking': _m(A),

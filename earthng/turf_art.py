@@ -64,16 +64,22 @@ LAND = {
     'Verge': ('west_coast_usa:grass', (96, 96, 66)),
     'Rock': ('ROCK', (120, 118, 114)), 'Rocky': ('RockyDirt', (112, 100, 84)), 'Sand': ('Dirt', (192, 174, 134)),
     'Mud': ('Mud', (78, 66, 52)), 'Scree': ('rocks_large', (128, 124, 116)), 'Worn': ('dirt_grass', (118, 104, 74)),
-    # (19.12, Pryluzhna's photos) a courtyard's mown lawn; the trodden earth of its lines grey-brown,
-    # not the meadow's sandy worn ground. Their detail maps are their own (town_art.py,
-    # data/textures/own_town), grey round the middle, so the layer's hue is this colour alone and
-    # the engine's light adds blue to it: (76, 85, 60) drew a teal lawn at noon, (96, 98, 36) a
-    # bright yellow-green one (the dev session at Pryluzhna, 21.12: sunlit 86 124 95 and 136 145 66
-    # on the screen). Blue well under half of the green keeps it a lawn: 101 129 67 on the screen.
-    'Town': ('west_coast_usa:grass', (80, 88, 36)), 'Trod': ('dirt_grass', (100, 91, 79)),
+    # A courtyard's mown lawn (19.12, Pryluzhna's photos) is the soil under its grass too, as the
+    # meadow's (21.12, the user on the lawn painted green with a grey grain of its own: the colours
+    # and the texture look weak; grow the grass on bare earth with a good texture, as the country
+    # does, and keep the painted lawn as an option). Its short dense blades are the lawn
+    # (turf.lua M.TOWN). The painted lawn is the same layer in LAWN's colour (palette.lua
+    # M.lawnPaint, the player's switch): the layer's hue is that colour alone and the engine's
+    # light adds blue to it: (76, 85, 60) drew a teal lawn at noon, (96, 98, 36) a bright
+    # yellow-green one (the dev session at Pryluzhna, 21.12: sunlit 86 124 95 and 136 145 66 on
+    # the screen); blue well under half of the green keeps it a lawn: 101 129 67 on the screen.
+    # The trodden earth of its lines is grey-brown, not the meadow's sandy worn ground, with a
+    # detail map of its own (town_art.py, data/textures/own_town).
+    'Town': ('west_coast_usa:Forest', (90, 92, 62)), 'Trod': ('dirt_grass', (100, 91, 79)),
 }
+LAWN = (80, 88, 36)
 # the layers whose detail maps are town_art.py's, and how strong: colour grain, height, normal, roughness
-OWN_DETAIL = {'Town': (.36, .5, .9, .6), 'Trod': (.7, .8, 1.0, .7)}
+OWN_DETAIL = {'Trod': (.7, .8, 1.0, .7)}
 GAME_CANDIDATES = (
     r'C:\Program Files (x86)\Steam\steamapps\common\BeamNG.drive',
     r'D:\SteamLibrary\steamapps\common\BeamNG.drive',
@@ -161,7 +167,7 @@ def land_files(root, stock, town=None):
             if key in m or key == 'annotation' or 'Base' in key:
                 continue
             m[key] = value
-        own_maps = town.get(suffix) if town else None
+        own_maps = town.get(suffix) if town and suffix in OWN_DETAIL else None
         if own_maps:
             metres, maps = own_maps
             sb, sh, sn, sr = OWN_DETAIL[suffix]

@@ -212,6 +212,11 @@ def base_palette(base):
     return out
 
 
+def lawn():
+    import turf_art
+    return list(turf_art.LAWN)
+
+
 def layers():
     import turf_art
     return {turf_art.land_name(name): list(turf_art.LAND[name[len('e2rTurf'):]][1]) for name, _ in turf_art.LAYERS}
@@ -231,6 +236,8 @@ def lua_text(regions):
              '  base = {' + ', '.join(f'{k} = {rgb(v)}' for k, v in sorted(base_palette(base).items())) + '},',
              '  -- the drawn ground\'s layers as the planet has them (earthng/turf_art.py LAND)',
              '  layers = {' + ', '.join(f'{k} = {rgb(v)}' for k, v in sorted(layers().items())) + '},',
+             '  -- a town lawn painted green (turf_art.LAWN; palette.lua M.lawnPaint)',
+             '  lawn = ' + rgb(lawn()) + ',',
              '  places = {']
     for rid, entry in sorted(regions['places'].items()):
         pal = palette_of(entry, base)

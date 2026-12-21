@@ -449,6 +449,19 @@ class PaletteLuaTests(unittest.TestCase):
         # half the light is 0.7354 as the engine reads a factor
         self.assertEqual(self.P.scaled('1 1 1 1', self.lua.table_from([.5, .5, .5])).split()[0], '0.7354')
 
+    def test_a_town_lawn_is_painted_only_by_the_players_switch(self):
+        P, lib = self.P, self.P.LIB
+        unit = self.lua.eval('''function(P) local g = {} for _, k in ipairs(P.KEYS) do g[k] = {1, 1, 1} end return g end''')(P)
+        self.assertFalse(P.lawnPaint)
+        self.assertEqual(list(P.layerColours(unit).e2rLandTown.values()), list(lib.layers.e2rLandTown.values()))
+        self.assertEqual(list(lib.layers.e2rLandTown.values()), list(lib.layers.e2rLandGrass.values()))
+        P.S.current = lib.base
+        P.setLawnPaint(True)
+        self.assertEqual(list(P.layerColours(unit).e2rLandTown.values()), list(lib.lawn.values()))
+        self.assertEqual(list(P.layerColours(unit).e2rLandGrass.values()), list(lib.layers.e2rLandGrass.values()))
+        self.assertIsNone(P.S.current, 'the layers are coloured again at the next look')
+        P.setLawnPaint(False)
+
     def test_layers_wait_for_a_calm_car_and_reloads_are_few_a_frame(self):
         # (5.12, the world tour's drive: the block's texture array built again stalled the next
         # frame 0.4-0.9 s, every palette met while driving; ~20 reloads a frame 100-360 ms)

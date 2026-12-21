@@ -710,10 +710,16 @@ class LandFamilyTests(unittest.TestCase):
         # (17.12, the user: no green that saturated in life; the grass grows on the ground, the
         # ground need not be drawn as grass)
         import colorsys
-        for name in ('Grass', 'Lush', 'Verge'):
+        # (21.12, the user again, on the town's lawn painted green: the lawn is its grass on the
+        # earth; the painted one is an option)
+        for name in ('Grass', 'Lush', 'Verge', 'Town'):
             source, colour = turf_art.LAND[name]
             self.assertLessEqual(colorsys.rgb_to_hsv(*[c / 255 for c in colour])[1], .35, name)
             self.assertNotIn(source, ('Grass', 'Grass2', 'Grass3', 'Grass4'), name)
+        self.assertEqual(turf_art.LAND['Town'], turf_art.LAND['Grass'])
+        self.assertNotIn('Town', turf_art.OWN_DETAIL)
+        # the painted lawn keeps its blue well under half of its green (it read teal otherwise)
+        self.assertLess(turf_art.LAWN[2], turf_art.LAWN[1] / 2)
         stock = turf_art.stock_materials()
         if stock is None:
             self.skipTest('needs the game')
