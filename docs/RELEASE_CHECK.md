@@ -4,6 +4,54 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.3.8 candidate on branch feature/night-city (2026-12-21): not tagged, not published
+
+Branch `feature/night-city`, code at 84b22b1 (planet and EarthNG.exe built from it). It holds the
+1.3.4 candidate (c85ccee is an ancestor) and 42 commits after it: Pryluzhna's streets and town
+ground (23c8526..daeb910), the night city's atlas, panel and jobs on M (274b2a0, 92d304f, a2f74c3),
+shop fronts from the picture library (f57be0f, 802e3c7), then the night of 20-21.12:
+
+- d72a3ef small things on the streets (scatter_art, bits_lib.lua) and the region's stones on
+  squares and footpaths (paving_art, paving_lib.lua); shares follow the quality preset.
+- 7981cbc car parks, squares and paved yards keep their paving once the terrain block holds the
+  tile (hard claims drawn with the road, the block 6 cm under them); car parks asphalt, aprons
+  concrete. test_town_ground fails without it (133 hidden triangles).
+- 9c79a72 version 1.3.8 (build_mod.py, app Cargo.toml, Cargo.lock); e87840e street atlas v2.
+- 84b22b1 a switch into or out of the real style builds the tiles again whole: the road built in
+  the style before stayed (Kontraktova was bare earth after night -> real, lawn after real ->
+  night). Found in the game check below.
+
+- Tests: `cargo build --release --locked` and `cargo test --release --locked`: 47 OK (on
+  9c79a72; `rust/` unchanged since). `unittest discover -s earthng` on 9c79a72: 2667 tests,
+  2 failures, 1 skipped. test_scatter_art's atlas table (fixed in e87840e, OK after) and
+  test_ahead TurfSetTests (`e2rTurfTrod` missing in the mediterranean set; it fails on the
+  commit before this night's work too, not looked into). After 84b22b1: test_styles,
+  test_dev_modules, test_native, test_scatter_art, test_world, test_world_map: 131 OK.
+  `git diff --check e87840e HEAD` clean.
+- Planet 1.3.8 (`build_planet.py HEAD … en`, clean archive of 84b22b1): 637 541 957 bytes,
+  sha256 5c3ae4e9…, 22 178 entries, CRC clean, no Lua file with CRLF; 57 `pave_` files,
+  the street atlases, bits_lib.lua and paving_lib.lua inside.
+- EarthNG.exe 1.3.8 (`prepare_release.py --ref 84b22b1`): 782 301 571 bytes, sha256 5882316e…;
+  BUILD_INFO 1.3.8 / planet 1.3.8 / source 84b22b1; the bundled planet equals the built one.
+  EarthNG.json sha256 cec2736b….
+- The swap in a temporary `LOCALAPPDATA`: the 1.3.4 candidate's exe as the installed file and as
+  the helper, `--apply-update` put 1.3.8 in place (sha256 equal), started it, left no
+  `EarthNG.exe.previous` and no error; a second start stayed up 20 s. The game's `mods` was not
+  touched.
+- In the game (disposable profile, the Ukraine area pack, Vulkan 1920x1080, Podil): the day
+  stills of the square at Kontraktova and the shops of the block by it are paved, with litter
+  and benches; the night style lights the fronts' boards. The style switch, four times each way
+  on a planet with 84b22b1: the square's road shapes come from the new style's build every time
+  and the square is paved in both. The log has no EarthNG errors.
+- Cost of the street layers (lupa, offline, d72a3ef): a Podil tile +17 % median (+15 % best),
+  a Troieshchyna estate +19 % (+14 %), 84k triangles against 74k. Over the +10-15 % goal.
+- Not checked: a drive at speed with the new layers; regions other than Kyiv in the game (the
+  UK's York stone, Dutch clinker and the rest are tests only); the car park asphalt's lighter tint
+  (.6) in the game; D3D12; a clean install and a map built to its end with this exe; Linux; CI.
+- Open from the 1.3.4 candidate and not looked at again: the A82 far tile 34_40 pause (193-215 ms
+  on the game thread), the frame limit, the S52 braking. They still block a release by the plan's
+  rule. README's links stay on v1.3.0 until a release.
+
 ## 1.3.4 candidate on branch release/1.3.4 (2026-12-18): not tagged, not published
 
 Branch `release/1.3.4`, code at c85ccee (planet and EarthNG.exe built from it). Players' base for
