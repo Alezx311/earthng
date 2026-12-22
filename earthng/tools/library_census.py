@@ -7,7 +7,8 @@
 
 The pictures are data/library2d/raw (kept out of Git); what draws them is library2d.named(), what
 does not, library2d.UNUSED with the reason. Without the library the counts are those of its
-specification (assetlab/spec.py), so the subjects are checked on any machine.
+specification (assetlab/spec.py), or what is drawn where that is more, so the subjects are checked on
+any machine.
 """
 import argparse
 import json
@@ -33,7 +34,8 @@ def census():
         folder = raw / cls
         for s in row['subjects']:
             key = f"{cls}-{s['key']}"
-            have = len(list(folder.glob(f'{key}-*.png'))) if folder.is_dir() else row['rounds']
+            # (the specification's rounds are the first order; later orders added takes)
+            have = len(list(folder.glob(f'{key}-*.png'))) if folder.is_dir() else max(row['rounds'], used[key])
             if have:
                 out[cls][s['key']] = {'region': s['region'], 'have': have, 'used': min(have, used[key]),
                                       'reason': library2d.UNUSED.get(key)}
