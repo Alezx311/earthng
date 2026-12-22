@@ -3,8 +3,9 @@
 A job is a JSON file. Its folder is its state, and moving the file is the only way a state changes:
 
     <queue>/pending/   waiting, taken in the order of their names (priority, then time added), an
-                       area drawn on the site ahead of the packs (order_of); a pack that failed
-                       waits here again, behind everything that waited then
+                       area drawn on the site ahead of the packs and a place asked for there, which
+                       has no map yet, ahead of the rebuilds (order_of); a pack that failed waits
+                       here again, behind everything that waited then
     <queue>/running/   the one the worker has now
     <queue>/done/      finished, with what came of it
     <queue>/failed/    out of the queue: dropped after its retries, failed, or cancelled; `retry`
@@ -77,6 +78,7 @@ STATES = ('pending', 'running', 'done', 'failed')
 KINDS = ('pack', 'area', 'fleet', 'update', 'command')
 NORMAL, FIRST = 5, 1
 SITE_AREA = 3   # an area drawn on the site: after --first, before the packs (order_of)
+NEW_MAP = 4     # a place asked for on the site: nothing of it is published, every other pack is a rebuild
 ATTEMPTS = 3
 # A pack that failed is tried again this many times, each time from the end of the queue: most
 # failures are the network's (a download reset, a map service that did not answer) and pass.
@@ -120,16 +122,22 @@ def is_site_area(job):
 def order_of(job):
     """What pending jobs are sorted by: the name, or the later place a failed job was given. An area
     from the site moves up here, whatever its name or order says, so a retry, a job put back after
-    the worker died and one queued before this rule all keep to it."""
+    the worker died and one queued before this rule all keep to it. A place from the site moves up
+    too, behind the areas: it was taken only because no map of it is published (do_pack asks again),
+    while the fleet's packs replace maps that players can already download (22.12.2026: Quebec
+    waited behind 112 of them, and a pack without downloads never rises by demand)."""
     place = job.get('order') or job['name']
-    if is_site_area(job) and place.startswith(f'{NORMAL}-'):
-        place = place.replace(f'{NORMAL}-', f'{SITE_AREA}-', 1)
+    if place.startswith(f'{NORMAL}-') and job.get('web_request'):
+        ahead = {'area': SITE_AREA, 'pack': NEW_MAP}.get(job.get('kind'), NORMAL)
+        place = place.replace(f'{NORMAL}-', f'{ahead}-', 1)
     return place, job['name']
 
 
 def end_of(job):
     """Where a failed job waits for its next try, in words for the logs."""
-    return "the end of the site's areas" if is_site_area(job) else 'the end of the queue'
+    if is_site_area(job):
+        return "the end of the site's areas"
+    return 'the end of the new maps' if job.get('web_request') else 'the end of the queue'
 
 
 def home(path=None):
