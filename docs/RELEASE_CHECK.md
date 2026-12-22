@@ -4,7 +4,74 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
-## 1.4.1 (2026-12-22): prepared, not published
+## 1.4.2 (2026-12-22): published
+
+Release v1.4.2 (id 492977993, latest), tag on e13ed80, seven assets checked by GitHub's size and
+sha256 against the local files.
+
+The whole picture library by region (`feature/library-full`), the files of 1.4.1 (never published)
+and the fixes of #79. Merged into `master` with #82 (7d3390e) and #85 (e13ed80), then built from
+e13ed80. A first build, of 7d3390e, was in the draft when issue #83 came in; its exe, planet and
+Linux package were replaced there before publication.
+
+- The planet can only be built where the library's pictures lie (`data/`, not in Git):
+  `out/library-full/build_planet.py` in the worktree of `feature/library-full`.
+- Planet 1.4.2 (clean archive of ece7565, the tree of e13ed80): 1 275 024 015 bytes, sha256
+  75b93f13…, 23 087 entries, CRC clean, no CRLF in Lua. Against the planet of 7d3390e only
+  `generator.lua` differs. It is 0.5 GB larger than 1.4.0's: the pictures. Installed in the live game's
+  `mods` with the new proving ground (gallery and flora were the same files already).
+- EarthNG.exe 1.4.2 (`prepare_release.py --ref HEAD` on e13ed80; the checkout has to stand on the
+  release's commit for the native tools): 1 420 095 865 bytes, sha256 b1bb3ec2…; BUILD_INFO 1.4.2 /
+  planet 1.4.2 / source e13ed80; the bundled planet is the built one.
+  Windows Defender (signatures 1.467.120.0) finds nothing in it; it is still unsigned (#77).
+- The Linux package: GitHub's build of e13ed80 (run 51092865364; 2760 Python and 38 Rust tests with the
+  packaged interpreter, then Monaco built through the page's API in a clean Ubuntu 20.04) with the
+  planet added by `prepare_linux.py --repack`: 1 482 194 978 bytes, sha256 8debd13a…; every other
+  member is GitHub's, modes included. Not started on a real Linux desktop.
+- Add-ons: the proving ground and the gallery of v1.4.0 and the flora pack of v1.2.0, the same files.
+  `addons.json` pins them by sha256 there: do not replace those assets.
+- The swap in a temporary `LOCALAPPDATA`: the published 1.4.0 exe as the installed file and as the
+  helper, `--apply-update` put 1.4.2 in place in 49 s (an upload and a
+  virus scan ran beside it; 31 s with the first build), no `.previous`, no error; a second start
+  stayed up 25 s with runtime 1.4.2 (1 350 MB unpacked).
+- The program's own service from that runtime (`out/release-1.4.2/swap/service.py`), a user folder with
+  1.4.0's planet and the old proving ground: `install_planet` put the bundled planet in place and
+  fetched the proving ground, the flora pack and the gallery from GitHub in 37 s, all four by sha256.
+  The catalogue answers with 186 countries. The first build's service then built Monaco from Geofabrik with the native tools:
+  222 s, 219 of them the 78 satellite sheets, with the release being uploaded over the same line (the
+  same stage took 98 s on GitHub's machine). The game with exactly those five ZIPs landed in it and
+  drove 73 m, no E2R errors.
+- Game runs in a test profile (0.41, 1600x900), the ZIPs of the first build and the Ukraine pack:
+  - Podil, 60 s of physics at 18 m/s, 944 m, one run each, 1.4.2 / 1.4.0: frames over 100 ms 12 / 13,
+    p99 70.5 / 67.5 ms, mean 20.6 / 20.4 ms, worst 287 / 303 ms; on the ground after 39.9 / 36.8 s,
+    process memory 12.1 / 11.5 GB. No E2R errors, no missing textures. (The planet before the ground
+    fix, an hour earlier: 20, 89.5, 21.6, 331.)
+  - The proving ground: in one run of two the car lay under the land after its short drive. Found and
+    fixed before the release: see below.
+- **The car under the land.** A near tile's land that came while a patch went into the ground block
+  waited for the patch's end (11-26 s after the landing). A car leaving the road into that tile went
+  through the grass onto the collision net. The net lay 6 m down on level grass, for the rule's stone
+  was counted whole; and since #72 a car more than 3 m under the land was taken for one in a tunnel
+  and left there. Now the land round the car joins the patch and the physics at once, the net lies
+  2.4-4 m under level grass and never over the block (40 climates and slopes), and a tunnel is told
+  by its roof. Seen again with the height logged every frame and the patch slowed eight times: the car
+  stays on the grass. In a tunnel under level ground (proving ground, 6 m down) it is left where it
+  is. A second landing drove 73 m and stands on the grass.
+- **Parked cars: Off** (issue #83, against 1.4.0). The still models in the bays did not look at the
+  setting and stayed. With the final planet on Podil, each time until the whole scene stood again:
+  setting 0, no car among 25 466 Forest copies and none in the pool; setting 16, 3 930 models among
+  26 152 and 16 in the pool. Two cars had stayed on a tile's edge in an earlier check: yard cars were
+  drawn by both tiles, now by one. The issue also says the traffic volume does nothing: not
+  reproduced (8 cars at 8, none at 0; the flow too).
+- Tests: all 173 Python modules (2753 tests) on ebb4328; the one failure, `test_asset_registry`, is a
+  worktree with a copied `data/`. After the ground fix the 114 modules that touch the changed Lua,
+  then the whole suite on GitHub (fa12359, then ece7565, each green twice). Rust: 47 OK. The suites of the program again
+  after the exe was built (`test_native_tool`, `test_prepare_app`, `test_app_service`, `test_addons`).
+- Site: earthng-site #19 (history to 1.4.2, sizes, the edits page).
+- Not done: a drive on a player's machine with 8 GB of video memory; the server's area builder still
+  runs v1.2.0 (`release-pin.json` in earthng-site).
+
+## 1.4.1 (2026-12-22): prepared, never published, superseded by 1.4.2
 
 From `master` 192aa72 (#78 merged on the owner's word: first into `master`, then the release).
 EarthNG.exe and the Linux package of 1.4.0 held the planet of 21.12 and a catalogue with the
