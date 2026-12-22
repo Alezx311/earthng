@@ -20839,7 +20839,9 @@ function YARD.build(ctx)
                   local off = strip.hw + YARD.carGap + .88
                   local x, y = cx - uy * off * side, cy + ux * off * side
                   local yaw = math.atan2(uy, ux) + (h % 7 < 2 and math.pi or 0)
-                  local ok = x > rect[1] - 3 and x < rect[3] + 3 and y > rect[2] - 3 and y < rect[4] + 3 and yard(x, y)
+                  -- (a car is one tile's: past the edge the neighbour drew it too, and as a copy in the
+                  -- Forest it stayed there for good, a tile takes back only what lies inside it)
+                  local ok = x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] and yard(x, y)
                   local c, sn = math.cos(yaw), math.sin(yaw)
                   if ok then
                     -- not over a bay the street's parking has (ROADS.streetParking): one car a place

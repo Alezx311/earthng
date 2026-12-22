@@ -2492,6 +2492,18 @@ class GeneratorTests(unittest.TestCase):
         self.assertFalse(off_yard['cars'])
         self.assertFalse(list(self.triangles(off_scene, 'e2rf_car')))
 
+    def test_a_yard_car_at_the_edge_of_two_tiles_is_one_tiles(self):
+        # (22.12: both drew it, and a Forest copy past its tile's edge was never taken back)
+        block = {'id': 'flats', 'height': 27, 'tags': {'building': 'apartments'},
+                 'rings': [[[470, 200], [485, 200], [485, 280], [470, 280]]]}
+        for x in (497.4, 498.5, 500, 501.5, 502.6):     # a driveway along the edge: its cars either side of x = 500
+            drive = {'id': 'drive', 'width': 3, 'tags': {'highway': 'service', 'service': 'driveway'},
+                     'points': [[x, 150, 10], [x, 330, 10]]}
+            cars = [self.plain(self.build([{'buildings': [block], 'roads': [drive]}], i, 0, terrainStep=100, propSpacing=12,
+                                          maxTrees=0)[1]['yard'])['cars'] or [] for i in (0, 1)]
+            self.assertTrue(cars[0] or cars[1], x)
+            self.assertTrue(all(c[0] < 500 for c in cars[0]) and all(c[0] >= 500 for c in cars[1]), (x, cars))
+
     def test_a_playground_has_sand_and_kit_inside_it_and_no_trees(self):
         block = {'id': 'flats', 'height': 27, 'tags': {'building': 'apartments'},
                  'rings': [[[200, 200], [215, 200], [215, 280], [200, 280]]]}
