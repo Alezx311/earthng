@@ -166,6 +166,24 @@ class Intake(unittest.TestCase):
         self.assertEqual(status['waiting'], [{'place': a['id'], 'title': jobs[0]['title']}])
         self.assertFalse(status['blocked'])
 
+    def test_areas_from_the_site_are_built_before_the_fleet_in_submission_order(self):
+        import queue_web_requests as web
+        for place in ('poland', 'spain'):
+            self.queue.add('pack', place=place)
+        docs = [marker([30.3601 + n / 10, 50.4521, 30.3802 + n / 10, 50.4642], minute=minute) for n, minute in enumerate((7, 3, 5))]
+        objects = {web.PREFIX + d['id'] + '.json': json.dumps(d).encode() for d in docs}
+        with (patch.object(web.cloud, 'listing', return_value={k: len(v) for k, v in objects.items()}),
+              patch.object(web.cloud, 'fetch', side_effect=lambda api, bucket, key: objects.get(key))):
+            self.assertEqual(web.pull(self.queue, None, 'packs', area_requests.ROOT, lambda _: None), 3)
+            late = marker([31.3601, 50.4521, 31.3802, 50.4642], minute=9)       # comes with the next look
+            objects[web.PREFIX + late['id'] + '.json'] = json.dumps(late).encode()
+            web.cloud.listing.return_value = {k: len(v) for k, v in objects.items()}
+            self.assertEqual(web.pull(self.queue, None, 'packs', area_requests.ROOT, lambda _: None), 1)
+        wanted = [docs[1]['id'], docs[2]['id'], docs[0]['id'], late['id'], 'poland', 'spain']
+        waiting = cloud_queue.public_status(self.queue, web_requests=True)['waiting']
+        self.assertEqual([row['place'] for row in waiting], wanted)
+        self.assertEqual([self.queue.take()['place'] for _ in wanted], wanted)
+
     def test_a_refused_area_fails_without_retry(self):
         job = self.queue.add('area', place='area-' + 'a' * 24, area=marker([30.36, 50.45, 30.38, 50.46]), web_request=True)
         taken = self.queue.take()

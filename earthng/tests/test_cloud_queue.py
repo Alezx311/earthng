@@ -58,6 +58,139 @@ class Order(Case):
             self.queue.add('dance')
 
 
+class SiteAreas(Case):
+    """An area asked for on the site does not wait for the fleet: it goes after what was added with
+    --first and before every pack, in the order the areas were asked for, however it came to wait."""
+
+    def area(self, letter):
+        return self.queue.add('area', place='area-' + letter * 24, title=f'Area {letter}', web_request=True)
+
+    def waiting(self):
+        """'a' for the area of a's, the place or the kind for the rest."""
+        return [job['place'][-1] if job['kind'] == 'area' else job.get('place') or job['kind']
+                for job in self.queue.jobs('pending')]
+
+    def broken(self, *letters, places=(), seen=None):
+        def do(job, queue, emit):
+            name = job['place'][-1] if job['kind'] == 'area' else job['place']
+            if seen is not None:
+                seen.append(name)
+            if name in letters or name in places:
+                raise OSError('Connection reset by peer')
+            return {}
+        return {'pack': do, 'area': do, 'command': lambda job, queue, emit: {}}
+
+    def work(self, doers):
+        said = []
+        cloud_queue.work(self.queue, once=True, sleep=lambda _: None, doers=doers, say=said.append)
+        return said
+
+    def test_an_area_goes_before_the_packs_and_after_what_was_put_first(self):
+        self.queue.add('pack', place='poland')
+        self.queue.add('pack', place='spain', order='5-20270115T080000-0001')     # as a fleet queues its packs
+        self.area('a')
+        self.queue.add('pack', place='andorra', web_request=True)                 # a whole place keeps its turn
+        self.queue.add('update', first=True)
+        self.area('b')
+        self.queue.add('command', first=True, argv=['x'])
+        self.assertEqual(self.waiting(), ['update', 'command', 'a', 'b', 'spain', 'poland', 'andorra'])
+
+    def test_the_running_job_is_left_alone_and_the_area_is_next(self):
+        self.queue.add('pack', place='poland')
+        self.queue.add('pack', place='spain')
+        seen = []
+
+        def pack(job, queue, emit):
+            if job['place'] == 'poland':
+                self.area('a')
+            seen.append(job['place'])
+        self.work({'pack': pack, 'area': lambda job, queue, emit: seen.append(job['place'][-1])})
+        self.assertEqual(seen, ['poland', 'a', 'spain'])
+
+    def test_an_area_queued_by_hand_waits_its_turn(self):
+        self.queue.add('pack', place='poland')
+        self.queue.add('area', place='area-' + 'a' * 24)
+        self.assertEqual(self.waiting(), ['poland', 'a'])
+
+    def test_a_failed_area_is_tried_again_after_the_other_areas_and_before_the_packs(self):
+        self.queue.add('pack', place='poland')
+        for letter in 'abc':
+            self.area(letter)
+        seen = []
+        said = self.work(self.broken('a', seen=seen))
+        self.assertEqual(seen, ['a', 'b', 'c', 'a', 'a', 'poland'])
+        dropped = self.queue.jobs('failed')
+        self.assertEqual([(job['place'][-1], job['retries'], job['dropped']) for job in dropped], [('a', 2, True)])
+        log = self.queue.log_path(dropped[0]['name']).read_text(encoding='utf-8')
+        self.assertIn("back at the end of the site's areas: retry 1 of 2", log)
+        self.assertTrue(any("retry 1 of 2 from the end of the site's areas" in line for line in said))
+
+    def test_a_failed_pack_stays_behind_the_areas(self):
+        self.queue.add('pack', place='poland')
+        self.queue.add('pack', place='spain')
+        taken = self.queue.take()
+        self.area('a')
+        cloud_queue.run_job(taken, self.queue, self.broken(places=['poland']))
+        self.assertEqual(self.waiting(), ['a', 'spain', 'poland'])
+
+    def test_a_retry_by_hand_keeps_an_area_before_the_packs(self):
+        self.area('a')
+        self.work(self.broken('a'))
+        self.queue.add('pack', place='poland')
+        self.area('b')
+        self.queue.add('update', first=True)
+        self.queue.retry('aaa')
+        self.assertEqual(self.waiting(), ['update', 'b', 'a', 'poland'])
+        self.area('c')
+        self.assertEqual(self.waiting(), ['update', 'b', 'a', 'c', 'poland'])
+        self.queue.cancel('aaa')
+        self.queue.retry('aaa', first=True)
+        self.assertEqual(self.waiting(), ['update', 'a', 'b', 'c', 'poland'])
+
+    def test_an_area_put_first_by_hand_that_fails_again_is_an_area_like_the_others(self):
+        self.queue.add('pack', place='poland')
+        self.area('b')
+        self.area('a')
+        self.queue.cancel('aaa')
+        self.queue.retry('aaa', first=True)
+        self.assertEqual(self.waiting(), ['a', 'b', 'poland'])
+        cloud_queue.run_job(self.queue.take(), self.queue, self.broken('a'))
+        self.assertEqual(self.waiting(), ['b', 'a', 'poland'])
+
+    def test_every_failed_job_put_back_at_once_keeps_the_areas_first_and_in_order(self):
+        self.queue.add('pack', place='malta')
+        for letter in 'cab':                    # the order they were asked for, not that of their keys
+            self.area(letter)
+        self.queue.add('pack', place='andorra')
+        self.work(self.broken('a', 'b', 'c', places=['malta', 'andorra']))
+        self.assertEqual(len(self.names('failed')), 5)
+        self.queue.add('pack', place='poland')
+        self.queue.clock = lambda: 1_800_009_000        # all of them in one second
+        self.assertEqual(len(self.queue.retry()), 5)
+        self.assertEqual(self.waiting(), ['c', 'a', 'b', 'poland', 'malta', 'andorra'])
+
+    def test_an_area_the_worker_died_on_comes_back_ahead(self):
+        self.queue.add('pack', place='poland')
+        self.area('a')
+        self.area('b')
+        self.assertEqual(self.queue.take()['place'][-1], 'a')
+        self.queue.recover()
+        self.assertEqual(self.waiting(), ['a', 'b', 'poland'])
+
+    def test_the_public_status_and_the_operators_show_the_order_they_are_taken_in(self):
+        self.queue.add('pack', place='poland')
+        self.queue.add('pack', place='spain')
+        self.area('a')
+        self.area('b')
+        public = [row['place'] for row in cloud_queue.public_status(self.queue, web_requests=True)['waiting']]
+        shown = [line.split()[1] for line in cloud_queue.describe(cloud_queue.status(self.queue)).splitlines()
+                 if line.startswith('  wait')]
+        taken = [self.queue.take() for _ in range(4)]
+        self.assertEqual(public, ['area-' + 'a' * 24, 'area-' + 'b' * 24, 'poland', 'spain'])
+        self.assertEqual(public, [job['place'] for job in taken])
+        self.assertEqual(shown, [job['name'] for job in taken])
+
+
 class Outcome(Case):
     def work(self, doers):
         return cloud_queue.work(self.queue, once=True, sleep=lambda _: None, doers=doers, say=lambda _: None)
@@ -311,6 +444,61 @@ class Ahead(Case):
         thread.join(5)
         waiter.join(5)
         self.assertEqual(order, ['fetched', 'build'])
+
+    def test_the_lane_steps_aside_for_an_area_and_goes_on_after_it(self):
+        import threading
+        lane = self.lane()
+        self.queue.add('pack', place='monaco')
+        whole, started, order = lane.fetch, threading.Event(), []
+
+        def slow(url, dest, emit):          # as country_fetch.download stops: InterruptedError, the part left
+            started.set()
+            self.assertTrue(lane.halt.wait(5))
+            order.append('stopped')
+            raise InterruptedError('download stopped')
+        lane.fetch = slow
+        thread = threading.Thread(target=lane.once)
+        thread.start()
+        self.assertTrue(started.wait(5))
+        with lane.aside():
+            order.append('area')
+            self.assertIsNone(lane.current)
+            self.assertFalse(lane.once())   # monaco still waits for its source, and is left alone
+        thread.join(5)
+        self.assertEqual(order, ['stopped', 'area'])
+        self.assertEqual(lane.failed, {}, 'a stop for an area is not a failure of the source')
+        lane.fetch = whole
+        self.assertTrue(lane.once())
+        self.assertEqual(self.fetched, ['https://x/monaco.osm.pbf'])
+
+    def test_the_lanes_own_download_is_the_one_that_can_be_stopped(self):
+        import country_fetch
+        lane = self.lane()
+        lane.fetch = None
+        self.queue.add('pack', place='monaco')
+
+        def download(url, dest, emit, cancel=None):
+            self.assertIs(cancel, lane.halt)
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(b'osm')
+        with patch.object(country_fetch, 'download', download):
+            self.assertTrue(lane.once(), self.said)
+
+    def test_an_area_is_built_with_the_lane_aside(self):
+        import cloud
+        import release_area
+        lane, held = self.lane(), []
+
+        def build(marker, root, emit=print):
+            held.append(lane.halt.is_set())
+            raise release_area.AreaRefused('no single regional source covers this area')
+        with patch.object(cloud_queue, 'AHEAD', lane), patch.object(cloud, 'store', lambda: None), \
+                patch.object(cloud, 'resources', lambda: {'buckets': [{'name': 'packs'}]}), \
+                patch.object(release_area, 'published', lambda *a: False), patch.object(release_area, 'build', build):
+            with self.assertRaises(cloud_queue.Refused):
+                cloud_queue.do_area({'place': 'area-x', 'area': {'key': 'x'}}, self.queue, lambda _: None)
+        self.assertEqual(held, [True])
+        self.assertFalse(lane.halt.is_set(), 'the lane goes on after an area that failed too')
 
 
 class Fleet(Case):
