@@ -13,7 +13,7 @@
 --   - KINDS is the table of what can be knocked, by the shape's file name: light ones fly, heavy ones
 --     tip over and slow the vehicle. A shape not in it (trees, concrete bollards, poles, dumpsters,
 --     bus stops) is solid and never registered.
--- The game calls go through `api` (M.gameApi in world.lua's glue), so earthng/test_knock.py runs this
+-- The game calls go through `api` (M.gameApi in world.lua's glue), so earthng/tests/test_knock.py runs this
 -- in lupa. Numbers only in the per-frame path: no tables are made while debris flies or sleeps.
 local M = {}
 

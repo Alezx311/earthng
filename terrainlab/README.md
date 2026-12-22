@@ -77,7 +77,7 @@ terrainlab/
 Перше, що перенесено з лабораторії в мод (усе за опціями, типово вимкнено):
 
 - `mod/lua/ge/extensions/e2r/terrain.lua` — дрібний рельєф як функція світових координат (близнюк `lab/synth.py`,
-  тримає разом `earthng/test_terrain.py`); амплітуди — згенерований `terrain_lib.lua`.
+  тримає разом `earthng/tests/test_terrain.py`); амплітуди — згенерований `terrain_lib.lua`.
 - `test_world.py --terrain-detail` — текстура на квадратах блока землі, скельні шари на крутих схилах.
 - `test_world.py --ground-physics` — блок землі стає поверхнею фізики, проксі ґратки — сітка під ним.
 

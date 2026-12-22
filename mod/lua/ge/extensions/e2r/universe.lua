@@ -15,7 +15,7 @@
 --   feel     true: the invisible ground the car stands on takes the drawn land's physics
 --   flora    a zone of flora.lua: the woods, shrubs and herbs that grow, whatever the place
 -- An explicit knob of the lab wins over the universe's value of the same thing.
--- Pure Lua (earthng/test_universe.py).
+-- Pure Lua (earthng/tests/test_universe.py).
 local M = {}
 
 M.order = {'mountains', 'desert', 'snow', 'mud', 'jungle'}

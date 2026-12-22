@@ -46,7 +46,7 @@ Open an issue with:
 Many road problems are OSM data (a missing `bridge`, `lanes`, `junction=roundabout` or a
 wrong class). Those are best fixed in OpenStreetMap itself; the next build picks them up.
 Problems in how the data is drawn (geometry, bridges, markings) are fixed in the generator
-with a test (`earthng/test_generator.py`), then the affected county is rebuilt.
+with a test (`earthng/tests/test_generator.py`), then the affected county is rebuilt.
 
 ## Data and credits
 

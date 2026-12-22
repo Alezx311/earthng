@@ -11,7 +11,7 @@
 -- remake them when it moves, so a frame makes no colour and no table. Geometry (sizes, places of
 -- the buttons) is the same in every theme; only colours and the route's width differ.
 --
--- Pure Lua: no engine call at load (lupa tests run it as is, earthng/test_map_theme.py).
+-- Pure Lua: no engine call at load (lupa tests run it as is, earthng/tests/test_map_theme.py).
 local M = {}
 
 M.THEMES = {'site', 'night', 'day', 'contrast'}

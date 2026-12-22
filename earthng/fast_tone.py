@@ -9,11 +9,11 @@ pulled toward its class: saturation scaled down and capped, brightness compresse
 pivot (both ways for land). Only the factor changes; the maps and the other packs stay as
 they are (fast_art.pack_fields(..., toned=False) feeds the seasonal packs).
 
-The map means come from earthng/tone_means.py (tone_means.json). A material whose map is not
+The map means come from earthng/tools/tone_means.py (tone_means.json). A material whose map is not
 measured keeps its factor.
 
 Open land goes further: it takes the colour the land has from above. ground_targets.json
-(earthng/ground_colour.py) holds the Sentinel-2 composite's median colour of each cover class of a
+(earthng/tools/ground_colour.py) holds the Sentinel-2 composite's median colour of each cover class of a
 built pack, in the tone the far view's real-colour map is drawn in. A kind that is such a class
 (SATELLITE) is brought to its colour; the other green lands (the lush grass of hollows, the
 verge's grass, a grown-over track) keep their place beside the common grass and move with it

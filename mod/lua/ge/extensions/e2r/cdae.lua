@@ -6,7 +6,7 @@
 -- The format (documentation.beamng.com/modding/file_formats/cdae): i32 version, u32 header bytes,
 -- a MessagePack map, then the body as a run of MessagePack values in the order TSShape writes its
 -- fields; a vector is three values: the count, the bytes of one element, the elements as one bin.
--- earthng/cdae.py reads and writes the same and is the reference (earthng/test_cdae.py).
+-- earthng/cdae.py reads and writes the same and is the reference (earthng/tests/test_cdae.py).
 --
 -- Runs wherever the generator runs: a worker VM (a vehicle's Lua), GE Lua, the tests' LuaJIT. GE
 -- Lua has no pointers (ffi.cast is a no-op, a pointer type is refused), so the file is put

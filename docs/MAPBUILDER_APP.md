@@ -102,7 +102,7 @@ runtime exe є `earthng/ready_packs.json` з готовими паками ре�
 версії, якщо ті не змінилися. Каталог закріплює sha256, тому файл, на який він посилається, у
 тому релізі більше не замінювати: новий полігон кладеться в новіший реліз, а каталог оновлюється з
 наступним exe. Перша збірка exe 1.1.0 (з тега
-0b9c9a8, sha256 06dc3406…) паків не ставила. Тести — `earthng/test_addons.py`.
+0b9c9a8, sha256 06dc3406…) паків не ставила. Тести — `earthng/tests/test_addons.py`.
 
 ## Готові карти з earthng.com, 11.12.2026
 
@@ -142,7 +142,7 @@ runtime exe є `earthng/ready_packs.json` з готовими паками ре�
   з того самого індексу; перевірка вмісту не пускає з пака Lua.
 
 Інший сервер (для перевірки) — змінна `EARTHNG_DOWNLOADS`. Код — `earthng/published.py`, тести —
-`earthng/test_published.py`.
+`earthng/tests/test_published.py`.
 
 ## Браузер замість вікна (Linux)
 

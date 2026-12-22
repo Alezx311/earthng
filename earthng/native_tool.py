@@ -3,7 +3,7 @@
 A release ships it as bin/earthng-mapbuilder.exe; a checkout builds it with
 `cargo build --release` in rust/. EARTHNG_NATIVE=0 keeps every step in Python.
 Each native step writes exactly what the Python step it replaces writes (the cut: the same
-objects in every tile, tests in rust/ and earthng/test_native_tool.py).
+objects in every tile, tests in rust/ and earthng/tests/test_native_tool.py).
 """
 import ctypes
 import os

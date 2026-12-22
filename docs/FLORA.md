@@ -54,7 +54,7 @@ desert grow their dry cover only with the engine's grass on.
 
 The lawn comes up to the edge of the paving: within three metres of a road it is short trodden
 grass with weeds, rising from a hand's height at the asphalt to the meadow's own. The verge under
-it has its own sheet. `earthng/verge_census.py --turf` counts, outside the game, how much of the
+it has its own sheet. `earthng/tools/verge_census.py --turf` counts, outside the game, how much of the
 land beside a tile's roads has lawn on it.
 
 ### From afar and at speed
@@ -154,8 +154,8 @@ zone whatever the place; a universe may name one (the jungle does).
 ### Looking at the models without the game
 
 ```powershell
-blender -b --factory-startup -P earthng\flora_preview.py -- --pack data\flora\all out\flora\blocks --top
-.venv\Scripts\python.exe earthng\flora_sheet.py
+blender -b --factory-startup -P earthng\tools\flora_preview.py -- --pack data\flora\all out\flora\blocks --top
+.venv\Scripts\python.exe earthng\tools\flora_sheet.py
 ```
 
 Blender renders what the converter wrote (it reads the shapes itself: Blender 5 has no Collada
@@ -184,8 +184,8 @@ releases on 6.12.2026, and release v1.2.0 carries the pack without `.dae`. Read
 ```powershell
 .venv\Scripts\python.exe -m unittest discover -s earthng -p "test_fl*.py"
 .venv\Scripts\python.exe -m unittest discover -s earthng -p "test_folimesh.py"
-.venv\Scripts\python.exe earthng\universe_census.py --flora data\flora\all --plants A3 A6 C4 E3 JG-B5
-.venv\Scripts\python.exe earthng\biome_census.py --pack <mods>\earthng_kyiv-oblast.zip --lat 50.87 --lon 30.73 --label wood --tiles 1 --quality 100
+.venv\Scripts\python.exe earthng\tools\universe_census.py --flora data\flora\all --plants A3 A6 C4 E3 JG-B5
+.venv\Scripts\python.exe earthng\tools\biome_census.py --pack <mods>\earthng_kyiv-oblast.zip --lat 50.87 --lon 30.73 --label wood --tiles 1 --quality 100
 ```
 
 `universe_census.py --plants` counts what stands in a tile of the proving ground by species,

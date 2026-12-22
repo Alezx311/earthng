@@ -12,7 +12,7 @@
 --
 -- Everything is hashed from world metres, so the same square of the Earth is the same ground in
 -- every tile that holds it, on every machine. The lab's Python (terrainlab/lab/synth.py) is the
--- twin of this file: earthng/test_terrain.py holds the two together.
+-- twin of this file: earthng/tests/test_terrain.py holds the two together.
 local M = {}
 local floor, cos, sin, pi = math.floor, math.cos, math.sin, math.pi
 local HMOD = 2147483647

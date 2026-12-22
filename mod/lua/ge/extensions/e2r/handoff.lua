@@ -21,7 +21,7 @@
 --     pace (flow.leadAt, api.limit), so it joins a queue of flow cars instead of driving through it.
 --   - A real car that stands for no reason (a wreck) goes back into the flow once the player is
 --     away from it, and its place in the pool is free for a car that drives.
--- The game calls go through `api` (M.gameApi below), so earthng/test_flow.py runs this in lupa.
+-- The game calls go through `api` (M.gameApi below), so earthng/tests/test_flow.py runs this in lupa.
 local M = {}
 
 M.SIZE, M.ENTER_R, M.LEAVE_R = 8, 90, 130

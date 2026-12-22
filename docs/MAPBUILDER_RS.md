@@ -352,7 +352,7 @@ stdin (u32 довжина, JSON `{op, out}`, u32 довжина, тіло) і в
 ## Як перевіряти
 
 - Rust: `cargo test --release` у `rust/`.
-- Python: `.venv\Scripts\python.exe -m unittest test_native_tool test_country test_mapbuilder`
+- Python: `.venv\Scripts\python.exe -m unittest tests.test_native_tool tests.test_country tests.test_mapbuilder`
   з `earthng/`. Тести нативного пропускаються, якщо exe/dll не зібрані.
 - Паритет на даних: зібрати той самий пак з `EARTHNG_NATIVE=0` і без нього та порівняти
   розпакований вміст кожного файла ZIP. Індекс порівнювати по `features.data` (`prof`) і `nodes.h`.

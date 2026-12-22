@@ -64,4 +64,4 @@ found whole with `navigator.preview` and cut into legs with `navigator.slice`. T
 The `earthng` extension's `setDestination` and `clearDestination` (see [API.md](API.md)) return
 `false` while a job holds the GPS.
 
-Tests: `earthng/test_missions.py`.
+Tests: `earthng/tests/test_missions.py`.

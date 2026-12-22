@@ -13,7 +13,7 @@
 -- A show is drawn on a Side: one side of one street, s metres along it as a passer-by reads it,
 -- left to right, `out` metres from the front line toward the street (behind it below zero), z over
 -- the ground. The generator gives the sink the pieces go to (generator.lua, after the buildings);
--- a test gives its own and counts them (earthng/test_proving_expo.py).
+-- a test gives its own and counts them (earthng/tests/test_proving_expo.py).
 local M = {}
 local floor, ceil, max, min, sin, cos = math.floor, math.ceil, math.max, math.min, math.sin, math.cos
 

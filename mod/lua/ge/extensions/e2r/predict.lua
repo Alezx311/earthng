@@ -7,7 +7,7 @@
 -- and more surely ranks first. Past the last known road the path goes on straight for EXTEND m
 -- (or the `extend` the caller gives: a fast car reads further than the roads it has): the next
 -- tile's roads are not loaded yet, but the road itself does not end at the tile's edge.
--- Pure Lua over plain tables: earthng/test_predict.py runs it in lupa.
+-- Pure Lua over plain tables: earthng/tests/test_predict.py runs it in lupa.
 local M = {}
 
 M.SNAP = 30          -- m: the car farther than this from every road is off-road (its heading only)

@@ -1,6 +1,6 @@
 -- EarthNG for other mods (docs/API.md): what the world knows about where the player is, read
 -- through the extension `earthng` (lua/ge/extensions/earthng.lua forwards every function here).
--- Nothing in this file calls the engine at load: lupa tests run it as is (earthng/test_api.py).
+-- Nothing in this file calls the engine at load: lupa tests run it as is (earthng/tests/test_api.py).
 --
 -- Everything is read only but the destination. Outside the EarthNG level, or before a landing,
 -- active() is false and every other function returns nil (placesNear: an empty list).

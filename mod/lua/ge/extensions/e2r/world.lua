@@ -3912,7 +3912,7 @@ function M.walkersStep()
   end
   dt, wk.skips, wk.owed = dt + (wk.owed or 0), 0, 0
   -- the sidewalks follow the graph (a tile came or went) in a coroutine, ~1.5 ms a frame: a whole
-  -- landing's sync is ~20-30 ms of Lua, a tile's 4-5 (earthng/walkers_bench.py)
+  -- landing's sync is ~20-30 ms of Lua, a tile's 4-5 (earthng/tools/walkers_bench.py)
   -- Paths and walk flags (navRead) and places to stop (startScene) come between graph builds: at
   -- most every 2 s, as the graph.
   if not wk.syncCo and (wk.syncAt ~= S.navAt

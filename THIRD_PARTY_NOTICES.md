@@ -191,7 +191,7 @@ The blood stains (`blood_*` in the planet's `art/people`) are drawn by `earthng/
 the project's own, no third-party art.
 
 The colours the open land is toned to (`earthng/ground_targets.json`, written by
-`earthng/ground_colour.py`) are medians of the ESA WorldCover 2021 annual composite of
+`earthng/tools/ground_colour.py`) are medians of the ESA WorldCover 2021 annual composite of
 Sentinel-2 by cover class over a built pack. © ESA WorldCover project 2021 / Contains modified
 Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
