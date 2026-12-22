@@ -240,6 +240,28 @@ class ShopAndStairs(unittest.TestCase):
         fronts = len(list(self.h.triangles(scene, 'e2rf_shop_front_eeu'))) // 2
         return report.parts.entrance or 0, fronts
 
+    def test_the_address_stands_beside_a_shops_front(self):
+        # (New York, 22.12: "Lafayette Street 241" looked out from behind the shop's board)
+        import test_kit
+        block = test_kit.block()
+        block['tags'].update({'addr:housenumber': '12', 'addr:street': 'High Street'})
+        road = {'id': 'r', 'width': 8, 'tags': {'highway': 'residential', 'name': 'High Street'}, 'points': [[0, 90, 20], [1000, 90, 20]]}
+
+        def places(points):
+            cells = [{'buildings': [block], 'roads': [road], 'points': points,
+                      'terrain': {'rect': [0, 0, 1000, 500], 'nx': 2, 'ny': 2, 'heights': [20] * 4}}]
+            scene = self.h.build(cells, 0, 0, maxTrees=0, maxGrass=0, propSpacing=0, kit=True, country='ukraine', pinArt=True,
+                                 experimentalDetail=True)[1]
+            span = lambda kind: [(min(p[0] for p in t), max(p[0] for p in t)) for t in self.h.triangles(scene, kind)]
+            return span('e2rf_plate'), span('e2rf_shop_front_eeu')
+        plate, _ = places([])
+        self.assertAlmostEqual(min(x for x, _ in plate), 100.4, 3)
+        shop = {'id': 's', 'kind': 'pin', 'pos': [102, 101, 20], 'tags': {'e2r_cat': 'shop_map', 'shop': 'bakery', 'name': 'Shop'}}
+        plate, front = places([shop])
+        self.assertTrue(front)
+        self.assertEqual(len(plate), 2)
+        self.assertGreater(min(x for x, _ in plate), max(x for _, x in front))
+
     def test_a_stair_has_no_door_under_a_shops_front(self):
         # the block stands 20 m off the street: its yard wall (y = 112) has the stairs' entrances
         alone, none = self.build([])

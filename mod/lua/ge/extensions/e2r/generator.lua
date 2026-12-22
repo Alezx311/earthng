@@ -9921,7 +9921,17 @@ function BLD.addressPlate(scene, rings, tags, base, height, roads)
   local z0 = base + math.min(P.z, math.max(1.6, height - 1.2))
   local hgt = P.number + small + 3 * P.pad
   local a, b, len = best.a, best.b, best.len
-  local s0 = .4
+  -- beside a shop's front, not behind its board: from the left corner on, the first stretch free of one
+  local s0
+  for s = .4, len - .2 - width, .5 do
+    local free = true
+    for q = 0, 2 do
+      local w = wallPoint(a, b, len, s + width * q / 2, 0, 0)
+      if BLD.atShop(w[1], w[2], .2) then free = false; break end
+    end
+    if free then s0 = s; break end
+  end
+  if not s0 then return false end
   scene.polygon('plate', {wallPoint(a, b, len, s0, .025, z0, 0, 0), wallPoint(a, b, len, s0 + width, .025, z0, 1, 0),
     wallPoint(a, b, len, s0 + width, .025, z0 + hgt, 1, 1), wallPoint(a, b, len, s0, .025, z0 + hgt, 0, 1)}, false)
   local function line(chars, size, zb, total)
