@@ -2,8 +2,9 @@
 
 A job is a JSON file. Its folder is its state, and moving the file is the only way a state changes:
 
-    <queue>/pending/   waiting, taken in the order of their names (priority, then time added);
-                       a pack that failed waits here again, behind everything that waited then
+    <queue>/pending/   waiting, taken in the order of their names (priority, then time added), an
+                       area drawn on the site ahead of the packs (order_of); a pack that failed
+                       waits here again, behind everything that waited then
     <queue>/running/   the one the worker has now
     <queue>/done/      finished, with what came of it
     <queue>/failed/    out of the queue: dropped after its retries, failed, or cancelled; `retry`
@@ -28,6 +29,9 @@ Kinds of job:
     update          take the deployed code, its Python packages and its native tools, then let the
                     worker start again on the new code
     command ARGS    any command line, run in the checkout
+    area            an area drawn on the site (queue_web_requests.py adds it, release_area.py builds
+                    it): minutes of work, so it is taken before every pack that waits, in the order
+                    the areas were asked for; only what was added with --first goes before it
 
 On the server (a systemd service keeps `work` alive):
 
@@ -48,11 +52,12 @@ in ~/.earthng/vds.env: EARTHNG_VDS_QUEUE_SSH, EARTHNG_VDS_APP, EARTHNG_VDS_QUEUE
 
 One job runs at a time: a country build takes the machine's memory. A job the worker died on goes
 back to pending when the worker starts again, three times at most. A pack job that fails goes to
-the end of the queue with its count of retries; after RETRIES of them it is dropped: a line in
-dropped.log and in the worker's own output, and the job in failed/. A JOB is named by its whole
-name or by any part that fits one job only (`monaco`).
+the end of the queue with its count of retries, an area to the end of the areas; after RETRIES of
+them it is dropped: a line in dropped.log and in the worker's own output, and the job in failed/.
+A JOB is named by its whole name or by any part that fits one job only (`monaco`).
 """
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -71,6 +76,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATES = ('pending', 'running', 'done', 'failed')
 KINDS = ('pack', 'area', 'fleet', 'update', 'command')
 NORMAL, FIRST = 5, 1
+SITE_AREA = 3   # an area drawn on the site: after --first, before the packs (order_of)
 ATTEMPTS = 3
 # A pack that failed is tried again this many times, each time from the end of the queue: most
 # failures are the network's (a download reset, a map service that did not answer) and pass.
@@ -107,9 +113,23 @@ class Refused(JobError):
     """A job that another try would not help: it is never put back."""
 
 
+def is_site_area(job):
+    return job.get('kind') == 'area' and bool(job.get('web_request'))
+
+
 def order_of(job):
-    """What pending jobs are sorted by: the name, or the later place a failed job was given."""
-    return job.get('order') or job['name'], job['name']
+    """What pending jobs are sorted by: the name, or the later place a failed job was given. An area
+    from the site moves up here, whatever its name or order says, so a retry, a job put back after
+    the worker died and one queued before this rule all keep to it."""
+    place = job.get('order') or job['name']
+    if is_site_area(job) and place.startswith(f'{NORMAL}-'):
+        place = place.replace(f'{NORMAL}-', f'{SITE_AREA}-', 1)
+    return place, job['name']
+
+
+def end_of(job):
+    """Where a failed job waits for its next try, in words for the logs."""
+    return "the end of the site's areas" if is_site_area(job) else 'the end of the queue'
 
 
 def home(path=None):
@@ -391,8 +411,8 @@ class Prefetch:
     """The lane that fetches the sources of the packs that wait (PREFETCH). One file at a time, with
     the build's own download (country_fetch.download: a part file that is picked up where it
     stopped), to the place the build looks for it, so a build finds its source whole and starts on
-    the cut. A build whose source is coming at that moment waits for it (`wait`): two writers never
-    share a part file."""
+    the cut. A build whose source is coming at that moment waits for it (`wait`), and while an area
+    is built the lane fetches nothing (`aside`): two writers never share a part file."""
 
     def __init__(self, queue, root, say=print, ahead=None, fetch=None, floor=None, lookup=None):
         self.queue, self.root, self.say = queue, Path(root), say
@@ -403,6 +423,7 @@ class Prefetch:
         self.idle = threading.Condition(self.lock)
         self.current = None
         self.failed = {}
+        self.halt = threading.Event()   # set while an area is built
 
     def source(self, place):
         """(pack id, url, where the build wants the file) of a place, or None."""
@@ -419,8 +440,8 @@ class Prefetch:
 
     def next(self):
         """The first waiting pack, of the `ahead` first, whose source is not on disk; None when
-        there is none, the queue is paused or the disk is nearly full."""
-        if self.ahead <= 0 or self.queue.paused or free_gb(self.root) < self.floor:
+        there is none, the queue is paused, an area is built or the disk is nearly full."""
+        if self.ahead <= 0 or self.halt.is_set() or self.queue.paused or free_gb(self.root) < self.floor:
             return None
         waiting = [job for job in self.queue.jobs('pending')
                    if job.get('kind') == 'pack' and not job.get('review_build')][:self.ahead]
@@ -444,12 +465,15 @@ class Prefetch:
         try:
             if self.fetch is None:
                 import country_fetch
-                self.fetch = country_fetch.download
+                self.fetch = lambda url, dest, emit: country_fetch.download(url, dest, emit, cancel=self.halt)
             self.say(f'fetching ahead: {dest.name}')
             self.fetch(url, dest, lambda line: None if line.endswith(' MB') else self.say(f'ahead: {line}'))
             self.say(f'fetched ahead: {dest.name}, {dest.stat().st_size / 2**20:.0f} MB')
             return True
         except Exception as error:   # the build fetches it itself, and says what is wrong
+            if self.halt.is_set():   # stopped for an area: not the source's fault, and picked up later
+                self.say(f'set aside while an area is built: {dest.name}')
+                return False
             self.failed[ident] = self.failed.get(ident, 0) + 1
             self.say(f'not fetched ahead: {dest.name}: {type(error).__name__}: {error}')
             return False
@@ -465,6 +489,20 @@ class Prefetch:
                 emit('the source is already coming (fetched ahead): waiting for it')
                 while self.current == ident:
                     self.idle.wait(5)
+
+    @contextlib.contextmanager
+    def aside(self):
+        """While an area is built. Its regions are known only to the release builder, which writes the
+        same files in data/pbf as this lane, so the lane stops the file it is on (the part stays, and
+        whoever wants that file next goes on from it) and starts no other until the area is done."""
+        self.halt.set()
+        try:
+            with self.idle:
+                while self.current is not None:
+                    self.idle.wait(5)
+            yield
+        finally:
+            self.halt.clear()
 
     def run(self, stop, every=20):
         while not stop.is_set():
@@ -598,7 +636,8 @@ def do_area(job, queue, emit):
     if release_area.published(api, bucket, marker['key']):
         return {'id': job['place'], 'already_published': True}
     try:
-        manifest, paths = release_area.build(marker, ROOT, emit=emit)
+        with AHEAD.aside() if AHEAD is not None else contextlib.nullcontext():
+            manifest, paths = release_area.build(marker, ROOT, emit=emit)
     except release_area.AreaRefused as error:
         raise Refused(str(error)) from None
     started = time.monotonic()
@@ -823,7 +862,7 @@ def run_job(job, queue, doers=DOERS):
                 return queue.finish(job, False, error=text, seconds=seconds, memory=memory)
             if retries < RETRIES:
                 kept = queue.again(job, text, seconds, memory)
-                emit(f'=== back at the end of the queue: retry {kept["retries"]} of {RETRIES}')
+                emit(f'=== back at {end_of(job)}: retry {kept["retries"]} of {RETRIES}')
                 return dict(kept, ok=False, error=text, seconds=seconds, finished=kept['failures'][-1]['at'],
                             again=kept['retries'], memory=memory)
             emit(f'=== dropped from the queue: it failed {retries + 1} times')
@@ -892,7 +931,7 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
             done = run_job(job, queue, doers)
             say(f'{done["finished"]} {"done" if done["ok"] else "FAILED"} {job["name"]} in {done["seconds"]} s'
                 + ('' if done['ok'] else f': {done["error"]}')
-                + (f'; retry {done["again"]} of {RETRIES} from the end of the queue' if done.get('again') else '')
+                + (f'; retry {done["again"]} of {RETRIES} from {end_of(job)}' if done.get('again') else '')
                 + (f'; DROPPED after {RETRIES} retries' if done.get('dropped') else ''))
             if done['ok'] and (done.get('result') or {}).get('restart'):
                 return 0
