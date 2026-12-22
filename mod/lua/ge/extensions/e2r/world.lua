@@ -5315,7 +5315,7 @@ function LIMIT.onGround(key, grid)
   if tile and not tile.dropped and turf and turf.takeGround then turf.takeGround(key, grid) end
 end
 if native then native.onGround = LIMIT.onGround end
-LIMIT.buried = .5
+LIMIT.buried, LIMIT.netMost = .5, 3
 function LIMIT.unbury()
   local turf = detail.turf
   if not (turf and turf.GROUND and not turf.PHYSICS_FREE and core_terrain and core_terrain.getTerrainHeight) then return end
@@ -5324,6 +5324,14 @@ function LIMIT.unbury()
   local p = veh:getPosition()
   local h = core_terrain.getTerrainHeight(vec3(p.x, p.y, 0))
   if not h or p.z >= h - LIMIT.buried or h - p.z > 30 then return end
+  -- A car in a tunnel is under the land too, and was put on the hill over it (Mexico City, Supervía
+  -- Poniente). By the mouth the block's square is a hole; farther in the car is deeper than the
+  -- collision net ever lies (LIMIT.netMost m) and has the tunnel's floor under its wheels.
+  if turf.emptyAt and turf.emptyAt(p.x, p.y) then return end
+  if h - p.z > LIMIT.netMost and castRayStatic then
+    local ok, d = pcall(castRayStatic, vec3(p.x, p.y, p.z + 1), vec3(0, 0, -1), 3)
+    if ok and type(d) == 'number' and d < 3 then return end
+  end
   local q = quat(veh:getRotation())
   veh:setPositionRotation(p.x, p.y, h + .35, q.x, q.y, q.z, q.w)
   S.unburied = (S.unburied or 0) + 1

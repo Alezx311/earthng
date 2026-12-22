@@ -61,6 +61,7 @@ M.N = 512            -- samples a side: with SQUARE 2 m, 1022 m of land
 M.SQUARE = 2         -- m: the lawn's own squares (detail.lua, generator.lua lawnCarpet)
 M.SINK = .07         -- m under the drawn ground
 M.DEEP = 30          -- m under the lowest lawn: the block where there is none
+M.EMPTY = 255        -- the layer of a square the engine does not draw or collide with (a terrain hole)
 M.EDGE = 190         -- m: the block follows when the car is this near its edge
 M.PERIOD = 1.5       -- s between two moves at the least
 -- New lawn (a tile's grass arrives) is put into the block where it is within NEAR m of the car:
@@ -777,6 +778,13 @@ function M.hAt(rows, k)
   local lo, hi = byte(rows[y + 1], 2 * x + 1, 2 * x + 2)
   return lo + hi * 256
 end
+-- is the block's square at (x, y) a hole (a tunnel's mouth)?
+function M.emptyAt(x, y)
+  if not (block and block.layers and block.x0) then return false end
+  local cx, cy = floor((x - block.x0) / M.SQUARE), floor((y - block.y0) / M.SQUARE)
+  if cx < 0 or cy < 0 or cx >= M.N or cy >= M.N then return false end
+  return M.lAt(block.layers, cy * M.N + cx) == M.EMPTY
+end
 function M.lAt(rows, k)
   local N = M.N
   local y = floor(k / N)
@@ -893,8 +901,18 @@ function M.gatherGround(x0, y0, pause, keep)
           if z < zs[b] then zs[b] = z end
           if z < low then low = z end
           if z > high then high = z end
-          layers[b] = lut[code] or 0
+          if layers[b] ~= M.EMPTY then layers[b] = lut[code] or 0 end
           squares = squares + 1
+        else
+          -- a tunnel's mouth: the square is the engine's empty one (M.EMPTY) and its corner stays at
+          -- the ground's height. Sunk under the block it was a cliff across the tube to the squares
+          -- beside it, the wall of earth a few metres into a tunnel.
+          local z = g.base + (byte(H, 2 * k + 1) + byte(H, 2 * k + 2) * 256) * scale - M.SINK
+          local b = row + ix + 1
+          if z < zs[b] then zs[b] = z end
+          if z < low then low = z end
+          if z > high then high = z end
+          layers[b] = M.EMPTY
         end
       end
       if pause then pause() end

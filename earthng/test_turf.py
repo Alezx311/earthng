@@ -602,11 +602,18 @@ class GroundBlockTests(unittest.TestCase):
             self.assertAlmostEqual(out.z(sx, sy), 100 - sink - skirt - drop * (r - 1), delta=.01, msg=(sx, sy))
         self.assertIsNone(out.z(34, 33))
 
-    def test_a_tunnel_mouth_is_no_ground(self):
+    def test_a_tunnel_mouth_is_an_empty_square_at_the_grounds_height(self):
+        # (Mexico City, Supervía Poniente, 19.3305, -99.2372: the sample was sunk under the block, a
+        # cliff across the tube to the squares beside it)
         self.turf.takeGround('a', self.grid(40, 40, 40, 100.0, hole=(10, 10)))
         out = self.gather()
-        self.assertIsNone(out.z(30, 30))
-        self.assertIsNotNone(out.z(31, 30))
+        self.assertEqual(out.l(30, 30), self.turf.EMPTY)
+        self.assertAlmostEqual(out.z(30, 30), 100 - self.turf.SINK, delta=.003)
+        self.assertEqual(out.l(31, 30), self.turf.layerOf(16))
+        # the tile beside it has the same sample on their edge: the hole stays one
+        self.turf.takeGround('a', self.grid(40, 40, 40, 100.0, hole=(20, 10)))
+        self.turf.takeGround('b', self.grid(80, 40, 40, 100.0))
+        self.assertEqual(self.gather().l(40, 30), self.turf.EMPTY)
 
     @staticmethod
     def due(r):

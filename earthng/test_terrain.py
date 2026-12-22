@@ -369,6 +369,41 @@ class GeneratorDetailTests(unittest.TestCase):
             self.assertEqual((flag, rel), (4096, 0))
             self.assertAlmostEqual(grid[(x, 246)][0] - z, .06, delta=.005)
 
+    def test_no_square_of_the_block_runs_into_a_tunnels_tube(self):
+        # Mexico City, Supervía Poniente (19.3305, -99.2372): the road walks into a hill in a cutting,
+        # the ground seated on it 7 m under the DEM. The tube was asked for at the DEM's height alone,
+        # over its roof: the block's land stood in the first metres of the tunnel.
+        cell = {'terrain': {'rect': [0, 0, 500, 500], 'nx': 2, 'ny': 2, 'heights': [27.] * 4}, 'roads': [
+            {'id': 'w', 'nodes': ['w', 'a'], 'width': 8, 'tags': {'highway': 'secondary'}, 'points': [[0, 250, 20], [150, 250, 20]]},
+            {'id': 't', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'secondary', 'tunnel': 'yes', 'layer': '-1'},
+             'points': [[150, 250, 20], [350, 250, 20]]},
+            {'id': 'e', 'nodes': ['b', 'e'], 'width': 8, 'tags': {'highway': 'secondary'}, 'points': [[350, 250, 20], [500, 250, 20]]}]}
+        grid = self.grid([cell])
+        inside = {(x, y) for x in range(152, 350, 2) for y in range(246, 256, 2)}
+        self.assertEqual(sorted(k for k in inside if k in grid and grid[k][0] < 24.5), [])
+        # ... nor a square with one corner in it (a sample's layer is the square north-east of it):
+        # the holes begin one sample south of the tube's wall and end with its last sample north
+        wall = 4 + .6 + .4 - .05        # half the road, ROADS.portal's side and shell, ROADS.BORE.inset
+        tube = [y for y in range(230, 272, 2) if abs(y - 250) <= wall]
+        self.assertEqual([y for y in range(230, 272, 2) if (200, y) not in grid], [tube[0] - 2] + tube)
+        # deep in the hill the land over the roof is whole
+        self.assertIn((250., 250.), grid)
+
+    def test_the_land_does_not_stand_through_a_deck(self):
+        # Mexico City, Supervía Poniente (19.3337, -99.2382): a link's bridge along a hillside, the
+        # DEM 0.7 m over its deck. A deck did not press the ground, and humps of earth lay across it.
+        cell = {'terrain': {'rect': [0, 0, 500, 500], 'nx': 2, 'ny': 2, 'heights': [21.] * 4}, 'roads': [
+            {'id': 'w', 'nodes': ['w', 'a'], 'width': 6, 'tags': {'highway': 'secondary'}, 'points': [[0, 250, 21], [150, 250, 20]]},
+            {'id': 'b', 'nodes': ['a', 'b'], 'width': 6, 'tags': {'highway': 'secondary', 'bridge': 'yes', 'layer': '1'},
+             'points': [[150, 250, 20], [350, 250, 20]]},
+            {'id': 'e', 'nodes': ['b', 'e'], 'width': 6, 'tags': {'highway': 'secondary'}, 'points': [[350, 250, 20], [500, 250, 21]]}]}
+        grid = self.grid([cell])
+        under = [grid[(x, y)][0] for x in range(160, 342, 2) for y in (248, 250, 252) if (x, y) in grid]
+        self.assertTrue(under)
+        self.assertLess(max(under), 20 - .25)
+        # away from the deck the land is the DEM's
+        self.assertAlmostEqual(grid[(250, 400)][0], 21, delta=.2)
+
     def test_the_grid_goes_out_right_after_the_road(self):
         cell = self.slope(30)
         seen = []
