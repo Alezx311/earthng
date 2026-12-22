@@ -20839,7 +20839,9 @@ function YARD.build(ctx)
                   local off = strip.hw + YARD.carGap + .88
                   local x, y = cx - uy * off * side, cy + ux * off * side
                   local yaw = math.atan2(uy, ux) + (h % 7 < 2 and math.pi or 0)
-                  local ok = x > rect[1] - 3 and x < rect[3] + 3 and y > rect[2] - 3 and y < rect[4] + 3 and yard(x, y)
+                  -- (a car is one tile's: past the edge the neighbour drew it too, and as a copy in the
+                  -- Forest it stayed there for good, a tile takes back only what lies inside it)
+                  local ok = x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] and yard(x, y)
                   local c, sn = math.cos(yaw), math.sin(yaw)
                   if ok then
                     -- not over a bay the street's parking has (ROADS.streetParking): one car a place
@@ -29262,11 +29264,11 @@ local function build(cells, i, j, options)
   mark('lines')
   -- a parked car as a Forest copy of a fal model (options.parkedShapes, ROADS.PARK.static of the
   -- bays, every yard car with `always`) and its box in the collision; false: the bay stays free
-  -- for the game's own cars
+  -- for the game's own cars. Parked cars off (parkedCars 0): none of these either (issue #83)
   tune.parkedN = 0
   tune.parkedStatic = function(x, y, z, yaw, h, always)
     local shapes = options.parkedShapes
-    if not shapes or #shapes == 0 or not always and h % 100 >= ROADS.PARK.static then return false end
+    if not shapes or #shapes == 0 or options.parkedCars == 0 or not always and h % 100 >= ROADS.PARK.static then return false end
     tune.parkedN = tune.parkedN + 1
     -- (an item's yaw turns the other way round from the frame's angle, as the rails')
     static('pk_' .. tune.parkedN, shapes[math.floor(h / 100) % #shapes + 1], x, y, z, -yaw)
