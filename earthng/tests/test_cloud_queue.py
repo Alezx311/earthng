@@ -89,11 +89,23 @@ class SiteAreas(Case):
         self.queue.add('pack', place='poland')
         self.queue.add('pack', place='spain', order='5-20270115T080000-0001')     # as a fleet queues its packs
         self.area('a')
-        self.queue.add('pack', place='andorra', web_request=True)                 # a whole place keeps its turn
+        self.queue.add('pack', place='andorra', web_request=True)                 # a place without a map: before the rebuilds
         self.queue.add('update', first=True)
         self.area('b')
         self.queue.add('command', first=True, argv=['x'])
-        self.assertEqual(self.waiting(), ['update', 'command', 'a', 'b', 'spain', 'poland', 'andorra'])
+        self.assertEqual(self.waiting(), ['update', 'command', 'a', 'b', 'andorra', 'spain', 'poland'])
+
+    def test_places_without_a_map_go_before_the_rebuilds_in_the_order_they_were_asked_for(self):
+        self.queue.add('pack', place='poland')
+        for place in ('quebec', 'brazil'):
+            self.queue.add('pack', place=place, web_request=True)
+        self.queue.add('pack', place='spain')
+        self.area('a')
+        self.assertEqual(self.waiting(), ['a', 'quebec', 'brazil', 'poland', 'spain'])
+        seen = []
+        said = self.work(self.broken(places=('quebec',), seen=seen))
+        self.assertEqual(seen, ['a', 'quebec', 'brazil', 'quebec', 'quebec', 'poland', 'spain'])
+        self.assertTrue(any('retry 1 of 2 from the end of the new maps' in line for line in said))
 
     def test_the_running_job_is_left_alone_and_the_area_is_next(self):
         self.queue.add('pack', place='poland')
@@ -673,7 +685,7 @@ class WebRequests(Case):
               patch.object(web.places, 'load_index', return_value=catalog)):
             self.assertEqual(web.pull(self.queue, None, 'packs', Path('.'), lambda _: None), 2)
             self.assertEqual(web.pull(self.queue, None, 'packs', Path('.'), lambda _: None), 0)
-            self.assertEqual([job['place'] for job in self.queue.jobs('pending')], ['malta', 'switzerland', 'andorra'])
+            self.assertEqual([job['place'] for job in self.queue.jobs('pending')], ['switzerland', 'andorra', 'malta'])   # no map of the first two yet
             self.queue.cancel('switzerland')
             self.assertEqual(web.pull(self.queue, None, 'packs', Path('.'), lambda _: None), 0)
         self.assertEqual(cloud_queue.public_status(self.queue, web_requests=True)['failed_requests'], ['switzerland'])
