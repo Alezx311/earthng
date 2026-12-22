@@ -9829,7 +9829,8 @@ end
 -- of that name near, no plate: a guess of the wall would put the number on the yard.
 -- Letters are cells of the glyph atlas (fast_style.GLYPHS, the same string), a monospace font.
 BLD.GLYPHS = '0123456789/-.,\'’№ ()АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюяЁЭЪЫёэъыABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ'
-BLD.PLATE = {reach = 45, number = .36, street = .18, least = .12, aspect = .6, pad = .07, z = 2.7, perRow = 16,
+-- casing: clear of a window's frame round about; lift: as far up the wall as it goes to pass over one
+BLD.PLATE = {reach = 45, number = .36, street = .18, least = .12, aspect = .6, pad = .07, z = 2.7, perRow = 16, casing = .12, lift = 2.1,
   short = {{'вулиця ', 'вул. '}, {'проспект ', 'просп. '}, {'провулок ', 'пров. '}, {'бульвар ', 'бульв. '},
     {'площа ', 'пл. '}, {'узвіз ', 'узв. '}, {'набережна ', 'наб. '}, {' вулиця', ''}, {' провулок', ' пров.'}}}
 -- A Latin letter the atlas lacks is set as its base letter (issue #50: "Kościuszki" showed as
@@ -9921,15 +9922,36 @@ function BLD.addressPlate(scene, rings, tags, base, height, roads)
   local z0 = base + math.min(P.z, math.max(1.6, height - 1.2))
   local hgt = P.number + small + 3 * P.pad
   local a, b, len = best.a, best.b, best.len
-  -- beside a shop's front, not behind its board: from the left corner on, the first stretch free of one
-  local s0
+  -- the kit's windows and balconies in this wall: {from, to, bottom, top}, their casings with them
+  local holes, ux, uy = {}, (b[1] - a[1]) / len, (b[2] - a[2]) / len
+  for _, o in ipairs(BLD.kitPlan and BLD.kitPlan.low or NONE) do
+    local px, py, qx, qy = o[1] - a[1], o[2] - a[2], o[3] - a[1], o[4] - a[2]
+    if math.abs(px * uy - py * ux) < .3 and math.abs(qx * uy - qy * ux) < .3 then
+      local s, t = px * ux + py * uy, qx * ux + qy * uy
+      holes[#holes + 1] = {math.min(s, t) - P.casing, math.max(s, t) + P.casing, o[5] - P.casing, o[6] + P.casing}
+    end
+  end
+  -- beside a shop's front, not behind its board, and over no window: from the left corner on, the
+  -- first stretch free of them, over the ground floor's windows where there is none between them
+  local s0, z1 = nil, math.max(z0, math.min(z0 + P.lift, base + height - hgt - .4))
   for s = .4, len - .2 - width, .5 do
     local free = true
     for q = 0, 2 do
       local w = wallPoint(a, b, len, s + width * q / 2, 0, 0)
       if BLD.atShop(w[1], w[2], .2) then free = false; break end
     end
-    if free then s0 = s; break end
+    local over = {}
+    for _, o in ipairs(free and holes or NONE) do
+      if s < o[2] and s + width > o[1] then over[#over + 1] = o end
+    end
+    for z = free and z0 or z1 + 1, z1, .05 do
+      local clear = true
+      for _, o in ipairs(over) do
+        if z < o[4] and z + hgt > o[3] then clear = false; break end
+      end
+      if clear then s0, z0 = s, z; break end
+    end
+    if s0 then break end
   end
   if not s0 then return false end
   scene.polygon('plate', {wallPoint(a, b, len, s0, .025, z0, 0, 0), wallPoint(a, b, len, s0 + width, .025, z0, 1, 0),
@@ -28767,6 +28789,7 @@ local function build(cells, i, j, options)
       -- the kit's facade instead of the photo wall and what is hung on it (canopies, AC, balconies)
       BLD.kitPlan = not dress and not open and not lifted and not shopWalls and not doors and not BLD.plane and not distant and not BLD.smallPlan
         and BLD.kitFor(building, tags, rings, height, footprint, h, look.block or BLD.packBlock, options, rect, ground, segmentBins) or nil
+      if BLD.kitPlan then BLD.kitPlan.low = tags['addr:housenumber'] and tags['addr:street'] and {} or nil end
       if BLD.kitPlan then BLD.kitPlan.shopAt = BLD.atShop end      -- no stair's entrance under a shop's front
       local detailed = options.experimentalDetail and BLD.city and not options.far
       BLD.report = type(options.detailReport) == 'table' and options.detailReport or nil

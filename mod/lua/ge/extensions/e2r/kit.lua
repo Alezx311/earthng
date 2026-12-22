@@ -1243,6 +1243,11 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
     for k = 0, n - 1 do
       local s0, s1, oz0, oz1, cell, c = opening(i, k)
       if s0 and cell then
+        -- (where the lower floors' windows and balconies stand, for the address plate: BLD.addressPlate)
+        if plan.low and k <= 1 then
+          local e0, e1 = c == 'B' and sa or s0, c == 'B' and sa + bw or s1
+          plan.low[#plan.low + 1] = {a[1] + dx * e0, a[2] + dy * e0, a[1] + dx * e1, a[2] + dy * e1, oz0, c == 'B' and oz0 + fh or oz1}
+        end
         if k == 0 and plan.groundWall then M.window(W, cell, s0, s1, oz0, oz1, k, gk, gm, c == 'B')
         else M.window(W, cell, s0, s1, oz0, oz1, k, kind, m, c == 'B') end
         if S.patches and k >= 1 and c ~= 'B' and c ~= 'S' then

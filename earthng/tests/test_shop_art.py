@@ -256,6 +256,13 @@ class ShopAndStairs(unittest.TestCase):
             return span('e2rf_plate'), span('e2rf_shop_front_eeu')
         plate, _ = places([])
         self.assertAlmostEqual(min(x for x, _ in plate), 100.4, 3)
+        # over no window: the one by the corner is 1.3-2.8 m along and 1.1-2.7 m up, the next floor's from 3.94 m
+        scene = self.h.build([{'buildings': [block], 'roads': [road], 'points': [],
+                               'terrain': {'rect': [0, 0, 1000, 500], 'nx': 2, 'ny': 2, 'heights': [20] * 4}}], 0, 0, maxTrees=0, maxGrass=0,
+                             propSpacing=0, kit=True, country='ukraine', pinArt=True, experimentalDetail=True)[1]
+        heights = [p[2] for t in self.h.triangles(scene, 'e2rf_plate') for p in t]
+        self.assertGreater(min(heights), 22.8)
+        self.assertLess(max(heights), 23.9)
         shop = {'id': 's', 'kind': 'pin', 'pos': [102, 101, 20], 'tags': {'e2r_cat': 'shop_map', 'shop': 'bakery', 'name': 'Shop'}}
         plate, front = places([shop])
         self.assertTrue(front)
