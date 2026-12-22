@@ -11,8 +11,9 @@ of PER x PER cells of CELL px, a glyph centred on its advance in its cell, so th
 a quad a letter from the cell and steps by the table (type_lib.lua: the glyphs' string, and per
 face the cap height, the baseline and every advance, all in cells).
 
-GLYPHS begins with fast_style.GLYPHS (a cell of the plates' atlas has the same number here) and
-goes on with the letters of European names the plates fold to their base letter (Bäckerei, Łódź).
+GLYPHS begins with the plates' set without its Latin-1 letters (fast_style.GLYPHS up to z) and goes
+on with what European names add to it (Bäckerei, Łódź). The plates got the 62 Latin-1 letters of
+their own later; taken from there whole, they would leave no cells for ť, ő, ğ and the like.
 
 The fonts are read from the BeamNG install at build time, as glyph_art does; only the drawn atlas
 goes into the planet. Noto Sans, Roboto, Roboto Slab: OFL / Apache 2.0; Russo One: OFL.
@@ -41,7 +42,7 @@ MORE = ('&!+:;"?%@#*«»–' 'ÀÁÂÃÄÅÆÇÈÉÊËÍÎÏÑÓÔÕÖØÙÚÛÜ
 
 def glyphs():
     import fast_style
-    seen = fast_style.GLYPHS
+    seen = ''.join(ch for ch in fast_style.GLYPHS if not 'À' <= ch <= 'ÿ')
     return seen + ''.join(ch for ch in dict.fromkeys(MORE) if ch not in seen)[:PER * PER - len(seen)]
 
 

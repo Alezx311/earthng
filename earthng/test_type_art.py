@@ -19,12 +19,13 @@ def shop(name, x=70, **tags):
 
 
 class TypeLibrary(unittest.TestCase):
-    def test_the_glyphs_go_on_from_the_plates_and_fill_the_grid(self):
+    def test_the_glyphs_go_on_from_the_plates_and_hold_the_letters_of_more(self):
         chars = type_art.glyphs()
-        self.assertTrue(chars.startswith(fast_style.GLYPHS), 'a cell of the plates has the same number here')
+        self.assertTrue(chars.startswith(fast_style.GLYPHS[:fast_style.GLYPHS.index('z') + 1]))
+        self.assertEqual(set(type_art.MORE) - set(chars), set('ĂăşȘșȚț'), 'the last ones, set as their base letters')
         self.assertEqual(len(chars), len(set(chars)))
         self.assertLessEqual(len(chars), type_art.PER ** 2)
-        for ch in 'ÄÖÜßŁŻÉÑ&':
+        for ch in 'ÄÖÜßŁŻÉÑťőğ&':
             self.assertIn(ch, chars)
 
     def test_every_face_has_its_two_inks(self):

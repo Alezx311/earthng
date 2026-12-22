@@ -9783,14 +9783,15 @@ end
 -- that street (the nearest segment of a road of that name within `reach` m). Without a road
 -- of that name near, no plate: a guess of the wall would put the number on the yard.
 -- Letters are cells of the glyph atlas (fast_style.GLYPHS, the same string), a monospace font.
-BLD.GLYPHS = '0123456789/-.,\'’№ ()АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюяЁЭЪЫёэъыABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+BLD.GLYPHS = '0123456789/-.,\'’№ ()АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюяЁЭЪЫёэъыABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ'
 BLD.PLATE = {reach = 45, number = .36, street = .18, least = .12, aspect = .6, pad = .07, z = 2.7, perRow = 16,
   short = {{'вулиця ', 'вул. '}, {'проспект ', 'просп. '}, {'провулок ', 'пров. '}, {'бульвар ', 'бульв. '},
     {'площа ', 'пл. '}, {'узвіз ', 'узв. '}, {'набережна ', 'наб. '}, {' вулиця', ''}, {' провулок', ' пров.'}}}
 -- A Latin letter the atlas lacks is set as its base letter (issue #50: "Kościuszki" showed as
 -- "Ko ciuszki"): Latin-1 and Latin Extended-A, and the Romanian comma letters. Ł, Đ, Ø, Ħ have
--- no decomposition to a base letter, so the table names them itself. Real glyphs for these
--- letters would mean more cells in fast_style.GLYPHS and a new planet (the atlas is fast_art.py's).
+-- no decomposition to a base letter, so the table names them itself. The Latin-1 letters have
+-- cells of their own ("Periférico", "Köln"); real glyphs for the rest would mean more cells in
+-- fast_style.GLYPHS and a new planet (the atlas is fast_art.py's).
 BLD.FOLD = {A = 'ÀÁÂÃÄÅĀĂĄ', AE = 'Æ', C = 'ÇĆĈĊČ', D = 'ÐĎĐ', E = 'ÈÉÊËĒĔĖĘĚ', G = 'ĜĞĠĢ', H = 'ĤĦ',
   I = 'ÌÍÎÏĨĪĬĮİ', IJ = 'Ĳ', J = 'Ĵ', K = 'Ķ', L = 'ĹĻĽĿŁ', N = 'ÑŃŅŇŊ', O = 'ÒÓÔÕÖØŌŎŐ', OE = 'Œ',
   R = 'ŔŖŘ', S = 'ŚŜŞŠȘ', T = 'ŢŤŦȚ', Th = 'Þ', U = 'ÙÚÛÜŨŪŬŮŰŲ', W = 'Ŵ', Y = 'ÝŶŸ', Z = 'ŹŻŽ',
@@ -17027,7 +17028,9 @@ function VEG.groundGridSample(o, R, x, y, k)
   -- (o.heightIsGround: the raster's height is o.ground's wherever it has one, at this very x, y:
   -- VEG.groundGrid's x is groundRasters' for this k, and nothing presses the ground in between)
   local z = o.heightIsGround and R.hz[k] == 1 and R.z[k] or o.ground(x, y)
-  if o.tube and o.tube(x, y, o.raw(x, y)) then return z, GR.hole, 0 end
+  -- (in the tube at the raw height or at the ground's own: by a mouth the ground is seated on the
+  -- road, metres off the DEM, and the raw height alone left the block's land standing in the tube)
+  if o.tube and (o.tube(x, y, o.raw(x, y)) or o.tube(x, y, z)) then return z, GR.hole, 0 end
   -- (the lawn first, the normal after it: the normal's numbers live in this frame through
   -- groundLawn were more than the 16 XMM registers at its exits, and the side traces there
   -- never compiled, abort 34, AGENTS.md)
@@ -17478,6 +17481,24 @@ function VEG.groundGrid(o, rect, pause)
       if pause and ix % 64 == 63 then pause() end
     end
     if pause then pause() end
+  end
+  -- A sample's layer is its square's, the one north-east of it (the engine's), and a square with a
+  -- corner in a tube runs into the tube: a hole too. (Ascending: k + 1 and k + n are still the
+  -- samples' own. Past the tile's edge the neighbour tile's sample is asked for here.)
+  if o.tube then
+    local hole = GR.hole
+    local function inTube(ix, iy)
+      if ix < n and iy < n then return codes[iy * n + ix] == hole end
+      local x, y = rect[1] + ix * step, rect[2] + iy * step
+      return o.tube(x, y, o.raw(x, y)) or o.tube(x, y, o.ground(x, y))
+    end
+    for iy = 0, n - 1 do
+      for ix = 0, n - 1 do
+        local k = iy * n + ix
+        if codes[k] ~= hole and (inTube(ix + 1, iy) or inTube(ix, iy + 1) or inTube(ix + 1, iy + 1)) then codes[k] = hole end
+      end
+      if pause and iy % 32 == 31 then pause() end
+    end
   end
   -- the 16 bits over the tile's own heights: a power of two of metres, so most tiles share one
   local base = floor(low) - 1
@@ -26828,6 +26849,32 @@ local function build(cells, i, j, options)
             for _, offset in ipairs(offsets) do
               press(x + nx * offset, y + ny * offset, z + lean * offset)
             end
+            pressed = pressed + 1
+            if pressed % 16 == 0 then pause() end
+          end
+        end
+      end
+    end
+  end
+  -- A deck does not shape the ground, but the ground does not stand through it either. The DEM
+  -- holds an overpass's bank and the hillside a ramp runs along, and the land lay up to 0.7 m over
+  -- a link's deck, humps of earth across its lane (Mexico City, Supervía Poniente, 19.3337,
+  -- -99.2382). Under a deck the ground is kept below its slab.
+  for _, strip in ipairs(strips) do
+    if not strip.surface and strip.normals and strip.hw and ROADS.bridge(strip.tags or NONE) and not (strip.road and strip.road.track) then
+      local points, hw = strip.points, strip.hw
+      local offsets = ROADS.pressOffsets(hw, hw, hw, tune.densePress)
+      for k = 1, #points - 1 do
+        local a, b = points[k], points[k + 1]
+        if BOX.segment(rect, a, b, hw + step + 1) then
+          local na, nb = strip.normals[k], strip.normals[k + 1]
+          local samples = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)))
+          for s = 0, samples do
+            local t = s / samples
+            local x, y = a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t
+            local nx, ny = na[1] + (nb[1] - na[1]) * t, na[2] + (nb[2] - na[2]) * t
+            local z = (a[3] or 0) + ((b[3] or 0) - (a[3] or 0)) * t + lift - ROADS.deck.thick - tune.margin
+            for _, offset in ipairs(offsets) do press(x + nx * offset, y + ny * offset, z) end
             pressed = pressed + 1
             if pressed % 16 == 0 then pause() end
           end

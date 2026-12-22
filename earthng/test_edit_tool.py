@@ -550,8 +550,9 @@ class WindowTests(Base):
           camera = 'game'; maps = {}
           commands = {isFreeCamera = function() return camera == 'free' end,
                       setFreeCamera = function() camera = 'free' end, setGameCamera = function() camera = 'game' end}
-          pushActionMapHighestPriority = function(name) maps[#maps + 1] = name; return true end
-          popActionMap = function(name) maps[#maps] = nil; return true end
+          -- (ge_utils.lua passes on what the engine's push and pop answer: nothing)
+          pushActionMapHighestPriority = function(name) maps[#maps + 1] = name end
+          popActionMap = function(name) maps[#maps] = nil end
         ''')
         play = self.lua.eval("require('ge/extensions/e2r/editplay')")
         w = self.window
@@ -572,7 +573,7 @@ class WindowTests(Base):
         w.key('cancel')
         self.assertFalse(play.isOn())
         self.assertEqual(g.camera, 'game')
-        self.assertEqual(len(g.maps), 0)
+        self.assertEqual(len(g.maps), 0, "Esc is the pause menu's again (issue #73)")
 
     def test_keys(self):
         w = self.window

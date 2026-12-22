@@ -10,6 +10,7 @@ nothing shipped); 'toon' and 'model' are flat stylisations. Written once per use
 """
 import io
 import json
+import math
 import os
 from pathlib import Path
 import zipfile
@@ -1422,7 +1423,7 @@ def logo_credits(logos=None):
 
 GLYPH_FONT = 'ui/common/Noto_Sans_Mono/static/NotoSansMono-Bold.ttf'   # in the game: OFL
 GLYPH_CELL = 64
-GLYPH_ART_VERSION = '2'  # 2: mips keep the strokes (MIP_REFS), letters read from farther off
+GLYPH_ART_VERSION = '3'  # 2: mips keep the strokes (MIP_REFS), letters read from farther off; 3: Latin-1 letters
 
 
 def glyph_art(r):
@@ -1441,7 +1442,17 @@ def glyph_art(r):
     for k, ch in enumerate(style.GLYPHS):
         x, y = (k % n) * GLYPH_CELL, (k // n) * GLYPH_CELL
         width = font.getlength(ch)
-        d.text((x + (GLYPH_CELL - width) / 2, y + GLYPH_CELL * .06 - top), ch, fill=255, font=font)
+        ox, oy = (GLYPH_CELL - width) / 2, GLYPH_CELL * .06 - top
+        over = math.ceil(1 - (oy + font.getbbox(ch)[1]))
+        if over <= 0:
+            d.text((x + ox, y + oy), ch, fill=255, font=font)
+            continue
+        # an accent over a capital (Á, Ñ, Å) rises out of the cell into the row above: the letter
+        # is drawn apart and pressed down from its top to fit, its foot where it was
+        tall = Image.new('L', (GLYPH_CELL, GLYPH_CELL + over), 0)
+        ImageDraw.Draw(tall).text((ox, oy + over), ch, fill=255, font=font)
+        foot = tall.getbbox()[3]
+        alpha.paste(tall.crop((0, 0, GLYPH_CELL, foot)).resize((GLYPH_CELL, foot - over), Image.LANCZOS), (x, y))
     Image.new('RGB', (size, size), (255, 255, 255)).save(r / 'glyphs.color.png')
     alpha.convert('RGB').transpose(Image.FLIP_TOP_BOTTOM).save(r / 'glyphs_o.data.png')
     (r / 'glyphs.version').write_text(GLYPH_ART_VERSION)
