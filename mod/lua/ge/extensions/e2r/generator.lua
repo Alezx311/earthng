@@ -29262,11 +29262,11 @@ local function build(cells, i, j, options)
   mark('lines')
   -- a parked car as a Forest copy of a fal model (options.parkedShapes, ROADS.PARK.static of the
   -- bays, every yard car with `always`) and its box in the collision; false: the bay stays free
-  -- for the game's own cars
+  -- for the game's own cars. Parked cars off (parkedCars 0): none of these either (issue #83)
   tune.parkedN = 0
   tune.parkedStatic = function(x, y, z, yaw, h, always)
     local shapes = options.parkedShapes
-    if not shapes or #shapes == 0 or not always and h % 100 >= ROADS.PARK.static then return false end
+    if not shapes or #shapes == 0 or options.parkedCars == 0 or not always and h % 100 >= ROADS.PARK.static then return false end
     tune.parkedN = tune.parkedN + 1
     -- (an item's yaw turns the other way round from the frame's angle, as the rails')
     static('pk_' .. tune.parkedN, shapes[math.floor(h / 100) % #shapes + 1], x, y, z, -yaw)
