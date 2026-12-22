@@ -192,6 +192,8 @@ class BuildLifecycleTests(unittest.TestCase):
             pbf.write_bytes(b'first')
             first = country_fetch.map_cache_dir(root, 'test', pbf)
             self.assertEqual(first, country_fetch.map_cache_dir(root, 'test', pbf))
+            cuts = [country_fetch.map_cache_dir(root, 'test', pbf, root / f'test-user-cells-{n}') for n in 'ab']
+            self.assertEqual(len({first, *cuts}), 3)   # each selection has its own named points
             pbf.write_bytes(b'updated snapshot')
             self.assertNotEqual(first, country_fetch.map_cache_dir(root, 'test', pbf))
 

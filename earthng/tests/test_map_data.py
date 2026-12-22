@@ -311,5 +311,47 @@ class MapDataTests(unittest.TestCase):
             self.assertEqual(json.loads((outputs[1] / 'index.json').read_text())['roads'], 2)
 
 
+    def test_a_selection_takes_its_named_points_from_its_tiles_and_the_rest_from_the_region(self):
+        import osmium
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+
+            def pbf(name, points):
+                xml = root / 'source.osm'
+                xml.write_text('<osm version="0.6">' + ''.join(
+                    f'<node id="{n}" lat="{lat}" lon="30.1"><tag k="{key}" v="{value}"/><tag k="name" v="{title}"/></node>'
+                    for n, lat, key, value, title in points)
+                    + '<node id="90" lat="51.0" lon="30.1"/><node id="91" lat="51.1" lon="30.2"/>'
+                      '<way id="1"><nd ref="90"/><nd ref="91"/><tag k="highway" v="primary"/></way></osm>', encoding='utf8')
+                target = root / name
+                target.parent.mkdir(exist_ok=True)
+                writer = osmium.SimpleWriter(str(target))
+                for obj in osmium.FileProcessor(str(xml)):
+                    writer.add(obj)
+                writer.close()
+                return target
+            inside = [(1, 50.1, 'amenity', 'fuel', 'Near'), (2, 50.1, 'place', 'town', 'Home')]
+            outside = [(3, 51.0, 'amenity', 'fuel', 'Far'), (4, 51.0, 'place', 'town', 'Away')]
+            region = pbf('region.osm.pbf', inside + outside)
+            # two tiles hold the point on their common edge: it is listed once
+            for tile in ('1_1', '1_2'):
+                pbf(f'cut/{tile}.osm.pbf', inside)
+            (root / 'cut' / 'index.json').write_text(json.dumps({'tiles': {t: {'file': t + '.osm.pbf'} for t in ('1_1', '1_2')}}))
+            whole = build_map.build(region, root / 'whole', emit=lambda _: None)
+            local = build_map.build(region, root / 'local', emit=lambda _: None, cut=root / 'cut')
+
+            def names(folder):
+                return [line.split('\t')[4] for line in (folder / 'pois.tsv').read_text(encoding='utf8').splitlines()]
+            self.assertEqual((names(whole), names(local)), (['Far', 'Near'], ['Near']))
+            self.assertEqual((whole / 'places.json').read_bytes(), (local / 'places.json').read_bytes())
+            self.assertEqual(json.loads((local / 'index.json').read_text())['roads'], 1)
+            # what a section takes for its own ground is the same from both
+            coverage = [[30.0, 50.0, 30.3, 50.2]]
+            for source, out in ((whole, 'a'), (local, 'b')):
+                build_map.subset(source, root / out, coverage)
+            for name in ('pois.tsv', 'poi_tags.tsv', 'places.json'):
+                self.assertEqual((root / 'a' / name).read_bytes(), (root / 'b' / name).read_bytes(), name)
+
+
 if __name__ == '__main__':
     unittest.main()

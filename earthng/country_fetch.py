@@ -472,12 +472,13 @@ def cut_region(pbf, box):
     return osm_tiles.region(box, extract)
 
 
-def map_cache_dir(root, slug_id, pbf):
-    """Keep each source generation separate so changed PBFs never mix map tiles."""
+def map_cache_dir(root, slug_id, pbf, tiles=None):
+    """Keep each source generation separate so changed PBFs never mix map tiles. tiles: the cut of a
+    selection, whose map holds the named points of that selection only."""
     import build_map
     pbf = Path(pbf)
     stat = pbf.stat()
-    stamp = [build_map.GENERATION, pbf.name, stat.st_size, stat.st_mtime_ns]
+    stamp = [build_map.GENERATION, pbf.name, stat.st_size, stat.st_mtime_ns] + ([Path(tiles).name] if tiles else [])
     digest = hashlib.sha256(json.dumps(stamp).encode()).hexdigest()[:16]
     return Path(root) / 'out' / 'map-data' / slug_id / digest
 
@@ -1079,8 +1080,12 @@ def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs
                 # It reads only the PBF: it runs beside the elevation and the index (Ukraine's
                 # 90 s were waited for after a city's 40 s index), and the export waits for it.
                 map_data = map_cache_dir(root, slug_id, pbf)
-                map_job = _Background('Map detail', [_python(), str(HERE / 'build_map.py'), '--pbf', str(pbf),
-                                                     '--out', str(map_data)], emit, cancel, progress)
+                command = [_python(), str(HERE / 'build_map.py'), '--pbf', str(pbf)]
+                if box is not None and not (map_data / 'index.json').is_file():
+                    # a selection needs only its own points; the whole region's map serves it when it is there
+                    map_data = map_cache_dir(root, slug_id, pbf, tiles)
+                    command += ['--tiles', str(tiles)]
+                map_job = _Background('Map detail', command + ['--out', str(map_data)], emit, cancel, progress)
             else:
                 emit('No original PBF/map sidecar in this cache: using base map labels and close-up roads.')
                 map_data = None

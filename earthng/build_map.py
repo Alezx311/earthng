@@ -111,7 +111,10 @@ def _poi_source(pbf):
     nodes where they are, ways at the mean of their nodes. One osmium pass (relations are left out)."""
     import fast_style
     keys = sorted({key for key, _, _ in fast_style.PIN_RULES})
-    processor = osmium.FileProcessor(str(pbf)).with_locations().with_filter(osmium.filter.KeyFilter(*keys))
+    # both filters must pass, in C++: a point without a name (every crossing and tree, most of the
+    # objects with these keys) never reaches Python (Iceland: 22 s with the first filter alone)
+    processor = (osmium.FileProcessor(str(pbf)).with_locations().with_filter(osmium.filter.KeyFilter(*keys))
+                 .with_filter(osmium.filter.KeyFilter('name', 'name:en', 'name:uk', 'brand')))
     for obj in processor:
         if obj.is_node():
             if obj.location.valid():
@@ -303,9 +306,21 @@ def wikidata(directory, index, emit=print):
     return index
 
 
-def build(pbf, out, emit=print):
+def _cut_pois(cut):
+    """The named points of a selection from its source tiles (country_fetch.cut_tiles), in the order
+    of the tiles: a cut keeps every tagged point and every way it touches whole (osm_select.poi), so
+    these are the lines a pass over the whole PBF gives for the same ground. A country's pass takes
+    minutes (Indiana's 200 MB: over 100 s) and Wikidata is then asked about all of its points."""
+    index = json.loads((Path(cut) / 'index.json').read_text(encoding='utf8'))
+    for key in sorted(index['tiles']):
+        yield from _poi_source(Path(cut) / index['tiles'][key]['file'])
+
+
+def build(pbf, out, emit=print, cut=None):
+    """The map of a PBF. cut: the source tiles of a selection from it; the named points are then only the
+    selection's, the settlements and the road overview stay the whole region's."""
     pbf, out = Path(pbf), Path(out)
-    stamp = [GENERATION, pbf.name, pbf.stat().st_size, pbf.stat().st_mtime_ns]
+    stamp = [GENERATION, pbf.name, pbf.stat().st_size, pbf.stat().st_mtime_ns] + ([Path(cut).name] if cut else [])
     marker = out / 'index.json'
     if marker.exists() and json.loads(marker.read_text(encoding='utf8')).get('sourceStamp') == stamp:
         index = json.loads(marker.read_text(encoding='utf8'))
@@ -359,9 +374,9 @@ def build(pbf, out, emit=print):
         # the points the map search finds (mapCatalog.searchPois): one line each, sorted, so the
         # runtime holds the whole list as one string; their OSM facts in poi_tags.tsv, line for line
         # (the first object of a duplicated line gives them)
-        emit(f'Map: reading named points from {pbf.name}')
+        emit(f'Map: reading named points from {Path(cut).name if cut else pbf.name}')
         found = {}
-        for line, details in _poi_source(pbf):
+        for line, details in _cut_pois(cut) if cut else _poi_source(pbf):
             found.setdefault(line, details)
         pois = sorted(found)
         (root / 'pois.tsv').write_text(''.join(line + '\n' for line in pois), encoding='utf8', newline='\n')
@@ -453,5 +468,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pbf', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--tiles', type=Path, help='the cut of a selection: named points only from it')
     args = parser.parse_args()
-    build(args.pbf, args.out)
+    build(args.pbf, args.out, cut=args.tiles)
