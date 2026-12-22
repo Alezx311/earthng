@@ -2,7 +2,7 @@
 once, and the volumes an atlas comes in.
 
 The library (earthng/assetlab, data/library2d/raw, kept out of Git, 18 GB) has every subject
-photographed 12 to 36 times. Until 1.4.1 an art module packed one atlas a region and stopped where
+drawn 12 to 36 times. Until 1.4.2 an art module packed one atlas a region and stopped where
 the atlas was full: eight windows of thirty-six, two gates of eighteen, and a whole street of a
 region drew from the same few. Now an atlas comes in volumes, each with takes of every subject of
 the region that no volume before it has:

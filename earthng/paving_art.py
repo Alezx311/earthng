@@ -84,7 +84,7 @@ MATERIALS = {
     'pave_laterite': ('ground', 'laterite', None, 3, .5, .86),         # East Africa's red roads
     'pave_coral': ('ground', 'coral_sand', None, 3, .4, .84),
     'pave_sand': ('ground', 'sand_track', None, 3, .4, .74),
-    # 1.4.1: the asphalts, stones and earths no rule named yet
+    # 1.4.2: the asphalts, stones and earths no rule named yet
     'pave_new': ('ground', 'asphalt_new', 0, 5, .25),
     'pave_worn': ('ground', 'asphalt_worn', None, 5, .3, .5),
     'pave_seams': ('street', 'asphalt_seams', 4, 7, .35, .56),          # crack-sealed, an American car park's
