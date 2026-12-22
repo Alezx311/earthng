@@ -100,8 +100,9 @@ def make(paths, *, bounds, pin, builder, sources, keys=None, asset_policy=None):
         files.append(entry)
     wanted = pin['profile']['layers']
     complete = all(layers.get(k) is v for k, v in wanted.items()) and bool(details) and all(details)
-    dependencies = [{'id': 'planet', 'file': pin['planet']['file'], 'version': pin['planet']['version'],
-                     'sha256': None, 'sha256Prefix': pin['planet'].get('sha256Prefix'), 'required': True}]
+    planet = pin['planet']
+    dependencies = [{'id': 'planet', 'file': planet['file'], 'version': planet['version'], 'sha256': planet['sha256'],
+                     'size': planet['size'], 'required': True, 'url': planet['url']}]
     dependencies += [{'id': a['id'], 'file': a['file'], 'sha256': a['sha256'], 'size': a['size'],
                       'required': bool(a.get('required')), 'url': a['url']} for a in pin.get('addons', [])]
     return {

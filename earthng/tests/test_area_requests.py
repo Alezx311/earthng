@@ -29,6 +29,32 @@ def marker(bounds, minute=0, **change):
     return doc
 
 
+class Pin(unittest.TestCase):
+    """cloud/release-pin.json names one release, and its add-on is the one EarthNG.exe installs."""
+
+    def test_the_pin_names_one_release_with_whole_hashes(self):
+        version = PIN['release'].removeprefix('v')
+        self.assertEqual((PIN['app']['version'], PIN['profile']['id']), (version, 'release-default-' + PIN['release']))
+        self.assertTrue(PIN['builderCommit'].startswith(PIN['builderRevision']))
+        for commit in (PIN['builderCommit'], PIN['tagCommit']):
+            self.assertRegex(commit, r'^[0-9a-f]{40}$')
+        for part in (PIN['planet'], PIN['app'], *PIN['addons']):
+            self.assertRegex(part['sha256'], r'^[0-9a-f]{64}$')
+        for url in (PIN['planet']['url'], PIN['app']['manifest']):
+            self.assertIn(f"/download/{PIN['release']}/", url)
+
+    def test_the_add_ons_are_those_of_the_catalogue(self):
+        catalogue = json.loads((area_requests.ROOT / 'earthng' / 'addons.json').read_text(encoding='utf-8'))
+        known = {a['id']: a for a in catalogue['addons']}
+        for addon in PIN['addons']:
+            for field in ('file', 'url', 'size', 'sha256'):
+                self.assertEqual(addon[field], known[addon['id']][field], f"{addon['id']} {field}")
+
+    def test_the_profile_is_the_builders_default(self):
+        import looks
+        self.assertEqual(PIN['profile']['layers'], {key: default for key, _label, default in looks.LAYERS})
+
+
 class Contract(unittest.TestCase):
     def test_bounds_are_normalised_and_problems_are_named(self):
         area = area_requests.check_area(['30.5', 50.44, 30.53, '50.46'])
@@ -47,17 +73,20 @@ class Contract(unittest.TestCase):
         self.assertEqual([p['bounds'] for p in area['parts']], [[179.9, -17, 180.0, -16.9], [-180.0, -17, -179.9, -16.9]])
 
     def test_keys_match_the_site_byte_for_byte(self):
-        # The same values printed by EarthNG-site src/selection.ts buildKey (node, 10.12).
-        for bounds, key in (([30.3601, 50.4521, 30.3802, 50.4642], '0548205324ae1c8c1941b4bc'),
-                            ([179.9, -17, -179.9, -16.9], '55267b4ddd49262f9a4eb5f3'),
-                            ([2, 48, 2.01, 48.01], 'b2f41a64234a647f62eecfab')):
-            self.assertEqual(area_requests.build_key(bounds, release='v1.2.0', profile='release-default-v1.2.0'), key)
+        # The same values printed by EarthNG-site src/selection.ts buildKey (node, 10.12 and 22.12).
+        for release, bounds, key in (('v1.2.0', [30.3601, 50.4521, 30.3802, 50.4642], '0548205324ae1c8c1941b4bc'),
+                                     ('v1.2.0', [179.9, -17, -179.9, -16.9], '55267b4ddd49262f9a4eb5f3'),
+                                     ('v1.2.0', [2, 48, 2.01, 48.01], 'b2f41a64234a647f62eecfab'),
+                                     ('v1.4.2', [30.3601, 50.4521, 30.3802, 50.4642], '00f2e33c8bdc0e741fdc1fdf'),
+                                     ('v1.4.2', [179.9, -17, -179.9, -16.9], '8ede065378a11f15955db277'),
+                                     ('v1.4.2', [2, 48, 2.01, 48.01], '8ae023432f184888839a5187')):
+            self.assertEqual(area_requests.build_key(bounds, release=release, profile='release-default-' + release), key)
         self.assertEqual(area_requests.canonical_json({'b': 1.0, 'a': [1.5, 'x'], 'c': None}), '{"a":[1.5,"x"],"b":1}')
 
     def test_a_marker_is_read_only_when_its_key_names_its_area_and_release(self):
         good = marker([30.3601, 50.4521, 30.3802, 50.4642])
-        self.assertEqual(area_requests.read_marker(good)['key'], '0548205324ae1c8c1941b4bc')
-        for change in ({'key': '0' * 24}, {'bounds': [30.36, 50.45, 30.38, 50.47]}, {'release': 'v1.1.9'},
+        self.assertEqual(area_requests.read_marker(good)['key'], '00f2e33c8bdc0e741fdc1fdf')
+        for change in ({'key': '0' * 24}, {'bounds': [30.36, 50.45, 30.38, 50.47]}, {'release': 'v1.2.0'},
                        {'target': 'godot'}, {'submitted': 'yesterday'}, {'sources': ['../etc']}, {'kind': 'pack'}):
             with self.assertRaises(ValueError, msg=change):
                 area_requests.read_marker(dict(good, **change))
@@ -89,11 +118,14 @@ class Manifest(unittest.TestCase):
         doc = pack_manifest.make([path], bounds=[30.36, 50.45, 30.38, 50.46], pin=PIN, builder=PIN['builderCommit'],
                                  sources=[{'kind': 'osm', 'id': 'ukraine', 'date': '2026-12-09'}])
         self.assertEqual(doc['schema'], 'earthng-pack-manifest-v1')
-        self.assertEqual((doc['release'], doc['planet'], doc['minimumPlanet']), ('v1.2.0', '1.2.0.1', '1.2.0.1'))
+        self.assertEqual((doc['release'], doc['planet'], doc['minimumPlanet']), ('v1.4.2', '1.4.2', '1.4.2'))
         self.assertTrue(doc['profile']['complete'])
         self.assertEqual(doc['files'][0]['sha256'], pack_manifest.sha256(path))
         self.assertIsNone(doc['parity'], 'parity is only set by a reference comparison')
         self.assertEqual([d['id'] for d in doc['dependencies']], ['planet', 'flora'])
+        for need in doc['dependencies']:
+            self.assertRegex(need['sha256'], r'^[0-9a-f]{64}$', need['id'])
+            self.assertTrue(need['url'].endswith('/' + need['file']) and need['size'] > 0, need['id'])
 
     def test_missing_layers_or_map_detail_leave_the_profile_incomplete(self):
         without_detail = pack_zip(self.dir / 'a.zip', detail=False)
@@ -202,20 +234,19 @@ class ReleaseBuilder(unittest.TestCase):
 class EditLayers(unittest.TestCase):
     REF = 'kyiv-yards@1d3efcf06dea:' + 'a' * 64
 
-    def test_edit_layers_wait_for_a_release_that_applies_them(self):
+    def test_edit_layers_need_a_pinned_release_that_applies_them(self):
         bounds = [30.36, 50.45, 30.38, 50.46]
         key = area_requests.build_key(bounds, release=PIN['release'], profile=PIN['profile']['id'], edits=[self.REF])
         doc = marker(bounds, key=key, id='area-' + key, edits=[self.REF])
         self.assertNotEqual(key, marker(bounds)['key'], 'the layers are part of the build key')
-        if not PIN['minimum']['editsLayer']['planet']:
+        self.assertEqual(area_requests.read_marker(doc)['edits'], [self.REF])
+        with self.assertRaisesRegex(ValueError, 'bad edits'):
+            area_requests.read_marker(dict(doc, edits=[self.REF, self.REF]))
+        without = json.loads(json.dumps(PIN))
+        without['minimum']['editsLayer']['planet'] = None
+        with patch.object(area_requests, 'pin', return_value=without):
             with self.assertRaisesRegex(ValueError, 'does not apply edit layers'):
                 area_requests.read_marker(doc)
-        allowed = json.loads(json.dumps(PIN))
-        allowed['minimum']['editsLayer']['planet'] = '1.3.0'
-        with patch.object(area_requests, 'pin', return_value=allowed):
-            self.assertEqual(area_requests.read_marker(doc)['edits'], [self.REF])
-            with self.assertRaisesRegex(ValueError, 'bad edits'):
-                area_requests.read_marker(dict(doc, edits=[self.REF, self.REF]))
 
     def test_layers_are_baked_in_order_and_checked_against_the_request(self):
         with tempfile.TemporaryDirectory() as temp:
