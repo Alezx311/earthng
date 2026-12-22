@@ -535,6 +535,130 @@ class GroundBlockTests(unittest.TestCase):
         self.assertEqual(order[2], 9)
         self.assertEqual(order[3:], [2, 3, 4, 5, 6, 7, 8])
 
+    # A stand-in for the engine's TerrainBlock: the samples it was given, by file and one by one.
+    ENGINE = '''function(turf, calls)
+      local N, saved = turf.N, nil
+      local E = {h = {}, l = {}, range = 0, grids = 0}
+      local tb = {}
+      local function load()
+        for k = 0, N * N - 1 do
+          E.h[k] = saved:byte(6 + 2 * k) + saved:byte(7 + 2 * k) * 256
+          E.l[k] = saved:byte(6 + 2 * N * N + k)
+        end
+      end
+      function tb:setName() end
+      function tb:setField(name, _, value) if name == 'maxHeight' then E.range = tonumber(value) end end
+      function tb:registerObject() E.there = true; load() end
+      function tb:postApply() load() end
+      function tb:setPosition(p) E.pos = p end
+      function tb:setRenderEnabled() end
+      function tb:setHeightGrid(x, y, z) E.h[y * N + x] = math.floor(z * 65535 / E.range + .5) end
+      function tb:setMaterialIdx(x, y, idx) E.l[y * N + x] = idx end
+      function tb:updateGrid() E.grids = E.grids + 1 end
+      function tb:updateGridMaterials() end
+      TerrainBlock = function() return tb end
+      vec3 = function(x, y, z) return {x = x, y = y, z = z} end
+      hptimer = function() return {stop = function() return 0 end} end
+      log = function(...) E.log = table.concat({...}, ' ') end
+      FS = {directoryExists = function() return true end, removeFile = function() end}
+      io = {open = function() return {write = function(_, bytes) saved = bytes end, close = function() end} end}
+      scenetree = {findObject = function() return E.there and tb or nil end, MissionGroup = {addObject = function() end}}
+      turf.DEFS, turf.PATCH_CALLS, turf.PERIOD = {}, calls, 0
+      -- the block in the game is what a gathering of the tiles as they are now gives
+      E.right = function()
+        local heights, layers, base, range = turf.gatherGround(E.pos.x, E.pos.y, nil, {base = E.pos.z, range = E.range})
+        if base ~= E.pos.z or range ~= E.range then return 'scale' end
+        for k = 0, N * N - 1 do
+          if turf.hAt(heights, k) ~= E.h[k] then return 'height ' .. k % N .. ' ' .. math.floor(k / N) end
+          if turf.lAt(layers, k) ~= E.l[k] then return 'layer ' .. k % N .. ' ' .. math.floor(k / N) end
+        end
+        return 'same'
+      end
+      return E
+    end'''
+
+    def run_steps(self, n, at=0.0, x=0.0, y=0.0):
+        for k in range(n):
+            self.turf.step(self.lua.table_from({'x': x, 'y': y, 'z': 100.0}), at + k * .1, None)
+        return at + n * .1
+
+    def test_land_that_comes_beside_the_car_joins_the_patch_under_way(self):
+        # (22.12: it waited for the patch's end, 11-26 s of the first drive, and the car fell
+        # through the grass of the next tile onto the net under it)
+        turf, E = self.turf, self.lua.eval(self.ENGINE)(self.turf, 150)
+        turf.takeGround('a', self.grid(-60, -60, 40, 100.0))
+        at = self.run_steps(4)
+        self.assertEqual((E.right(), turf.holds('a')), ('same', True))
+        turf.takeGround('b', self.grid(-20, -60, 40, 101.0, code=2))
+        at = self.run_steps(6, at)
+        self.assertNotEqual(E.right(), 'same')                    # the patch is under way
+        self.assertFalse(turf.holds('b'))
+        # the tile the car is on; one that went meanwhile goes with it, its samples back at the floor
+        turf.takeGround('c', self.grid(-20, -20, 40, 102.0))
+        turf.removeGround('a')
+        at = self.run_steps(3, at)
+        joined = list(turf.stats.eventLog.values())
+        self.assertTrue(any(str(e).startswith('patch+') for e in joined), joined)
+        self.assertFalse(turf.holds('c'))                         # not before every sample is in
+        self.run_steps(200, at)
+        self.assertEqual(E.right(), 'same')
+        self.assertTrue(turf.holds('b') and turf.holds('c'))
+        self.assertIsNone(E.log)
+
+    def test_land_far_from_the_car_waits_for_the_patchs_end(self):
+        turf = self.turf
+        self.lua.eval(self.ENGINE)(turf, 150)
+        turf.takeGround('a', self.grid(-60, -60, 40, 100.0))
+        at = self.run_steps(4)
+        turf.takeGround('b', self.grid(-20, -60, 40, 101.0))
+        self.run_steps(3, at)
+        turf.takeGround('c', self.grid(20, 20, 40, 102.0))
+        turf.AHEAD.least = 30
+        self.assertTrue(turf.landWanted(0, 0, 0))                 # 28 m to its corner
+        self.assertTrue(turf.landWanted(-10, 0, 20))              # and by the speed
+        turf.AHEAD.least = 20
+        self.assertFalse(turf.landWanted(0, 0, 0))
+        self.assertFalse(turf.landWanted(0, 0, 5))
+
+    def test_the_physics_has_the_land_round_the_car_before_the_patch_is_all_in(self):
+        turf = self.turf
+        self.lua.eval(self.ENGINE)(turf, 400)
+        turf.setGround(False)
+        turf.setGround(True, self.lua.table_from({'physics': True}))
+        turf.N = 64
+        turf.takeGround('a', self.grid(-60, -60, 40, 100.0))
+        at = self.run_steps(4)
+        turf.solidified()
+        turf.AHEAD.solid = 40
+        turf.takeGround('b', self.grid(-20, -60, 40, 101.0))
+        turf.takeGround('c', self.grid(20, 20, 40, 102.0))
+        due = None
+        for k in range(60):
+            at = self.run_steps(1, at, -10, -40)
+            if turf.physicsDirty:
+                due = k
+                break
+        self.assertIsNotNone(due)
+        self.assertFalse(turf.holds('b'))                         # the patch still goes in
+        self.assertTrue(turf.solidDue(-10, -40))
+        turf.solidified()                                         # world.lua: the collision is rebuilt
+        self.assertFalse(turf.solidDue(-10, -40))
+
+    def test_a_patch_takes_what_a_gathering_beside_it_found(self):
+        P = self.lua.eval('''function()
+          local function c(i, list) return {i * 16, 0, i * 16 + 16, 16, list} end
+          return {chunks = {c(0, {1}), c(1, {17}), c(2, false)}, i = 2, j = 2, done = {[0] = true}, refresh = true}
+        end''')()
+        r = self.lua.eval('''function()
+          local function c(i, list) return {i * 16, 0, i * 16 + 16, 16, list} end
+          return {chunks = {c(0, {2}), c(1, {18, 19}), c(2, {33}), c(3, {49})}, heights = 'h', layers = 'l', held = 'held'}
+        end''')()
+        self.turf.extend(P, r)
+        order = [(c[1] // 16, list(c[5].values()), c.all) for c in P.chunks.values()]
+        self.assertEqual(order, [(0, [1], None), (1, [17, 18, 19], True), (2, [33], True), (0, [2], True), (3, [49], True)])
+        self.assertIsNone(P.done[0])
+        self.assertEqual((P.heights, P.layers, P.held, P.refresh), ('h', 'l', 'held', None))
+
     def test_the_relief_fades_out_only_where_the_ground_beside_is_not_held(self):
         # two tiles side by side, 20 cm of relief in every sample (10 units of 2 cm)
         self.turf.takeGround('a', self.grid(40, 40, 40, 100.2, relief=10))

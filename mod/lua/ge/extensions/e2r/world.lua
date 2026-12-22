@@ -5271,6 +5271,8 @@ function LIMIT.reloadCollision()
   local ok, err = pcall(be.reloadCollision, be)
   if restore then restore() end
   if not ok then error(err) end
+  -- (the physics has every square of the block as it is now: turf.lua solidDue)
+  if detail.turf and detail.turf.solidified then detail.turf.solidified() end
 end
 
 -- The block became the wheels' ground over a car that stood on the net under it (turf.lua
@@ -5335,11 +5337,16 @@ function LIMIT.unbury()
   if not h or p.z >= h - LIMIT.buried or h - p.z > 30 then return end
   -- A car in a tunnel is under the land too, and was put on the hill over it (Mexico City, Supervía
   -- Poniente). By the mouth the block's square is a hole; farther in the car is deeper than the
-  -- collision net ever lies (LIMIT.netMost m) and has the tunnel's floor under its wheels.
+  -- collision net mostly lies (LIMIT.netMost m), has the tunnel's floor under its wheels and its
+  -- roof overhead, below the land. (22.12: without the roof a car on a net deeper than that, 6 m on
+  -- the proving ground, was taken for one in a tunnel and stayed under the land.)
   if turf.emptyAt and turf.emptyAt(p.x, p.y) then return end
   if h - p.z > LIMIT.netMost and castRayStatic then
-    local ok, d = pcall(castRayStatic, vec3(p.x, p.y, p.z + 1), vec3(0, 0, -1), 3)
-    if ok and type(d) == 'number' and d < 3 then return end
+    local function solid(way, far)
+      local ok, d = pcall(castRayStatic, vec3(p.x, p.y, p.z + 1), vec3(0, 0, way), far)
+      return ok and type(d) == 'number' and d < far
+    end
+    if solid(-1, 3) and solid(1, h - p.z - 1.1) then return end
   end
   local q = quat(veh:getRotation())
   veh:setPositionRotation(p.x, p.y, h + .35, q.x, q.y, q.z, q.w)

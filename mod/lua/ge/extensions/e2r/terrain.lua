@@ -448,19 +448,23 @@ function M.forms(x, y, z, slopeDeg, group, cover, fall, skip)
 end
 
 -- the most the forms can lower or lift a point of such ground (m)
-function M.formReach(group, cover)
-  local F, most = M.FORMS, 0
+-- (skip: the forms left out, as in M.forms)
+function M.benchReach(group)
+  local F = M.FORMS
   local B = F.bench[group]
-  if B then
-    local rises = B.rises or F.bench.rises
-    most = most + B.strength * rises[#rises] * .36
-  end
+  if not B then return 0 end
+  local rises = B.rises or F.bench.rises
+  return B.strength * rises[#rises] * .36
+end
+function M.formReach(group, cover, skip)
+  local F, most = M.FORMS, 0
+  if not (skip and skip.bench) then most = most + M.benchReach(group) end
   if group == 'sand' then most = most + F.dune.height * 1.35 * .5 end
   if cover == 'farmland' then most = most + F.lands.height end
   for _, name in ipairs({'mound', 'hummock', 'knob', 'heap'}) do
     if F[name][group] then most = most + F[name][group].height end
   end
-  if F.rill[group] then most = most + F.rill[group].depth * .62 end
+  if F.rill[group] and not (skip and skip.rill) then most = most + F.rill[group].depth * .62 end
   return most
 end
 

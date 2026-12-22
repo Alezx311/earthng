@@ -17190,6 +17190,22 @@ function VEG.fine.at(o, x, y, nz, z)
   end
   return h * f, f >= 1 and mark or 0
 end
+-- the most VEG.fine.of (and stoneOf, the shared rule's stone) can lower one kind of ground at a point.
+-- (22.12: the stone was counted with its texture whole and all its benches and rills, though stoneOf
+-- draws RULE_TUNE.stoneForms of them: the net lay 6 m under level grass, and that far fell a car
+-- driving on a tile whose squares the block had not got yet)
+function VEG.fine.reachOf(o, x, y, slope, group, cover)
+  local F, T, RT = VEG.fine, VEG.terrain, VEG.RULE_TUNE
+  local strength, forms = o.strength or 1, o.forms or 1
+  if group == 'rock' then
+    local texture = T.reach(o.calm and math.min(slope, o.calm) or T.textureSlope(group, slope), group, F.least, F.most)
+    if not o.rule then return texture * strength + T.formReach(group, cover) * forms end
+    local humid = o.humidAt and math.max(0, math.min(1, o.humidAt(x, y) or 0)) or 0
+    return texture * RT.stoneForms.scale * strength
+      + (T.formReach(group, cover, RT.stoneForms) + T.benchReach(group) * humid * RT.crag) * forms
+  end
+  return T.reach(T.textureSlope(group, slope), group, F.least, F.most) * strength + T.formReach(group, cover) * forms
+end
 -- how far under the lattice's ground the collision net lies at a point
 function VEG.fine.netAt(o, x, y)
   local F, T = VEG.fine, VEG.terrain
@@ -17198,15 +17214,10 @@ function VEG.fine.netAt(o, x, y)
   -- (a quarter more: between two nodes the ground may be steeper, and its texture larger, than at either)
   if not group then return F.net end
   local slope = F.slope(o, x, y)
-  local reach = T.reach(T.textureSlope(group, slope), group, F.least, F.most) * (o.strength or 1)
-    + T.formReach(group, cover) * (o.forms or 1)
-  if other then
-    reach = math.max(reach, T.reach(T.textureSlope(other, slope), other, F.least, F.most) * (o.strength or 1)
-      + T.formReach(other, cover) * (o.forms or 1))
-  end
-  if o.rule then
-    reach = math.max(reach, T.reach(math.min(slope, o.calm or slope), 'rock', F.least, F.most) * (o.strength or 1)
-      + T.formReach('rock', cover) * (o.forms or 1))
+  local reach = F.reachOf(o, x, y, slope, group, cover)
+  if other then reach = math.max(reach, F.reachOf(o, x, y, slope, other, cover)) end
+  if o.rule and group ~= 'rock' and other ~= 'rock' then
+    reach = math.max(reach, F.reachOf(o, x, y, slope, 'rock', cover))
   end
   return F.net + reach * 1.25
 end
