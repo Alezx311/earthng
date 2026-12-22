@@ -5,7 +5,7 @@ by a newer release, build the area in [EarthNG.exe](../README.md#build-your-own-
 You can also build a section along your next route and install it alongside existing coverage.
 
 1. Install the EarthNG 1.2.0 planet: download **EarthNG.exe** from the
-   [current release](https://github.com/Alezx311/earthng/releases/tag/v1.2.0) and press
+   [latest release](https://github.com/Alezx311/earthng/releases/latest) and press
    **Install the planet** in its window (or in Settings). The proving ground and the flora
    pack come with it while they are ticked. On Linux the [Linux package](LINUX.md) installs
    the same planet. The rolling `EarthNG` release still holds the older 0.9.0 planet.

@@ -4,6 +4,35 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.4.1 (2026-12-22): prepared, not published
+
+From `master` 192aa72 (#78 merged on the owner's word: first into `master`, then the release).
+EarthNG.exe and the Linux package of 1.4.0 held the planet of 21.12 and a catalogue with the
+proving ground of v1.1.9; 1.4.1 is the files of the update below inside both.
+
+- 6b06e2c: version 1.4.1; `addons.json` names the proving ground 0.3.0 and, new, the gallery
+  (`addons.KNOWN`, not ticked by default), both on v1.4.0, and the flora pack on v1.2.0. **The
+  polygon and the gallery of v1.4.0 are pinned by sha256 from now on: do not replace them there.**
+  README and the guides link the latest release instead of a version.
+- Planet 1.4.1 (clean archive of 6b06e2c): 777 449 132 bytes, sha256 b59b53e1…, 22 444 entries, CRC
+  clean, no Lua with CRLF. Against the planet published on 22.12 one entry differs, the manifest's
+  version, by CRC of every entry.
+- EarthNG.exe 1.4.1 (`prepare_release.py --ref HEAD`): 922 399 445 bytes, sha256 8027a3c3…;
+  BUILD_INFO 1.4.1 / planet 1.4.1 / source 6b06e2c; the bundled planet and catalogue are the built
+  ones. EarthNG.json sha256 67905c7d….
+- The swap in a temporary `LOCALAPPDATA`: the published 1.4.0 exe as the installed file and as the
+  helper, `--apply-update` put 1.4.1 in place in 31 s, no `.previous`, no error; a second start
+  stayed up 25 s with runtime 1.4.1.
+- The catalogue against GitHub: polygon and gallery downloaded, checked and installed into a
+  temporary user folder by `addons.fetch`. The page with the three rows seen in a browser (the
+  gallery unticked, nothing cut off).
+- Tests on 6b06e2c: all 172 Python modules (2729 tests), five at a time beside the builds. One
+  failed, `test_knock.test_step_time_48_flying`, a time limit (0.83 ms against 0.5 under that
+  load); alone it passes three times of three. Tests skipped for want of `data/` in the worktree
+  pass in the main checkout (one of `test_routing` is skipped there too). Rust: 47 OK.
+- Not done yet: the Linux package (GitHub builds it once the branch is pushed), a landing with
+  these ZIPs in a test profile (the owner's game was open), a drive through the exhibition.
+
 ## 1.4.0, update of 2026-12-22: planet and proving ground replaced, gallery added
 
 On the owner's word («давай змінимо файли в релізі»: the site's buttons take
