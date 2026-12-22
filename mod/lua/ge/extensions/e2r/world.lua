@@ -1061,7 +1061,7 @@ end
 -- The landing draws a quad of each material the profile has met (the forest list's file, t.mats,
 -- counted once a session like the kinds) and of the land fades and road decals any drive meets,
 -- in one shape of the warm-up (a TSStatic, the way the tiles draw them, not a ProceduralMesh).
-LIMIT.matWarm = {max = 320, dir = '/temp/e2r_warm/',
+LIMIT.matWarm = {max = 420, volumes = 5, dir = '/temp/e2r_warm/',
   fixed = {'^e2rf_fade_', '^e2rf_cut_', '^e2rf_ruts', '^e2rf_crack', '^e2rf_edge_', '^e2rf_manhole$', '^e2rf_patch$',
     '^e2rf_wear$', '^e2rf_drain$', '^e2rf_mark$', '^e2rf_mark_yellow$', '^e2rf_street_bits$', '^e2rf_street_covers$',
     -- the far tiles' wall families (tileshapes.lua PALETTE): every far tile's files draw with them
@@ -1089,6 +1089,15 @@ function M.matWarmShape()
     for name, n in pairs(t.mats) do if tonumber(n) then met[#met + 1] = {name, tonumber(n)} end end
     table.sort(met, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
     for _, row in ipairs(met) do take(row[1]) end
+    -- (then the other volumes of a met atlas, volumes.lua, and the other takes of a met wall: the
+    -- next quarter of the town draws from them, a different one every 500 m)
+    for _, row in ipairs(met) do
+      local base = type(row[1]) == 'string' and row[1]:gsub('_%d+$', '') or nil
+      if base then
+        take(base)
+        for n = 2, LIMIT.matWarm.volumes do take(base .. '_' .. n) end
+      end
+    end
   end
   result.matWarmList = #list
   if #list == 0 then return nil end

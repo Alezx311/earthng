@@ -72,6 +72,38 @@ class Volumes(unittest.TestCase):
         self.assertEqual({self.V.pick(rows, k * 500 + 1, 0, None, True).art for k in range(6)}, {'/a0.dds', '/a1.dds', '/a2.dds'})
 
 
+class Warm(unittest.TestCase):
+    """The landing's quad of each material a drive will meet (world.lua matWarmShape)."""
+
+    def test_a_met_atlas_brings_its_other_volumes_after_all_that_was_met(self):
+        source = (LUA / 'world.lua').read_text(encoding='utf8')
+        start = source.index('LIMIT.matWarm = {')
+        body = source[start:source.index('function M.matWarmSave()', start)]
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        warm = lua.execute("""
+            local M, S, LIMIT, result, writeFile = {}, {knownMats = {}}, {forestWarm = {file = '/warm.json'}}, {}, function() end
+            local names = {}
+            FS = {fileExists = function() return true end, directoryCreate = function() end}
+            function jsonReadFile() return {mats = {e2rf_kit_lib_eeu_3 = 4, e2rf_road = 9, e2rf_hw_l_brick_red = 2, e2rf_gone = 5}} end
+            local builder = {add = function(_, _, mesh) names[#names + 1] = mesh.material end, encodeParts = function() return {'x'} end, release = function() end}
+            require = function() return {builder = function() return builder end} end
+            """ + body + """
+            return function(known, max)
+              names, S.knownMats = {}, known
+              LIMIT.matWarm.max = max
+              M.matWarmShape()
+              return names
+            end""")
+        known = [f'e2rf_kit_lib_eeu{v}' for v in ('', '_2', '_3', '_4', '_5')] + ['e2rf_kit_lib_ceu', 'e2rf_kit_lib_ceu_2', 'e2rf_road',
+                 'e2rf_hw_l_brick_red', 'e2rf_hw_l_brick_red_2', 'e2rf_hw_l_brick_red_3', 'e2rf_drain']
+        got = list(warm(lua.table_from({k: True for k in known}), 420).values())
+        self.assertEqual(got[:4], ['e2rf_drain', 'e2rf_road', 'e2rf_kit_lib_eeu_3', 'e2rf_hw_l_brick_red'])
+        self.assertEqual(sorted(got[4:]), ['e2rf_hw_l_brick_red_2', 'e2rf_hw_l_brick_red_3', 'e2rf_kit_lib_eeu', 'e2rf_kit_lib_eeu_2',
+                                           'e2rf_kit_lib_eeu_4', 'e2rf_kit_lib_eeu_5'])
+        # the cap keeps what was met
+        self.assertEqual(list(warm(lua.table_from({k: True for k in known}), 4).values()), got[:4])
+
+
 class Street(test_road_seat.RoadSeatTests):
     """Runs none of the seat's own tests: only its helpers are used."""
 
