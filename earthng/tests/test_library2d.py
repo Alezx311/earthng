@@ -119,6 +119,54 @@ class Belts(unittest.TestCase):
                 self.assertTrue([1 for style in wall_art.KIT.values() if row in style], (block, row))
 
 
+class WarmSet(unittest.TestCase):
+    """The library's textures a landing loads ahead: its own region's (warmset.lua)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lua = LuaRuntime(unpack_returned_tuples=True)
+        cls.lua.globals().source = lambda name: (LUA / f"{name.split('/')[-1]}.lua").read_text(encoding='utf8')
+        cls.warm = cls.lua.execute("""
+            local loaded = {}
+            require = function(name)
+              if loaded[name] == nil then loaded[name] = assert(loadstring(source(name), name))() end
+              return loaded[name]
+            end
+            return require('ge/extensions/e2r/warmset')""")
+
+    def foreign(self, block, country, kinds):
+        """The kinds of `kinds` ({kind: its map}) a landing there leaves for later."""
+        fields = self.lua.table_from({f'e2rf_{k}': self.lua.table_from({'baseColorMap': m}) for k, m in kinds.items()})
+        left = self.warm.foreign(fields, block, country)
+        return [k for k in kinds if left(f'e2rf_{k}')]
+
+    KINDS = {k: k for k in ('road', 'kw_brick_red', 'kit_lib_eeu', 'kit_lib_eeu_2', 'kit_lib_usa', 'kit_lib_usa_2', 'kit_lit_usa',
+                            'shop_front_eeu_2', 'shop_front_usa', 'plant_lib_eeu', 'hw_l_brownstone', 'hw_l_brownstone_2',
+                            'hw_l_panel_pebble', 'hw_h_coral', 'pave_usa', 'pave_calcada', 'roof_l_bitumen')}
+
+    def test_a_region_loads_its_own(self):
+        usa = ['kit_lib_usa', 'kit_lib_usa_2', 'kit_lit_usa', 'shop_front_usa', 'hw_l_brownstone', 'hw_l_brownstone_2', 'pave_usa']
+        eeu = ['kit_lib_eeu', 'kit_lib_eeu_2', 'shop_front_eeu_2', 'plant_lib_eeu', 'hw_l_panel_pebble']
+        self.assertEqual(self.foreign('postsoviet', 'ukraine', self.KINDS), [k for k in self.KINDS if k in usa + ['hw_h_coral', 'pave_calcada']])
+        self.assertEqual(self.foreign('north-america', 'us-new-york', self.KINDS), [k for k in self.KINDS if k in eeu + ['hw_h_coral', 'pave_calcada']])
+        self.assertNotIn('pave_calcada', self.foreign('mediterranean', 'portugal', self.KINDS))
+        self.assertNotIn('hw_h_coral', self.foreign('africa', 'zanzibar', self.KINDS))
+
+    def test_a_map_of_two_paints_is_loaded_for_either(self):
+        # the warm-up names one paint of a map: New York's own paint keeps the other's
+        kinds = {'hw_l_brownstone': 'one', 'hw_l_mud_plaster': 'one', 'hw_l_coral_stone': 'two'}
+        self.assertEqual(self.foreign('north-america', 'us-new-york', kinds), ['hw_l_coral_stone'])
+
+    def test_a_place_of_no_block_loads_all(self):
+        self.assertEqual(self.foreign(None, 'proving-ground', self.KINDS), [])
+
+    def test_a_pack_that_repeats_a_map_is_not_warmed_again(self):
+        import fast_art
+        seen, base = set(), '/e2r_stream/fast-art/v10/real/x'
+        self.assertEqual(len(fast_art.warm_defs('real', {'e2rf_x': {'baseColorMap': base + '.color.png'}}, seen)), 1)
+        self.assertEqual(fast_art.warm_defs('night', {'e2rf_x': {'baseColorMap': base + '.color.dds'}}, seen), {})
+
+
 class Warm(unittest.TestCase):
     """The landing's quad of each material a drive will meet (world.lua matWarmShape)."""
 

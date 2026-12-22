@@ -1503,6 +1503,12 @@ if _paving.ready():
         KINDS[_k] = (_k, [.55, .55, .52, 1], _paving.FEEL.get(_k, 'ASPHALT'), _m[3], 'plan')
         if _paving.tint(_k):
             TINT[_k] = _paving.tint(_k)
+        # the library's asphalts wear the roads' own grain over their 1K sheet: a street of one lay flat
+        # beside a road (Monaco, 22.12)
+        if _m[1].startswith('asphalt'):
+            _worn = TEXTURES['road_fresh' if _k == 'pave_new' else 'road_worn']
+            TEXTURES[_k] = {**TEXTURES[_k], **{_f: _worn[_f] for _f in _worn if _f.startswith('detail') or _f == 'roughnessDetailMap'},
+                            'detailScale': [_m[3] / DETAIL_M] * 2, 'detailBaseColorMapStrength': .08}
     PAVE_KINDS = tuple(_paving.MATERIALS)
 
 # A region's own walls and roofs (wall_art: seamless pictures of the library; wall_lib.lua says

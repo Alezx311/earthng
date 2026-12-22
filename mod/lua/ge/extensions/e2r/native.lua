@@ -3126,6 +3126,14 @@ do
     return cached
   end
 end
+-- the block of countries landed in and its country's id (warmset.lua); nil on the proving ground,
+-- whose tour goes through every block
+M.block = function()
+  local r = active and active.region
+  if not r or r.data and type(r.data.geo) == 'table' and r.data.geo.tour then return nil end
+  local look, id = r.data and r.data.look, r.country and r.country.id
+  return type(look) == 'table' and look.block or generator.blockOf and generator.blockOf(id) or nil, id
+end
 M.land = land
 M.update = update
 M.pose = pose

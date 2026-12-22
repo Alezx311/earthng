@@ -6064,13 +6064,28 @@ local function beginArrival(job, early)
     end
     -- every pack's textures load now, the normal way, on warm-up triangles (removed with the
     -- warm-up; the materials keep them): a texture first met through a runtime swap streams in broken
-    if okP and packs and packs.warm and not S.packsWarm then
+    -- (of the picture library its own region's: warmset.lua; a landing in another region adds its own)
+    local block, country
+    if NATIVE and native.block then block, country = native.block() end
+    local region = tostring(block) .. ' ' .. tostring(country)
+    S.packsWarm = S.packsWarm or {}
+    if okP and packs and packs.warm and not S.packsWarm[region] then
       local group = tileGroup('E2RWorldPacks')
       local n = 0
+      local okF, foreign = pcall(function() return require('ge/extensions/e2r/warmset').foreign(packs.fields and packs.fields.real, block, country) end)
+      if not okF then log('W', logTag, 'warm set: ' .. tostring(foreign)); foreign = function() return false end end
+      local left = 0
       local all = {}
       for pack, defs in pairs(packs.warm) do all[pack] = defs end
       if packs.extra then all.extra = packs.extra end
       for pack, defs in pairs(all) do
+        local own = {}
+        for name, def in pairs(defs) do
+          if S.packsWarm[name] then
+          elseif foreign('e2rf_' .. name:gsub('^e2rf_pk_' .. pack .. '_', '')) then left = left + 1
+          else own[name], S.packsWarm[name] = def, true end
+        end
+        defs = own
         S.matSeq = (S.matSeq or 0) + 1
         local tmp = string.format('e2r_world/materials_%d.json', S.matSeq)
         jsonWriteFile(tmp, defs, false)
@@ -6089,8 +6104,8 @@ local function beginArrival(job, early)
           obj:setPosition(vec3(sp0[1] + (n % 20) * 4 - 40, sp0[2] + math.floor(n / 20) * 4 + 30, sp0[3] + 3))
         end
       end
-      S.packsWarm = true
-      result.packMaterialsWarmed = n
+      S.packsWarm[region] = true
+      result.packMaterialsWarmed, result.packMaterialsLeft = n, left
     end
     arrival.packWarm = arrivalTimer:stopAndReset()
     -- (a style saved by another build may be gone from this one: the world is then the real one)

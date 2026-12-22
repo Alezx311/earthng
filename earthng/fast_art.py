@@ -625,7 +625,9 @@ def warm_defs(pack, fields, seen):
     holds the maps warmed already: a material with nothing new adds only an object to the landing."""
     out = {}
     for mat, f in fields.items():
-        stage = {k: v for k, v in f.items() if k in MAP_FIELDS and v}
+        # (.dds, as the whole file is written: a pack that takes a map from MATERIALS names it so
+        # already, and 600 materials of `real` were warmed twice)
+        stage = style.dds({k: v for k, v in f.items() if k in MAP_FIELDS and v})
         if not stage or seen.issuperset(stage.values()):
             continue
         seen.update(stage.values())

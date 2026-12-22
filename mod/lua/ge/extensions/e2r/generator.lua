@@ -31749,4 +31749,5 @@ end
 M.ARCH, M.wallPlan, M.supportersWall = BLD.ARCH, BLD.wallPlan, BLD.supportersWall
 M.fenceKind = BLD.fenceKind
 M.buildingHeight, M.flatsMedian = BLD.height, BLD.flatsMedian
+M.blockOf = BLD.blockOf
 return M
