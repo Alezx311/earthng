@@ -68,8 +68,8 @@ Linux package were replaced there before publication.
   then the whole suite on GitHub (fa12359, then ece7565, each green twice). Rust: 47 OK. The suites of the program again
   after the exe was built (`test_native_tool`, `test_prepare_app`, `test_app_service`, `test_addons`).
 - Site: earthng-site #19 (history to 1.4.2, sizes, the edits page).
-- Not done: a drive on a player's machine with 8 GB of video memory; the server's area builder still
-  runs v1.2.0 (`release-pin.json` in earthng-site).
+- Not done: a drive on a player's machine with 8 GB of video memory. The server's area builder ran
+  v1.2.0 at the release; both `release-pin.json` name v1.4.2 since the change of 22.12 (AREA_PACKS.md).
 
 ## 1.4.1 (2026-12-22): prepared, never published, superseded by 1.4.2
 
