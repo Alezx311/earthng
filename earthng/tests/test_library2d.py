@@ -72,6 +72,53 @@ class Volumes(unittest.TestCase):
         self.assertEqual({self.V.pick(rows, k * 500 + 1, 0, None, True).art for k in range(6)}, {'/a0.dds', '/a1.dds', '/a2.dds'})
 
 
+class Belts(unittest.TestCase):
+    """A wide region's own south (wall_art.BELTS, kit.lua M.libRow)."""
+    def setUp(self):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        wall = lua.eval('function(s) return assert(loadstring(s))() end')((LUA / 'wall_lib.lua').read_text(encoding='utf8'))
+        lua.globals().wall = wall
+        lua.execute("package.loaded['ge/extensions/e2r/wall_lib'] = wall")
+        self.lua, self.kit = lua, lua.eval('function(s) return assert(loadstring(s))() end')((LUA / 'kit.lua').read_text(encoding='utf8'))
+
+    def walls(self, style, block, lat, lon):
+        self.kit.lat, self.kit.lon = lat, lon
+        own = self.kit.styles[style].walls
+        return set(self.kit.libList(style, block, 'walls', own, self.lua.table_from({'wallLib': True})).values())
+
+    def test_brick_is_the_north_of_western_europe_and_stucco_its_south(self):
+        hamburg, bern, monaco = (self.walls('euro', 'western', *at) for at in ((53.5, 10), (46.9, 7.4), (43.7, 7.4)))
+        self.assertIn('l_brick_dutch', hamburg)
+        self.assertIn('l_sandstone', bern)
+        self.assertIn('l_stucco_warm_ochre', monaco)
+        for place in (bern, monaco):
+            self.assertFalse([w for w in place if 'brick' in w], place)
+        # a pack that knows no place keeps the block's own row; the Adriatic is not Warsaw
+        self.assertEqual(self.walls('euro', 'western', None, None), hamburg)
+        self.assertIn('l_stucco_warm_ochre', self.walls('euro', 'central', 43.5, 16.4))
+        self.assertNotIn('l_stucco_warm_ochre', self.walls('euro', 'central', 44.8, 20.5))
+
+    def test_california_has_no_brownstone(self):
+        york, angeles = self.walls('american', 'north-america', 40.7, -74), self.walls('american', 'north-america', 34, -118.2)
+        self.assertIn('l_brownstone', york)
+        self.assertFalse({w for w in angeles if 'brownstone' in w}, angeles)
+        self.assertEqual(self.walls('american', 'north-america', 47.6, -122.3), york)
+
+    def test_boards_stay_on_low_houses(self):
+        options = self.lua.table_from({'wallLib': True})
+        own = self.kit.styles.american.walls
+        low, tall = (set(self.kit.libList('american', 'north-america', 'walls', own, options, h).values()) for h in (10, 24))
+        self.assertIn('l_siding_clapboard_white', low)
+        self.assertEqual({w for w in low - tall}, {w for w in low if 'siding' in w})
+        self.assertTrue(tall)
+
+    def test_every_belt_is_a_row_of_the_kit(self):
+        import wall_art
+        for block, rows in wall_art.BELTS.items():
+            for _, _, row in rows:
+                self.assertTrue([1 for style in wall_art.KIT.values() if row in style], (block, row))
+
+
 class Warm(unittest.TestCase):
     """The landing's quad of each material a drive will meet (world.lua matWarmShape)."""
 

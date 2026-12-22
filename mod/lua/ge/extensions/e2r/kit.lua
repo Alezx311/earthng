@@ -358,23 +358,44 @@ end
 -- A style's list (`key`: walls, plinthWall, parapet, patch, graffiti) with the library's words for
 -- the block; `own` where the library has none or is not there. The insulated flats' paints are
 -- the library's alone (a tile's materials stay as many).
-function M.libList(name, block, key, own, options)
+-- A look's block may be wider than its walls: Dutch and North German brick is not the Riviera's, nor
+-- brownstone California's. `belts` of the library: a block -> rows of its own south, the first whose
+-- latitude is over the tile's (and whose longitude too, where it has one). M.lat, M.lon: the middle
+-- of the tile being built (generator.lua); nil, and the block's own row stands.
+function M.libRow(style, block)
+  local belts = M.lat and WLIB.belts and WLIB.belts[block or '']
+  for _, belt in ipairs(belts or NONE) do
+    if M.lat < belt.lat and (not belt.lon or (M.lon or 0) < belt.lon) and style[belt.row] then return style[belt.row] end
+  end
+  return style[block or ''] or style['*']
+end
+-- Boards, a timber frame and hung slates are a low house's: no block of flats over LOW.top m wears them.
+M.LOW = {top = 14, 'siding_clapboard', 'siding_vinyl', 'half_timber', 'slate_hung', 'boards_', 'log_wall'}
+local function lowOnly(word)
+  for _, part in ipairs(M.LOW) do
+    if word:find(part, 1, true) then return true end
+  end
+  return false
+end
+function M.libList(name, block, key, own, options, height)
   if not M.libOn(options) then return own end
   local style = WLIB.kit[name]
-  local row = style and (style[block or ''] or style['*'])
+  local row = style and M.libRow(style, block)
   local spec = row and row[key]
   if not spec then return own end
   local lists = LISTS[row]
   if not lists then lists = {}; LISTS[row] = lists end
-  local list = lists[key]
+  local tall = height and height > M.LOW.top
+  local at = tall and key .. ':tall' or key
+  local list = lists[at]
   if not list then
     list = {}
-    if own and key ~= 'patch' then for k = 1, #own do list[k] = own[k] end end
+    if own and key ~= 'patch' and not row.only then for k = 1, #own do list[k] = own[k] end end
     for _, word in ipairs(words(spec)) do
-      if LIBM[word] then list[#list + 1] = word end
+      if LIBM[word] and not (tall and lowOnly(word)) then list[#list + 1] = word end
     end
     if #list == 0 then list = own end
-    lists[key] = list
+    lists[at] = list
   end
   return list
 end
@@ -564,7 +585,7 @@ function M.farKind(tags, height, footprint, h, block, options, rings)
   local palette = M.paletteOf(options)
   local name = M.styleOf(tags, height, h, block, rings, palette)
   local S = M.styles[name]
-  local kind = S and M.far[M.paletteWall(name, S, palette, h) or pick(M.libList(name, block, 'walls', S.walls, options), ih(h, 1))]
+  local kind = S and M.far[M.paletteWall(name, S, palette, h) or pick(M.libList(name, block, 'walls', S.walls, options, height), ih(h, 1))]
   return kind and 'wall_' .. kind or nil
 end
 
@@ -588,7 +609,7 @@ function M.plan(ctx)
   if not n or n < 1 or usable / n < 2.45 or usable / n > 4.6 then n = max(1, floor(usable / S.floor + .5)) end
   if usable / n < 2.3 then return nil end
   local wall = options.kitWall and DATA.walls[options.kitWall] and options.kitWall
-    or M.paletteWall(name, S, M.paletteOf(options), h) or pick(M.libList(name, ctx.block, 'walls', S.walls, options), ih(h, 1))
+    or M.paletteWall(name, S, M.paletteOf(options), h) or pick(M.libList(name, ctx.block, 'walls', S.walls, options, height), ih(h, 1))
   local detail = options.detail or 65
   local plan = {style = S, name = name, h = h, rect = ctx.rect, floors = n, fh = usable / n, plinth = S.plinth,
     wall = wall, wallM = wallMetres(wall, 3), ground = ctx.ground, shop = ctx.shop,

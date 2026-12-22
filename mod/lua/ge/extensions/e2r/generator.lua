@@ -24378,13 +24378,16 @@ local function build(cells, i, j, options)
   BLD.neutral = BLD.neutralSigns(lists, options.country)
   BLD.PIN.info.off = options.poiInfo == false
   -- the country's road signs (signstyle.lua): by the pack, else where the tile is
-  if SIGNS.styles then
-    local geo, lat, lon = options.geo, nil, nil
-    if type(geo) == 'table' and tonumber(geo[8]) then
-      lon, lat = BLD.lonlat(geo, (rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2)
+  do
+    local lat, lon
+    if type(options.geo) == 'table' and tonumber(options.geo[8]) then
+      lon, lat = BLD.lonlat(options.geo, (rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2)
     end
-    SIGNS.style, SIGNS.iso = SIGNS.styles.family(options.signCountry or options.country, look, lat, lon)
-    SIGNS.lon = lon
+    if BLD.kit then BLD.kit.lat, BLD.kit.lon = lat, lon end      -- which walls the library gives here (kit.lua M.libRow)
+    if SIGNS.styles then
+      SIGNS.style, SIGNS.iso = SIGNS.styles.family(options.signCountry or options.country, look, lat, lon)
+      SIGNS.lon = lon
+    end
   end
   BUS_STOP.now = BUS_STOP.pick(SIGNS.styles and SIGNS.iso or nil, look, SIGNS.styles and SIGNS.lon or nil)
   local postsoviet = look.block == 'postsoviet' or BLD.postsoviet[tostring(options.country or '')] or false

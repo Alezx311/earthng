@@ -29,7 +29,7 @@ import library2d  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = library2d.raw()
 LUA = ROOT / 'mod' / 'lua' / 'ge' / 'extensions' / 'e2r' / 'bits_lib.lua'
-VERSION = '4'                               # change whenever a sheet or its place changes
+VERSION = '5'                               # change whenever a sheet or its place changes
 SIZE, CELL, PXM = 4096, 1024, 512           # the atlas, a sheet, pixels a metre: a sheet is 2 m square
 SMALL = 2048                                # the outlines
 REF = 128
@@ -150,9 +150,10 @@ MARK_SHEET = (('crack_branch', (2, 4, 5, 6, 7, 11), 1.7), ('crack_long', (3, 7, 
               ('damp', (4, 5, 6, 10), 2.4), ('rust_run', (3, 5, 11), 1.5), ('moss_patch', (2, 5, 9), .8))
 MARK_THIN = {'crack_branch', 'crack_long', 'crack_net'}     # a line of a pixel or two: drawn half as wide again
 MARK_TRACK = {'tyre': 1.75, 'mud_tracks': 1.8}              # two tracks drawn away from the eye: laid flat, so far apart
-# A wall's: in their own colour, upright as they were drawn, a soft edge broken into specks (the atlas
+# A wall's: in their own colour, upright as they were drawn, a soft edge broken into blots (the atlas
 # is cut by its outline, not blended). subject: how far from the wall's colour a pixel is whole
-MARK_WALL = {'damp': 105, 'rust_run': 120, 'moss_patch': 80}
+MARK_WALL = {'damp': 62, 'rust_run': 105, 'moss_patch': 80}
+MARK_TALL = {'damp': 1.9}     # drawn that much taller than its picture's band, which is a hand high
 # the asphalt a mark is drawn on: its dark is the asphalt's own grey times the mark's shade of its paper
 MARK_GROUND = (86, 86, 85)
 # The first pictures of a subject each class is cut from: the library still grows on rented GPUs, and
@@ -482,6 +483,9 @@ def wall_mark(path, subject):
     wall = np.median(img[h // 8:h // 2, :w // 8].reshape(-1, 3), axis=0)
     share = np.clip((np.abs(img - wall).max(axis=2) - 9) / MARK_WALL[subject], 0, 1)
     share = cv2.GaussianBlur(share, (0, 0), w / 700)
+    # its colour less the wall's that shows through; taken before the ends are thinned
+    part = np.maximum(share[..., None], .4)
+    own = np.clip((img - (1 - part) * wall) / part, 0, 255)
     if subject == 'damp':                           # the band at the wall's foot, thinning to its two ends
         band = share[int(h * .72):]
         if band[band.shape[0] // 2:].mean() < .1:
@@ -497,11 +501,14 @@ def wall_mark(path, subject):
         y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
         if subject == 'rust_run':                   # it runs out downwards, not at the picture's edge
             share = share * np.clip((h - np.arange(h)) / (h * .35), 0, 1)[:, None]
-    own = np.clip((img - (1 - share[..., None]) * wall) / np.maximum(share[..., None], .2), 0, 255)
-    noise = np.random.default_rng(int(hashlib.sha1(path.name.encode()).hexdigest()[:8], 16)).random((h // 3 + 1, w // 3 + 1), np.float32)
-    noise = cv2.resize(noise, (w, h), interpolation=cv2.INTER_CUBIC)
-    alpha = np.where(share > np.clip(noise, .06, .94), 255, 0).astype(np.uint8)
-    return Image.fromarray(np.dstack([own[..., ::-1].astype(np.uint8), alpha]), 'RGBA').crop((x0, y0, x1, y1))
+    # blots of a few sizes, not specks: specks of a texel are gone from the second mip on
+    rng = np.random.default_rng(int(hashlib.sha1(path.name.encode()).hexdigest()[:8], 16))
+    noise = sum(k * cv2.resize(rng.random((h // cell + 2, w // cell + 2), np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
+                for cell, k in ((w // 14, .45), (w // 40, .35), (w // 110, .2)))
+    noise = (noise - noise.mean()) / noise.std() * .2 + .4
+    alpha = np.where(share > np.clip(noise, .08, .9), 255, 0).astype(np.uint8)
+    out = Image.fromarray(np.dstack([own[..., ::-1].astype(np.uint8), alpha]), 'RGBA').crop((x0, y0, x1, y1))
+    return out.resize((out.width, round(out.height * MARK_TALL[subject])), Image.LANCZOS) if subject in MARK_TALL else out
 
 
 def marks(cache={}):
