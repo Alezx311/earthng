@@ -22,7 +22,7 @@ same builder ships as **EarthNG-linux-x86_64.tar.gz** and opens in your web brow
    and your map are installed into the game's `mods` folder.
 4. In BeamNG.drive open **Freeroam → EarthNG - Planet** and land inside your map.
 
-The proving ground (`earthng_polygon.zip`) and the flora pack (`earthng_flora.zip`, about 270 MB)
+The proving ground (`earthng_polygon.zip`) and the flora pack (`earthng_flora.zip`, about 200 MB)
 are ticked under the mod's row: they come with the planet, each checked against its SHA-256.
 The picture library's gallery (`earthng_gallery.zip`, about 105 MB) is not ticked: only the proving
 ground's exhibition uses it. Untick what you don't want; **install now** adds the ticked ones to a

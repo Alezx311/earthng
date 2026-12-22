@@ -1,1440 +1,3848 @@
-{
- "fence": {
-  "concrete_slab": [
-   {
-    "file": "fence-concrete_slab-14.png",
-    "at": [
-     1552,
-     8
-    ],
-    "px": [
-     695,
-     320
-    ],
-    "aspect": 2.1707,
-    "through": false
-   },
-   {
-    "file": "fence-concrete_slab-13.png",
-    "at": [
-     2263,
-     8
-    ],
-    "px": [
-     680,
-     320
-    ],
-    "aspect": 2.1257,
-    "through": false
-   },
-   {
-    "file": "fence-concrete_slab-04.png",
-    "at": [
-     2959,
-     8
-    ],
-    "px": [
-     798,
-     320
-    ],
-    "aspect": 2.4946,
-    "through": false
-   }
-  ],
-  "corrugated": [
-   {
-    "file": "fence-corrugated-05.png",
-    "at": [
-     692,
-     1035
-    ],
-    "px": [
-     1017,
-     256
-    ],
-    "aspect": 3.9731,
-    "through": false
-   },
-   {
-    "file": "fence-corrugated-03.png",
-    "at": [
-     1725,
-     1035
-    ],
-    "px": [
-     1005,
-     256
-    ],
-    "aspect": 3.9248,
-    "through": false
-   },
-   {
-    "file": "fence-corrugated-09.png",
-    "at": [
-     2746,
-     1035
-    ],
-    "px": [
-     638,
-     256
-    ],
-    "aspect": 2.4909,
-    "through": false
-   }
-  ],
-  "picket": [
-   {
-    "file": "fence-picket-02.png",
-    "at": [
-     3191,
-     3276
-    ],
-    "px": [
-     377,
-     154
-    ],
-    "aspect": 2.4522,
-    "through": false
-   },
-   {
-    "file": "fence-picket-09.png",
-    "at": [
-     3584,
-     3276
-    ],
-    "px": [
-     391,
-     154
-    ],
-    "aspect": 2.5485,
-    "through": false
-   },
-   {
-    "file": "fence-picket-05.png",
-    "at": [
-     8,
-     3484
-    ],
-    "px": [
-     377,
-     154
-    ],
-    "aspect": 2.4532,
-    "through": false
-   }
-  ],
-  "plank_old": [
-   {
-    "file": "fence-plank_old-03.png",
-    "at": [
-     3193,
-     1836
-    ],
-    "px": [
-     593,
-     230
-    ],
-    "aspect": 2.5758,
-    "through": false
-   },
-   {
-    "file": "fence-plank_old-10.png",
-    "at": [
-     8,
-     2095
-    ],
-    "px": [
-     606,
-     230
-    ],
-    "aspect": 2.6298,
-    "through": false
-   },
-   {
-    "file": "fence-plank_old-09.png",
-    "at": [
-     630,
-     2095
-    ],
-    "px": [
-     605,
-     230
-    ],
-    "aspect": 2.6256,
-    "through": false
-   }
-  ],
-  "forged": [
-   {
-    "file": "fence-forged-14.png",
-    "at": [
-     2637,
-     2341
-    ],
-    "px": [
-     709,
-     218
-    ],
-    "aspect": 3.2568,
-    "through": false
-   },
-   {
-    "file": "fence-forged-08.png",
-    "at": [
-     3362,
-     2341
-    ],
-    "px": [
-     579,
-     218
-    ],
-    "aspect": 2.6599,
-    "through": false
-   },
-   {
-    "file": "fence-forged-01.png",
-    "at": [
-     8,
-     2587
-    ],
-    "px": [
-     754,
-     218
-    ],
-    "aspect": 3.4674,
-    "through": false
-   }
-  ],
-  "mesh_panel": [
-   {
-    "file": "fence-mesh_panel-05.png",
-    "at": [
-     2230,
-     2587
-    ],
-    "px": [
-     525,
-     218
-    ],
-    "aspect": 2.4116,
-    "through": true
-   },
-   {
-    "file": "fence-mesh_panel-01.png",
-    "at": [
-     2771,
-     2587
-    ],
-    "px": [
-     438,
-     218
-    ],
-    "aspect": 2.0142,
-    "through": true
-   },
-   {
-    "file": "fence-mesh_panel-10.png",
-    "at": [
-     3225,
-     2587
-    ],
-    "px": [
-     398,
-     218
-    ],
-    "aspect": 1.8272,
-    "through": true
-   }
-  ],
-  "slats": [
-   {
-    "file": "fence-slats-01.png",
-    "at": [
-     1251,
-     2095
-    ],
-    "px": [
-     510,
-     230
-    ],
-    "aspect": 2.2148,
-    "through": false
-   },
-   {
-    "file": "fence-slats-00.png",
-    "at": [
-     1777,
-     2095
-    ],
-    "px": [
-     610,
-     230
-    ],
-    "aspect": 2.646,
-    "through": false
-   },
-   {
-    "file": "fence-slats-07.png",
-    "at": [
-     2403,
-     2095
-    ],
-    "px": [
-     575,
-     230
-    ],
-    "aspect": 2.4961,
-    "through": false
-   }
-  ],
-  "euro_picket": [
-   {
-    "file": "fence-euro_picket-01.png",
-    "at": [
-     8,
-     3055
-    ],
-    "px": [
-     677,
-     205
-    ],
-    "aspect": 3.3081,
-    "through": false
-   },
-   {
-    "file": "fence-euro_picket-08.png",
-    "at": [
-     701,
-     3055
-    ],
-    "px": [
-     527,
-     205
-    ],
-    "aspect": 2.5708,
-    "through": false
-   },
-   {
-    "file": "fence-euro_picket-04.png",
-    "at": [
-     1244,
-     3055
-    ],
-    "px": [
-     485,
-     205
-    ],
-    "aspect": 2.3668,
-    "through": true
-   }
-  ],
-  "brick": [
-   {
-    "file": "fence-brick-00.png",
-    "at": [
-     3009,
-     1309
-    ],
-    "px": [
-     714,
-     243
-    ],
-    "aspect": 2.9375,
-    "through": false
-   },
-   {
-    "file": "fence-brick-02.png",
-    "at": [
-     8,
-     1577
-    ],
-    "px": [
-     825,
-     243
-    ],
-    "aspect": 3.3913,
-    "through": false
-   },
-   {
-    "file": "fence-brick-13.png",
-    "at": [
-     849,
-     1577
-    ],
-    "px": [
-     1003,
-     243
-    ],
-    "aspect": 4.1242,
-    "through": false
-   }
-  ],
-  "stone_dry": [
-   {
-    "file": "fence-stone_dry-12.png",
-    "at": [
-     401,
-     3484
-    ],
-    "px": [
-     977,
-     154
-    ],
-    "aspect": 6.3608,
-    "through": true
-   },
-   {
-    "file": "fence-stone_dry-03.png",
-    "at": [
-     1394,
-     3484
-    ],
-    "px": [
-     930,
-     154
-    ],
-    "aspect": 6.0575,
-    "through": true
-   },
-   {
-    "file": "fence-stone_dry-04.png",
-    "at": [
-     2340,
-     3484
-    ],
-    "px": [
-     614,
-     154
-    ],
-    "aspect": 4.0,
-    "through": true
-   }
-  ],
-  "brit_railing": [
-   {
-    "file": "fence-brit_railing-12.png",
-    "at": [
-     2120,
-     3276
-    ],
-    "px": [
-     322,
-     166
-    ],
-    "aspect": 1.9339,
-    "through": true
-   },
-   {
-    "file": "fence-brit_railing-14.png",
-    "at": [
-     2458,
-     3276
-    ],
-    "px": [
-     377,
-     166
-    ],
-    "aspect": 2.2663,
-    "through": true
-   },
-   {
-    "file": "fence-brit_railing-07.png",
-    "at": [
-     2851,
-     3276
-    ],
-    "px": [
-     324,
-     166
-    ],
-    "aspect": 1.9495,
-    "through": true
-   }
-  ],
-  "brit_panel": [
-   {
-    "file": "fence-brit_panel-09.png",
-    "at": [
-     1487,
-     1836
-    ],
-    "px": [
-     509,
-     230
-    ],
-    "aspect": 2.2077,
-    "through": false
-   },
-   {
-    "file": "fence-brit_panel-11.png",
-    "at": [
-     2012,
-     1836
-    ],
-    "px": [
-     608,
-     230
-    ],
-    "aspect": 2.6395,
-    "through": false
-   },
-   {
-    "file": "fence-brit_panel-00.png",
-    "at": [
-     2636,
-     1836
-    ],
-    "px": [
-     541,
-     230
-    ],
-    "aspect": 2.3462,
-    "through": false
-   }
-  ],
-  "ceu_wood": [
-   {
-    "file": "fence-ceu_wood-11.png",
-    "at": [
-     2970,
-     3484
-    ],
-    "px": [
-     370,
-     141
-    ],
-    "aspect": 2.625,
-    "through": false
-   },
-   {
-    "file": "fence-ceu_wood-13.png",
-    "at": [
-     3356,
-     3484
-    ],
-    "px": [
-     286,
-     141
-    ],
-    "aspect": 2.0327,
-    "through": true
-   },
-   {
-    "file": "fence-ceu_wood-08.png",
-    "at": [
-     3658,
-     3484
-    ],
-    "px": [
-     350,
-     141
-    ],
-    "aspect": 2.4824,
-    "through": true
-   }
-  ],
-  "ceu_gabion": [
-   {
-    "file": "fence-ceu_gabion-05.png",
-    "at": [
-     8,
-     3276
-    ],
-    "px": [
-     817,
-     192
-    ],
-    "aspect": 4.2568,
-    "through": false
-   },
-   {
-    "file": "fence-ceu_gabion-04.png",
-    "at": [
-     841,
-     3276
-    ],
-    "px": [
-     731,
-     192
-    ],
-    "aspect": 3.807,
-    "through": false
-   },
-   {
-    "file": "fence-ceu_gabion-10.png",
-    "at": [
-     1588,
-     3276
-    ],
-    "px": [
-     516,
-     192
-    ],
-    "aspect": 2.6882,
-    "through": false
-   }
-  ],
-  "med_stone": [
-   {
-    "file": "fence-med_stone-04.png",
-    "at": [
-     1745,
-     3055
-    ],
-    "px": [
-     705,
-     205
-    ],
-    "aspect": 3.4448,
-    "through": false
-   },
-   {
-    "file": "fence-med_stone-01.png",
-    "at": [
-     2466,
-     3055
-    ],
-    "px": [
-     631,
-     205
-    ],
-    "aspect": 3.0827,
-    "through": false
-   },
-   {
-    "file": "fence-med_stone-00.png",
-    "at": [
-     3113,
-     3055
-    ],
-    "px": [
-     742,
-     205
-    ],
-    "aspect": 3.6224,
-    "through": false
-   }
-  ],
-  "med_iron": [
-   {
-    "file": "fence-med_iron-07.png",
-    "at": [
-     778,
-     2587
-    ],
-    "px": [
-     497,
-     218
-    ],
-    "aspect": 2.2817,
-    "through": true
-   },
-   {
-    "file": "fence-med_iron-05.png",
-    "at": [
-     1291,
-     2587
-    ],
-    "px": [
-     348,
-     218
-    ],
-    "aspect": 1.5976,
-    "through": true
-   },
-   {
-    "file": "fence-med_iron-09.png",
-    "at": [
-     1655,
-     2587
-    ],
-    "px": [
-     559,
-     218
-    ],
-    "aspect": 2.5692,
-    "through": true
-   }
-  ],
-  "usa_picket": [
-   {
-    "file": "fence-usa_picket-04.png",
-    "at": [
-     8,
-     3654
-    ],
-    "px": [
-     319,
-     141
-    ],
-    "aspect": 2.268,
-    "through": false
-   },
-   {
-    "file": "fence-usa_picket-07.png",
-    "at": [
-     343,
-     3654
-    ],
-    "px": [
-     277,
-     141
-    ],
-    "aspect": 1.9694,
-    "through": false
-   },
-   {
-    "file": "fence-usa_picket-11.png",
-    "at": [
-     636,
-     3654
-    ],
-    "px": [
-     324,
-     141
-    ],
-    "aspect": 2.2978,
-    "through": true
-   }
-  ],
-  "usa_privacy": [
-   {
-    "file": "fence-usa_privacy-07.png",
-    "at": [
-     2994,
-     2095
-    ],
-    "px": [
-     526,
-     230
-    ],
-    "aspect": 2.284,
-    "through": false
-   },
-   {
-    "file": "fence-usa_privacy-05.png",
-    "at": [
-     8,
-     2341
-    ],
-    "px": [
-     689,
-     230
-    ],
-    "aspect": 2.9902,
-    "through": false
-   },
-   {
-    "file": "fence-usa_privacy-02.png",
-    "at": [
-     713,
-     2341
-    ],
-    "px": [
-     662,
-     230
-    ],
-    "aspect": 2.8732,
-    "through": false
-   }
-  ],
-  "swahili_coral": [
-   {
-    "file": "fence-swahili_coral-06.png",
-    "at": [
-     1868,
-     1577
-    ],
-    "px": [
-     974,
-     243
-    ],
-    "aspect": 4.0065,
-    "through": false
-   },
-   {
-    "file": "fence-swahili_coral-10.png",
-    "at": [
-     2858,
-     1577
-    ],
-    "px": [
-     741,
-     243
-    ],
-    "aspect": 3.0466,
-    "through": false
-   },
-   {
-    "file": "fence-swahili_coral-00.png",
-    "at": [
-     8,
-     1836
-    ],
-    "px": [
-     691,
-     243
-    ],
-    "aspect": 2.84,
-    "through": false
-   }
-  ],
-  "swahili_makuti": [
-   {
-    "file": "fence-swahili_makuti-12.png",
-    "at": [
-     8,
-     2821
-    ],
-    "px": [
-     659,
-     218
-    ],
-    "aspect": 3.0274,
-    "through": false
-   },
-   {
-    "file": "fence-swahili_makuti-09.png",
-    "at": [
-     683,
-     2821
-    ],
-    "px": [
-     888,
-     218
-    ],
-    "aspect": 4.082,
-    "through": false
-   },
-   {
-    "file": "fence-swahili_makuti-00.png",
-    "at": [
-     1587,
-     2821
-    ],
-    "px": [
-     770,
-     218
-    ],
-    "aspect": 3.5396,
-    "through": false
-   }
-  ],
-  "site_hoarding": [
-   {
-    "file": "fence-site_hoarding-03.png",
-    "at": [
-     2562,
-     413
-    ],
-    "px": [
-     798,
-     282
-    ],
-    "aspect": 2.8353,
-    "through": false
-   },
-   {
-    "file": "fence-site_hoarding-08.png",
-    "at": [
-     8,
-     737
-    ],
-    "px": [
-     717,
-     282
-    ],
-    "aspect": 2.5453,
-    "through": false
-   },
-   {
-    "file": "fence-site_hoarding-12.png",
-    "at": [
-     741,
-     737
-    ],
-    "px": [
-     702,
-     282
-    ],
-    "aspect": 2.4916,
-    "through": false
-   }
-  ],
-  "pipe_rail": [
-   {
-    "file": "fence-pipe_rail-14.png",
-    "at": [
-     1828,
-     3654
-    ],
-    "px": [
-     412,
-     115
-    ],
-    "aspect": 3.5754,
-    "through": false
-   },
-   {
-    "file": "fence-pipe_rail-12.png",
-    "at": [
-     2256,
-     3654
-    ],
-    "px": [
-     592,
-     115
-    ],
-    "aspect": 5.136,
-    "through": false
-   },
-   {
-    "file": "fence-pipe_rail-09.png",
-    "at": [
-     2864,
-     3654
-    ],
-    "px": [
-     474,
-     115
-    ],
-    "aspect": 4.1186,
-    "through": false
-   }
-  ]
+[
+ {
+  "fence": {
+   "concrete_slab": [
+    {
+     "file": "fence-concrete_slab-14.png",
+     "at": [3136, 8],
+     "px": [651, 300],
+     "aspect": 2.1707,
+     "through": false
+    },
+    {
+     "file": "fence-concrete_slab-06.png",
+     "at": [8, 425],
+     "px": [722, 300],
+     "aspect": 2.4053,
+     "through": false
+    },
+    {
+     "file": "fence-concrete_slab-09.png",
+     "at": [746, 425],
+     "px": [750, 300],
+     "aspect": 2.501,
+     "through": false
+    }
+   ],
+   "corrugated": [
+    {
+     "file": "fence-corrugated-05.png",
+     "at": [2956, 1315],
+     "px": [954, 240],
+     "aspect": 3.9731,
+     "through": false
+    },
+    {
+     "file": "fence-corrugated-00.png",
+     "at": [8, 1585],
+     "px": [768, 240],
+     "aspect": 3.1984,
+     "through": false
+    },
+    {
+     "file": "fence-corrugated-04.png",
+     "at": [792, 1585],
+     "px": [934, 240],
+     "aspect": 3.8937,
+     "through": false
+    }
+   ],
+   "picket": [
+    {
+     "file": "fence-picket-02.png",
+     "at": [3364, 3448],
+     "px": [353, 144],
+     "aspect": 2.4522,
+     "through": false
+    },
+    {
+     "file": "fence-picket-10.png",
+     "at": [8, 3644],
+     "px": [371, 144],
+     "aspect": 2.5734,
+     "through": true
+    },
+    {
+     "file": "fence-picket-14.png",
+     "at": [395, 3644],
+     "px": [299, 144],
+     "aspect": 2.0782,
+     "through": true
+    }
+   ],
+   "plank_old": [
+    {
+     "file": "fence-plank_old-03.png",
+     "at": [1255, 2332],
+     "px": [556, 216],
+     "aspect": 2.5758,
+     "through": false
+    },
+    {
+     "file": "fence-plank_old-08.png",
+     "at": [1827, 2332],
+     "px": [484, 216],
+     "aspect": 2.2416,
+     "through": false
+    },
+    {
+     "file": "fence-plank_old-01.png",
+     "at": [2327, 2332],
+     "px": [439, 216],
+     "aspect": 2.0344,
+     "through": true
+    }
+   ],
+   "forged": [
+    {
+     "file": "fence-forged-14.png",
+     "at": [8, 2796],
+     "px": [664, 204],
+     "aspect": 3.2568,
+     "through": false
+    },
+    {
+     "file": "fence-forged-12.png",
+     "at": [688, 2796],
+     "px": [704, 204],
+     "aspect": 3.4505,
+     "through": false
+    },
+    {
+     "file": "fence-forged-00.png",
+     "at": [1408, 2796],
+     "px": [410, 204],
+     "aspect": 2.0092,
+     "through": true
+    }
+   ],
+   "mesh_panel": [
+    {
+     "file": "fence-mesh_panel-05.png",
+     "at": [3360, 2796],
+     "px": [422, 204],
+     "aspect": 2.0682,
+     "through": true
+    },
+    {
+     "file": "fence-mesh_panel-11.png",
+     "at": [8, 3016],
+     "px": [561, 204],
+     "aspect": 2.7519,
+     "through": true
+    },
+    {
+     "file": "fence-mesh_panel-04.png",
+     "at": [585, 3016],
+     "px": [335, 204],
+     "aspect": 1.6417,
+     "through": true
+    }
+   ],
+   "slats": [
+    {
+     "file": "fence-slats-01.png",
+     "at": [2782, 2332],
+     "px": [478, 216],
+     "aspect": 2.2148,
+     "through": false
+    },
+    {
+     "file": "fence-slats-08.png",
+     "at": [3276, 2332],
+     "px": [540, 216],
+     "aspect": 2.5,
+     "through": false
+    },
+    {
+     "file": "fence-slats-10.png",
+     "at": [8, 2564],
+     "px": [636, 216],
+     "aspect": 2.9437,
+     "through": false
+    }
+   ],
+   "euro_picket": [
+    {
+     "file": "fence-euro_picket-01.png",
+     "at": [432, 3236],
+     "px": [635, 192],
+     "aspect": 3.3081,
+     "through": false
+    },
+    {
+     "file": "fence-euro_picket-06.png",
+     "at": [1083, 3236],
+     "px": [369, 192],
+     "aspect": 1.9225,
+     "through": true
+    },
+    {
+     "file": "fence-euro_picket-03.png",
+     "at": [1468, 3236],
+     "px": [352, 192],
+     "aspect": 1.8326,
+     "through": true
+    }
+   ],
+   "brick": [
+    {
+     "file": "fence-brick-00.png",
+     "at": [676, 1841],
+     "px": [670, 228],
+     "aspect": 2.9375,
+     "through": false
+    },
+    {
+     "file": "fence-brick-08.png",
+     "at": [1362, 1841],
+     "px": [837, 228],
+     "aspect": 3.6716,
+     "through": false
+    },
+    {
+     "file": "fence-brick-04.png",
+     "at": [2215, 1841],
+     "px": [558, 228],
+     "aspect": 2.4458,
+     "through": false
+    }
+   ],
+   "stone_dry": [
+    {
+     "file": "fence-stone_dry-12.png",
+     "at": [710, 3644],
+     "px": [916, 144],
+     "aspect": 6.3608,
+     "through": true
+    },
+    {
+     "file": "fence-stone_dry-07.png",
+     "at": [1642, 3644],
+     "px": [747, 144],
+     "aspect": 5.1854,
+     "through": true
+    },
+    {
+     "file": "fence-stone_dry-14.png",
+     "at": [2405, 3644],
+     "px": [759, 144],
+     "aspect": 5.2732,
+     "through": true
+    }
+   ],
+   "brit_railing": [
+    {
+     "file": "fence-brit_railing-12.png",
+     "at": [2198, 3448],
+     "px": [302, 156],
+     "aspect": 1.9339,
+     "through": true
+    },
+    {
+     "file": "fence-brit_railing-11.png",
+     "at": [2516, 3448],
+     "px": [437, 156],
+     "aspect": 2.8013,
+     "through": true
+    },
+    {
+     "file": "fence-brit_railing-08.png",
+     "at": [2969, 3448],
+     "px": [379, 156],
+     "aspect": 2.4279,
+     "through": true
+    }
+   ],
+   "brit_panel": [
+    {
+     "file": "fence-brit_panel-09.png",
+     "at": [3081, 2088],
+     "px": [477, 216],
+     "aspect": 2.2077,
+     "through": false
+    },
+    {
+     "file": "fence-brit_panel-12.png",
+     "at": [8, 2332],
+     "px": [662, 216],
+     "aspect": 3.0633,
+     "through": false
+    },
+    {
+     "file": "fence-brit_panel-13.png",
+     "at": [686, 2332],
+     "px": [553, 216],
+     "aspect": 2.5602,
+     "through": true
+    }
+   ],
+   "ceu_wood": [
+    {
+     "file": "fence-ceu_wood-11.png",
+     "at": [3180, 3644],
+     "px": [346, 132],
+     "aspect": 2.625,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_wood-00.png",
+     "at": [3542, 3644],
+     "px": [282, 132],
+     "aspect": 2.1345,
+     "through": true
+    },
+    {
+     "file": "fence-ceu_wood-04.png",
+     "at": [3840, 3644],
+     "px": [233, 132],
+     "aspect": 1.7633,
+     "through": true
+    }
+   ],
+   "ceu_gabion": [
+    {
+     "file": "fence-ceu_gabion-05.png",
+     "at": [8, 3448],
+     "px": [766, 180],
+     "aspect": 4.2568,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_gabion-07.png",
+     "at": [790, 3448],
+     "px": [640, 180],
+     "aspect": 3.5546,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_gabion-08.png",
+     "at": [1446, 3448],
+     "px": [736, 180],
+     "aspect": 4.0891,
+     "through": false
+    }
+   ],
+   "med_stone": [
+    {
+     "file": "fence-med_stone-04.png",
+     "at": [1836, 3236],
+     "px": [661, 192],
+     "aspect": 3.4448,
+     "through": false
+    },
+    {
+     "file": "fence-med_stone-05.png",
+     "at": [2513, 3236],
+     "px": [898, 192],
+     "aspect": 4.6753,
+     "through": false
+    },
+    {
+     "file": "fence-med_stone-14.png",
+     "at": [3427, 3236],
+     "px": [553, 192],
+     "aspect": 2.8783,
+     "through": false
+    }
+   ],
+   "med_iron": [
+    {
+     "file": "fence-med_iron-07.png",
+     "at": [1834, 2796],
+     "px": [465, 204],
+     "aspect": 2.2817,
+     "through": true
+    },
+    {
+     "file": "fence-med_iron-03.png",
+     "at": [2315, 2796],
+     "px": [445, 204],
+     "aspect": 2.1835,
+     "through": true
+    },
+    {
+     "file": "fence-med_iron-11.png",
+     "at": [2776, 2796],
+     "px": [568, 204],
+     "aspect": 2.7865,
+     "through": true
+    }
+   ],
+   "usa_picket": [
+    {
+     "file": "fence-usa_picket-04.png",
+     "at": [8, 3804],
+     "px": [299, 132],
+     "aspect": 2.268,
+     "through": false
+    },
+    {
+     "file": "fence-usa_picket-06.png",
+     "at": [323, 3804],
+     "px": [231, 132],
+     "aspect": 1.7533,
+     "through": true
+    },
+    {
+     "file": "fence-usa_picket-08.png",
+     "at": [570, 3804],
+     "px": [215, 132],
+     "aspect": 1.6317,
+     "through": true
+    }
+   ],
+   "usa_privacy": [
+    {
+     "file": "fence-usa_privacy-07.png",
+     "at": [660, 2564],
+     "px": [493, 216],
+     "aspect": 2.284,
+     "through": false
+    },
+    {
+     "file": "fence-usa_privacy-13.png",
+     "at": [1169, 2564],
+     "px": [474, 216],
+     "aspect": 2.1957,
+     "through": false
+    }
+   ],
+   "swahili_coral": [
+    {
+     "file": "fence-swahili_coral-06.png",
+     "at": [2789, 1841],
+     "px": [913, 228],
+     "aspect": 4.0065,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_coral-01.png",
+     "at": [8, 2088],
+     "px": [531, 228],
+     "aspect": 2.3285,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_coral-12.png",
+     "at": [555, 2088],
+     "px": [690, 228],
+     "aspect": 3.0249,
+     "through": false
+    }
+   ],
+   "swahili_makuti": [
+    {
+     "file": "fence-swahili_makuti-12.png",
+     "at": [936, 3016],
+     "px": [618, 204],
+     "aspect": 3.0274,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_makuti-11.png",
+     "at": [1570, 3016],
+     "px": [523, 204],
+     "aspect": 2.5626,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_makuti-01.png",
+     "at": [2109, 3016],
+     "px": [858, 204],
+     "aspect": 4.2034,
+     "through": false
+    }
+   ],
+   "site_hoarding": [
+    {
+     "file": "fence-site_hoarding-03.png",
+     "at": [8, 1035],
+     "px": [749, 264],
+     "aspect": 2.8353,
+     "through": false
+    },
+    {
+     "file": "fence-site_hoarding-04.png",
+     "at": [773, 1035],
+     "px": [727, 264],
+     "aspect": 2.7551,
+     "through": false
+    },
+    {
+     "file": "fence-site_hoarding-01.png",
+     "at": [1516, 1035],
+     "px": [681, 264],
+     "aspect": 2.5803,
+     "through": false
+    }
+   ],
+   "pipe_rail": [
+    {
+     "file": "fence-pipe_rail-14.png",
+     "at": [2001, 3804],
+     "px": [386, 108],
+     "aspect": 3.5754,
+     "through": false
+    },
+    {
+     "file": "fence-pipe_rail-08.png",
+     "at": [2403, 3804],
+     "px": [283, 108],
+     "aspect": 2.6243,
+     "through": true
+    },
+    {
+     "file": "fence-pipe_rail-03.png",
+     "at": [2702, 3804],
+     "px": [253, 108],
+     "aspect": 2.3423,
+     "through": true
+    }
+   ]
+  },
+  "gate": {
+   "garage_rust": [
+    {
+     "file": "gate-garage_rust-08.png",
+     "at": [808, 8],
+     "px": [300, 365],
+     "aspect": 0.8218,
+     "through": false
+    },
+    {
+     "file": "gate-garage_rust-07.png",
+     "at": [1524, 8],
+     "px": [300, 344],
+     "aspect": 0.8715,
+     "through": false
+    },
+    {
+     "file": "gate-garage_rust-10.png",
+     "at": [2808, 425],
+     "px": [300, 283],
+     "aspect": 1.0594,
+     "through": false
+    }
+   ],
+   "garage_swing": [
+    {
+     "file": "gate-garage_swing-16.png",
+     "at": [1742, 1585],
+     "px": [312, 238],
+     "aspect": 1.3121,
+     "through": false
+    },
+    {
+     "file": "gate-garage_swing-06.png",
+     "at": [3407, 2564],
+     "px": [312, 207],
+     "aspect": 1.5085,
+     "through": false
+    },
+    {
+     "file": "gate-garage_swing-07.png",
+     "at": [3466, 1585],
+     "px": [312, 232],
+     "aspect": 1.3437,
+     "through": false
+    }
+   ],
+   "garage_shell": [
+    {
+     "file": "gate-garage_shell-12.png",
+     "at": [2604, 1315],
+     "px": [336, 241],
+     "aspect": 1.3937,
+     "through": false
+    },
+    {
+     "file": "gate-garage_shell-15.png",
+     "at": [1960, 1315],
+     "px": [336, 245],
+     "aspect": 1.3699,
+     "through": false
+    },
+    {
+     "file": "gate-garage_shell-09.png",
+     "at": [3359, 3016],
+     "px": [336, 197],
+     "aspect": 1.702,
+     "through": false
+    }
+   ],
+   "garage_roller": [
+    {
+     "file": "gate-garage_roller-03.png",
+     "at": [2494, 1585],
+     "px": [300, 237],
+     "aspect": 1.2678,
+     "through": false
+    },
+    {
+     "file": "gate-garage_roller-01.png",
+     "at": [2035, 2564],
+     "px": [300, 214],
+     "aspect": 1.3989,
+     "through": false
+    },
+    {
+     "file": "gate-garage_roller-04.png",
+     "at": [8, 1841],
+     "px": [300, 231],
+     "aspect": 1.2975,
+     "through": false
+    }
+   ],
+   "garage_section": [
+    {
+     "file": "gate-garage_section-11.png",
+     "at": [2810, 1585],
+     "px": [312, 234],
+     "aspect": 1.3324,
+     "through": false
+    },
+    {
+     "file": "gate-garage_section-12.png",
+     "at": [3079, 2564],
+     "px": [312, 207],
+     "aspect": 1.5063,
+     "through": false
+    },
+    {
+     "file": "gate-garage_section-06.png",
+     "at": [1261, 2088],
+     "px": [312, 228],
+     "aspect": 1.3658,
+     "through": false
+    }
+   ],
+   "garage_usa": [
+    {
+     "file": "gate-garage_usa-12.png",
+     "at": [3124, 425],
+     "px": [420, 282],
+     "aspect": 1.49,
+     "through": false
+    },
+    {
+     "file": "gate-garage_usa-05.png",
+     "at": [2351, 2564],
+     "px": [420, 212],
+     "aspect": 1.981,
+     "through": false
+    },
+    {
+     "file": "gate-garage_usa-08.png",
+     "at": [2965, 1035],
+     "px": [420, 259],
+     "aspect": 1.6193,
+     "through": false
+    }
+   ],
+   "garage_brit": [
+    {
+     "file": "gate-garage_brit-14.png",
+     "at": [2312, 1315],
+     "px": [276, 242],
+     "aspect": 1.1404,
+     "through": false
+    },
+    {
+     "file": "gate-garage_brit-00.png",
+     "at": [2787, 2564],
+     "px": [276, 211],
+     "aspect": 1.3109,
+     "through": false
+    },
+    {
+     "file": "gate-garage_brit-04.png",
+     "at": [1589, 2088],
+     "px": [276, 221],
+     "aspect": 1.2472,
+     "through": false
+    }
+   ],
+   "garage_wood": [
+    {
+     "file": "gate-garage_wood-04.png",
+     "at": [3138, 1585],
+     "px": [312, 233],
+     "aspect": 1.3394,
+     "through": false
+    },
+    {
+     "file": "gate-garage_wood-01.png",
+     "at": [2753, 2088],
+     "px": [312, 219],
+     "aspect": 1.4243,
+     "through": false
+    },
+    {
+     "file": "gate-garage_wood-06.png",
+     "at": [2637, 1035],
+     "px": [312, 260],
+     "aspect": 1.1991,
+     "through": false
+    }
+   ],
+   "yard_forged": [
+    {
+     "file": "gate-yard_forged-06.png",
+     "at": [3560, 425],
+     "px": [408, 281],
+     "aspect": 1.4531,
+     "through": false
+    },
+    {
+     "file": "gate-yard_forged-01.png",
+     "at": [2712, 8],
+     "px": [408, 302],
+     "aspect": 1.3505,
+     "through": false
+    },
+    {
+     "file": "gate-yard_forged-09.png",
+     "at": [8, 741],
+     "px": [408, 278],
+     "aspect": 1.469,
+     "through": false
+    }
+   ],
+   "yard_sheet": [
+    {
+     "file": "gate-yard_sheet-01.png",
+     "at": [2384, 425],
+     "px": [408, 286],
+     "aspect": 1.4266,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sheet-12.png",
+     "at": [2213, 1035],
+     "px": [408, 263],
+     "aspect": 1.5488,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sheet-08.png",
+     "at": [8, 3236],
+     "px": [408, 196],
+     "aspect": 2.0851,
+     "through": false
+    }
+   ],
+   "yard_wood": [
+    {
+     "file": "gate-yard_wood-16.png",
+     "at": [1124, 8],
+     "px": [384, 352],
+     "aspect": 1.0903,
+     "through": false
+    },
+    {
+     "file": "gate-yard_wood-05.png",
+     "at": [8, 8],
+     "px": [384, 401],
+     "aspect": 0.9578,
+     "through": false
+    },
+    {
+     "file": "gate-yard_wood-15.png",
+     "at": [408, 8],
+     "px": [384, 380],
+     "aspect": 1.01,
+     "through": false
+    }
+   ],
+   "yard_mesh": [
+    {
+     "file": "gate-yard_mesh-15.png",
+     "at": [1881, 2088],
+     "px": [420, 221],
+     "aspect": 1.8998,
+     "through": false
+    },
+    {
+     "file": "gate-yard_mesh-01.png",
+     "at": [2152, 741],
+     "px": [420, 273],
+     "aspect": 1.5372,
+     "through": false
+    },
+    {
+     "file": "gate-yard_mesh-05.png",
+     "at": [1524, 1315],
+     "px": [420, 246],
+     "aspect": 1.7069,
+     "through": false
+    }
+   ],
+   "yard_sliding": [
+    {
+     "file": "gate-yard_sliding-02.png",
+     "at": [2276, 8],
+     "px": [420, 307],
+     "aspect": 1.3686,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sliding-11.png",
+     "at": [1512, 425],
+     "px": [420, 298],
+     "aspect": 1.4116,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sliding-07.png",
+     "at": [3292, 741],
+     "px": [420, 266],
+     "aspect": 1.5786,
+     "through": false
+    }
+   ],
+   "yard_usa": [
+    {
+     "file": "gate-yard_usa-04.png",
+     "at": [2317, 2088],
+     "px": [420, 220],
+     "aspect": 1.9134,
+     "through": false
+    },
+    {
+     "file": "gate-yard_usa-15.png",
+     "at": [1088, 1315],
+     "px": [420, 248],
+     "aspect": 1.6946,
+     "through": false
+    },
+    {
+     "file": "gate-yard_usa-12.png",
+     "at": [1292, 741],
+     "px": [420, 275],
+     "aspect": 1.5246,
+     "through": false
+    }
+   ],
+   "yard_med": [
+    {
+     "file": "gate-yard_med-04.png",
+     "at": [2070, 1585],
+     "px": [408, 238],
+     "aspect": 1.7123,
+     "through": false
+    },
+    {
+     "file": "gate-yard_med-00.png",
+     "at": [1728, 741],
+     "px": [408, 274],
+     "aspect": 1.4913,
+     "through": false
+    },
+    {
+     "file": "gate-yard_med-17.png",
+     "at": [432, 741],
+     "px": [408, 277],
+     "aspect": 1.4738,
+     "through": false
+    }
+   ],
+   "yard_brit": [
+    {
+     "file": "gate-yard_brit-15.png",
+     "at": [2983, 3016],
+     "px": [360, 202],
+     "aspect": 1.7829,
+     "through": false
+    },
+    {
+     "file": "gate-yard_brit-10.png",
+     "at": [360, 1315],
+     "px": [360, 252],
+     "aspect": 1.4292,
+     "through": false
+    },
+    {
+     "file": "gate-yard_brit-01.png",
+     "at": [1659, 2564],
+     "px": [360, 216],
+     "aspect": 1.6649,
+     "through": false
+    }
+   ],
+   "barrier_boom": [
+    {
+     "file": "gate-barrier_boom-12.png",
+     "at": [1201, 3804],
+     "px": [384, 126],
+     "aspect": 3.0581,
+     "through": false
+    },
+    {
+     "file": "gate-barrier_boom-13.png",
+     "at": [1601, 3804],
+     "px": [384, 119],
+     "aspect": 3.2351,
+     "through": false
+    },
+    {
+     "file": "gate-barrier_boom-11.png",
+     "at": [801, 3804],
+     "px": [384, 132],
+     "aspect": 2.9139,
+     "through": false
+    }
+   ],
+   "shutter_shop": [
+    {
+     "file": "gate-shutter_shop-12.png",
+     "at": [2588, 741],
+     "px": [336, 266],
+     "aspect": 1.2652,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_shop-06.png",
+     "at": [3401, 1035],
+     "px": [336, 259],
+     "aspect": 1.2951,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_shop-14.png",
+     "at": [2940, 741],
+     "px": [336, 266],
+     "aspect": 1.2642,
+     "through": false
+    }
+   ],
+   "shutter_perforated": [
+    {
+     "file": "gate-shutter_perforated-10.png",
+     "at": [736, 1315],
+     "px": [336, 250],
+     "aspect": 1.3442,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_perforated-00.png",
+     "at": [324, 1841],
+     "px": [336, 230],
+     "aspect": 1.4627,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_perforated-14.png",
+     "at": [8, 1315],
+     "px": [336, 254],
+     "aspect": 1.3252,
+     "through": false
+    }
+   ],
+   "warehouse": [
+    {
+     "file": "gate-warehouse-04.png",
+     "at": [1840, 8],
+     "px": [420, 344],
+     "aspect": 1.2208,
+     "through": false
+    },
+    {
+     "file": "gate-warehouse-07.png",
+     "at": [1948, 425],
+     "px": [420, 297],
+     "aspect": 1.4151,
+     "through": false
+    },
+    {
+     "file": "gate-warehouse-12.png",
+     "at": [856, 741],
+     "px": [420, 275],
+     "aspect": 1.5268,
+     "through": false
+    }
+   ]
+  }
  },
- "gate": {
-  "garage_rust": [
-   {
-    "file": "gate-garage_rust-08.png",
-    "at": [
-     8,
-     8
-    ],
-    "px": [
-     320,
-     389
-    ],
-    "aspect": 0.8218,
-    "through": false
-   },
-   {
-    "file": "gate-garage_rust-15.png",
-    "at": [
-     344,
-     8
-    ],
-    "px": [
-     320,
-     374
-    ],
-    "aspect": 0.8567,
-    "through": false
-   }
-  ],
-  "garage_swing": [
-   {
-    "file": "gate-garage_swing-16.png",
-    "at": [
-     3400,
-     1035
-    ],
-    "px": [
-     333,
-     254
-    ],
-    "aspect": 1.3121,
-    "through": false
-   },
-   {
-    "file": "gate-garage_swing-01.png",
-    "at": [
-     2773,
-     2821
-    ],
-    "px": [
-     333,
-     210
-    ],
-    "aspect": 1.5861,
-    "through": false
-   }
-  ],
-  "garage_shell": [
-   {
-    "file": "gate-garage_shell-12.png",
-    "at": [
-     318,
-     1035
-    ],
-    "px": [
-     358,
-     257
-    ],
-    "aspect": 1.3937,
-    "through": false
-   },
-   {
-    "file": "gate-garage_shell-05.png",
-    "at": [
-     1391,
-     2341
-    ],
-    "px": [
-     358,
-     221
-    ],
-    "aspect": 1.6235,
-    "through": false
-   }
-  ],
-  "garage_roller": [
-   {
-    "file": "gate-garage_roller-03.png",
-    "at": [
-     8,
-     1309
-    ],
-    "px": [
-     320,
-     252
-    ],
-    "aspect": 1.2678,
-    "through": false
-   },
-   {
-    "file": "gate-garage_roller-10.png",
-    "at": [
-     715,
-     1836
-    ],
-    "px": [
-     320,
-     236
-    ],
-    "aspect": 1.358,
-    "through": false
-   }
-  ],
-  "garage_section": [
-   {
-    "file": "gate-garage_section-11.png",
-    "at": [
-     780,
-     1309
-    ],
-    "px": [
-     333,
-     250
-    ],
-    "aspect": 1.3324,
-    "through": false
-   },
-   {
-    "file": "gate-garage_section-14.png",
-    "at": [
-     3749,
-     1035
-    ],
-    "px": [
-     333,
-     253
-    ],
-    "aspect": 1.3134,
-    "through": false
-   }
-  ],
-  "garage_usa": [
-   {
-    "file": "gate-garage_usa-12.png",
-    "at": [
-     1459,
-     737
-    ],
-    "px": [
-     420,
-     282
-    ],
-    "aspect": 1.49,
-    "through": false
-   },
-   {
-    "file": "gate-garage_usa-13.png",
-    "at": [
-     2573,
-     1309
-    ],
-    "px": [
-     420,
-     244
-    ],
-    "aspect": 1.7243,
-    "through": false
-   }
-  ],
-  "garage_brit": [
-   {
-    "file": "gate-garage_brit-14.png",
-    "at": [
-     8,
-     1035
-    ],
-    "px": [
-     294,
-     258
-    ],
-    "aspect": 1.1404,
-    "through": false
-   },
-   {
-    "file": "gate-garage_brit-15.png",
-    "at": [
-     1478,
-     1309
-    ],
-    "px": [
-     294,
-     247
-    ],
-    "aspect": 1.1932,
-    "through": false
-   }
-  ],
-  "garage_wood": [
-   {
-    "file": "gate-garage_wood-04.png",
-    "at": [
-     1129,
-     1309
-    ],
-    "px": [
-     333,
-     248
-    ],
-    "aspect": 1.3394,
-    "through": false
-   },
-   {
-    "file": "gate-garage_wood-07.png",
-    "at": [
-     1788,
-     1309
-    ],
-    "px": [
-     333,
-     245
-    ],
-    "aspect": 1.3603,
-    "through": false
-   }
-  ],
-  "yard_forged": [
-   {
-    "file": "gate-yard_forged-06.png",
-    "at": [
-     1752,
-     413
-    ],
-    "px": [
-     420,
-     289
-    ],
-    "aspect": 1.4531,
-    "through": false
-   },
-   {
-    "file": "gate-yard_forged-04.png",
-    "at": [
-     1316,
-     413
-    ],
-    "px": [
-     420,
-     292
-    ],
-    "aspect": 1.4404,
-    "through": false
-   }
-  ],
-  "yard_sheet": [
-   {
-    "file": "gate-yard_sheet-01.png",
-    "at": [
-     880,
-     413
-    ],
-    "px": [
-     420,
-     294
-    ],
-    "aspect": 1.4266,
-    "through": false
-   },
-   {
-    "file": "gate-yard_sheet-06.png",
-    "at": [
-     344,
-     1309
-    ],
-    "px": [
-     420,
-     251
-    ],
-    "aspect": 1.6715,
-    "through": false
-   }
-  ],
-  "yard_mesh": [
-   {
-    "file": "gate-yard_mesh-15.png",
-    "at": [
-     1765,
-     2341
-    ],
-    "px": [
-     420,
-     221
-    ],
-    "aspect": 1.8998,
-    "through": false
-   },
-   {
-    "file": "gate-yard_mesh-17.png",
-    "at": [
-     3079,
-     737
-    ],
-    "px": [
-     420,
-     273
-    ],
-    "aspect": 1.5375,
-    "through": false
-   }
-  ],
-  "yard_sliding": [
-   {
-    "file": "gate-yard_sliding-02.png",
-    "at": [
-     444,
-     413
-    ],
-    "px": [
-     420,
-     307
-    ],
-    "aspect": 1.3686,
-    "through": false
-   },
-   {
-    "file": "gate-yard_sliding-05.png",
-    "at": [
-     2269,
-     737
-    ],
-    "px": [
-     420,
-     282
-    ],
-    "aspect": 1.4903,
-    "through": false
-   }
-  ],
-  "yard_usa": [
-   {
-    "file": "gate-yard_usa-04.png",
-    "at": [
-     2201,
-     2341
-    ],
-    "px": [
-     420,
-     220
-    ],
-    "aspect": 1.9134,
-    "through": false
-   },
-   {
-    "file": "gate-yard_usa-03.png",
-    "at": [
-     1051,
-     1836
-    ],
-    "px": [
-     420,
-     235
-    ],
-    "aspect": 1.7907,
-    "through": false
-   }
-  ],
-  "yard_med": [
-   {
-    "file": "gate-yard_med-04.png",
-    "at": [
-     2137,
-     1309
-    ],
-    "px": [
-     420,
-     245
-    ],
-    "aspect": 1.7123,
-    "through": false
-   },
-   {
-    "file": "gate-yard_med-11.png",
-    "at": [
-     680,
-     8
-    ],
-    "px": [
-     420,
-     359
-    ],
-    "aspect": 1.1708,
-    "through": false
-   }
-  ],
-  "yard_brit": [
-   {
-    "file": "gate-yard_brit-15.png",
-    "at": [
-     2373,
-     2821
-    ],
-    "px": [
-     384,
-     215
-    ],
-    "aspect": 1.7829,
-    "through": false
-   },
-   {
-    "file": "gate-yard_brit-00.png",
-    "at": [
-     3122,
-     2821
-    ],
-    "px": [
-     384,
-     209
-    ],
-    "aspect": 1.8377,
-    "through": false
-   }
-  ],
-  "barrier_boom": [
-   {
-    "file": "gate-barrier_boom-12.png",
-    "at": [
-     1402,
-     3654
-    ],
-    "px": [
-     410,
-     134
-    ],
-    "aspect": 3.0581,
-    "through": false
-   },
-   {
-    "file": "gate-barrier_boom-07.png",
-    "at": [
-     976,
-     3654
-    ],
-    "px": [
-     410,
-     136
-    ],
-    "aspect": 3.012,
-    "through": false
-   }
-  ],
-  "shutter_shop": [
-   {
-    "file": "gate-shutter_shop-12.png",
-    "at": [
-     2188,
-     413
-    ],
-    "px": [
-     358,
-     283
-    ],
-    "aspect": 1.2652,
-    "through": false
-   },
-   {
-    "file": "gate-shutter_shop-11.png",
-    "at": [
-     2705,
-     737
-    ],
-    "px": [
-     358,
-     279
-    ],
-    "aspect": 1.2857,
-    "through": false
-   }
-  ],
-  "shutter_perforated": [
-   {
-    "file": "gate-shutter_perforated-10.png",
-    "at": [
-     3515,
-     737
-    ],
-    "px": [
-     358,
-     267
-    ],
-    "aspect": 1.3442,
-    "through": false
-   },
-   {
-    "file": "gate-shutter_perforated-09.png",
-    "at": [
-     1895,
-     737
-    ],
-    "px": [
-     358,
-     282
-    ],
-    "aspect": 1.2726,
-    "through": false
-   }
-  ],
-  "warehouse": [
-   {
-    "file": "gate-warehouse-04.png",
-    "at": [
-     1116,
-     8
-    ],
-    "px": [
-     420,
-     344
-    ],
-    "aspect": 1.2208,
-    "through": false
-   },
-   {
-    "file": "gate-warehouse-14.png",
-    "at": [
-     8,
-     413
-    ],
-    "px": [
-     420,
-     308
-    ],
-    "aspect": 1.3622,
-    "through": false
-   }
-  ]
+ {
+  "fence": {
+   "concrete_slab": [
+    {
+     "file": "fence-concrete_slab-13.png",
+     "at": [8, 435],
+     "px": [638, 300],
+     "aspect": 2.1257,
+     "through": false
+    },
+    {
+     "file": "fence-concrete_slab-03.png",
+     "at": [662, 435],
+     "px": [1076, 300],
+     "aspect": 3.5877,
+     "through": false
+    },
+    {
+     "file": "fence-concrete_slab-01.png",
+     "at": [1754, 435],
+     "px": [757, 300],
+     "aspect": 2.5238,
+     "through": false
+    }
+   ],
+   "corrugated": [
+    {
+     "file": "fence-corrugated-03.png",
+     "at": [3136, 1330],
+     "px": [942, 240],
+     "aspect": 3.9248,
+     "through": false
+    },
+    {
+     "file": "fence-corrugated-01.png",
+     "at": [8, 1600],
+     "px": [708, 240],
+     "aspect": 2.9502,
+     "through": false
+    },
+    {
+     "file": "fence-corrugated-02.png",
+     "at": [732, 1600],
+     "px": [505, 240],
+     "aspect": 2.1061,
+     "through": true
+    }
+   ],
+   "picket": [
+    {
+     "file": "fence-picket-09.png",
+     "at": [2926, 3456],
+     "px": [367, 144],
+     "aspect": 2.5485,
+     "through": false
+    },
+    {
+     "file": "fence-picket-06.png",
+     "at": [3309, 3456],
+     "px": [226, 144],
+     "aspect": 1.5665,
+     "through": true
+    },
+    {
+     "file": "fence-picket-12.png",
+     "at": [3551, 3456],
+     "px": [231, 144],
+     "aspect": 1.6053,
+     "through": true
+    }
+   ],
+   "plank_old": [
+    {
+     "file": "fence-plank_old-10.png",
+     "at": [575, 2344],
+     "px": [568, 216],
+     "aspect": 2.6298,
+     "through": false
+    },
+    {
+     "file": "fence-plank_old-07.png",
+     "at": [1159, 2344],
+     "px": [497, 216],
+     "aspect": 2.3014,
+     "through": false
+    },
+    {
+     "file": "fence-plank_old-13.png",
+     "at": [1672, 2344],
+     "px": [428, 216],
+     "aspect": 1.9803,
+     "through": true
+    }
+   ],
+   "forged": [
+    {
+     "file": "fence-forged-08.png",
+     "at": [2757, 2576],
+     "px": [543, 204],
+     "aspect": 2.6599,
+     "through": false
+    },
+    {
+     "file": "fence-forged-04.png",
+     "at": [3316, 2576],
+     "px": [767, 204],
+     "aspect": 3.7602,
+     "through": false
+    },
+    {
+     "file": "fence-forged-03.png",
+     "at": [8, 2808],
+     "px": [399, 204],
+     "aspect": 1.958,
+     "through": true
+    }
+   ],
+   "mesh_panel": [
+    {
+     "file": "fence-mesh_panel-01.png",
+     "at": [1664, 2808],
+     "px": [439, 204],
+     "aspect": 2.1542,
+     "through": true
+    },
+    {
+     "file": "fence-mesh_panel-00.png",
+     "at": [2119, 2808],
+     "px": [403, 204],
+     "aspect": 1.9765,
+     "through": true
+    },
+    {
+     "file": "fence-mesh_panel-02.png",
+     "at": [2538, 2808],
+     "px": [560, 204],
+     "aspect": 2.7467,
+     "through": false
+    }
+   ],
+   "slats": [
+    {
+     "file": "fence-slats-00.png",
+     "at": [2116, 2344],
+     "px": [572, 216],
+     "aspect": 2.646,
+     "through": false
+    },
+    {
+     "file": "fence-slats-14.png",
+     "at": [2704, 2344],
+     "px": [649, 216],
+     "aspect": 3.0023,
+     "through": false
+    },
+    {
+     "file": "fence-slats-09.png",
+     "at": [3369, 2344],
+     "px": [505, 216],
+     "aspect": 2.3365,
+     "through": false
+    }
+   ],
+   "euro_picket": [
+    {
+     "file": "fence-euro_picket-08.png",
+     "at": [3259, 3028],
+     "px": [494, 192],
+     "aspect": 2.5708,
+     "through": false
+    },
+    {
+     "file": "fence-euro_picket-13.png",
+     "at": [8, 3248],
+     "px": [343, 192],
+     "aspect": 1.7886,
+     "through": true
+    },
+    {
+     "file": "fence-euro_picket-07.png",
+     "at": [367, 3248],
+     "px": [361, 192],
+     "aspect": 1.8786,
+     "through": true
+    }
+   ],
+   "brick": [
+    {
+     "file": "fence-brick-02.png",
+     "at": [8, 1856],
+     "px": [773, 228],
+     "aspect": 3.3913,
+     "through": false
+    },
+    {
+     "file": "fence-brick-09.png",
+     "at": [797, 1856],
+     "px": [556, 228],
+     "aspect": 2.4393,
+     "through": false
+    },
+    {
+     "file": "fence-brick-01.png",
+     "at": [1369, 1856],
+     "px": [636, 228],
+     "aspect": 2.7884,
+     "through": false
+    }
+   ],
+   "stone_dry": [
+    {
+     "file": "fence-stone_dry-03.png",
+     "at": [8, 3652],
+     "px": [872, 144],
+     "aspect": 6.0575,
+     "through": true
+    },
+    {
+     "file": "fence-stone_dry-05.png",
+     "at": [896, 3652],
+     "px": [791, 144],
+     "aspect": 5.4942,
+     "through": true
+    },
+    {
+     "file": "fence-stone_dry-08.png",
+     "at": [1703, 3652],
+     "px": [833, 144],
+     "aspect": 5.7861,
+     "through": true
+    }
+   ],
+   "brit_railing": [
+    {
+     "file": "fence-brit_railing-14.png",
+     "at": [1881, 3456],
+     "px": [354, 156],
+     "aspect": 2.2663,
+     "through": true
+    },
+    {
+     "file": "fence-brit_railing-01.png",
+     "at": [2251, 3456],
+     "px": [302, 156],
+     "aspect": 1.9358,
+     "through": true
+    },
+    {
+     "file": "fence-brit_railing-13.png",
+     "at": [2569, 3456],
+     "px": [341, 156],
+     "aspect": 2.1853,
+     "through": true
+    }
+   ],
+   "brit_panel": [
+    {
+     "file": "fence-brit_panel-11.png",
+     "at": [2583, 2100],
+     "px": [570, 216],
+     "aspect": 2.6395,
+     "through": false
+    },
+    {
+     "file": "fence-brit_panel-04.png",
+     "at": [3169, 2100],
+     "px": [607, 216],
+     "aspect": 2.8122,
+     "through": false
+    },
+    {
+     "file": "fence-brit_panel-10.png",
+     "at": [8, 2344],
+     "px": [551, 216],
+     "aspect": 2.5489,
+     "through": true
+    }
+   ],
+   "ceu_wood": [
+    {
+     "file": "fence-ceu_wood-13.png",
+     "at": [2552, 3652],
+     "px": [268, 132],
+     "aspect": 2.0327,
+     "through": true
+    },
+    {
+     "file": "fence-ceu_wood-09.png",
+     "at": [2836, 3652],
+     "px": [313, 132],
+     "aspect": 2.3696,
+     "through": true
+    },
+    {
+     "file": "fence-ceu_wood-05.png",
+     "at": [3165, 3652],
+     "px": [334, 132],
+     "aspect": 2.5299,
+     "through": true
+    }
+   ],
+   "ceu_gabion": [
+    {
+     "file": "fence-ceu_gabion-04.png",
+     "at": [3293, 3248],
+     "px": [685, 180],
+     "aspect": 3.807,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_gabion-01.png",
+     "at": [8, 3456],
+     "px": [508, 180],
+     "aspect": 2.8237,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_gabion-02.png",
+     "at": [532, 3456],
+     "px": [533, 180],
+     "aspect": 2.9625,
+     "through": false
+    }
+   ],
+   "med_stone": [
+    {
+     "file": "fence-med_stone-01.png",
+     "at": [744, 3248],
+     "px": [592, 192],
+     "aspect": 3.0827,
+     "through": false
+    },
+    {
+     "file": "fence-med_stone-03.png",
+     "at": [1352, 3248],
+     "px": [814, 192],
+     "aspect": 4.2412,
+     "through": false
+    },
+    {
+     "file": "fence-med_stone-07.png",
+     "at": [2182, 3248],
+     "px": [767, 192],
+     "aspect": 3.9937,
+     "through": false
+    }
+   ],
+   "med_iron": [
+    {
+     "file": "fence-med_iron-05.png",
+     "at": [423, 2808],
+     "px": [326, 204],
+     "aspect": 1.5976,
+     "through": true
+    },
+    {
+     "file": "fence-med_iron-13.png",
+     "at": [765, 2808],
+     "px": [404, 204],
+     "aspect": 1.9804,
+     "through": true
+    },
+    {
+     "file": "fence-med_iron-06.png",
+     "at": [1185, 2808],
+     "px": [463, 204],
+     "aspect": 2.2709,
+     "through": true
+    }
+   ],
+   "usa_picket": [
+    {
+     "file": "fence-usa_picket-07.png",
+     "at": [3515, 3652],
+     "px": [260, 132],
+     "aspect": 1.9694,
+     "through": false
+    },
+    {
+     "file": "fence-usa_picket-10.png",
+     "at": [3791, 3652],
+     "px": [276, 132],
+     "aspect": 2.0872,
+     "through": true
+    },
+    {
+     "file": "fence-usa_picket-12.png",
+     "at": [8, 3812],
+     "px": [275, 132],
+     "aspect": 2.0815,
+     "through": true
+    }
+   ],
+   "usa_privacy": [
+    {
+     "file": "fence-usa_privacy-05.png",
+     "at": [8, 2576],
+     "px": [646, 216],
+     "aspect": 2.9902,
+     "through": false
+    },
+    {
+     "file": "fence-usa_privacy-00.png",
+     "at": [670, 2576],
+     "px": [479, 216],
+     "aspect": 2.2183,
+     "through": false
+    }
+   ],
+   "swahili_coral": [
+    {
+     "file": "fence-swahili_coral-10.png",
+     "at": [2021, 1856],
+     "px": [695, 228],
+     "aspect": 3.0466,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_coral-08.png",
+     "at": [2732, 1856],
+     "px": [595, 228],
+     "aspect": 2.6085,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_coral-09.png",
+     "at": [8, 2100],
+     "px": [751, 228],
+     "aspect": 3.2958,
+     "through": false
+    }
+   ],
+   "swahili_makuti": [
+    {
+     "file": "fence-swahili_makuti-09.png",
+     "at": [3114, 2808],
+     "px": [833, 204],
+     "aspect": 4.082,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_makuti-05.png",
+     "at": [8, 3028],
+     "px": [799, 204],
+     "aspect": 3.9156,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_makuti-14.png",
+     "at": [823, 3028],
+     "px": [964, 204],
+     "aspect": 4.7269,
+     "through": true
+    }
+   ],
+   "site_hoarding": [
+    {
+     "file": "fence-site_hoarding-08.png",
+     "at": [3340, 751],
+     "px": [672, 264],
+     "aspect": 2.5453,
+     "through": false
+    },
+    {
+     "file": "fence-site_hoarding-05.png",
+     "at": [8, 1050],
+     "px": [915, 264],
+     "aspect": 3.4661,
+     "through": false
+    },
+    {
+     "file": "fence-site_hoarding-00.png",
+     "at": [939, 1050],
+     "px": [576, 264],
+     "aspect": 2.1823,
+     "through": false
+    }
+   ],
+   "pipe_rail": [
+    {
+     "file": "fence-pipe_rail-12.png",
+     "at": [699, 3812],
+     "px": [555, 108],
+     "aspect": 5.136,
+     "through": false
+    },
+    {
+     "file": "fence-pipe_rail-05.png",
+     "at": [1270, 3812],
+     "px": [271, 108],
+     "aspect": 2.5119,
+     "through": true
+    },
+    {
+     "file": "fence-pipe_rail-07.png",
+     "at": [1557, 3812],
+     "px": [231, 108],
+     "aspect": 2.1375,
+     "through": true
+    }
+   ]
+  },
+  "gate": {
+   "garage_rust": [
+    {
+     "file": "gate-garage_rust-15.png",
+     "at": [1208, 8],
+     "px": [300, 350],
+     "aspect": 0.8567,
+     "through": false
+    },
+    {
+     "file": "gate-garage_rust-00.png",
+     "at": [2384, 8],
+     "px": [300, 336],
+     "aspect": 0.8938,
+     "through": false
+    },
+    {
+     "file": "gate-garage_rust-13.png",
+     "at": [2700, 8],
+     "px": [300, 323],
+     "aspect": 0.9281,
+     "through": false
+    }
+   ],
+   "garage_swing": [
+    {
+     "file": "gate-garage_swing-01.png",
+     "at": [2555, 3028],
+     "px": [312, 197],
+     "aspect": 1.5861,
+     "through": false
+    },
+    {
+     "file": "gate-garage_swing-12.png",
+     "at": [1165, 2576],
+     "px": [312, 216],
+     "aspect": 1.4423,
+     "through": false
+    },
+    {
+     "file": "gate-garage_swing-03.png",
+     "at": [2965, 3248],
+     "px": [312, 190],
+     "aspect": 1.6412,
+     "through": false
+    }
+   ],
+   "garage_shell": [
+    {
+     "file": "gate-garage_shell-05.png",
+     "at": [2113, 2576],
+     "px": [336, 207],
+     "aspect": 1.6235,
+     "through": false
+    },
+    {
+     "file": "gate-garage_shell-04.png",
+     "at": [3483, 1050],
+     "px": [336, 255],
+     "aspect": 1.3173,
+     "through": false
+    },
+    {
+     "file": "gate-garage_shell-11.png",
+     "at": [1924, 1330],
+     "px": [336, 244],
+     "aspect": 1.3795,
+     "through": false
+    }
+   ],
+   "garage_roller": [
+    {
+     "file": "gate-garage_roller-10.png",
+     "at": [1623, 2100],
+     "px": [300, 221],
+     "aspect": 1.358,
+     "through": false
+    },
+    {
+     "file": "gate-garage_roller-14.png",
+     "at": [2267, 2100],
+     "px": [300, 218],
+     "aspect": 1.377,
+     "through": false
+    },
+    {
+     "file": "gate-garage_roller-13.png",
+     "at": [3073, 1600],
+     "px": [300, 230],
+     "aspect": 1.3066,
+     "through": false
+    }
+   ],
+   "garage_section": [
+    {
+     "file": "gate-garage_section-14.png",
+     "at": [1253, 1600],
+     "px": [312, 238],
+     "aspect": 1.3134,
+     "through": false
+    },
+    {
+     "file": "gate-garage_section-01.png",
+     "at": [1803, 3028],
+     "px": [312, 203],
+     "aspect": 1.54,
+     "through": false
+    },
+    {
+     "file": "gate-garage_section-04.png",
+     "at": [1785, 2576],
+     "px": [312, 211],
+     "aspect": 1.4785,
+     "through": false
+    }
+   ],
+   "garage_usa": [
+    {
+     "file": "gate-garage_usa-13.png",
+     "at": [2276, 1330],
+     "px": [420, 244],
+     "aspect": 1.7243,
+     "through": false
+    },
+    {
+     "file": "gate-garage_usa-17.png",
+     "at": [2951, 435],
+     "px": [420, 289],
+     "aspect": 1.4516,
+     "through": false
+    },
+    {
+     "file": "gate-garage_usa-07.png",
+     "at": [2235, 1050],
+     "px": [420, 260],
+     "aspect": 1.6141,
+     "through": false
+    }
+   ],
+   "garage_brit": [
+    {
+     "file": "gate-garage_brit-15.png",
+     "at": [2781, 1600],
+     "px": [276, 231],
+     "aspect": 1.1932,
+     "through": false
+    },
+    {
+     "file": "gate-garage_brit-05.png",
+     "at": [2465, 2576],
+     "px": [276, 206],
+     "aspect": 1.3406,
+     "through": false
+    },
+    {
+     "file": "gate-garage_brit-09.png",
+     "at": [1493, 2576],
+     "px": [276, 213],
+     "aspect": 1.2949,
+     "through": false
+    }
+   ],
+   "garage_wood": [
+    {
+     "file": "gate-garage_wood-07.png",
+     "at": [3389, 1600],
+     "px": [312, 229],
+     "aspect": 1.3603,
+     "through": false
+    },
+    {
+     "file": "gate-garage_wood-05.png",
+     "at": [1581, 1600],
+     "px": [312, 235],
+     "aspect": 1.3285,
+     "through": false
+    },
+    {
+     "file": "gate-garage_wood-03.png",
+     "at": [1939, 2100],
+     "px": [312, 221],
+     "aspect": 1.4137,
+     "through": false
+    }
+   ],
+   "yard_forged": [
+    {
+     "file": "gate-yard_forged-04.png",
+     "at": [3387, 435],
+     "px": [408, 283],
+     "aspect": 1.4404,
+     "through": false
+    },
+    {
+     "file": "gate-yard_forged-17.png",
+     "at": [8, 751],
+     "px": [408, 283],
+     "aspect": 1.4412,
+     "through": false
+    },
+    {
+     "file": "gate-yard_forged-08.png",
+     "at": [2527, 435],
+     "px": [408, 294],
+     "aspect": 1.3899,
+     "through": false
+    }
+   ],
+   "yard_sheet": [
+    {
+     "file": "gate-yard_sheet-06.png",
+     "at": [2712, 1330],
+     "px": [408, 244],
+     "aspect": 1.6715,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sheet-03.png",
+     "at": [775, 2100],
+     "px": [408, 226],
+     "aspect": 1.8087,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sheet-07.png",
+     "at": [2131, 3028],
+     "px": [408, 198],
+     "aspect": 2.0554,
+     "through": false
+    }
+   ],
+   "yard_wood": [
+    {
+     "file": "gate-yard_wood-06.png",
+     "at": [408, 8],
+     "px": [384, 360],
+     "aspect": 1.0676,
+     "through": false
+    },
+    {
+     "file": "gate-yard_wood-13.png",
+     "at": [8, 8],
+     "px": [384, 411],
+     "aspect": 0.9342,
+     "through": false
+    },
+    {
+     "file": "gate-yard_wood-08.png",
+     "at": [808, 8],
+     "px": [384, 358],
+     "aspect": 1.073,
+     "through": false
+    }
+   ],
+   "yard_mesh": [
+    {
+     "file": "gate-yard_mesh-17.png",
+     "at": [1304, 751],
+     "px": [420, 273],
+     "aspect": 1.5375,
+     "through": false
+    },
+    {
+     "file": "gate-yard_mesh-14.png",
+     "at": [2092, 751],
+     "px": [420, 269],
+     "aspect": 1.5622,
+     "through": false
+    },
+    {
+     "file": "gate-yard_mesh-08.png",
+     "at": [2904, 751],
+     "px": [420, 268],
+     "aspect": 1.5696,
+     "through": false
+    }
+   ],
+   "yard_sliding": [
+    {
+     "file": "gate-yard_sliding-05.png",
+     "at": [432, 751],
+     "px": [420, 282],
+     "aspect": 1.4903,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sliding-04.png",
+     "at": [868, 751],
+     "px": [420, 282],
+     "aspect": 1.488,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sliding-17.png",
+     "at": [2671, 1050],
+     "px": [420, 259],
+     "aspect": 1.6218,
+     "through": false
+    }
+   ],
+   "yard_usa": [
+    {
+     "file": "gate-yard_usa-03.png",
+     "at": [1909, 1600],
+     "px": [420, 235],
+     "aspect": 1.7907,
+     "through": false
+    },
+    {
+     "file": "gate-yard_usa-17.png",
+     "at": [2345, 1600],
+     "px": [420, 234],
+     "aspect": 1.7983,
+     "through": false
+    },
+    {
+     "file": "gate-yard_usa-00.png",
+     "at": [1136, 1330],
+     "px": [420, 251],
+     "aspect": 1.6724,
+     "through": false
+    }
+   ],
+   "yard_med": [
+    {
+     "file": "gate-yard_med-11.png",
+     "at": [1960, 8],
+     "px": [408, 348],
+     "aspect": 1.1708,
+     "through": false
+    },
+    {
+     "file": "gate-yard_med-08.png",
+     "at": [712, 1330],
+     "px": [408, 254],
+     "aspect": 1.6046,
+     "through": false
+    },
+    {
+     "file": "gate-yard_med-01.png",
+     "at": [1199, 2100],
+     "px": [408, 223],
+     "aspect": 1.833,
+     "through": false
+    }
+   ],
+   "yard_brit": [
+    {
+     "file": "gate-yard_brit-00.png",
+     "at": [2883, 3028],
+     "px": [360, 196],
+     "aspect": 1.8377,
+     "through": false
+    },
+    {
+     "file": "gate-yard_brit-09.png",
+     "at": [3107, 1050],
+     "px": [360, 258],
+     "aspect": 1.3954,
+     "through": false
+    },
+    {
+     "file": "gate-yard_brit-16.png",
+     "at": [2528, 751],
+     "px": [360, 268],
+     "aspect": 1.3408,
+     "through": false
+    }
+   ],
+   "barrier_boom": [
+    {
+     "file": "gate-barrier_boom-07.png",
+     "at": [299, 3812],
+     "px": [384, 127],
+     "aspect": 3.012,
+     "through": false
+    },
+    {
+     "file": "gate-barrier_boom-06.png",
+     "at": [1481, 3456],
+     "px": [384, 165],
+     "aspect": 2.3333,
+     "through": false
+    },
+    {
+     "file": "gate-barrier_boom-01.png",
+     "at": [1081, 3456],
+     "px": [384, 171],
+     "aspect": 2.2489,
+     "through": false
+    }
+   ],
+   "shutter_shop": [
+    {
+     "file": "gate-shutter_shop-11.png",
+     "at": [1883, 1050],
+     "px": [336, 261],
+     "aspect": 1.2857,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_shop-08.png",
+     "at": [360, 1330],
+     "px": [336, 254],
+     "aspect": 1.3216,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_shop-00.png",
+     "at": [1572, 1330],
+     "px": [336, 248],
+     "aspect": 1.3529,
+     "through": false
+    }
+   ],
+   "shutter_perforated": [
+    {
+     "file": "gate-shutter_perforated-09.png",
+     "at": [1531, 1050],
+     "px": [336, 264],
+     "aspect": 1.2726,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_perforated-03.png",
+     "at": [1740, 751],
+     "px": [336, 272],
+     "aspect": 1.2361,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_perforated-17.png",
+     "at": [8, 1330],
+     "px": [336, 254],
+     "aspect": 1.324,
+     "through": false
+    }
+   ],
+   "warehouse": [
+    {
+     "file": "gate-warehouse-14.png",
+     "at": [3452, 8],
+     "px": [420, 308],
+     "aspect": 1.3622,
+     "through": false
+    },
+    {
+     "file": "gate-warehouse-09.png",
+     "at": [1524, 8],
+     "px": [420, 348],
+     "aspect": 1.2056,
+     "through": false
+    },
+    {
+     "file": "gate-warehouse-15.png",
+     "at": [3016, 8],
+     "px": [420, 315],
+     "aspect": 1.3354,
+     "through": false
+    }
+   ]
+  }
+ },
+ {
+  "fence": {
+   "concrete_slab": [
+    {
+     "file": "fence-concrete_slab-04.png",
+     "at": [8, 417],
+     "px": [773, 310],
+     "aspect": 2.4946,
+     "through": false
+    },
+    {
+     "file": "fence-concrete_slab-08.png",
+     "at": [797, 417],
+     "px": [865, 310],
+     "aspect": 2.7908,
+     "through": false
+    },
+    {
+     "file": "fence-concrete_slab-05.png",
+     "at": [1678, 417],
+     "px": [678, 310],
+     "aspect": 2.1857,
+     "through": false
+    }
+   ],
+   "corrugated": [
+    {
+     "file": "fence-corrugated-09.png",
+     "at": [2841, 1340],
+     "px": [618, 248],
+     "aspect": 2.4909,
+     "through": false
+    },
+    {
+     "file": "fence-corrugated-11.png",
+     "at": [8, 1625],
+     "px": [642, 248],
+     "aspect": 2.5901,
+     "through": false
+    },
+    {
+     "file": "fence-corrugated-08.png",
+     "at": [666, 1625],
+     "px": [1055, 248],
+     "aspect": 4.2537,
+     "through": true
+    }
+   ],
+   "picket": [
+    {
+     "file": "fence-picket-05.png",
+     "at": [421, 3769],
+     "px": [365, 149],
+     "aspect": 2.4532,
+     "through": false
+    },
+    {
+     "file": "fence-picket-11.png",
+     "at": [802, 3769],
+     "px": [266, 149],
+     "aspect": 1.7886,
+     "through": true
+    },
+    {
+     "file": "fence-picket-01.png",
+     "at": [1084, 3769],
+     "px": [233, 149],
+     "aspect": 1.5691,
+     "through": true
+    }
+   ],
+   "plank_old": [
+    {
+     "file": "fence-plank_old-09.png",
+     "at": [1885, 2393],
+     "px": [586, 223],
+     "aspect": 2.6256,
+     "through": false
+    },
+    {
+     "file": "fence-plank_old-04.png",
+     "at": [2487, 2393],
+     "px": [591, 223],
+     "aspect": 2.6458,
+     "through": false
+    },
+    {
+     "file": "fence-plank_old-12.png",
+     "at": [3094, 2393],
+     "px": [427, 223],
+     "aspect": 1.9144,
+     "through": true
+    }
+   ],
+   "forged": [
+    {
+     "file": "fence-forged-01.png",
+     "at": [396, 2871],
+     "px": [731, 211],
+     "aspect": 3.4674,
+     "through": false
+    },
+    {
+     "file": "fence-forged-09.png",
+     "at": [1143, 2871],
+     "px": [943, 211],
+     "aspect": 4.4746,
+     "through": false
+    },
+    {
+     "file": "fence-forged-07.png",
+     "at": [2102, 2871],
+     "px": [477, 211],
+     "aspect": 2.2641,
+     "through": true
+    }
+   ],
+   "mesh_panel": [
+    {
+     "file": "fence-mesh_panel-10.png",
+     "at": [517, 3101],
+     "px": [385, 211],
+     "aspect": 1.8251,
+     "through": true
+    },
+    {
+     "file": "fence-mesh_panel-07.png",
+     "at": [918, 3101],
+     "px": [523, 211],
+     "aspect": 2.4799,
+     "through": false
+    },
+    {
+     "file": "fence-mesh_panel-08.png",
+     "at": [1457, 3101],
+     "px": [424, 211],
+     "aspect": 2.0127,
+     "through": true
+    }
+   ],
+   "slats": [
+    {
+     "file": "fence-slats-07.png",
+     "at": [8, 2632],
+     "px": [557, 223],
+     "aspect": 2.4961,
+     "through": false
+    },
+    {
+     "file": "fence-slats-05.png",
+     "at": [581, 2632],
+     "px": [571, 223],
+     "aspect": 2.556,
+     "through": false
+    },
+    {
+     "file": "fence-slats-13.png",
+     "at": [1168, 2632],
+     "px": [653, 223],
+     "aspect": 2.924,
+     "through": false
+    }
+   ],
+   "euro_picket": [
+    {
+     "file": "fence-euro_picket-04.png",
+     "at": [1072, 3328],
+     "px": [470, 198],
+     "aspect": 2.3668,
+     "through": true
+    },
+    {
+     "file": "fence-euro_picket-00.png",
+     "at": [1558, 3328],
+     "px": [569, 198],
+     "aspect": 2.8673,
+     "through": true
+    },
+    {
+     "file": "fence-euro_picket-05.png",
+     "at": [2143, 3328],
+     "px": [463, 198],
+     "aspect": 2.3318,
+     "through": true
+    }
+   ],
+   "brick": [
+    {
+     "file": "fence-brick-13.png",
+     "at": [8, 1889],
+     "px": [972, 236],
+     "aspect": 4.1242,
+     "through": false
+    },
+    {
+     "file": "fence-brick-03.png",
+     "at": [996, 1889],
+     "px": [707, 236],
+     "aspect": 3.0024,
+     "through": false
+    },
+    {
+     "file": "fence-brick-11.png",
+     "at": [1719, 1889],
+     "px": [587, 236],
+     "aspect": 2.492,
+     "through": true
+    }
+   ],
+   "stone_dry": [
+    {
+     "file": "fence-stone_dry-04.png",
+     "at": [1333, 3769],
+     "px": [595, 149],
+     "aspect": 4.0,
+     "through": true
+    },
+    {
+     "file": "fence-stone_dry-01.png",
+     "at": [1944, 3769],
+     "px": [863, 149],
+     "aspect": 5.8022,
+     "through": true
+    },
+    {
+     "file": "fence-stone_dry-00.png",
+     "at": [2823, 3769],
+     "px": [939, 149],
+     "aspect": 6.3081,
+     "through": true
+    }
+   ],
+   "brit_railing": [
+    {
+     "file": "fence-brit_railing-07.png",
+     "at": [3031, 3555],
+     "px": [314, 161],
+     "aspect": 1.9495,
+     "through": true
+    },
+    {
+     "file": "fence-brit_railing-10.png",
+     "at": [3361, 3555],
+     "px": [355, 161],
+     "aspect": 2.2017,
+     "through": true
+    },
+    {
+     "file": "fence-brit_railing-04.png",
+     "at": [3732, 3555],
+     "px": [304, 161],
+     "aspect": 1.8846,
+     "through": true
+    }
+   ],
+   "brit_panel": [
+    {
+     "file": "fence-brit_panel-00.png",
+     "at": [8, 2393],
+     "px": [524, 223],
+     "aspect": 2.3462,
+     "through": false
+    },
+    {
+     "file": "fence-brit_panel-02.png",
+     "at": [548, 2393],
+     "px": [705, 223],
+     "aspect": 3.1604,
+     "through": false
+    },
+    {
+     "file": "fence-brit_panel-03.png",
+     "at": [1269, 2393],
+     "px": [600, 223],
+     "aspect": 2.6878,
+     "through": true
+    }
+   ],
+   "ceu_wood": [
+    {
+     "file": "fence-ceu_wood-08.png",
+     "at": [8, 3944],
+     "px": [339, 136],
+     "aspect": 2.4824,
+     "through": true
+    },
+    {
+     "file": "fence-ceu_wood-01.png",
+     "at": [363, 3944],
+     "px": [299, 136],
+     "aspect": 2.1911,
+     "through": true
+    },
+    {
+     "file": "fence-ceu_wood-14.png",
+     "at": [678, 3944],
+     "px": [275, 136],
+     "aspect": 2.0153,
+     "through": true
+    }
+   ],
+   "ceu_gabion": [
+    {
+     "file": "fence-ceu_gabion-10.png",
+     "at": [876, 3555],
+     "px": [500, 186],
+     "aspect": 2.6882,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_gabion-09.png",
+     "at": [1392, 3555],
+     "px": [457, 186],
+     "aspect": 2.4549,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_gabion-14.png",
+     "at": [1865, 3555],
+     "px": [737, 186],
+     "aspect": 3.9641,
+     "through": false
+    }
+   ],
+   "med_stone": [
+    {
+     "file": "fence-med_stone-00.png",
+     "at": [2622, 3328],
+     "px": [719, 198],
+     "aspect": 3.6224,
+     "through": false
+    },
+    {
+     "file": "fence-med_stone-06.png",
+     "at": [3357, 3328],
+     "px": [588, 198],
+     "aspect": 2.9636,
+     "through": false
+    },
+    {
+     "file": "fence-med_stone-02.png",
+     "at": [8, 3555],
+     "px": [852, 198],
+     "aspect": 4.2935,
+     "through": false
+    }
+   ],
+   "med_iron": [
+    {
+     "file": "fence-med_iron-09.png",
+     "at": [2595, 2871],
+     "px": [542, 211],
+     "aspect": 2.5692,
+     "through": true
+    },
+    {
+     "file": "fence-med_iron-12.png",
+     "at": [3153, 2871],
+     "px": [427, 211],
+     "aspect": 2.0266,
+     "through": true
+    },
+    {
+     "file": "fence-med_iron-04.png",
+     "at": [8, 3101],
+     "px": [493, 211],
+     "aspect": 2.3408,
+     "through": true
+    }
+   ],
+   "usa_picket": [
+    {
+     "file": "fence-usa_picket-11.png",
+     "at": [969, 3944],
+     "px": [313, 136],
+     "aspect": 2.2978,
+     "through": true
+    },
+    {
+     "file": "fence-usa_picket-14.png",
+     "at": [1298, 3944],
+     "px": [228, 136],
+     "aspect": 1.6741,
+     "through": true
+    },
+    {
+     "file": "fence-usa_picket-00.png",
+     "at": [1542, 3944],
+     "px": [203, 136],
+     "aspect": 1.4856,
+     "through": true
+    }
+   ],
+   "usa_privacy": [
+    {
+     "file": "fence-usa_privacy-02.png",
+     "at": [1837, 2632],
+     "px": [641, 223],
+     "aspect": 2.8732,
+     "through": false
+    }
+   ],
+   "swahili_coral": [
+    {
+     "file": "fence-swahili_coral-00.png",
+     "at": [2322, 1889],
+     "px": [669, 236],
+     "aspect": 2.84,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_coral-05.png",
+     "at": [3007, 1889],
+     "px": [734, 236],
+     "aspect": 3.1135,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_coral-07.png",
+     "at": [8, 2141],
+     "px": [555, 236],
+     "aspect": 2.354,
+     "through": false
+    }
+   ],
+   "swahili_makuti": [
+    {
+     "file": "fence-swahili_makuti-00.png",
+     "at": [1897, 3101],
+     "px": [746, 211],
+     "aspect": 3.5396,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_makuti-13.png",
+     "at": [2659, 3101],
+     "px": [655, 211],
+     "aspect": 3.1054,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_makuti-02.png",
+     "at": [3330, 3101],
+     "px": [553, 211],
+     "aspect": 2.6254,
+     "through": true
+    }
+   ],
+   "site_hoarding": [
+    {
+     "file": "fence-site_hoarding-12.png",
+     "at": [734, 1050],
+     "px": [680, 273],
+     "aspect": 2.4916,
+     "through": false
+    },
+    {
+     "file": "fence-site_hoarding-02.png",
+     "at": [1430, 1050],
+     "px": [594, 273],
+     "aspect": 2.1775,
+     "through": false
+    },
+    {
+     "file": "fence-site_hoarding-13.png",
+     "at": [2040, 1050],
+     "px": [684, 273],
+     "aspect": 2.5084,
+     "through": false
+    }
+   ],
+   "pipe_rail": [
+    {
+     "file": "fence-pipe_rail-09.png",
+     "at": [2174, 3944],
+     "px": [460, 112],
+     "aspect": 4.1186,
+     "through": false
+    },
+    {
+     "file": "fence-pipe_rail-02.png",
+     "at": [2650, 3944],
+     "px": [411, 112],
+     "aspect": 3.681,
+     "through": true
+    },
+    {
+     "file": "fence-pipe_rail-11.png",
+     "at": [3077, 3944],
+     "px": [224, 112],
+     "aspect": 2.0052,
+     "through": true
+    }
+   ]
+  },
+  "gate": {
+   "garage_rust": [
+    {
+     "file": "gate-garage_rust-03.png",
+     "at": [1316, 743],
+     "px": [310, 288],
+     "aspect": 1.0782,
+     "through": false
+    },
+    {
+     "file": "gate-garage_rust-17.png",
+     "at": [834, 8],
+     "px": [310, 352],
+     "aspect": 0.8799,
+     "through": false
+    },
+    {
+     "file": "gate-garage_rust-14.png",
+     "at": [2950, 743],
+     "px": [310, 281],
+     "aspect": 1.1014,
+     "through": false
+    }
+   ],
+   "garage_swing": [
+    {
+     "file": "gate-garage_swing-09.png",
+     "at": [8, 3328],
+     "px": [322, 211],
+     "aspect": 1.5254,
+     "through": false
+    },
+    {
+     "file": "gate-garage_swing-17.png",
+     "at": [2005, 2141],
+     "px": [322, 233],
+     "aspect": 1.3836,
+     "through": false
+    },
+    {
+     "file": "gate-garage_swing-15.png",
+     "at": [3455, 2141],
+     "px": [322, 224],
+     "aspect": 1.4409,
+     "through": false
+    }
+   ],
+   "garage_shell": [
+    {
+     "file": "gate-garage_shell-14.png",
+     "at": [1737, 1625],
+     "px": [347, 248],
+     "aspect": 1.4018,
+     "through": false
+    },
+    {
+     "file": "gate-garage_shell-08.png",
+     "at": [2426, 1625],
+     "px": [347, 244],
+     "aspect": 1.4229,
+     "through": false
+    },
+    {
+     "file": "gate-garage_shell-06.png",
+     "at": [2795, 2632],
+     "px": [347, 217],
+     "aspect": 1.5967,
+     "through": false
+    }
+   ],
+   "garage_roller": [
+    {
+     "file": "gate-garage_roller-02.png",
+     "at": [2100, 1625],
+     "px": [310, 246],
+     "aspect": 1.2582,
+     "through": false
+    },
+    {
+     "file": "gate-garage_roller-06.png",
+     "at": [1679, 2141],
+     "px": [310, 234],
+     "aspect": 1.3275,
+     "through": false
+    },
+    {
+     "file": "gate-garage_roller-07.png",
+     "at": [579, 2141],
+     "px": [310, 236],
+     "aspect": 1.3109,
+     "through": false
+    }
+   ],
+   "garage_section": [
+    {
+     "file": "gate-garage_section-17.png",
+     "at": [3117, 2141],
+     "px": [322, 226],
+     "aspect": 1.4256,
+     "through": false
+    },
+    {
+     "file": "gate-garage_section-07.png",
+     "at": [346, 3328],
+     "px": [322, 209],
+     "aspect": 1.5424,
+     "through": false
+    },
+    {
+     "file": "gate-garage_section-16.png",
+     "at": [905, 2141],
+     "px": [322, 236],
+     "aspect": 1.3689,
+     "through": false
+    }
+   ],
+   "garage_usa": [
+    {
+     "file": "gate-garage_usa-06.png",
+     "at": [2372, 417],
+     "px": [420, 303],
+     "aspect": 1.3861,
+     "through": false
+    },
+    {
+     "file": "gate-garage_usa-15.png",
+     "at": [2405, 1340],
+     "px": [420, 256],
+     "aspect": 1.6397,
+     "through": false
+    },
+    {
+     "file": "gate-garage_usa-10.png",
+     "at": [3176, 1050],
+     "px": [420, 271],
+     "aspect": 1.5485,
+     "through": false
+    }
+   ],
+   "garage_brit": [
+    {
+     "file": "gate-garage_brit-03.png",
+     "at": [2494, 2632],
+     "px": [285, 218],
+     "aspect": 1.3066,
+     "through": false
+    },
+    {
+     "file": "gate-garage_brit-12.png",
+     "at": [3496, 2632],
+     "px": [285, 214],
+     "aspect": 1.3333,
+     "through": false
+    },
+    {
+     "file": "gate-garage_brit-01.png",
+     "at": [3177, 1625],
+     "px": [285, 237],
+     "aspect": 1.2015,
+     "through": false
+    }
+   ],
+   "garage_wood": [
+    {
+     "file": "gate-garage_wood-14.png",
+     "at": [3158, 2632],
+     "px": [322, 217],
+     "aspect": 1.4884,
+     "through": false
+    },
+    {
+     "file": "gate-garage_wood-09.png",
+     "at": [2343, 2141],
+     "px": [322, 230],
+     "aspect": 1.4043,
+     "through": false
+    },
+    {
+     "file": "gate-garage_wood-10.png",
+     "at": [3478, 1625],
+     "px": [322, 237],
+     "aspect": 1.3615,
+     "through": false
+    }
+   ],
+   "yard_forged": [
+    {
+     "file": "gate-yard_forged-03.png",
+     "at": [2445, 8],
+     "px": [420, 318],
+     "aspect": 1.3223,
+     "through": false
+    },
+    {
+     "file": "gate-yard_forged-05.png",
+     "at": [2808, 417],
+     "px": [420, 293],
+     "aspect": 1.4353,
+     "through": false
+    },
+    {
+     "file": "gate-yard_forged-07.png",
+     "at": [8, 743],
+     "px": [420, 291],
+     "aspect": 1.4425,
+     "through": false
+    }
+   ],
+   "yard_sheet": [
+    {
+     "file": "gate-yard_sheet-14.png",
+     "at": [2740, 1050],
+     "px": [420, 273],
+     "aspect": 1.5408,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sheet-00.png",
+     "at": [3612, 1050],
+     "px": [420, 269],
+     "aspect": 1.5586,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sheet-16.png",
+     "at": [2681, 2141],
+     "px": [420, 230],
+     "aspect": 1.8298,
+     "through": false
+    }
+   ],
+   "yard_wood": [
+    {
+     "file": "gate-yard_wood-09.png",
+     "at": [1160, 8],
+     "px": [397, 343],
+     "aspect": 1.157,
+     "through": false
+    },
+    {
+     "file": "gate-yard_wood-02.png",
+     "at": [421, 8],
+     "px": [397, 374],
+     "aspect": 1.0603,
+     "through": false
+    },
+    {
+     "file": "gate-yard_wood-10.png",
+     "at": [8, 8],
+     "px": [397, 393],
+     "aspect": 1.01,
+     "through": false
+    }
+   ],
+   "yard_mesh": [
+    {
+     "file": "gate-yard_mesh-06.png",
+     "at": [880, 743],
+     "px": [420, 289],
+     "aspect": 1.4548,
+     "through": false
+    },
+    {
+     "file": "gate-yard_mesh-07.png",
+     "at": [2514, 743],
+     "px": [420, 283],
+     "aspect": 1.4854,
+     "through": false
+    },
+    {
+     "file": "gate-yard_mesh-16.png",
+     "at": [1969, 1340],
+     "px": [420, 261],
+     "aspect": 1.6063,
+     "through": false
+    }
+   ],
+   "yard_sliding": [
+    {
+     "file": "gate-yard_sliding-00.png",
+     "at": [2881, 8],
+     "px": [420, 318],
+     "aspect": 1.3202,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sliding-01.png",
+     "at": [807, 1340],
+     "px": [420, 262],
+     "aspect": 1.6028,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sliding-13.png",
+     "at": [3244, 417],
+     "px": [420, 293],
+     "aspect": 1.4356,
+     "through": false
+    }
+   ],
+   "yard_usa": [
+    {
+     "file": "gate-yard_usa-11.png",
+     "at": [3639, 743],
+     "px": [420, 275],
+     "aspect": 1.5257,
+     "through": false
+    },
+    {
+     "file": "gate-yard_usa-08.png",
+     "at": [1243, 2141],
+     "px": [420, 236],
+     "aspect": 1.7828,
+     "through": false
+    },
+    {
+     "file": "gate-yard_usa-05.png",
+     "at": [8, 1340],
+     "px": [420, 269],
+     "aspect": 1.5585,
+     "through": false
+    }
+   ],
+   "yard_med": [
+    {
+     "file": "gate-yard_med-09.png",
+     "at": [2078, 743],
+     "px": [420, 284],
+     "aspect": 1.4792,
+     "through": false
+    },
+    {
+     "file": "gate-yard_med-07.png",
+     "at": [1642, 743],
+     "px": [420, 285],
+     "aspect": 1.4717,
+     "through": false
+    },
+    {
+     "file": "gate-yard_med-03.png",
+     "at": [2009, 8],
+     "px": [420, 320],
+     "aspect": 1.3108,
+     "through": false
+    }
+   ],
+   "yard_brit": [
+    {
+     "file": "gate-yard_brit-02.png",
+     "at": [684, 3328],
+     "px": [372, 203],
+     "aspect": 1.8324,
+     "through": false
+    },
+    {
+     "file": "gate-yard_brit-14.png",
+     "at": [2789, 1625],
+     "px": [372, 239],
+     "aspect": 1.5557,
+     "through": false
+    },
+    {
+     "file": "gate-yard_brit-11.png",
+     "at": [8, 2871],
+     "px": [372, 214],
+     "aspect": 1.7405,
+     "through": false
+    }
+   ],
+   "barrier_boom": [
+    {
+     "file": "gate-barrier_boom-02.png",
+     "at": [2618, 3555],
+     "px": [397, 162],
+     "aspect": 2.4463,
+     "through": false
+    },
+    {
+     "file": "gate-barrier_boom-05.png",
+     "at": [1761, 3944],
+     "px": [397, 135],
+     "aspect": 2.9466,
+     "through": false
+    },
+    {
+     "file": "gate-barrier_boom-17.png",
+     "at": [8, 3769],
+     "px": [397, 159],
+     "aspect": 2.5012,
+     "through": false
+    }
+   ],
+   "shutter_shop": [
+    {
+     "file": "gate-shutter_shop-04.png",
+     "at": [8, 1050],
+     "px": [347, 274],
+     "aspect": 1.2684,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_shop-10.png",
+     "at": [3276, 743],
+     "px": [347, 281],
+     "aspect": 1.2362,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_shop-07.png",
+     "at": [371, 1050],
+     "px": [347, 274],
+     "aspect": 1.2682,
+     "through": false
+    }
+   ],
+   "shutter_perforated": [
+    {
+     "file": "gate-shutter_perforated-05.png",
+     "at": [1243, 1340],
+     "px": [347, 261],
+     "aspect": 1.3295,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_perforated-08.png",
+     "at": [1606, 1340],
+     "px": [347, 261],
+     "aspect": 1.3294,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_perforated-02.png",
+     "at": [444, 1340],
+     "px": [347, 268],
+     "aspect": 1.2978,
+     "through": false
+    }
+   ],
+   "warehouse": [
+    {
+     "file": "gate-warehouse-02.png",
+     "at": [3317, 8],
+     "px": [420, 313],
+     "aspect": 1.3402,
+     "through": false
+    },
+    {
+     "file": "gate-warehouse-05.png",
+     "at": [1573, 8],
+     "px": [420, 333],
+     "aspect": 1.2607,
+     "through": false
+    },
+    {
+     "file": "gate-warehouse-08.png",
+     "at": [444, 743],
+     "px": [420, 290],
+     "aspect": 1.4486,
+     "through": false
+    }
+   ]
+  }
+ },
+ {
+  "fence": {
+   "concrete_slab": [
+    {
+     "file": "fence-concrete_slab-00.png",
+     "at": [8, 426],
+     "px": [763, 310],
+     "aspect": 2.46,
+     "through": false
+    },
+    {
+     "file": "fence-concrete_slab-11.png",
+     "at": [787, 426],
+     "px": [980, 310],
+     "aspect": 3.1622,
+     "through": false
+    },
+    {
+     "file": "fence-concrete_slab-02.png",
+     "at": [1783, 426],
+     "px": [928, 310],
+     "aspect": 2.9929,
+     "through": false
+    }
+   ],
+   "corrugated": [
+    {
+     "file": "fence-corrugated-07.png",
+     "at": [8, 1635],
+     "px": [754, 248],
+     "aspect": 3.0416,
+     "through": false
+    },
+    {
+     "file": "fence-corrugated-10.png",
+     "at": [778, 1635],
+     "px": [905, 248],
+     "aspect": 3.6484,
+     "through": false
+    },
+    {
+     "file": "fence-corrugated-13.png",
+     "at": [1699, 1635],
+     "px": [494, 248],
+     "aspect": 1.9914,
+     "through": true
+    }
+   ],
+   "picket": [
+    {
+     "file": "fence-picket-03.png",
+     "at": [3337, 3554],
+     "px": [304, 149],
+     "aspect": 2.0397,
+     "through": true
+    },
+    {
+     "file": "fence-picket-13.png",
+     "at": [3657, 3554],
+     "px": [275, 149],
+     "aspect": 1.8507,
+     "through": true
+    },
+    {
+     "file": "fence-picket-08.png",
+     "at": [8, 3768],
+     "px": [235, 149],
+     "aspect": 1.5781,
+     "through": true
+    }
+   ],
+   "plank_old": [
+    {
+     "file": "fence-plank_old-11.png",
+     "at": [2019, 2403],
+     "px": [546, 223],
+     "aspect": 2.4471,
+     "through": false
+    },
+    {
+     "file": "fence-plank_old-05.png",
+     "at": [2581, 2403],
+     "px": [685, 223],
+     "aspect": 3.0672,
+     "through": false
+    },
+    {
+     "file": "fence-plank_old-02.png",
+     "at": [3282, 2403],
+     "px": [634, 223],
+     "aspect": 2.8416,
+     "through": false
+    }
+   ],
+   "forged": [
+    {
+     "file": "fence-forged-13.png",
+     "at": [309, 2881],
+     "px": [644, 211],
+     "aspect": 3.0573,
+     "through": false
+    },
+    {
+     "file": "fence-forged-11.png",
+     "at": [969, 2881],
+     "px": [641, 211],
+     "aspect": 3.0387,
+     "through": false
+    },
+    {
+     "file": "fence-forged-02.png",
+     "at": [1626, 2881],
+     "px": [460, 211],
+     "aspect": 2.1838,
+     "through": true
+    }
+   ],
+   "mesh_panel": [
+    {
+     "file": "fence-mesh_panel-06.png",
+     "at": [8, 3110],
+     "px": [434, 211],
+     "aspect": 2.0566,
+     "through": true
+    },
+    {
+     "file": "fence-mesh_panel-09.png",
+     "at": [458, 3110],
+     "px": [438, 211],
+     "aspect": 2.0771,
+     "through": true
+    },
+    {
+     "file": "fence-mesh_panel-13.png",
+     "at": [912, 3110],
+     "px": [340, 211],
+     "aspect": 1.612,
+     "through": true
+    }
+   ],
+   "slats": [
+    {
+     "file": "fence-slats-03.png",
+     "at": [8, 2642],
+     "px": [620, 223],
+     "aspect": 2.78,
+     "through": false
+    },
+    {
+     "file": "fence-slats-02.png",
+     "at": [644, 2642],
+     "px": [566, 223],
+     "aspect": 2.5363,
+     "through": false
+    },
+    {
+     "file": "fence-slats-04.png",
+     "at": [1226, 2642],
+     "px": [513, 223],
+     "aspect": 2.2997,
+     "through": true
+    }
+   ],
+   "euro_picket": [
+    {
+     "file": "fence-euro_picket-12.png",
+     "at": [832, 3337],
+     "px": [479, 198],
+     "aspect": 2.4137,
+     "through": true
+    },
+    {
+     "file": "fence-euro_picket-02.png",
+     "at": [1327, 3337],
+     "px": [365, 198],
+     "aspect": 1.8389,
+     "through": true
+    },
+    {
+     "file": "fence-euro_picket-09.png",
+     "at": [1708, 3337],
+     "px": [282, 198],
+     "aspect": 1.4211,
+     "through": true
+    }
+   ],
+   "brick": [
+    {
+     "file": "fence-brick-07.png",
+     "at": [8, 1899],
+     "px": [832, 236],
+     "aspect": 3.5306,
+     "through": false
+    },
+    {
+     "file": "fence-brick-12.png",
+     "at": [856, 1899],
+     "px": [854, 236],
+     "aspect": 3.6261,
+     "through": false
+    },
+    {
+     "file": "fence-brick-05.png",
+     "at": [1726, 1899],
+     "px": [758, 236],
+     "aspect": 3.2193,
+     "through": true
+    }
+   ],
+   "stone_dry": [
+    {
+     "file": "fence-stone_dry-06.png",
+     "at": [259, 3768],
+     "px": [534, 149],
+     "aspect": 3.5857,
+     "through": true
+    },
+    {
+     "file": "fence-stone_dry-10.png",
+     "at": [809, 3768],
+     "px": [638, 149],
+     "aspect": 4.2887,
+     "through": true
+    },
+    {
+     "file": "fence-stone_dry-02.png",
+     "at": [1463, 3768],
+     "px": [693, 149],
+     "aspect": 4.6567,
+     "through": true
+    }
+   ],
+   "brit_railing": [
+    {
+     "file": "fence-brit_railing-02.png",
+     "at": [2223, 3554],
+     "px": [433, 161],
+     "aspect": 2.6869,
+     "through": true
+    },
+    {
+     "file": "fence-brit_railing-00.png",
+     "at": [2672, 3554],
+     "px": [338, 161],
+     "aspect": 2.0981,
+     "through": true
+    },
+    {
+     "file": "fence-brit_railing-03.png",
+     "at": [3026, 3554],
+     "px": [295, 161],
+     "aspect": 1.8287,
+     "through": true
+    }
+   ],
+   "brit_panel": [
+    {
+     "file": "fence-brit_panel-01.png",
+     "at": [8, 2403],
+     "px": [704, 223],
+     "aspect": 3.1557,
+     "through": false
+    },
+    {
+     "file": "fence-brit_panel-14.png",
+     "at": [728, 2403],
+     "px": [630, 223],
+     "aspect": 2.8206,
+     "through": false
+    },
+    {
+     "file": "fence-brit_panel-05.png",
+     "at": [1374, 2403],
+     "px": [629, 223],
+     "aspect": 2.8186,
+     "through": true
+    }
+   ],
+   "ceu_wood": [
+    {
+     "file": "fence-ceu_wood-07.png",
+     "at": [2172, 3768],
+     "px": [277, 136],
+     "aspect": 2.0344,
+     "through": true
+    },
+    {
+     "file": "fence-ceu_wood-12.png",
+     "at": [2465, 3768],
+     "px": [339, 136],
+     "aspect": 2.483,
+     "through": true
+    },
+    {
+     "file": "fence-ceu_wood-10.png",
+     "at": [2820, 3768],
+     "px": [283, 136],
+     "aspect": 2.0728,
+     "through": true
+    }
+   ],
+   "ceu_gabion": [
+    {
+     "file": "fence-ceu_gabion-03.png",
+     "at": [714, 3554],
+     "px": [431, 186],
+     "aspect": 2.3191,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_gabion-13.png",
+     "at": [1161, 3554],
+     "px": [442, 186],
+     "aspect": 2.3761,
+     "through": false
+    },
+    {
+     "file": "fence-ceu_gabion-06.png",
+     "at": [1619, 3554],
+     "px": [588, 186],
+     "aspect": 3.1603,
+     "through": false
+    }
+   ],
+   "med_stone": [
+    {
+     "file": "fence-med_stone-10.png",
+     "at": [2006, 3337],
+     "px": [827, 198],
+     "aspect": 4.1683,
+     "through": false
+    },
+    {
+     "file": "fence-med_stone-13.png",
+     "at": [2849, 3337],
+     "px": [765, 198],
+     "aspect": 3.8537,
+     "through": false
+    },
+    {
+     "file": "fence-med_stone-11.png",
+     "at": [8, 3554],
+     "px": [690, 198],
+     "aspect": 3.4766,
+     "through": false
+    }
+   ],
+   "med_iron": [
+    {
+     "file": "fence-med_iron-08.png",
+     "at": [2102, 2881],
+     "px": [528, 211],
+     "aspect": 2.5031,
+     "through": true
+    },
+    {
+     "file": "fence-med_iron-14.png",
+     "at": [2646, 2881],
+     "px": [486, 211],
+     "aspect": 2.3071,
+     "through": true
+    },
+    {
+     "file": "fence-med_iron-00.png",
+     "at": [3148, 2881],
+     "px": [550, 211],
+     "aspect": 2.6088,
+     "through": true
+    }
+   ],
+   "usa_picket": [
+    {
+     "file": "fence-usa_picket-05.png",
+     "at": [3119, 3768],
+     "px": [265, 136],
+     "aspect": 1.944,
+     "through": true
+    },
+    {
+     "file": "fence-usa_picket-13.png",
+     "at": [3400, 3768],
+     "px": [256, 136],
+     "aspect": 1.8782,
+     "through": true
+    },
+    {
+     "file": "fence-usa_picket-09.png",
+     "at": [3672, 3768],
+     "px": [263, 136],
+     "aspect": 1.9284,
+     "through": true
+    }
+   ],
+   "usa_privacy": [
+    {
+     "file": "fence-usa_privacy-04.png",
+     "at": [1755, 2642],
+     "px": [463, 223],
+     "aspect": 2.073,
+     "through": false
+    }
+   ],
+   "swahili_coral": [
+    {
+     "file": "fence-swahili_coral-11.png",
+     "at": [2500, 1899],
+     "px": [760, 236],
+     "aspect": 3.2267,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_coral-03.png",
+     "at": [3276, 1899],
+     "px": [741, 236],
+     "aspect": 3.1468,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_coral-02.png",
+     "at": [8, 2151],
+     "px": [718, 236],
+     "aspect": 3.0457,
+     "through": false
+    }
+   ],
+   "swahili_makuti": [
+    {
+     "file": "fence-swahili_makuti-03.png",
+     "at": [1268, 3110],
+     "px": [665, 211],
+     "aspect": 3.1526,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_makuti-04.png",
+     "at": [1949, 3110],
+     "px": [831, 211],
+     "aspect": 3.9427,
+     "through": false
+    },
+    {
+     "file": "fence-swahili_makuti-07.png",
+     "at": [2796, 3110],
+     "px": [740, 211],
+     "aspect": 3.5112,
+     "through": true
+    }
+   ],
+   "site_hoarding": [
+    {
+     "file": "fence-site_hoarding-07.png",
+     "at": [8, 1065],
+     "px": [731, 273],
+     "aspect": 2.6798,
+     "through": false
+    },
+    {
+     "file": "fence-site_hoarding-14.png",
+     "at": [755, 1065],
+     "px": [545, 273],
+     "aspect": 1.9983,
+     "through": false
+    },
+    {
+     "file": "fence-site_hoarding-06.png",
+     "at": [1316, 1065],
+     "px": [639, 273],
+     "aspect": 2.3442,
+     "through": false
+    }
+   ],
+   "pipe_rail": [
+    {
+     "file": "fence-pipe_rail-06.png",
+     "at": [834, 3933],
+     "px": [430, 112],
+     "aspect": 3.8552,
+     "through": true
+    },
+    {
+     "file": "fence-pipe_rail-04.png",
+     "at": [1280, 3933],
+     "px": [290, 112],
+     "aspect": 2.5978,
+     "through": true
+    },
+    {
+     "file": "fence-pipe_rail-00.png",
+     "at": [1586, 3933],
+     "px": [348, 112],
+     "aspect": 3.1138,
+     "through": true
+    }
+   ]
+  },
+  "gate": {
+   "garage_rust": [
+    {
+     "file": "gate-garage_rust-06.png",
+     "at": [1706, 8],
+     "px": [310, 325],
+     "aspect": 0.953,
+     "through": false
+    },
+    {
+     "file": "gate-garage_rust-11.png",
+     "at": [2032, 8],
+     "px": [310, 318],
+     "aspect": 0.9744,
+     "through": false
+    },
+    {
+     "file": "gate-garage_rust-02.png",
+     "at": [2526, 752],
+     "px": [310, 279],
+     "aspect": 1.1113,
+     "through": false
+    }
+   ],
+   "garage_swing": [
+    {
+     "file": "gate-garage_swing-05.png",
+     "at": [3636, 2642],
+     "px": [322, 218],
+     "aspect": 1.4804,
+     "through": false
+    },
+    {
+     "file": "gate-garage_swing-04.png",
+     "at": [3298, 2642],
+     "px": [322, 220],
+     "aspect": 1.4622,
+     "through": false
+    },
+    {
+     "file": "gate-garage_swing-08.png",
+     "at": [2960, 2642],
+     "px": [322, 221],
+     "aspect": 1.4592,
+     "through": false
+    }
+   ],
+   "garage_shell": [
+    {
+     "file": "gate-garage_shell-16.png",
+     "at": [880, 1354],
+     "px": [347, 264],
+     "aspect": 1.3133,
+     "through": false
+    },
+    {
+     "file": "gate-garage_shell-03.png",
+     "at": [2042, 1354],
+     "px": [347, 258],
+     "aspect": 1.3464,
+     "through": false
+    },
+    {
+     "file": "gate-garage_shell-01.png",
+     "at": [2458, 2151],
+     "px": [347, 230],
+     "aspect": 1.5105,
+     "through": false
+    }
+   ],
+   "garage_roller": [
+    {
+     "file": "gate-garage_roller-15.png",
+     "at": [742, 2151],
+     "px": [310, 233],
+     "aspect": 1.3323,
+     "through": false
+    },
+    {
+     "file": "gate-garage_roller-09.png",
+     "at": [1068, 2151],
+     "px": [310, 233],
+     "aspect": 1.3285,
+     "through": false
+    },
+    {
+     "file": "gate-garage_roller-05.png",
+     "at": [3122, 2151],
+     "px": [310, 227],
+     "aspect": 1.3654,
+     "through": false
+    }
+   ],
+   "garage_section": [
+    {
+     "file": "gate-garage_section-03.png",
+     "at": [2120, 2151],
+     "px": [322, 231],
+     "aspect": 1.3945,
+     "through": false
+    },
+    {
+     "file": "gate-garage_section-05.png",
+     "at": [1394, 2151],
+     "px": [322, 232],
+     "aspect": 1.3888,
+     "through": false
+    },
+    {
+     "file": "gate-garage_section-10.png",
+     "at": [3552, 3110],
+     "px": [322, 211],
+     "aspect": 1.5251,
+     "through": false
+    }
+   ],
+   "garage_usa": [
+    {
+     "file": "gate-garage_usa-11.png",
+     "at": [2852, 752],
+     "px": [420, 279],
+     "aspect": 1.5057,
+     "through": false
+    },
+    {
+     "file": "gate-garage_usa-00.png",
+     "at": [2209, 1635],
+     "px": [420, 246],
+     "aspect": 1.7097,
+     "through": false
+    },
+    {
+     "file": "gate-garage_usa-09.png",
+     "at": [880, 752],
+     "px": [420, 286],
+     "aspect": 1.47,
+     "through": false
+    }
+   ],
+   "garage_brit": [
+    {
+     "file": "gate-garage_brit-13.png",
+     "at": [8, 2881],
+     "px": [285, 213],
+     "aspect": 1.3361,
+     "through": false
+    },
+    {
+     "file": "gate-garage_brit-10.png",
+     "at": [2983, 1635],
+     "px": [285, 241],
+     "aspect": 1.1816,
+     "through": false
+    },
+    {
+     "file": "gate-garage_brit-16.png",
+     "at": [2821, 2151],
+     "px": [285, 227],
+     "aspect": 1.255,
+     "through": false
+    }
+   ],
+   "garage_wood": [
+    {
+     "file": "gate-garage_wood-13.png",
+     "at": [2234, 2642],
+     "px": [322, 222],
+     "aspect": 1.4547,
+     "through": false
+    },
+    {
+     "file": "gate-garage_wood-12.png",
+     "at": [2188, 752],
+     "px": [322, 280],
+     "aspect": 1.1526,
+     "through": false
+    },
+    {
+     "file": "gate-garage_wood-08.png",
+     "at": [2645, 1635],
+     "px": [322, 243],
+     "aspect": 1.3252,
+     "through": false
+    }
+   ],
+   "yard_forged": [
+    {
+     "file": "gate-yard_forged-12.png",
+     "at": [1971, 1065],
+     "px": [420, 273],
+     "aspect": 1.5367,
+     "through": false
+    },
+    {
+     "file": "gate-yard_forged-16.png",
+     "at": [444, 752],
+     "px": [420, 292],
+     "aspect": 1.4369,
+     "through": false
+    },
+    {
+     "file": "gate-yard_forged-02.png",
+     "at": [8, 752],
+     "px": [420, 297],
+     "aspect": 1.4123,
+     "through": false
+    }
+   ],
+   "yard_sheet": [
+    {
+     "file": "gate-yard_sheet-09.png",
+     "at": [3448, 2151],
+     "px": [420, 226],
+     "aspect": 1.8587,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sheet-17.png",
+     "at": [444, 1354],
+     "px": [420, 265],
+     "aspect": 1.5825,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sheet-15.png",
+     "at": [8, 3337],
+     "px": [420, 201],
+     "aspect": 2.0854,
+     "through": false
+    }
+   ],
+   "yard_wood": [
+    {
+     "file": "gate-yard_wood-07.png",
+     "at": [2727, 426],
+     "px": [397, 307],
+     "aspect": 1.2935,
+     "through": false
+    },
+    {
+     "file": "gate-yard_wood-14.png",
+     "at": [444, 8],
+     "px": [397, 370],
+     "aspect": 1.0723,
+     "through": false
+    },
+    {
+     "file": "gate-yard_wood-11.png",
+     "at": [857, 8],
+     "px": [397, 370],
+     "aspect": 1.0722,
+     "through": false
+    }
+   ],
+   "yard_mesh": [
+    {
+     "file": "gate-yard_mesh-09.png",
+     "at": [2407, 1065],
+     "px": [420, 273],
+     "aspect": 1.5386,
+     "through": false
+    },
+    {
+     "file": "gate-yard_mesh-12.png",
+     "at": [8, 1354],
+     "px": [420, 265],
+     "aspect": 1.5868,
+     "through": false
+    },
+    {
+     "file": "gate-yard_mesh-10.png",
+     "at": [2843, 1065],
+     "px": [420, 272],
+     "aspect": 1.5442,
+     "through": false
+    }
+   ],
+   "yard_sliding": [
+    {
+     "file": "gate-yard_sliding-12.png",
+     "at": [3503, 426],
+     "px": [420, 300],
+     "aspect": 1.3985,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sliding-15.png",
+     "at": [3230, 8],
+     "px": [420, 313],
+     "aspect": 1.3415,
+     "through": false
+    },
+    {
+     "file": "gate-yard_sliding-16.png",
+     "at": [1606, 1354],
+     "px": [420, 259],
+     "aspect": 1.6206,
+     "through": false
+    }
+   ],
+   "yard_usa": [
+    {
+     "file": "gate-yard_usa-14.png",
+     "at": [1752, 752],
+     "px": [420, 281],
+     "aspect": 1.4954,
+     "through": false
+    },
+    {
+     "file": "gate-yard_usa-06.png",
+     "at": [3284, 1635],
+     "px": [420, 241],
+     "aspect": 1.7457,
+     "through": false
+    },
+    {
+     "file": "gate-yard_usa-07.png",
+     "at": [3131, 1354],
+     "px": [420, 255],
+     "aspect": 1.6493,
+     "through": false
+    }
+   ],
+   "yard_med": [
+    {
+     "file": "gate-yard_med-15.png",
+     "at": [3642, 1065],
+     "px": [420, 266],
+     "aspect": 1.5779,
+     "through": false
+    },
+    {
+     "file": "gate-yard_med-10.png",
+     "at": [2794, 8],
+     "px": [420, 316],
+     "aspect": 1.3283,
+     "through": false
+    },
+    {
+     "file": "gate-yard_med-12.png",
+     "at": [1316, 752],
+     "px": [420, 282],
+     "aspect": 1.4918,
+     "through": false
+    }
+   ],
+   "yard_brit": [
+    {
+     "file": "gate-yard_brit-12.png",
+     "at": [1732, 2151],
+     "px": [372, 232],
+     "aspect": 1.6067,
+     "through": false
+    },
+    {
+     "file": "gate-yard_brit-17.png",
+     "at": [2572, 2642],
+     "px": [372, 222],
+     "aspect": 1.673,
+     "through": false
+    },
+    {
+     "file": "gate-yard_brit-04.png",
+     "at": [444, 3337],
+     "px": [372, 199],
+     "aspect": 1.8691,
+     "through": false
+    }
+   ],
+   "barrier_boom": [
+    {
+     "file": "gate-barrier_boom-00.png",
+     "at": [421, 3933],
+     "px": [397, 125],
+     "aspect": 3.1719,
+     "through": false
+    },
+    {
+     "file": "gate-barrier_boom-03.png",
+     "at": [8, 3933],
+     "px": [397, 133],
+     "aspect": 2.9943,
+     "through": false
+    },
+    {
+     "file": "gate-barrier_boom-16.png",
+     "at": [1950, 3933],
+     "px": [397, 112],
+     "aspect": 3.5502,
+     "through": false
+    }
+   ],
+   "shutter_shop": [
+    {
+     "file": "gate-shutter_shop-01.png",
+     "at": [3288, 752],
+     "px": [347, 274],
+     "aspect": 1.2666,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_shop-16.png",
+     "at": [3140, 426],
+     "px": [347, 303],
+     "aspect": 1.1441,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_shop-03.png",
+     "at": [3279, 1065],
+     "px": [347, 268],
+     "aspect": 1.2949,
+     "through": false
+    }
+   ],
+   "shutter_perforated": [
+    {
+     "file": "gate-shutter_perforated-06.png",
+     "at": [2768, 1354],
+     "px": [347, 256],
+     "aspect": 1.3551,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_perforated-15.png",
+     "at": [1243, 1354],
+     "px": [347, 263],
+     "aspect": 1.3186,
+     "through": false
+    },
+    {
+     "file": "gate-shutter_perforated-16.png",
+     "at": [2405, 1354],
+     "px": [347, 257],
+     "aspect": 1.3504,
+     "through": false
+    }
+   ],
+   "warehouse": [
+    {
+     "file": "gate-warehouse-06.png",
+     "at": [1270, 8],
+     "px": [420, 347],
+     "aspect": 1.2103,
+     "through": false
+    },
+    {
+     "file": "gate-warehouse-01.png",
+     "at": [2358, 8],
+     "px": [420, 316],
+     "aspect": 1.3304,
+     "through": false
+    },
+    {
+     "file": "gate-warehouse-16.png",
+     "at": [8, 8],
+     "px": [420, 402],
+     "aspect": 1.0442,
+     "through": false
+    }
+   ]
+  }
  }
-}
+]

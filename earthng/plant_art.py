@@ -33,12 +33,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import library2d
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-SOURCE = ROOT / 'data' / 'library2d' / 'raw' / 'plant'
+SOURCE = library2d.raw() / 'plant'
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/plant_lib.lua'
 CHOSEN = HERE / 'plant_cells.json'          # what build() packs: written by --lua, so a planet build repeats it
-VERSION = '1'                               # change whenever a cut, a cell or its place changes
+VERSION = '2'                               # change whenever a cut, a cell or its place changes
 WIDE = 4096                                 # px an atlas is wide; as tall as its cells need: TALLS
 TALLS = (2048, 4096)
 GUTTER = 10                                 # px between two cells
@@ -46,7 +48,10 @@ REF = 110                                   # the alpha test's threshold, of 255
 TONE = .84                                  # a photograph under an overcast sky is paler than the game's leaves in sun
 PX_M = 215                                  # px a metre of a plant in its cell, between LEAST and MOST px
 LEAST, MOST = 176, 512
-TAKES = 3                                   # the best takes kept of a subject
+TAKES = 4                                   # takes of a subject in a volume at most
+VOLUMES = 5                                 # atlases of a family (library2d.py): a quarter of the world draws from one
+GOOD = .3                                   # a take worse than this (judge) is left out where TAKES better ones are there
+JUDGE = '1'                                 # change whenever cut() would say something else of a picture
 
 # A subject: the library's region, m tall as it stands, how it is drawn (generator.lua VEG.PLANTS):
 #   cross  two cards crossed at a right angle: a round plant seen from any side
@@ -303,24 +308,44 @@ def cell_tall(subject):
     return int(min(MOST, max(LEAST, round(SUBJECTS[subject][1] * PX_M / 16) * 16)))
 
 
+def _facts(path, subject):
+    return cut(path)[1]
+
+
 def choose(emit=None):
-    """{subject: [(file, facts, score)]}: the best TAKES of every subject."""
+    """{subject: [(file, facts, score)]}: the good takes of every subject, the best first."""
     out = {}
+    jobs = [(str(p), subject) for subject in SUBJECTS for p in sorted(SOURCE.glob(f'plant-{subject}-*.png')) if p.stem not in REJECT]
+    said = library2d.judged('plant', JUDGE, _facts, jobs)
     for subject in SUBJECTS:
-        takes = []
-        for path in sorted(SOURCE.glob(f'plant-{subject}-*.png')):
-            if path.stem in REJECT:
-                continue
-            _, facts = cut(path)
-            if 'why' not in facts:
-                takes.append((path.name, facts))
+        takes = [(Path(path).name, facts) for (path, s), facts in zip(jobs, said) if s == subject and 'why' not in facts]
         if not takes:
             continue
         aspect = float(np.median([f['aspect'] for _, f in takes]))
         scored = sorted(((name, f, judge(f, aspect)) for name, f in takes), key=lambda t: (-t[2], t[0]))
-        out[subject] = scored[:TAKES]
+        out[subject] = [t for k, t in enumerate(scored) if k < TAKES or t[2] >= GOOD]
         if emit:
             emit(f'{subject}: {len(takes)} takes cut, kept ' + ', '.join(f'{n[6 + len(subject) + 1:-4]} {s:.2f}' for n, _, s in out[subject]))
+    return out
+
+
+def volumes(family, chosen, emit=None):
+    """{atlas: record} of a family: its takes dealt over the volumes, as many of each as fit."""
+    out = {}
+    subs = [s for s in family_subjects(family) if s in chosen]
+    for volume in range(VOLUMES):
+        own = {s: library2d.spread(chosen[s], VOLUMES)[volume] for s in subs}
+        for most in range(TAKES, 0, -1):
+            try:
+                cells, tall = pack(family, {s: v[:most] for s, v in own.items()})
+                break
+            except ValueError:
+                if most == 1:
+                    raise
+        name = library2d.kind(family, volume + 1)
+        out[name] = {'family': family, 'tall': tall, 'cells': cells}
+        if emit:
+            emit(f'{name}: {len(cells)} plants, {sum(len(v) for v in cells.values())} cells, {WIDE} x {tall}')
     return out
 
 
@@ -393,7 +418,7 @@ def chosen_cells():
 
 
 def families():
-    """The families with an atlas (plant_cells.json), for the materials."""
+    """The atlases (plant_cells.json: every volume of every family), for the materials."""
     return list(chosen_cells())
 
 
@@ -406,13 +431,20 @@ def build(r):
     Without the library there is no file."""
     if not ready():
         return False
-    for family, record in chosen_cells().items():
-        colour, alpha = atlas(record['cells'], record['tall'])
-        flip = Image.FLIP_TOP_BOTTOM
-        colour.transpose(flip).save(r / f'{kind(family)}.color.png')
-        alpha.resize((WIDE // 2, record['tall'] // 2), Image.LANCZOS).convert('RGB').transpose(flip).save(r / f'{kind(family)}_o.data.png')
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(library2d.ATLASES) as pool:
+        for future in [pool.submit(write, r, family, record) for family, record in chosen_cells().items()]:
+            future.result()
     (r / 'plant_lib.version').write_text(VERSION)
     return True
+
+
+def write(r, family, record):
+    """The maps of one atlas."""
+    colour, alpha = atlas(record['cells'], record['tall'])
+    flip = Image.FLIP_TOP_BOTTOM
+    colour.transpose(flip).save(r / f'{kind(family)}.color.png', compress_level=1)
+    alpha.resize((WIDE // 2, record['tall'] // 2), Image.LANCZOS).convert('RGB').transpose(flip).save(r / f'{kind(family)}_o.data.png')
 
 
 def _weights(table):
@@ -447,7 +479,9 @@ def lua_text(chosen=None):
                 v['w'] / v['h']) for v in variants)
             lines.append(f"      {subject} = {{tall = {metres:g}, form = '{form}', {takes}}},")
         lines.append('    }},')
-    lines += ['  },', '  rules = {']
+    lines += ['  },', "  -- the volumes of a family's atlas (volumes.lua): the same plants in other takes",
+              '  volumes = {' + ', '.join(f'{f} = {{' + ', '.join(f"'{a}'" for a, r in chosen.items() if r.get('family', a) == f) + '}'
+                                          for f in FAMILIES if f in chosen) + '},', '  rules = {']
     for family, zones in RULES.items():
         if family not in chosen:
             continue
@@ -472,10 +506,17 @@ def checker(size, a=(150, 150, 150), b=(96, 96, 96), step=32):
 def sheet(out):
     """A picture a family of its atlas as the game cuts it (the alpha test at REF) on a checker,
     every cell named: no pink may show at an edge."""
-    from PIL import ImageDraw
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    for family, record in chosen_cells().items():
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(library2d.ATLASES) as pool:
+        for future in [pool.submit(sheet_of, family, record, out) for family, record in chosen_cells().items()]:
+            future.result()
+
+
+def sheet_of(family, record, out):
+    from PIL import ImageDraw
+    if True:
         colour, alpha = atlas(record['cells'], record['tall'])
         im = checker(colour.size)
         # (the outlines are stored at half the size: cut as the game does)
@@ -486,7 +527,6 @@ def sheet(out):
             for v in variants:
                 d.text((v['at'][0] + 4, v['at'][1] + 2), f"{subject} {v['file'][6 + len(subject) + 1:-4]}", fill=(255, 255, 0))
         im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(out / f'plants-{family}.jpg', quality=90)
-        im.save(out / f'plants-{family}.png')
 
 
 def main():
@@ -500,10 +540,8 @@ def main():
         chosen = choose(print)
         record = {}
         for family in FAMILIES:
-            cells, tall = pack(family, chosen)
-            record[family] = {'tall': tall, 'cells': cells}
-            print(family, len(cells), 'plants,', sum(len(v) for v in cells.values()), 'cells,', f'{WIDE} x {tall}')
-        CHOSEN.write_text(json.dumps(record, indent=1), encoding='utf8', newline='\n')
+            record.update(volumes(family, chosen, print))
+        CHOSEN.write_text(library2d.dump(record), encoding='utf8', newline='\n')
         LUA.write_text(lua_text(record), encoding='utf8', newline='\n')
         print(CHOSEN, LUA)
     if a.sheet:

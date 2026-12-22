@@ -1,2102 +1,7973 @@
 {
  "eeu": {
+  "family": "eeu",
   "tall": 4096,
   "cells": {
    "bush_round": [
     {
      "file": "plant-bush_round-05.png",
-     "at": [
-      825,
-      1949
-     ],
+     "at": [3813, 2061],
      "w": 269,
      "h": 240
     },
     {
-     "file": "plant-bush_round-12.png",
-     "at": [
-      1104,
-      1949
-     ],
+     "file": "plant-bush_round-03.png",
+     "at": [5, 2311],
      "w": 268,
      "h": 240
     },
     {
-     "file": "plant-bush_round-10.png",
-     "at": [
-      1382,
-      1949
-     ],
-     "w": 267,
+     "file": "plant-bush_round-07.png",
+     "at": [283, 2311],
+     "w": 262,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-13.png",
+     "at": [555, 2311],
+     "w": 281,
      "h": 240
     }
    ],
    "bush_wild": [
     {
      "file": "plant-bush_wild-13.png",
-     "at": [
-      2273,
-      1651
-     ],
+     "at": [430, 2029],
      "w": 386,
      "h": 272
     },
     {
-     "file": "plant-bush_wild-08.png",
-     "at": [
-      2669,
-      1651
-     ],
-     "w": 378,
+     "file": "plant-bush_wild-01.png",
+     "at": [826, 2029],
+     "w": 372,
      "h": 272
     },
     {
-     "file": "plant-bush_wild-12.png",
-     "at": [
-      3057,
-      1651
-     ],
-     "w": 389,
+     "file": "plant-bush_wild-03.png",
+     "at": [1208, 2029],
+     "w": 404,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-15.png",
+     "at": [1622, 2029],
+     "w": 334,
      "h": 272
     }
    ],
    "cattail": [
     {
      "file": "plant-cattail-12.png",
-     "at": [
-      2446,
-      1145
-     ],
+     "at": [3322, 1145],
      "w": 412,
      "h": 384
     },
     {
-     "file": "plant-cattail-14.png",
-     "at": [
-      2868,
-      1145
-     ],
-     "w": 425,
+     "file": "plant-cattail-15.png",
+     "at": [5, 1539],
+     "w": 381,
      "h": 384
     },
     {
-     "file": "plant-cattail-02.png",
-     "at": [
-      3303,
-      1145
-     ],
-     "w": 425,
+     "file": "plant-cattail-03.png",
+     "at": [396, 1539],
+     "w": 461,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-09.png",
+     "at": [867, 1539],
+     "w": 501,
      "h": 384
     }
    ],
    "creeper_red": [
     {
      "file": "plant-creeper_red-14.png",
-     "at": [
-      5,
-      5
-     ],
+     "at": [5, 5],
      "w": 402,
      "h": 512
     },
     {
-     "file": "plant-creeper_red-16.png",
-     "at": [
-      417,
-      5
-     ],
-     "w": 422,
-     "h": 512
-    },
-    {
-     "file": "plant-creeper_red-09.png",
-     "at": [
-      849,
-      5
-     ],
-     "w": 436,
+     "file": "plant-creeper_red-10.png",
+     "at": [417, 5],
+     "w": 388,
      "h": 512
     }
    ],
    "fern": [
     {
      "file": "plant-fern-03.png",
-     "at": [
-      3033,
-      2013
-     ],
+     "at": [2501, 2375],
      "w": 111,
      "h": 176
     },
     {
-     "file": "plant-fern-16.png",
-     "at": [
-      3154,
-      2013
-     ],
-     "w": 112,
+     "file": "plant-fern-09.png",
+     "at": [2622, 2375],
+     "w": 110,
      "h": 176
     },
     {
-     "file": "plant-fern-10.png",
-     "at": [
-      3276,
-      2013
-     ],
-     "w": 108,
+     "file": "plant-fern-11.png",
+     "at": [2742, 2375],
+     "w": 96,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-15.png",
+     "at": [2848, 2375],
+     "w": 87,
      "h": 176
     }
    ],
    "flowerbed": [
     {
      "file": "plant-flowerbed-04.png",
-     "at": [
-      3394,
-      2013
-     ],
+     "at": [2945, 2375],
      "w": 276,
      "h": 176
     },
     {
-     "file": "plant-flowerbed-07.png",
-     "at": [
-      3680,
-      2013
-     ],
-     "w": 281,
+     "file": "plant-flowerbed-11.png",
+     "at": [3231, 2375],
+     "w": 289,
      "h": 176
     },
     {
-     "file": "plant-flowerbed-08.png",
-     "at": [
-      5,
-      2199
-     ],
-     "w": 276,
+     "file": "plant-flowerbed-13.png",
+     "at": [3530, 2375],
+     "w": 304,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-02.png",
+     "at": [3844, 2375],
+     "w": 246,
      "h": 176
     }
    ],
    "ivy": [
     {
      "file": "plant-ivy-16.png",
-     "at": [
-      1295,
-      5
-     ],
+     "at": [815, 5],
      "w": 393,
      "h": 512
     },
     {
-     "file": "plant-ivy-14.png",
-     "at": [
-      1698,
-      5
-     ],
-     "w": 384,
-     "h": 512
-    },
-    {
-     "file": "plant-ivy-06.png",
-     "at": [
-      2092,
-      5
-     ],
-     "w": 393,
+     "file": "plant-ivy-03.png",
+     "at": [1218, 5],
+     "w": 433,
      "h": 512
     }
    ],
    "juniper": [
     {
      "file": "plant-juniper-00.png",
-     "at": [
-      3456,
-      1667
-     ],
+     "at": [1966, 2045],
      "w": 269,
      "h": 256
     },
     {
-     "file": "plant-juniper-15.png",
-     "at": [
-      3735,
-      1667
-     ],
-     "w": 278,
+     "file": "plant-juniper-04.png",
+     "at": [2245, 2045],
+     "w": 294,
      "h": 256
     },
     {
-     "file": "plant-juniper-12.png",
-     "at": [
-      5,
-      1933
-     ],
-     "w": 261,
+     "file": "plant-juniper-11.png",
+     "at": [2549, 2045],
+     "w": 234,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-06.png",
+     "at": [2793, 2045],
+     "w": 240,
      "h": 256
     }
    ],
    "maize": [
     {
      "file": "plant-maize-15.png",
-     "at": [
-      3458,
-      559
-     ],
+     "at": [2945, 559],
      "w": 474,
      "h": 480
     },
     {
-     "file": "plant-maize-00.png",
-     "at": [
-      5,
-      1049
-     ],
-     "w": 524,
+     "file": "plant-maize-09.png",
+     "at": [3429, 559],
+     "w": 603,
      "h": 480
     },
     {
-     "file": "plant-maize-14.png",
-     "at": [
-      539,
-      1049
-     ],
-     "w": 440,
+     "file": "plant-maize-11.png",
+     "at": [5, 1049],
+     "w": 651,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-16.png",
+     "at": [666, 1049],
+     "w": 673,
      "h": 480
     }
    ],
    "nettle": [
     {
      "file": "plant-nettle-13.png",
-     "at": [
-      2351,
-      1997
-     ],
+     "at": [1821, 2359],
      "w": 216,
      "h": 192
     },
     {
-     "file": "plant-nettle-14.png",
-     "at": [
-      2577,
-      1997
-     ],
-     "w": 212,
+     "file": "plant-nettle-00.png",
+     "at": [2047, 2359],
+     "w": 216,
      "h": 192
     },
     {
-     "file": "plant-nettle-03.png",
-     "at": [
-      2799,
-      1997
-     ],
-     "w": 224,
+     "file": "plant-nettle-04.png",
+     "at": [2273, 2359],
+     "w": 218,
      "h": 192
     }
    ],
    "reed": [
     {
      "file": "plant-reed-03.png",
-     "at": [
-      989,
-      1049
-     ],
+     "at": [1349, 1049],
      "w": 475,
      "h": 480
     },
     {
-     "file": "plant-reed-08.png",
-     "at": [
-      1474,
-      1049
-     ],
-     "w": 466,
+     "file": "plant-reed-14.png",
+     "at": [1834, 1049],
+     "w": 488,
      "h": 480
     },
     {
-     "file": "plant-reed-15.png",
-     "at": [
-      1950,
-      1049
-     ],
-     "w": 486,
+     "file": "plant-reed-11.png",
+     "at": [2332, 1049],
+     "w": 409,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-12.png",
+     "at": [2751, 1049],
+     "w": 561,
      "h": 480
     }
    ],
    "rose_bush": [
     {
      "file": "plant-rose_bush-09.png",
-     "at": [
-      1659,
-      1981
-     ],
+     "at": [846, 2343],
      "w": 219,
      "h": 208
     },
     {
-     "file": "plant-rose_bush-03.png",
-     "at": [
-      1888,
-      1981
-     ],
-     "w": 219,
+     "file": "plant-rose_bush-05.png",
+     "at": [1075, 2343],
+     "w": 206,
      "h": 208
     },
     {
-     "file": "plant-rose_bush-13.png",
-     "at": [
-      2117,
-      1981
-     ],
-     "w": 224,
+     "file": "plant-rose_bush-12.png",
+     "at": [1291, 2343],
+     "w": 243,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-06.png",
+     "at": [1544, 2343],
+     "w": 267,
      "h": 208
     }
    ],
    "tussock": [
     {
      "file": "plant-tussock-17.png",
-     "at": [
-      291,
-      2199
-     ],
+     "at": [5, 2561],
      "w": 220,
      "h": 176
     },
     {
-     "file": "plant-tussock-01.png",
-     "at": [
-      521,
-      2199
-     ],
-     "w": 228,
+     "file": "plant-tussock-03.png",
+     "at": [235, 2561],
+     "w": 271,
      "h": 176
     },
     {
-     "file": "plant-tussock-13.png",
-     "at": [
-      759,
-      2199
-     ],
-     "w": 221,
+     "file": "plant-tussock-15.png",
+     "at": [516, 2561],
+     "w": 233,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-07.png",
+     "at": [759, 2561],
+     "w": 188,
      "h": 176
     }
    ],
    "tussock_dry": [
     {
      "file": "plant-tussock_dry-06.png",
-     "at": [
-      990,
-      2199
-     ],
+     "at": [957, 2561],
      "w": 182,
      "h": 176
     },
     {
-     "file": "plant-tussock_dry-11.png",
-     "at": [
-      1182,
-      2199
-     ],
-     "w": 182,
+     "file": "plant-tussock_dry-03.png",
+     "at": [1149, 2561],
+     "w": 191,
      "h": 176
     },
     {
-     "file": "plant-tussock_dry-05.png",
-     "at": [
-      1374,
-      2199
-     ],
-     "w": 167,
+     "file": "plant-tussock_dry-02.png",
+     "at": [1350, 2561],
+     "w": 186,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-13.png",
+     "at": [1546, 2561],
+     "w": 221,
      "h": 176
     }
    ],
    "vine": [
     {
      "file": "plant-vine-05.png",
-     "at": [
-      2495,
-      5
-     ],
+     "at": [1661, 5],
      "w": 742,
      "h": 512
     },
     {
-     "file": "plant-vine-07.png",
-     "at": [
-      3247,
-      5
-     ],
-     "w": 822,
-     "h": 512
-    },
-    {
-     "file": "plant-vine-08.png",
-     "at": [
-      5,
-      527
-     ],
-     "w": 820,
+     "file": "plant-vine-17.png",
+     "at": [2413, 5],
+     "w": 505,
      "h": 512
     }
    ],
    "weeds": [
     {
      "file": "plant-weeds-03.png",
-     "at": [
-      1551,
-      2199
-     ],
+     "at": [1777, 2561],
      "w": 179,
      "h": 176
     },
     {
-     "file": "plant-weeds-16.png",
-     "at": [
-      1740,
-      2199
-     ],
-     "w": 175,
+     "file": "plant-weeds-01.png",
+     "at": [1966, 2561],
+     "w": 170,
      "h": 176
     },
     {
-     "file": "plant-weeds-08.png",
-     "at": [
-      1925,
-      2199
-     ],
-     "w": 178,
+     "file": "plant-weeds-10.png",
+     "at": [2146, 2561],
+     "w": 164,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-00.png",
+     "at": [2320, 2561],
+     "w": 195,
      "h": 176
     }
    ],
    "cabbage": [
     {
      "file": "plant-cabbage-16.png",
-     "at": [
-      2113,
-      2199
-     ],
+     "at": [2525, 2561],
      "w": 481,
      "h": 176
     },
     {
-     "file": "plant-cabbage-12.png",
-     "at": [
-      2604,
-      2199
-     ],
-     "w": 467,
+     "file": "plant-cabbage-06.png",
+     "at": [3016, 2561],
+     "w": 603,
      "h": 176
     },
     {
-     "file": "plant-cabbage-04.png",
-     "at": [
-      3081,
-      2199
-     ],
-     "w": 434,
+     "file": "plant-cabbage-07.png",
+     "at": [5, 2747],
+     "w": 650,
      "h": 176
     }
    ],
    "hollyhock": [
     {
      "file": "plant-hollyhock-00.png",
-     "at": [
-      1613,
-      1555
-     ],
+     "at": [3586, 1555],
      "w": 207,
      "h": 368
     },
     {
-     "file": "plant-hollyhock-17.png",
-     "at": [
-      1830,
-      1555
-     ],
-     "w": 220,
+     "file": "plant-hollyhock-16.png",
+     "at": [3803, 1555],
+     "w": 222,
      "h": 368
     },
     {
-     "file": "plant-hollyhock-11.png",
-     "at": [
-      2060,
-      1555
-     ],
-     "w": 203,
+     "file": "plant-hollyhock-15.png",
+     "at": [5, 1933],
+     "w": 219,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-09.png",
+     "at": [234, 1933],
+     "w": 186,
      "h": 368
     }
    ],
    "lilac": [
     {
      "file": "plant-lilac-15.png",
-     "at": [
-      835,
-      527
-     ],
+     "at": [2928, 5],
      "w": 609,
      "h": 512
     },
     {
-     "file": "plant-lilac-08.png",
-     "at": [
-      1454,
-      527
-     ],
-     "w": 619,
+     "file": "plant-lilac-10.png",
+     "at": [5, 527],
+     "w": 590,
      "h": 512
     },
     {
-     "file": "plant-lilac-12.png",
-     "at": [
-      2083,
-      527
-     ],
-     "w": 604,
+     "file": "plant-lilac-17.png",
+     "at": [605, 527],
+     "w": 566,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-14.png",
+     "at": [1181, 527],
+     "w": 682,
      "h": 512
     }
    ],
    "potato": [
     {
      "file": "plant-potato-01.png",
-     "at": [
-      5,
-      2385
-     ],
+     "at": [665, 2747],
      "w": 621,
      "h": 176
     },
     {
-     "file": "plant-potato-03.png",
-     "at": [
-      636,
-      2385
-     ],
-     "w": 625,
+     "file": "plant-potato-13.png",
+     "at": [1296, 2747],
+     "w": 641,
      "h": 176
     },
     {
-     "file": "plant-potato-09.png",
-     "at": [
-      1271,
-      2385
-     ],
-     "w": 631,
+     "file": "plant-potato-14.png",
+     "at": [1947, 2747],
+     "w": 695,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-07.png",
+     "at": [2652, 2747],
+     "w": 503,
      "h": 176
     }
    ],
    "pumpkins": [
     {
      "file": "plant-pumpkins-12.png",
-     "at": [
-      1912,
-      2385
-     ],
+     "at": [3165, 2747],
      "w": 319,
      "h": 176
     },
     {
-     "file": "plant-pumpkins-15.png",
-     "at": [
-      2241,
-      2385
-     ],
-     "w": 324,
+     "file": "plant-pumpkins-03.png",
+     "at": [3494, 2747],
+     "w": 363,
      "h": 176
     },
     {
-     "file": "plant-pumpkins-08.png",
-     "at": [
-      2575,
-      2385
-     ],
-     "w": 344,
+     "file": "plant-pumpkins-04.png",
+     "at": [5, 2933],
+     "w": 381,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-16.png",
+     "at": [396, 2933],
+     "w": 210,
      "h": 176
     }
    ],
    "sunflower": [
     {
      "file": "plant-sunflower-14.png",
-     "at": [
-      5,
-      1539
-     ],
+     "at": [1378, 1539],
      "w": 525,
      "h": 384
     },
     {
-     "file": "plant-sunflower-01.png",
-     "at": [
-      540,
-      1539
-     ],
-     "w": 528,
+     "file": "plant-sunflower-13.png",
+     "at": [1913, 1539],
+     "w": 493,
      "h": 384
     },
     {
-     "file": "plant-sunflower-07.png",
-     "at": [
-      1078,
-      1539
-     ],
-     "w": 525,
+     "file": "plant-sunflower-02.png",
+     "at": [2416, 1539],
+     "w": 437,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-12.png",
+     "at": [2863, 1539],
+     "w": 713,
      "h": 384
     }
    ],
    "thuja": [
     {
      "file": "plant-thuja-12.png",
-     "at": [
-      2697,
-      527
-     ],
+     "at": [1873, 527],
      "w": 244,
      "h": 512
     },
     {
-     "file": "plant-thuja-13.png",
-     "at": [
-      2951,
-      527
-     ],
-     "w": 242,
+     "file": "plant-thuja-10.png",
+     "at": [2127, 527],
+     "w": 249,
      "h": 512
     },
     {
-     "file": "plant-thuja-03.png",
-     "at": [
-      3203,
-      527
-     ],
-     "w": 245,
+     "file": "plant-thuja-06.png",
+     "at": [2386, 527],
+     "w": 255,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-11.png",
+     "at": [2651, 527],
+     "w": 284,
      "h": 512
     }
    ],
    "tomato": [
     {
      "file": "plant-tomato-16.png",
-     "at": [
-      276,
-      1933
-     ],
+     "at": [3043, 2045],
      "w": 170,
      "h": 256
     },
     {
-     "file": "plant-tomato-12.png",
-     "at": [
-      456,
-      1933
-     ],
-     "w": 174,
+     "file": "plant-tomato-17.png",
+     "at": [3223, 2045],
+     "w": 168,
      "h": 256
     },
     {
-     "file": "plant-tomato-05.png",
-     "at": [
-      640,
-      1933
-     ],
-     "w": 175,
+     "file": "plant-tomato-13.png",
+     "at": [3401, 2045],
+     "w": 138,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-14.png",
+     "at": [3549, 2045],
+     "w": 254,
      "h": 256
     }
    ],
    "wormwood": [
     {
      "file": "plant-wormwood-00.png",
-     "at": [
-      2929,
-      2385
-     ],
+     "at": [616, 2933],
      "w": 125,
      "h": 176
     },
     {
+     "file": "plant-wormwood-11.png",
+     "at": [751, 2933],
+     "w": 137,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-06.png",
+     "at": [898, 2933],
+     "w": 113,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-04.png",
+     "at": [1021, 2933],
+     "w": 111,
+     "h": 176
+    }
+   ]
+  }
+ },
+ "eeu_2": {
+  "family": "eeu",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-12.png",
+     "at": [3460, 1965],
+     "w": 268,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-06.png",
+     "at": [3738, 1965],
+     "w": 271,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-11.png",
+     "at": [5, 2215],
+     "w": 275,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-01.png",
+     "at": [290, 2215],
+     "w": 257,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-08.png",
+     "at": [5, 1933],
+     "w": 378,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-17.png",
+     "at": [393, 1933],
+     "w": 388,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-07.png",
+     "at": [791, 1933],
+     "w": 402,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-05.png",
+     "at": [1203, 1933],
+     "w": 431,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-14.png",
+     "at": [2916, 1145],
+     "w": 425,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-10.png",
+     "at": [3351, 1145],
+     "w": 372,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-17.png",
+     "at": [5, 1539],
+     "w": 451,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-04.png",
+     "at": [466, 1539],
+     "w": 308,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-16.png",
+     "at": [5, 5],
+     "w": 422,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-02.png",
+     "at": [437, 5],
+     "w": 368,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-16.png",
+     "at": [2119, 2279],
+     "w": 112,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-00.png",
+     "at": [2241, 2279],
+     "w": 116,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-06.png",
+     "at": [2367, 2279],
+     "w": 134,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-05.png",
+     "at": [2511, 2279],
+     "w": 129,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-07.png",
+     "at": [2650, 2279],
+     "w": 281,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-15.png",
+     "at": [2941, 2279],
+     "w": 256,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-17.png",
+     "at": [3207, 2279],
+     "w": 241,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-06.png",
+     "at": [3458, 2279],
+     "w": 352,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-14.png",
+     "at": [815, 5],
+     "w": 384,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-13.png",
+     "at": [1209, 5],
+     "w": 515,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-15.png",
+     "at": [1644, 1949],
+     "w": 278,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-14.png",
+     "at": [1932, 1949],
+     "w": 307,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-17.png",
+     "at": [2249, 1949],
+     "w": 307,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-09.png",
+     "at": [2566, 1949],
+     "w": 201,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-00.png",
+     "at": [2945, 559],
+     "w": 524,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-02.png",
+     "at": [3479, 559],
+     "w": 399,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-08.png",
+     "at": [5, 1049],
+     "w": 653,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-13.png",
+     "at": [668, 1049],
+     "w": 359,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-14.png",
+     "at": [1490, 2263],
+     "w": 212,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-01.png",
+     "at": [1712, 2263],
+     "w": 237,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-09.png",
+     "at": [1959, 2263],
+     "w": 150,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-08.png",
+     "at": [1037, 1049],
+     "w": 466,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-06.png",
+     "at": [1513, 1049],
+     "w": 486,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-07.png",
+     "at": [2009, 1049],
+     "w": 551,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-04.png",
+     "at": [2570, 1049],
+     "w": 336,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-03.png",
+     "at": [557, 2247],
+     "w": 219,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-16.png",
+     "at": [786, 2247],
+     "w": 240,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-17.png",
+     "at": [1036, 2247],
+     "w": 253,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-01.png",
+     "at": [1299, 2247],
+     "w": 181,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-01.png",
+     "at": [3820, 2279],
+     "w": 228,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-06.png",
+     "at": [5, 2465],
+     "w": 222,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-10.png",
+     "at": [237, 2465],
+     "w": 214,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-08.png",
+     "at": [461, 2465],
+     "w": 219,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-11.png",
+     "at": [690, 2465],
+     "w": 182,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-08.png",
+     "at": [882, 2465],
+     "w": 170,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-07.png",
+     "at": [1062, 2465],
+     "w": 176,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-09.png",
+     "at": [1248, 2465],
+     "w": 142,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-07.png",
+     "at": [1734, 5],
+     "w": 822,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-12.png",
+     "at": [2566, 5],
+     "w": 491,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-16.png",
+     "at": [1400, 2465],
+     "w": 175,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-07.png",
+     "at": [1585, 2465],
+     "w": 169,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-15.png",
+     "at": [1764, 2465],
+     "w": 195,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-06.png",
+     "at": [1969, 2465],
+     "w": 233,
+     "h": 176
+    }
+   ],
+   "cabbage": [
+    {
+     "file": "plant-cabbage-12.png",
+     "at": [2212, 2465],
+     "w": 467,
+     "h": 176
+    },
+    {
+     "file": "plant-cabbage-09.png",
+     "at": [2689, 2465],
+     "w": 566,
+     "h": 176
+    },
+    {
+     "file": "plant-cabbage-15.png",
+     "at": [3265, 2465],
+     "w": 310,
+     "h": 176
+    }
+   ],
+   "hollyhock": [
+    {
+     "file": "plant-hollyhock-17.png",
+     "at": [3070, 1555],
+     "w": 220,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-03.png",
+     "at": [3300, 1555],
+     "w": 205,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-12.png",
+     "at": [3515, 1555],
+     "w": 208,
+     "h": 368
+    }
+   ],
+   "lilac": [
+    {
+     "file": "plant-lilac-08.png",
+     "at": [3067, 5],
+     "w": 619,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-00.png",
+     "at": [5, 527],
+     "w": 626,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-11.png",
+     "at": [641, 527],
+     "w": 577,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-16.png",
+     "at": [1228, 527],
+     "w": 665,
+     "h": 512
+    }
+   ],
+   "potato": [
+    {
+     "file": "plant-potato-03.png",
+     "at": [5, 2651],
+     "w": 625,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-00.png",
+     "at": [640, 2651],
+     "w": 603,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-17.png",
+     "at": [1253, 2651],
+     "w": 561,
+     "h": 176
+    }
+   ],
+   "pumpkins": [
+    {
+     "file": "plant-pumpkins-15.png",
+     "at": [1824, 2651],
+     "w": 324,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-13.png",
+     "at": [2158, 2651],
+     "w": 318,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-11.png",
+     "at": [2486, 2651],
+     "w": 390,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-06.png",
+     "at": [2886, 2651],
+     "w": 213,
+     "h": 176
+    }
+   ],
+   "sunflower": [
+    {
+     "file": "plant-sunflower-01.png",
+     "at": [784, 1539],
+     "w": 528,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-11.png",
+     "at": [1322, 1539],
+     "w": 565,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-09.png",
+     "at": [1897, 1539],
+     "w": 406,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-17.png",
+     "at": [2313, 1539],
+     "w": 747,
+     "h": 384
+    }
+   ],
+   "thuja": [
+    {
+     "file": "plant-thuja-13.png",
+     "at": [1903, 527],
+     "w": 242,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-14.png",
+     "at": [2155, 527],
+     "w": 234,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-16.png",
+     "at": [2399, 527],
+     "w": 232,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-17.png",
+     "at": [2641, 527],
+     "w": 294,
+     "h": 512
+    }
+   ],
+   "tomato": [
+    {
+     "file": "plant-tomato-12.png",
+     "at": [2777, 1949],
+     "w": 174,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-04.png",
+     "at": [2961, 1949],
+     "w": 154,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-02.png",
+     "at": [3125, 1949],
+     "w": 142,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-15.png",
+     "at": [3277, 1949],
+     "w": 173,
+     "h": 256
+    }
+   ],
+   "wormwood": [
+    {
      "file": "plant-wormwood-10.png",
-     "at": [
-      3064,
-      2385
-     ],
+     "at": [3109, 2651],
      "w": 121,
      "h": 176
     },
     {
+     "file": "plant-wormwood-16.png",
+     "at": [3240, 2651],
+     "w": 124,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-13.png",
+     "at": [3374, 2651],
+     "w": 127,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-12.png",
+     "at": [3511, 2651],
+     "w": 178,
+     "h": 176
+    }
+   ]
+  }
+ },
+ "eeu_3": {
+  "family": "eeu",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-10.png",
+     "at": [3282, 1965],
+     "w": 267,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-09.png",
+     "at": [3559, 1965],
+     "w": 266,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-04.png",
+     "at": [5, 2215],
+     "w": 260,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-02.png",
+     "at": [275, 2215],
+     "w": 286,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-12.png",
+     "at": [3571, 1651],
+     "w": 389,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-11.png",
+     "at": [5, 1933],
+     "w": 383,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-16.png",
+     "at": [398, 1933],
+     "w": 403,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-04.png",
+     "at": [811, 1933],
+     "w": 445,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-02.png",
+     "at": [2841, 1145],
+     "w": 425,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-13.png",
+     "at": [3276, 1145],
+     "w": 398,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-01.png",
+     "at": [5, 1539],
+     "w": 438,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-00.png",
+     "at": [453, 1539],
+     "w": 295,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-09.png",
+     "at": [5, 5],
+     "w": 436,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-11.png",
+     "at": [451, 5],
+     "w": 496,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-10.png",
+     "at": [2072, 2279],
+     "w": 108,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-14.png",
+     "at": [2190, 2279],
+     "w": 125,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-07.png",
+     "at": [2325, 2279],
+     "w": 95,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-12.png",
+     "at": [2430, 2279],
+     "w": 82,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-08.png",
+     "at": [2522, 2279],
+     "w": 276,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-12.png",
+     "at": [2808, 2279],
+     "w": 273,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-01.png",
+     "at": [3091, 2279],
+     "w": 244,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-00.png",
+     "at": [3345, 2279],
+     "w": 212,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-06.png",
+     "at": [957, 5],
+     "w": 393,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-08.png",
+     "at": [1360, 5],
+     "w": 539,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-12.png",
+     "at": [1266, 1949],
+     "w": 261,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-05.png",
+     "at": [1537, 1949],
+     "w": 267,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-10.png",
+     "at": [1814, 1949],
+     "w": 304,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-08.png",
+     "at": [2128, 1949],
+     "w": 357,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-14.png",
+     "at": [3499, 559],
+     "w": 440,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-01.png",
+     "at": [5, 1049],
+     "w": 401,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-05.png",
+     "at": [416, 1049],
+     "w": 384,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-07.png",
+     "at": [810, 1049],
+     "w": 336,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-03.png",
+     "at": [1443, 2263],
+     "w": 224,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-15.png",
+     "at": [1677, 2263],
+     "w": 233,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-10.png",
+     "at": [1920, 2263],
+     "w": 142,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-15.png",
+     "at": [1156, 1049],
+     "w": 486,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-17.png",
+     "at": [1652, 1049],
+     "w": 448,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-09.png",
+     "at": [2110, 1049],
+     "w": 415,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-13.png",
+     "at": [2535, 1049],
+     "w": 296,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-13.png",
+     "at": [571, 2247],
+     "w": 224,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-02.png",
+     "at": [805, 2247],
+     "w": 199,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-04.png",
+     "at": [1014, 2247],
+     "w": 211,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-11.png",
+     "at": [1235, 2247],
+     "w": 198,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-13.png",
+     "at": [3567, 2279],
+     "w": 221,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-04.png",
+     "at": [3798, 2279],
+     "w": 243,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-00.png",
+     "at": [5, 2465],
+     "w": 243,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-11.png",
+     "at": [258, 2465],
+     "w": 218,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-05.png",
+     "at": [486, 2465],
+     "w": 167,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-16.png",
+     "at": [663, 2465],
+     "w": 170,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-17.png",
+     "at": [843, 2465],
+     "w": 184,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-00.png",
+     "at": [1037, 2465],
+     "w": 223,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-08.png",
+     "at": [1909, 5],
+     "w": 820,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-14.png",
+     "at": [2739, 5],
+     "w": 953,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-08.png",
+     "at": [1270, 2465],
+     "w": 178,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-13.png",
+     "at": [1458, 2465],
+     "w": 168,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-17.png",
+     "at": [1636, 2465],
+     "w": 196,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-04.png",
+     "at": [1842, 2465],
+     "w": 113,
+     "h": 176
+    }
+   ],
+   "cabbage": [
+    {
+     "file": "plant-cabbage-04.png",
+     "at": [1965, 2465],
+     "w": 434,
+     "h": 176
+    },
+    {
+     "file": "plant-cabbage-13.png",
+     "at": [2409, 2465],
+     "w": 547,
+     "h": 176
+    }
+   ],
+   "hollyhock": [
+    {
+     "file": "plant-hollyhock-11.png",
+     "at": [2923, 1555],
+     "w": 203,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-08.png",
+     "at": [3136, 1555],
+     "w": 223,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-04.png",
+     "at": [3369, 1555],
+     "w": 192,
+     "h": 368
+    }
+   ],
+   "lilac": [
+    {
+     "file": "plant-lilac-12.png",
+     "at": [5, 527],
+     "w": 604,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-06.png",
+     "at": [619, 527],
+     "w": 593,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-09.png",
+     "at": [1222, 527],
+     "w": 559,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-03.png",
+     "at": [1791, 527],
+     "w": 687,
+     "h": 512
+    }
+   ],
+   "potato": [
+    {
+     "file": "plant-potato-09.png",
+     "at": [2966, 2465],
+     "w": 631,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-10.png",
+     "at": [5, 2651],
+     "w": 587,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-06.png",
+     "at": [602, 2651],
+     "w": 707,
+     "h": 176
+    }
+   ],
+   "pumpkins": [
+    {
+     "file": "plant-pumpkins-08.png",
+     "at": [1319, 2651],
+     "w": 344,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-00.png",
+     "at": [1673, 2651],
+     "w": 307,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-07.png",
+     "at": [1990, 2651],
+     "w": 237,
+     "h": 176
+    }
+   ],
+   "sunflower": [
+    {
+     "file": "plant-sunflower-07.png",
+     "at": [758, 1539],
+     "w": 525,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-04.png",
+     "at": [1293, 1539],
+     "w": 565,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-16.png",
+     "at": [1868, 1539],
+     "w": 696,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-15.png",
+     "at": [2574, 1539],
+     "w": 339,
+     "h": 384
+    }
+   ],
+   "thuja": [
+    {
+     "file": "plant-thuja-03.png",
+     "at": [2488, 527],
+     "w": 245,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-09.png",
+     "at": [2743, 527],
+     "w": 246,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-01.png",
+     "at": [2999, 527],
+     "w": 260,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-07.png",
+     "at": [3269, 527],
+     "w": 220,
+     "h": 512
+    }
+   ],
+   "tomato": [
+    {
+     "file": "plant-tomato-05.png",
+     "at": [2495, 1949],
+     "w": 175,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-10.png",
+     "at": [2680, 1949],
+     "w": 155,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-03.png",
+     "at": [2845, 1949],
+     "w": 155,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-01.png",
+     "at": [3010, 1949],
+     "w": 262,
+     "h": 256
+    }
+   ],
+   "wormwood": [
+    {
      "file": "plant-wormwood-07.png",
-     "at": [
-      3195,
-      2385
-     ],
+     "at": [2237, 2651],
      "w": 136,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-08.png",
+     "at": [2383, 2651],
+     "w": 123,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-03.png",
+     "at": [2516, 2651],
+     "w": 103,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-05.png",
+     "at": [2629, 2651],
+     "w": 101,
+     "h": 176
+    }
+   ]
+  }
+ },
+ "eeu_4": {
+  "family": "eeu",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-15.png",
+     "at": [2860, 1667],
+     "w": 265,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-17.png",
+     "at": [3135, 1667],
+     "w": 273,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-08.png",
+     "at": [3418, 1667],
+     "w": 278,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-06.png",
+     "at": [450, 1635],
+     "w": 380,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-10.png",
+     "at": [840, 1635],
+     "w": 382,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-14.png",
+     "at": [1232, 1635],
+     "w": 358,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-11.png",
+     "at": [1102, 1145],
+     "w": 419,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-06.png",
+     "at": [1531, 1145],
+     "w": 452,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-16.png",
+     "at": [1993, 1145],
+     "w": 357,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-15.png",
+     "at": [5, 5],
+     "w": 370,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-12.png",
+     "at": [385, 5],
+     "w": 516,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-17.png",
+     "at": [1306, 1949],
+     "w": 116,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-13.png",
+     "at": [1432, 1949],
+     "w": 127,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-01.png",
+     "at": [1569, 1949],
+     "w": 90,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-05.png",
+     "at": [1669, 1949],
+     "w": 275,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-10.png",
+     "at": [1954, 1949],
+     "w": 298,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-03.png",
+     "at": [2262, 1949],
+     "w": 320,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-04.png",
+     "at": [911, 5],
+     "w": 453,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-15.png",
+     "at": [1374, 5],
+     "w": 315,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-13.png",
+     "at": [1600, 1651],
+     "w": 292,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-03.png",
+     "at": [1902, 1651],
+     "w": 234,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-02.png",
+     "at": [2146, 1651],
+     "w": 205,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-12.png",
+     "at": [1445, 559],
+     "w": 586,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-04.png",
+     "at": [2041, 559],
+     "w": 395,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-03.png",
+     "at": [2446, 559],
+     "w": 663,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-05.png",
+     "at": [487, 1933],
+     "w": 209,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-17.png",
+     "at": [706, 1933],
+     "w": 259,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-11.png",
+     "at": [975, 1933],
+     "w": 321,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-10.png",
+     "at": [3119, 559],
+     "w": 463,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-05.png",
+     "at": [5, 1049],
+     "w": 507,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-01.png",
+     "at": [522, 1049],
+     "w": 570,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-15.png",
+     "at": [3706, 1699],
+     "w": 226,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-14.png",
+     "at": [5, 1917],
+     "w": 242,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-00.png",
+     "at": [257, 1917],
+     "w": 220,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-09.png",
+     "at": [2592, 1949],
+     "w": 222,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-16.png",
+     "at": [2824, 1949],
+     "w": 226,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-12.png",
+     "at": [3060, 1949],
+     "w": 193,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-10.png",
+     "at": [3263, 1949],
+     "w": 165,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-14.png",
+     "at": [3438, 1949],
+     "w": 187,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-01.png",
+     "at": [3635, 1949],
+     "w": 162,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-06.png",
+     "at": [1699, 5],
+     "w": 645,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-16.png",
+     "at": [2354, 5],
+     "w": 452,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-05.png",
+     "at": [3807, 1949],
+     "w": 172,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-02.png",
+     "at": [5, 2135],
+     "w": 169,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-11.png",
+     "at": [184, 2135],
+     "w": 199,
+     "h": 176
+    }
+   ],
+   "cabbage": [
+    {
+     "file": "plant-cabbage-03.png",
+     "at": [393, 2135],
+     "w": 443,
+     "h": 176
+    },
+    {
+     "file": "plant-cabbage-08.png",
+     "at": [846, 2135],
+     "w": 349,
+     "h": 176
+    }
+   ],
+   "hollyhock": [
+    {
+     "file": "plant-hollyhock-14.png",
+     "at": [3772, 1161],
+     "w": 207,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-06.png",
+     "at": [5, 1539],
+     "w": 209,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-10.png",
+     "at": [224, 1539],
+     "w": 216,
+     "h": 368
+    }
+   ],
+   "lilac": [
+    {
+     "file": "plant-lilac-05.png",
+     "at": [2816, 5],
+     "w": 597,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-01.png",
+     "at": [3423, 5],
+     "w": 623,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-02.png",
+     "at": [5, 527],
+     "w": 664,
+     "h": 512
+    }
+   ],
+   "potato": [
+    {
+     "file": "plant-potato-12.png",
+     "at": [1205, 2135],
+     "w": 641,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-02.png",
+     "at": [1856, 2135],
+     "w": 581,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-11.png",
+     "at": [2447, 2135],
+     "w": 531,
+     "h": 176
+    }
+   ],
+   "pumpkins": [
+    {
+     "file": "plant-pumpkins-10.png",
+     "at": [2988, 2135],
+     "w": 328,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-17.png",
+     "at": [3326, 2135],
+     "w": 297,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-14.png",
+     "at": [3633, 2135],
+     "w": 242,
+     "h": 176
+    }
+   ],
+   "sunflower": [
+    {
+     "file": "plant-sunflower-03.png",
+     "at": [2360, 1145],
+     "w": 507,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-05.png",
+     "at": [2877, 1145],
+     "w": 455,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-06.png",
+     "at": [3342, 1145],
+     "w": 420,
+     "h": 384
+    }
+   ],
+   "thuja": [
+    {
+     "file": "plant-thuja-00.png",
+     "at": [679, 527],
+     "w": 240,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-05.png",
+     "at": [929, 527],
+     "w": 233,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-04.png",
+     "at": [1172, 527],
+     "w": 263,
+     "h": 512
+    }
+   ],
+   "tomato": [
+    {
+     "file": "plant-tomato-09.png",
+     "at": [2361, 1651],
+     "w": 180,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-11.png",
+     "at": [2551, 1651],
+     "w": 148,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-00.png",
+     "at": [2709, 1651],
+     "w": 141,
+     "h": 256
+    }
+   ],
+   "wormwood": [
+    {
+     "file": "plant-wormwood-09.png",
+     "at": [3885, 2135],
+     "w": 137,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-14.png",
+     "at": [5, 2321],
+     "w": 155,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-01.png",
+     "at": [170, 2321],
+     "w": 172,
+     "h": 176
+    }
+   ]
+  }
+ },
+ "eeu_5": {
+  "family": "eeu",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-14.png",
+     "at": [1496, 1459],
+     "w": 266,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-16.png",
+     "at": [1772, 1459],
+     "w": 275,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-00.png",
+     "at": [2057, 1459],
+     "w": 260,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-02.png",
+     "at": [2851, 1161],
+     "w": 374,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-00.png",
+     "at": [3235, 1161],
+     "w": 382,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-09.png",
+     "at": [3627, 1161],
+     "w": 348,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-05.png",
+     "at": [3630, 655],
+     "w": 411,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-07.png",
+     "at": [5, 1049],
+     "w": 366,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-08.png",
+     "at": [381, 1049],
+     "w": 350,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-00.png",
+     "at": [5, 5],
+     "w": 428,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-02.png",
+     "at": [3495, 1523],
+     "w": 113,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-04.png",
+     "at": [3618, 1523],
+     "w": 108,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-08.png",
+     "at": [3736, 1523],
+     "w": 90,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-16.png",
+     "at": [5, 1709],
+     "w": 263,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-09.png",
+     "at": [278, 1709],
+     "w": 308,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-14.png",
+     "at": [596, 1709],
+     "w": 254,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-09.png",
+     "at": [443, 5],
+     "w": 389,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-17.png",
+     "at": [842, 5],
+     "w": 562,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-16.png",
+     "at": [5, 1443],
+     "w": 303,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-01.png",
+     "at": [318, 1443],
+     "w": 262,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-07.png",
+     "at": [590, 1443],
+     "w": 304,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-10.png",
+     "at": [537, 559],
+     "w": 412,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-17.png",
+     "at": [959, 559],
+     "w": 643,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-06.png",
+     "at": [1612, 559],
+     "w": 684,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-02.png",
+     "at": [2982, 1507],
+     "w": 225,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-08.png",
+     "at": [3217, 1507],
+     "w": 268,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-02.png",
+     "at": [2306, 559],
+     "w": 484,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-00.png",
+     "at": [2800, 559],
+     "w": 405,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-16.png",
+     "at": [3215, 559],
+     "w": 405,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-08.png",
+     "at": [2327, 1491],
+     "w": 205,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-07.png",
+     "at": [2542, 1491],
+     "w": 226,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-10.png",
+     "at": [2778, 1491],
+     "w": 194,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-14.png",
+     "at": [860, 1709],
+     "w": 198,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-05.png",
+     "at": [1068, 1709],
+     "w": 238,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-02.png",
+     "at": [1316, 1709],
+     "w": 227,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-04.png",
+     "at": [1553, 1709],
+     "w": 161,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-15.png",
+     "at": [1724, 1709],
+     "w": 185,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-12.png",
+     "at": [1919, 1709],
+     "w": 157,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-15.png",
+     "at": [1414, 5],
+     "w": 571,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-14.png",
+     "at": [2086, 1709],
+     "w": 174,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-12.png",
+     "at": [2270, 1709],
+     "w": 190,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-09.png",
+     "at": [2470, 1709],
+     "w": 197,
+     "h": 176
+    }
+   ],
+   "cabbage": [
+    {
+     "file": "plant-cabbage-05.png",
+     "at": [2677, 1709],
+     "w": 400,
+     "h": 176
+    },
+    {
+     "file": "plant-cabbage-00.png",
+     "at": [3087, 1709],
+     "w": 679,
+     "h": 176
+    }
+   ],
+   "hollyhock": [
+    {
+     "file": "plant-hollyhock-13.png",
+     "at": [2181, 1065],
+     "w": 210,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-01.png",
+     "at": [2401, 1065],
+     "w": 242,
+     "h": 368
+    },
+    {
+     "file": "plant-hollyhock-05.png",
+     "at": [2653, 1065],
+     "w": 188,
+     "h": 368
+    }
+   ],
+   "lilac": [
+    {
+     "file": "plant-lilac-04.png",
+     "at": [1995, 5],
+     "w": 619,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-07.png",
+     "at": [2624, 5],
+     "w": 579,
+     "h": 512
+    },
+    {
+     "file": "plant-lilac-13.png",
+     "at": [3213, 5],
+     "w": 536,
+     "h": 512
+    }
+   ],
+   "potato": [
+    {
+     "file": "plant-potato-08.png",
+     "at": [5, 1895],
+     "w": 656,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-05.png",
+     "at": [671, 1895],
+     "w": 645,
+     "h": 176
+    },
+    {
+     "file": "plant-potato-16.png",
+     "at": [1326, 1895],
+     "w": 516,
+     "h": 176
+    }
+   ],
+   "pumpkins": [
+    {
+     "file": "plant-pumpkins-05.png",
+     "at": [1852, 1895],
+     "w": 362,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-01.png",
+     "at": [2224, 1895],
+     "w": 406,
+     "h": 176
+    },
+    {
+     "file": "plant-pumpkins-09.png",
+     "at": [2640, 1895],
+     "w": 396,
+     "h": 176
+    }
+   ],
+   "sunflower": [
+    {
+     "file": "plant-sunflower-00.png",
+     "at": [741, 1049],
+     "w": 535,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-08.png",
+     "at": [1286, 1049],
+     "w": 458,
+     "h": 384
+    },
+    {
+     "file": "plant-sunflower-10.png",
+     "at": [1754, 1049],
+     "w": 417,
+     "h": 384
+    }
+   ],
+   "thuja": [
+    {
+     "file": "plant-thuja-02.png",
+     "at": [3759, 5],
+     "w": 239,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-15.png",
+     "at": [5, 527],
+     "w": 237,
+     "h": 512
+    },
+    {
+     "file": "plant-thuja-08.png",
+     "at": [252, 527],
+     "w": 275,
+     "h": 512
+    }
+   ],
+   "tomato": [
+    {
+     "file": "plant-tomato-06.png",
+     "at": [904, 1443],
+     "w": 161,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-07.png",
+     "at": [1075, 1443],
+     "w": 201,
+     "h": 256
+    },
+    {
+     "file": "plant-tomato-08.png",
+     "at": [1286, 1443],
+     "w": 200,
+     "h": 256
+    }
+   ],
+   "wormwood": [
+    {
+     "file": "plant-wormwood-15.png",
+     "at": [3046, 1895],
+     "w": 144,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-02.png",
+     "at": [3200, 1895],
+     "w": 127,
+     "h": 176
+    },
+    {
+     "file": "plant-wormwood-17.png",
+     "at": [3337, 1895],
+     "w": 172,
      "h": 176
     }
    ]
   }
  },
  "west": {
+  "family": "west",
   "tall": 4096,
   "cells": {
    "bush_round": [
     {
      "file": "plant-bush_round-05.png",
-     "at": [
-      564,
-      1459
-     ],
+     "at": [1840, 1443],
      "w": 269,
      "h": 240
     },
     {
-     "file": "plant-bush_round-12.png",
-     "at": [
-      843,
-      1459
-     ],
+     "file": "plant-bush_round-03.png",
+     "at": [2119, 1443],
      "w": 268,
      "h": 240
     },
     {
-     "file": "plant-bush_round-10.png",
-     "at": [
-      1121,
-      1459
-     ],
-     "w": 267,
+     "file": "plant-bush_round-07.png",
+     "at": [2397, 1443],
+     "w": 262,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-13.png",
+     "at": [2669, 1443],
+     "w": 281,
      "h": 240
     }
    ],
    "bush_wild": [
     {
      "file": "plant-bush_wild-13.png",
-     "at": [
-      2636,
-      1161
-     ],
+     "at": [3191, 1129],
      "w": 386,
      "h": 272
     },
     {
-     "file": "plant-bush_wild-08.png",
-     "at": [
-      3032,
-      1161
-     ],
-     "w": 378,
+     "file": "plant-bush_wild-01.png",
+     "at": [3587, 1129],
+     "w": 372,
      "h": 272
     },
     {
-     "file": "plant-bush_wild-12.png",
-     "at": [
-      3420,
-      1161
-     ],
-     "w": 389,
+     "file": "plant-bush_wild-03.png",
+     "at": [5, 1411],
+     "w": 404,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-15.png",
+     "at": [419, 1411],
+     "w": 334,
      "h": 272
     }
    ],
    "cattail": [
     {
      "file": "plant-cattail-12.png",
-     "at": [
-      5,
-      1049
-     ],
+     "at": [3322, 623],
      "w": 412,
      "h": 384
     },
     {
-     "file": "plant-cattail-14.png",
-     "at": [
-      427,
-      1049
-     ],
-     "w": 425,
+     "file": "plant-cattail-15.png",
+     "at": [5, 1017],
+     "w": 381,
      "h": 384
     },
     {
-     "file": "plant-cattail-02.png",
-     "at": [
-      862,
-      1049
-     ],
-     "w": 425,
+     "file": "plant-cattail-03.png",
+     "at": [396, 1017],
+     "w": 461,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-09.png",
+     "at": [867, 1017],
+     "w": 501,
      "h": 384
     }
    ],
    "creeper_red": [
     {
      "file": "plant-creeper_red-14.png",
-     "at": [
-      5,
-      5
-     ],
+     "at": [5, 5],
      "w": 402,
      "h": 512
     },
     {
-     "file": "plant-creeper_red-16.png",
-     "at": [
-      417,
-      5
-     ],
-     "w": 422,
-     "h": 512
-    },
-    {
-     "file": "plant-creeper_red-09.png",
-     "at": [
-      849,
-      5
-     ],
-     "w": 436,
+     "file": "plant-creeper_red-10.png",
+     "at": [417, 5],
+     "w": 388,
      "h": 512
     }
    ],
    "fern": [
     {
      "file": "plant-fern-03.png",
-     "at": [
-      3963,
-      1523
-     ],
+     "at": [2442, 1757],
      "w": 111,
      "h": 176
     },
     {
-     "file": "plant-fern-16.png",
-     "at": [
-      5,
-      1709
-     ],
-     "w": 112,
+     "file": "plant-fern-09.png",
+     "at": [2563, 1757],
+     "w": 110,
      "h": 176
     },
     {
-     "file": "plant-fern-10.png",
-     "at": [
-      127,
-      1709
-     ],
-     "w": 108,
+     "file": "plant-fern-11.png",
+     "at": [2683, 1757],
+     "w": 96,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-15.png",
+     "at": [2789, 1757],
+     "w": 87,
      "h": 176
     }
    ],
    "flowerbed": [
     {
      "file": "plant-flowerbed-04.png",
-     "at": [
-      245,
-      1709
-     ],
+     "at": [2886, 1757],
      "w": 276,
      "h": 176
     },
     {
-     "file": "plant-flowerbed-07.png",
-     "at": [
-      531,
-      1709
-     ],
-     "w": 281,
+     "file": "plant-flowerbed-11.png",
+     "at": [3172, 1757],
+     "w": 289,
      "h": 176
     },
     {
-     "file": "plant-flowerbed-08.png",
-     "at": [
-      822,
-      1709
-     ],
-     "w": 276,
+     "file": "plant-flowerbed-13.png",
+     "at": [3471, 1757],
+     "w": 304,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-02.png",
+     "at": [3785, 1757],
+     "w": 246,
      "h": 176
     }
    ],
    "ivy": [
     {
      "file": "plant-ivy-16.png",
-     "at": [
-      1295,
-      5
-     ],
+     "at": [815, 5],
      "w": 393,
      "h": 512
     },
     {
-     "file": "plant-ivy-14.png",
-     "at": [
-      1698,
-      5
-     ],
-     "w": 384,
-     "h": 512
-    },
-    {
-     "file": "plant-ivy-06.png",
-     "at": [
-      2092,
-      5
-     ],
-     "w": 393,
+     "file": "plant-ivy-03.png",
+     "at": [1218, 5],
+     "w": 433,
      "h": 512
     }
    ],
    "juniper": [
     {
      "file": "plant-juniper-00.png",
-     "at": [
-      3819,
-      1177
-     ],
+     "at": [763, 1427],
      "w": 269,
      "h": 256
     },
     {
-     "file": "plant-juniper-15.png",
-     "at": [
-      5,
-      1443
-     ],
-     "w": 278,
+     "file": "plant-juniper-04.png",
+     "at": [1042, 1427],
+     "w": 294,
      "h": 256
     },
     {
-     "file": "plant-juniper-12.png",
-     "at": [
-      293,
-      1443
-     ],
-     "w": 261,
+     "file": "plant-juniper-11.png",
+     "at": [1346, 1427],
+     "w": 234,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-06.png",
+     "at": [1590, 1427],
+     "w": 240,
      "h": 256
     }
    ],
    "maize": [
     {
      "file": "plant-maize-15.png",
-     "at": [
-      835,
-      559
-     ],
+     "at": [2928, 37],
      "w": 474,
      "h": 480
     },
     {
-     "file": "plant-maize-00.png",
-     "at": [
-      1319,
-      559
-     ],
-     "w": 524,
+     "file": "plant-maize-09.png",
+     "at": [3412, 37],
+     "w": 603,
      "h": 480
     },
     {
-     "file": "plant-maize-14.png",
-     "at": [
-      1853,
-      559
-     ],
-     "w": 440,
+     "file": "plant-maize-11.png",
+     "at": [5, 527],
+     "w": 651,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-16.png",
+     "at": [666, 527],
+     "w": 673,
      "h": 480
     }
    ],
    "nettle": [
     {
      "file": "plant-nettle-13.png",
-     "at": [
-      3281,
-      1507
-     ],
+     "at": [1762, 1741],
      "w": 216,
      "h": 192
     },
     {
-     "file": "plant-nettle-14.png",
-     "at": [
-      3507,
-      1507
-     ],
-     "w": 212,
+     "file": "plant-nettle-00.png",
+     "at": [1988, 1741],
+     "w": 216,
      "h": 192
     },
     {
-     "file": "plant-nettle-03.png",
-     "at": [
-      3729,
-      1507
-     ],
-     "w": 224,
+     "file": "plant-nettle-04.png",
+     "at": [2214, 1741],
+     "w": 218,
      "h": 192
     }
    ],
    "reed": [
     {
      "file": "plant-reed-03.png",
-     "at": [
-      2303,
-      559
-     ],
+     "at": [1349, 527],
      "w": 475,
      "h": 480
     },
     {
-     "file": "plant-reed-08.png",
-     "at": [
-      2788,
-      559
-     ],
-     "w": 466,
+     "file": "plant-reed-14.png",
+     "at": [1834, 527],
+     "w": 488,
      "h": 480
     },
     {
-     "file": "plant-reed-15.png",
-     "at": [
-      3264,
-      559
-     ],
-     "w": 486,
+     "file": "plant-reed-11.png",
+     "at": [2332, 527],
+     "w": 409,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-12.png",
+     "at": [2751, 527],
+     "w": 561,
      "h": 480
     }
    ],
    "rose_bush": [
     {
      "file": "plant-rose_bush-09.png",
-     "at": [
-      2589,
-      1491
-     ],
+     "at": [787, 1725],
      "w": 219,
      "h": 208
     },
     {
-     "file": "plant-rose_bush-03.png",
-     "at": [
-      2818,
-      1491
-     ],
-     "w": 219,
+     "file": "plant-rose_bush-05.png",
+     "at": [1016, 1725],
+     "w": 206,
      "h": 208
     },
     {
-     "file": "plant-rose_bush-13.png",
-     "at": [
-      3047,
-      1491
-     ],
-     "w": 224,
+     "file": "plant-rose_bush-12.png",
+     "at": [1232, 1725],
+     "w": 243,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-06.png",
+     "at": [1485, 1725],
+     "w": 267,
      "h": 208
     }
    ],
    "tussock": [
     {
      "file": "plant-tussock-17.png",
-     "at": [
-      1108,
-      1709
-     ],
+     "at": [5, 1943],
      "w": 220,
      "h": 176
     },
     {
-     "file": "plant-tussock-01.png",
-     "at": [
-      1338,
-      1709
-     ],
-     "w": 228,
+     "file": "plant-tussock-03.png",
+     "at": [235, 1943],
+     "w": 271,
      "h": 176
     },
     {
-     "file": "plant-tussock-13.png",
-     "at": [
-      1576,
-      1709
-     ],
-     "w": 221,
+     "file": "plant-tussock-15.png",
+     "at": [516, 1943],
+     "w": 233,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-07.png",
+     "at": [759, 1943],
+     "w": 188,
      "h": 176
     }
    ],
    "tussock_dry": [
     {
      "file": "plant-tussock_dry-06.png",
-     "at": [
-      1807,
-      1709
-     ],
+     "at": [957, 1943],
      "w": 182,
      "h": 176
     },
     {
-     "file": "plant-tussock_dry-11.png",
-     "at": [
-      1999,
-      1709
-     ],
-     "w": 182,
+     "file": "plant-tussock_dry-03.png",
+     "at": [1149, 1943],
+     "w": 191,
      "h": 176
     },
     {
-     "file": "plant-tussock_dry-05.png",
-     "at": [
-      2191,
-      1709
-     ],
-     "w": 167,
+     "file": "plant-tussock_dry-02.png",
+     "at": [1350, 1943],
+     "w": 186,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-13.png",
+     "at": [1546, 1943],
+     "w": 221,
      "h": 176
     }
    ],
    "vine": [
     {
      "file": "plant-vine-05.png",
-     "at": [
-      2495,
-      5
-     ],
+     "at": [1661, 5],
      "w": 742,
      "h": 512
     },
     {
-     "file": "plant-vine-07.png",
-     "at": [
-      3247,
-      5
-     ],
-     "w": 822,
-     "h": 512
-    },
-    {
-     "file": "plant-vine-08.png",
-     "at": [
-      5,
-      527
-     ],
-     "w": 820,
+     "file": "plant-vine-17.png",
+     "at": [2413, 5],
+     "w": 505,
      "h": 512
     }
    ],
    "weeds": [
     {
      "file": "plant-weeds-03.png",
-     "at": [
-      2368,
-      1709
-     ],
+     "at": [1777, 1943],
      "w": 179,
      "h": 176
     },
     {
-     "file": "plant-weeds-16.png",
-     "at": [
-      2557,
-      1709
-     ],
-     "w": 175,
+     "file": "plant-weeds-01.png",
+     "at": [1966, 1943],
+     "w": 170,
      "h": 176
     },
     {
-     "file": "plant-weeds-08.png",
-     "at": [
-      2742,
-      1709
-     ],
-     "w": 178,
+     "file": "plant-weeds-10.png",
+     "at": [2146, 1943],
+     "w": 164,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-00.png",
+     "at": [2320, 1943],
+     "w": 195,
      "h": 176
     }
    ],
    "hydrangea": [
     {
      "file": "plant-hydrangea-05.png",
-     "at": [
-      1398,
-      1459
-     ],
+     "at": [2960, 1443],
      "w": 379,
      "h": 240
     },
     {
-     "file": "plant-hydrangea-15.png",
-     "at": [
-      1787,
-      1459
-     ],
-     "w": 387,
+     "file": "plant-hydrangea-07.png",
+     "at": [3349, 1443],
+     "w": 390,
      "h": 240
     },
     {
-     "file": "plant-hydrangea-10.png",
-     "at": [
-      2184,
-      1459
-     ],
-     "w": 395,
+     "file": "plant-hydrangea-02.png",
+     "at": [5, 1693],
+     "w": 408,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-13.png",
+     "at": [423, 1693],
+     "w": 354,
      "h": 240
     }
    ],
    "tulips": [
     {
      "file": "plant-tulips-00.png",
-     "at": [
-      2930,
-      1709
-     ],
+     "at": [2525, 1943],
      "w": 291,
      "h": 176
     },
     {
-     "file": "plant-tulips-10.png",
-     "at": [
-      3231,
-      1709
-     ],
-     "w": 287,
+     "file": "plant-tulips-01.png",
+     "at": [2826, 1943],
+     "w": 292,
      "h": 176
     },
     {
-     "file": "plant-tulips-17.png",
-     "at": [
-      3528,
-      1709
-     ],
-     "w": 265,
+     "file": "plant-tulips-14.png",
+     "at": [3128, 1943],
+     "w": 327,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-13.png",
+     "at": [3465, 1943],
+     "w": 228,
      "h": 176
     }
    ],
    "gorse": [
     {
      "file": "plant-gorse-02.png",
-     "at": [
-      1297,
-      1129
-     ],
+     "at": [1378, 1097],
      "w": 452,
      "h": 304
     },
     {
-     "file": "plant-gorse-16.png",
-     "at": [
-      1759,
-      1129
-     ],
-     "w": 430,
+     "file": "plant-gorse-17.png",
+     "at": [1840, 1097],
+     "w": 457,
      "h": 304
     },
     {
-     "file": "plant-gorse-05.png",
-     "at": [
-      2199,
-      1129
-     ],
-     "w": 427,
+     "file": "plant-gorse-12.png",
+     "at": [2307, 1097],
+     "w": 468,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-00.png",
+     "at": [2785, 1097],
+     "w": 396,
      "h": 304
     }
    ],
    "heather": [
     {
      "file": "plant-heather-05.png",
-     "at": [
-      3803,
-      1709
-     ],
+     "at": [3703, 1943],
      "w": 254,
      "h": 176
     },
+    {
+     "file": "plant-heather-04.png",
+     "at": [5, 2129],
+     "w": 256,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-15.png",
+     "at": [271, 2129],
+     "w": 260,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-13.png",
+     "at": [541, 2129],
+     "w": 221,
+     "h": 176
+    }
+   ]
+  }
+ },
+ "west_2": {
+  "family": "west",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-12.png",
+     "at": [1579, 1443],
+     "w": 268,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-06.png",
+     "at": [1857, 1443],
+     "w": 271,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-11.png",
+     "at": [2138, 1443],
+     "w": 275,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-01.png",
+     "at": [2423, 1443],
+     "w": 257,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-08.png",
+     "at": [2544, 1129],
+     "w": 378,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-17.png",
+     "at": [2932, 1129],
+     "w": 388,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-07.png",
+     "at": [3330, 1129],
+     "w": 402,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-05.png",
+     "at": [5, 1411],
+     "w": 431,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-14.png",
+     "at": [2916, 623],
+     "w": 425,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-10.png",
+     "at": [3351, 623],
+     "w": 372,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-17.png",
+     "at": [5, 1017],
+     "w": 451,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-04.png",
+     "at": [466, 1017],
+     "w": 308,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-16.png",
+     "at": [5, 5],
+     "w": 422,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-02.png",
+     "at": [437, 5],
+     "w": 368,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-16.png",
+     "at": [1918, 1757],
+     "w": 112,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-00.png",
+     "at": [2040, 1757],
+     "w": 116,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-06.png",
+     "at": [2166, 1757],
+     "w": 134,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-05.png",
+     "at": [2310, 1757],
+     "w": 129,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-07.png",
+     "at": [2449, 1757],
+     "w": 281,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-15.png",
+     "at": [2740, 1757],
+     "w": 256,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-17.png",
+     "at": [3006, 1757],
+     "w": 241,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-06.png",
+     "at": [3257, 1757],
+     "w": 352,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-14.png",
+     "at": [815, 5],
+     "w": 384,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-13.png",
+     "at": [1209, 5],
+     "w": 515,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-15.png",
+     "at": [446, 1427],
+     "w": 278,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-14.png",
+     "at": [734, 1427],
+     "w": 307,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-17.png",
+     "at": [1051, 1427],
+     "w": 307,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-09.png",
+     "at": [1368, 1427],
+     "w": 201,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-00.png",
+     "at": [3067, 37],
+     "w": 524,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-02.png",
+     "at": [3601, 37],
+     "w": 399,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-08.png",
+     "at": [5, 527],
+     "w": 653,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-13.png",
+     "at": [668, 527],
+     "w": 359,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-14.png",
+     "at": [1289, 1741],
+     "w": 212,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-01.png",
+     "at": [1511, 1741],
+     "w": 237,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-09.png",
+     "at": [1758, 1741],
+     "w": 150,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-08.png",
+     "at": [1037, 527],
+     "w": 466,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-06.png",
+     "at": [1513, 527],
+     "w": 486,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-07.png",
+     "at": [2009, 527],
+     "w": 551,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-04.png",
+     "at": [2570, 527],
+     "w": 336,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-03.png",
+     "at": [356, 1725],
+     "w": 219,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-16.png",
+     "at": [585, 1725],
+     "w": 240,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-17.png",
+     "at": [835, 1725],
+     "w": 253,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-01.png",
+     "at": [1098, 1725],
+     "w": 181,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-01.png",
+     "at": [3619, 1757],
+     "w": 228,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-06.png",
+     "at": [3857, 1757],
+     "w": 222,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-10.png",
+     "at": [5, 1943],
+     "w": 214,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-08.png",
+     "at": [229, 1943],
+     "w": 219,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-11.png",
+     "at": [458, 1943],
+     "w": 182,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-08.png",
+     "at": [650, 1943],
+     "w": 170,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-07.png",
+     "at": [830, 1943],
+     "w": 176,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-09.png",
+     "at": [1016, 1943],
+     "w": 142,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-07.png",
+     "at": [1734, 5],
+     "w": 822,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-12.png",
+     "at": [2566, 5],
+     "w": 491,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-16.png",
+     "at": [1168, 1943],
+     "w": 175,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-07.png",
+     "at": [1353, 1943],
+     "w": 169,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-15.png",
+     "at": [1532, 1943],
+     "w": 195,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-06.png",
+     "at": [1737, 1943],
+     "w": 233,
+     "h": 176
+    }
+   ],
+   "hydrangea": [
+    {
+     "file": "plant-hydrangea-15.png",
+     "at": [2690, 1443],
+     "w": 387,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-11.png",
+     "at": [3087, 1443],
+     "w": 363,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-04.png",
+     "at": [3460, 1443],
+     "w": 404,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-06.png",
+     "at": [5, 1693],
+     "w": 341,
+     "h": 240
+    }
+   ],
+   "tulips": [
+    {
+     "file": "plant-tulips-10.png",
+     "at": [1980, 1943],
+     "w": 287,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-07.png",
+     "at": [2277, 1943],
+     "w": 253,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-15.png",
+     "at": [2540, 1943],
+     "w": 231,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-04.png",
+     "at": [2781, 1943],
+     "w": 203,
+     "h": 176
+    }
+   ],
+   "gorse": [
+    {
+     "file": "plant-gorse-16.png",
+     "at": [784, 1097],
+     "w": 430,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-03.png",
+     "at": [1224, 1097],
+     "w": 416,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-04.png",
+     "at": [1650, 1097],
+     "w": 473,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-07.png",
+     "at": [2133, 1097],
+     "w": 401,
+     "h": 304
+    }
+   ],
+   "heather": [
     {
      "file": "plant-heather-12.png",
-     "at": [
-      5,
-      1895
-     ],
+     "at": [2994, 1943],
      "w": 254,
      "h": 176
     },
     {
-     "file": "plant-heather-11.png",
-     "at": [
-      269,
-      1895
-     ],
+     "file": "plant-heather-17.png",
+     "at": [3258, 1943],
+     "w": 243,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-03.png",
+     "at": [3511, 1943],
+     "w": 263,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-01.png",
+     "at": [3784, 1943],
+     "w": 260,
+     "h": 176
+    }
+   ]
+  }
+ },
+ "west_3": {
+  "family": "west",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-10.png",
+     "at": [1689, 1443],
+     "w": 267,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-09.png",
+     "at": [1966, 1443],
+     "w": 266,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-04.png",
+     "at": [2242, 1443],
+     "w": 260,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-02.png",
+     "at": [2512, 1443],
+     "w": 286,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-12.png",
+     "at": [2806, 1129],
+     "w": 389,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-11.png",
+     "at": [3205, 1129],
+     "w": 383,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-16.png",
+     "at": [3598, 1129],
+     "w": 403,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-04.png",
+     "at": [5, 1411],
+     "w": 445,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-02.png",
+     "at": [3291, 623],
+     "w": 425,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-13.png",
+     "at": [5, 1017],
+     "w": 398,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-01.png",
+     "at": [413, 1017],
+     "w": 438,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-00.png",
+     "at": [861, 1017],
+     "w": 295,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-09.png",
+     "at": [5, 5],
+     "w": 436,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-11.png",
+     "at": [451, 5],
+     "w": 496,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-10.png",
+     "at": [1865, 1757],
+     "w": 108,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-14.png",
+     "at": [1983, 1757],
+     "w": 125,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-07.png",
+     "at": [2118, 1757],
+     "w": 95,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-12.png",
+     "at": [2223, 1757],
+     "w": 82,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-08.png",
+     "at": [2315, 1757],
+     "w": 276,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-12.png",
+     "at": [2601, 1757],
+     "w": 273,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-01.png",
+     "at": [2884, 1757],
+     "w": 244,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-00.png",
+     "at": [3138, 1757],
+     "w": 212,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-06.png",
+     "at": [957, 5],
+     "w": 393,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-08.png",
+     "at": [1360, 5],
+     "w": 539,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-12.png",
+     "at": [460, 1427],
+     "w": 261,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-05.png",
+     "at": [731, 1427],
+     "w": 267,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-10.png",
+     "at": [1008, 1427],
+     "w": 304,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-08.png",
+     "at": [1322, 1427],
+     "w": 357,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-14.png",
+     "at": [5, 527],
+     "w": 440,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-01.png",
+     "at": [455, 527],
+     "w": 401,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-05.png",
+     "at": [866, 527],
+     "w": 384,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-07.png",
+     "at": [1260, 527],
+     "w": 336,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-03.png",
+     "at": [1236, 1741],
+     "w": 224,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-15.png",
+     "at": [1470, 1741],
+     "w": 233,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-10.png",
+     "at": [1713, 1741],
+     "w": 142,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-15.png",
+     "at": [1606, 527],
+     "w": 486,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-17.png",
+     "at": [2102, 527],
+     "w": 448,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-09.png",
+     "at": [2560, 527],
+     "w": 415,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-13.png",
+     "at": [2985, 527],
+     "w": 296,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-13.png",
+     "at": [364, 1725],
+     "w": 224,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-02.png",
+     "at": [598, 1725],
+     "w": 199,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-04.png",
+     "at": [807, 1725],
+     "w": 211,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-11.png",
+     "at": [1028, 1725],
+     "w": 198,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-13.png",
+     "at": [3360, 1757],
+     "w": 221,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-04.png",
+     "at": [3591, 1757],
+     "w": 243,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-00.png",
+     "at": [3844, 1757],
+     "w": 243,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-11.png",
+     "at": [5, 1943],
+     "w": 218,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-05.png",
+     "at": [233, 1943],
+     "w": 167,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-16.png",
+     "at": [410, 1943],
+     "w": 170,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-17.png",
+     "at": [590, 1943],
+     "w": 184,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-00.png",
+     "at": [784, 1943],
+     "w": 223,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-08.png",
+     "at": [1909, 5],
+     "w": 820,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-14.png",
+     "at": [2739, 5],
+     "w": 953,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-08.png",
+     "at": [1017, 1943],
+     "w": 178,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-13.png",
+     "at": [1205, 1943],
+     "w": 168,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-17.png",
+     "at": [1383, 1943],
+     "w": 196,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-04.png",
+     "at": [1589, 1943],
+     "w": 113,
+     "h": 176
+    }
+   ],
+   "hydrangea": [
+    {
+     "file": "plant-hydrangea-10.png",
+     "at": [2808, 1443],
+     "w": 395,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-09.png",
+     "at": [3213, 1443],
+     "w": 357,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-17.png",
+     "at": [3580, 1443],
+     "w": 419,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-01.png",
+     "at": [5, 1693],
+     "w": 349,
+     "h": 240
+    }
+   ],
+   "tulips": [
+    {
+     "file": "plant-tulips-17.png",
+     "at": [1712, 1943],
+     "w": 265,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-16.png",
+     "at": [1987, 1943],
      "w": 253,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-02.png",
+     "at": [2250, 1943],
+     "w": 326,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-06.png",
+     "at": [2586, 1943],
+     "w": 208,
+     "h": 176
+    }
+   ],
+   "gorse": [
+    {
+     "file": "plant-gorse-05.png",
+     "at": [1166, 1097],
+     "w": 427,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-06.png",
+     "at": [1603, 1097],
+     "w": 458,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-13.png",
+     "at": [2071, 1097],
+     "w": 411,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-11.png",
+     "at": [2492, 1097],
+     "w": 304,
+     "h": 304
+    }
+   ],
+   "heather": [
+    {
+     "file": "plant-heather-11.png",
+     "at": [2804, 1943],
+     "w": 253,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-09.png",
+     "at": [3067, 1943],
+     "w": 246,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-07.png",
+     "at": [3323, 1943],
+     "w": 268,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-00.png",
+     "at": [3601, 1943],
+     "w": 248,
+     "h": 176
+    }
+   ]
+  }
+ },
+ "west_4": {
+  "family": "west",
+  "tall": 2048,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-15.png",
+     "at": [2797, 1081],
+     "w": 265,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-17.png",
+     "at": [3072, 1081],
+     "w": 273,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-08.png",
+     "at": [3355, 1081],
+     "w": 278,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-06.png",
+     "at": [886, 1049],
+     "w": 380,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-10.png",
+     "at": [1276, 1049],
+     "w": 382,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-14.png",
+     "at": [1668, 1049],
+     "w": 358,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-11.png",
+     "at": [2248, 623],
+     "w": 419,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-06.png",
+     "at": [2677, 623],
+     "w": 452,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-16.png",
+     "at": [3139, 623],
+     "w": 357,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-15.png",
+     "at": [5, 5],
+     "w": 370,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-12.png",
+     "at": [385, 5],
+     "w": 516,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-17.png",
+     "at": [2333, 1395],
+     "w": 116,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-13.png",
+     "at": [2459, 1395],
+     "w": 127,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-01.png",
+     "at": [2596, 1395],
+     "w": 90,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-05.png",
+     "at": [2696, 1395],
+     "w": 275,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-10.png",
+     "at": [2981, 1395],
+     "w": 298,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-03.png",
+     "at": [3289, 1395],
+     "w": 320,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-04.png",
+     "at": [911, 5],
+     "w": 453,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-15.png",
+     "at": [1374, 5],
+     "w": 315,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-13.png",
+     "at": [2036, 1065],
+     "w": 292,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-03.png",
+     "at": [2338, 1065],
+     "w": 234,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-02.png",
+     "at": [2582, 1065],
+     "w": 205,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-12.png",
+     "at": [2816, 37],
+     "w": 586,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-04.png",
+     "at": [3412, 37],
+     "w": 395,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-03.png",
+     "at": [5, 527],
+     "w": 663,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-05.png",
+     "at": [1514, 1379],
+     "w": 209,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-17.png",
+     "at": [1733, 1379],
+     "w": 259,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-11.png",
+     "at": [2002, 1379],
+     "w": 321,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-10.png",
+     "at": [678, 527],
+     "w": 463,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-05.png",
+     "at": [1151, 527],
+     "w": 507,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-01.png",
+     "at": [1668, 527],
+     "w": 570,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-15.png",
+     "at": [796, 1363],
+     "w": 226,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-14.png",
+     "at": [1032, 1363],
+     "w": 242,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-00.png",
+     "at": [1284, 1363],
+     "w": 220,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-09.png",
+     "at": [3619, 1395],
+     "w": 222,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-16.png",
+     "at": [3851, 1395],
+     "w": 226,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-12.png",
+     "at": [5, 1581],
+     "w": 193,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-10.png",
+     "at": [208, 1581],
+     "w": 165,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-14.png",
+     "at": [383, 1581],
+     "w": 187,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-01.png",
+     "at": [580, 1581],
+     "w": 162,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-06.png",
+     "at": [1699, 5],
+     "w": 645,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-16.png",
+     "at": [2354, 5],
+     "w": 452,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-05.png",
+     "at": [752, 1581],
+     "w": 172,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-02.png",
+     "at": [934, 1581],
+     "w": 169,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-11.png",
+     "at": [1113, 1581],
+     "w": 199,
+     "h": 176
+    }
+   ],
+   "hydrangea": [
+    {
+     "file": "plant-hydrangea-12.png",
+     "at": [3643, 1081],
+     "w": 373,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-00.png",
+     "at": [5, 1331],
+     "w": 400,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-08.png",
+     "at": [415, 1331],
+     "w": 371,
+     "h": 240
+    }
+   ],
+   "tulips": [
+    {
+     "file": "plant-tulips-12.png",
+     "at": [1322, 1581],
+     "w": 261,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-05.png",
+     "at": [1593, 1581],
+     "w": 247,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-09.png",
+     "at": [1850, 1581],
+     "w": 301,
+     "h": 176
+    }
+   ],
+   "gorse": [
+    {
+     "file": "plant-gorse-10.png",
+     "at": [3506, 703],
+     "w": 453,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-01.png",
+     "at": [5, 1017],
+     "w": 460,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-09.png",
+     "at": [475, 1017],
+     "w": 401,
+     "h": 304
+    }
+   ],
+   "heather": [
+    {
+     "file": "plant-heather-10.png",
+     "at": [2161, 1581],
+     "w": 252,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-14.png",
+     "at": [2423, 1581],
+     "w": 252,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-16.png",
+     "at": [2685, 1581],
+     "w": 243,
+     "h": 176
+    }
+   ]
+  }
+ },
+ "west_5": {
+  "family": "west",
+  "tall": 2048,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-14.png",
+     "at": [2038, 1049],
+     "w": 266,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-16.png",
+     "at": [2314, 1049],
+     "w": 275,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-00.png",
+     "at": [2599, 1049],
+     "w": 260,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-02.png",
+     "at": [5, 1017],
+     "w": 374,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-00.png",
+     "at": [389, 1017],
+     "w": 382,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-09.png",
+     "at": [781, 1017],
+     "w": 348,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-05.png",
+     "at": [1329, 623],
+     "w": 411,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-07.png",
+     "at": [1750, 623],
+     "w": 366,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-08.png",
+     "at": [2126, 623],
+     "w": 350,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-00.png",
+     "at": [5, 5],
+     "w": 428,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-02.png",
+     "at": [1173, 1331],
+     "w": 113,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-04.png",
+     "at": [1296, 1331],
+     "w": 108,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-08.png",
+     "at": [1414, 1331],
+     "w": 90,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-16.png",
+     "at": [1514, 1331],
+     "w": 263,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-09.png",
+     "at": [1787, 1331],
+     "w": 308,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-14.png",
+     "at": [2105, 1331],
+     "w": 254,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-09.png",
+     "at": [443, 5],
+     "w": 389,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-17.png",
+     "at": [842, 5],
+     "w": 562,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-16.png",
+     "at": [1139, 1033],
+     "w": 303,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-01.png",
+     "at": [1452, 1033],
+     "w": 262,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-07.png",
+     "at": [1724, 1033],
+     "w": 304,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-10.png",
+     "at": [1995, 37],
+     "w": 412,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-17.png",
+     "at": [2417, 37],
+     "w": 643,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-06.png",
+     "at": [3070, 37],
+     "w": 684,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-02.png",
+     "at": [660, 1315],
+     "w": 225,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-08.png",
+     "at": [895, 1315],
+     "w": 268,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-02.png",
+     "at": [5, 527],
+     "w": 484,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-00.png",
+     "at": [499, 527],
+     "w": 405,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-16.png",
+     "at": [914, 527],
+     "w": 405,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-08.png",
+     "at": [5, 1299],
+     "w": 205,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-07.png",
+     "at": [220, 1299],
+     "w": 226,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-10.png",
+     "at": [456, 1299],
+     "w": 194,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-14.png",
+     "at": [2369, 1331],
+     "w": 198,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-05.png",
+     "at": [2577, 1331],
+     "w": 238,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-02.png",
+     "at": [2825, 1331],
+     "w": 227,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-04.png",
+     "at": [3062, 1331],
+     "w": 161,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-15.png",
+     "at": [3233, 1331],
+     "w": 185,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-12.png",
+     "at": [3428, 1331],
+     "w": 157,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-15.png",
+     "at": [1414, 5],
+     "w": 571,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-14.png",
+     "at": [3595, 1331],
+     "w": 174,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-12.png",
+     "at": [3779, 1331],
+     "w": 190,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-09.png",
+     "at": [5, 1517],
+     "w": 197,
+     "h": 176
+    }
+   ],
+   "hydrangea": [
+    {
+     "file": "plant-hydrangea-14.png",
+     "at": [2869, 1049],
+     "w": 372,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-03.png",
+     "at": [3251, 1049],
+     "w": 404,
+     "h": 240
+    },
+    {
+     "file": "plant-hydrangea-16.png",
+     "at": [3665, 1049],
+     "w": 419,
+     "h": 240
+    }
+   ],
+   "tulips": [
+    {
+     "file": "plant-tulips-08.png",
+     "at": [212, 1517],
+     "w": 293,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-03.png",
+     "at": [515, 1517],
+     "w": 312,
+     "h": 176
+    },
+    {
+     "file": "plant-tulips-11.png",
+     "at": [837, 1517],
+     "w": 351,
+     "h": 176
+    }
+   ],
+   "gorse": [
+    {
+     "file": "plant-gorse-15.png",
+     "at": [2486, 703],
+     "w": 450,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-08.png",
+     "at": [2946, 703],
+     "w": 413,
+     "h": 304
+    },
+    {
+     "file": "plant-gorse-14.png",
+     "at": [3369, 703],
+     "w": 488,
+     "h": 304
+    }
+   ],
+   "heather": [
+    {
+     "file": "plant-heather-06.png",
+     "at": [1198, 1517],
+     "w": 249,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-08.png",
+     "at": [1457, 1517],
+     "w": 261,
+     "h": 176
+    },
+    {
+     "file": "plant-heather-02.png",
+     "at": [1728, 1517],
+     "w": 257,
      "h": 176
     }
    ]
   }
  },
  "south": {
+  "family": "south",
   "tall": 4096,
   "cells": {
    "bush_round": [
     {
      "file": "plant-bush_round-05.png",
-     "at": [
-      276,
-      2471
-     ],
+     "at": [3462, 2583],
      "w": 269,
      "h": 240
     },
     {
-     "file": "plant-bush_round-12.png",
-     "at": [
-      555,
-      2471
-     ],
+     "file": "plant-bush_round-03.png",
+     "at": [3741, 2583],
      "w": 268,
      "h": 240
     },
     {
-     "file": "plant-bush_round-10.png",
-     "at": [
-      833,
-      2471
-     ],
-     "w": 267,
+     "file": "plant-bush_round-07.png",
+     "at": [5, 2833],
+     "w": 262,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-13.png",
+     "at": [277, 2833],
+     "w": 281,
      "h": 240
     }
    ],
    "bush_wild": [
     {
      "file": "plant-bush_wild-13.png",
-     "at": [
-      2084,
-      2173
-     ],
+     "at": [849, 2551],
      "w": 386,
      "h": 272
     },
     {
-     "file": "plant-bush_wild-08.png",
-     "at": [
-      2480,
-      2173
-     ],
-     "w": 378,
+     "file": "plant-bush_wild-01.png",
+     "at": [1245, 2551],
+     "w": 372,
      "h": 272
     },
     {
-     "file": "plant-bush_wild-12.png",
-     "at": [
-      2868,
-      2173
-     ],
-     "w": 389,
+     "file": "plant-bush_wild-03.png",
+     "at": [1627, 2551],
+     "w": 404,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-15.png",
+     "at": [2041, 2551],
+     "w": 334,
      "h": 272
     }
    ],
    "cattail": [
     {
      "file": "plant-cattail-12.png",
-     "at": [
-      2833,
-      1667
-     ],
+     "at": [785, 2109],
      "w": 412,
      "h": 384
     },
     {
-     "file": "plant-cattail-14.png",
-     "at": [
-      3255,
-      1667
-     ],
-     "w": 425,
+     "file": "plant-cattail-15.png",
+     "at": [1207, 2109],
+     "w": 381,
      "h": 384
     },
     {
-     "file": "plant-cattail-02.png",
-     "at": [
-      5,
-      2061
-     ],
-     "w": 425,
+     "file": "plant-cattail-03.png",
+     "at": [1598, 2109],
+     "w": 461,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-09.png",
+     "at": [2069, 2109],
+     "w": 501,
      "h": 384
     }
    ],
    "creeper_red": [
     {
      "file": "plant-creeper_red-14.png",
-     "at": [
-      5,
-      5
-     ],
+     "at": [5, 5],
      "w": 402,
      "h": 512
     },
     {
-     "file": "plant-creeper_red-16.png",
-     "at": [
-      417,
-      5
-     ],
-     "w": 422,
-     "h": 512
-    },
-    {
-     "file": "plant-creeper_red-09.png",
-     "at": [
-      849,
-      5
-     ],
-     "w": 436,
+     "file": "plant-creeper_red-10.png",
+     "at": [417, 5],
+     "w": 388,
      "h": 512
     }
    ],
    "fern": [
     {
      "file": "plant-fern-03.png",
-     "at": [
-      3386,
-      2535
-     ],
+     "at": [3453, 2897],
      "w": 111,
      "h": 176
     },
     {
-     "file": "plant-fern-16.png",
-     "at": [
-      3507,
-      2535
-     ],
-     "w": 112,
+     "file": "plant-fern-09.png",
+     "at": [3574, 2897],
+     "w": 110,
      "h": 176
     },
     {
-     "file": "plant-fern-10.png",
-     "at": [
-      3629,
-      2535
-     ],
-     "w": 108,
+     "file": "plant-fern-11.png",
+     "at": [3694, 2897],
+     "w": 96,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-15.png",
+     "at": [3800, 2897],
+     "w": 87,
      "h": 176
     }
    ],
    "flowerbed": [
     {
      "file": "plant-flowerbed-04.png",
-     "at": [
-      3747,
-      2535
-     ],
+     "at": [5, 3083],
      "w": 276,
      "h": 176
     },
     {
-     "file": "plant-flowerbed-07.png",
-     "at": [
-      5,
-      2721
-     ],
-     "w": 281,
+     "file": "plant-flowerbed-11.png",
+     "at": [291, 3083],
+     "w": 289,
      "h": 176
     },
     {
-     "file": "plant-flowerbed-08.png",
-     "at": [
-      296,
-      2721
-     ],
-     "w": 276,
+     "file": "plant-flowerbed-13.png",
+     "at": [590, 3083],
+     "w": 304,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-02.png",
+     "at": [904, 3083],
+     "w": 246,
      "h": 176
     }
    ],
    "ivy": [
     {
      "file": "plant-ivy-16.png",
-     "at": [
-      1295,
-      5
-     ],
+     "at": [815, 5],
      "w": 393,
      "h": 512
     },
     {
-     "file": "plant-ivy-14.png",
-     "at": [
-      1698,
-      5
-     ],
-     "w": 384,
-     "h": 512
-    },
-    {
-     "file": "plant-ivy-06.png",
-     "at": [
-      2092,
-      5
-     ],
-     "w": 393,
+     "file": "plant-ivy-03.png",
+     "at": [1218, 5],
+     "w": 433,
      "h": 512
     }
    ],
    "juniper": [
     {
      "file": "plant-juniper-00.png",
-     "at": [
-      3267,
-      2189
-     ],
+     "at": [2385, 2567],
      "w": 269,
      "h": 256
     },
     {
-     "file": "plant-juniper-15.png",
-     "at": [
-      3546,
-      2189
-     ],
-     "w": 278,
+     "file": "plant-juniper-04.png",
+     "at": [2664, 2567],
+     "w": 294,
      "h": 256
     },
     {
-     "file": "plant-juniper-12.png",
-     "at": [
-      5,
-      2455
-     ],
-     "w": 261,
+     "file": "plant-juniper-11.png",
+     "at": [2968, 2567],
+     "w": 234,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-06.png",
+     "at": [3212, 2567],
+     "w": 240,
      "h": 256
     }
    ],
    "maize": [
     {
      "file": "plant-maize-15.png",
-     "at": [
-      985,
-      1081
-     ],
+     "at": [466, 1081],
      "w": 474,
      "h": 480
     },
     {
-     "file": "plant-maize-00.png",
-     "at": [
-      1469,
-      1081
-     ],
-     "w": 524,
+     "file": "plant-maize-09.png",
+     "at": [950, 1081],
+     "w": 603,
      "h": 480
     },
     {
-     "file": "plant-maize-14.png",
-     "at": [
-      2003,
-      1081
-     ],
-     "w": 440,
+     "file": "plant-maize-11.png",
+     "at": [1563, 1081],
+     "w": 651,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-16.png",
+     "at": [2224, 1081],
+     "w": 673,
      "h": 480
     }
    ],
    "nettle": [
     {
      "file": "plant-nettle-13.png",
-     "at": [
-      2704,
-      2519
-     ],
+     "at": [2773, 2881],
      "w": 216,
      "h": 192
     },
     {
-     "file": "plant-nettle-14.png",
-     "at": [
-      2930,
-      2519
-     ],
-     "w": 212,
+     "file": "plant-nettle-00.png",
+     "at": [2999, 2881],
+     "w": 216,
      "h": 192
     },
     {
-     "file": "plant-nettle-03.png",
-     "at": [
-      3152,
-      2519
-     ],
-     "w": 224,
+     "file": "plant-nettle-04.png",
+     "at": [3225, 2881],
+     "w": 218,
      "h": 192
     }
    ],
    "reed": [
     {
      "file": "plant-reed-03.png",
-     "at": [
-      2453,
-      1081
-     ],
+     "at": [2907, 1081],
      "w": 475,
      "h": 480
     },
     {
-     "file": "plant-reed-08.png",
-     "at": [
-      2938,
-      1081
-     ],
-     "w": 466,
+     "file": "plant-reed-14.png",
+     "at": [3392, 1081],
+     "w": 488,
      "h": 480
     },
     {
-     "file": "plant-reed-15.png",
-     "at": [
-      3414,
-      1081
-     ],
-     "w": 486,
+     "file": "plant-reed-11.png",
+     "at": [5, 1571],
+     "w": 409,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-12.png",
+     "at": [424, 1571],
+     "w": 561,
      "h": 480
     }
    ],
    "rose_bush": [
     {
      "file": "plant-rose_bush-09.png",
-     "at": [
-      1110,
-      2503
-     ],
+     "at": [568, 2865],
      "w": 219,
      "h": 208
     },
     {
-     "file": "plant-rose_bush-03.png",
-     "at": [
-      1339,
-      2503
-     ],
-     "w": 219,
+     "file": "plant-rose_bush-05.png",
+     "at": [797, 2865],
+     "w": 206,
      "h": 208
     },
     {
-     "file": "plant-rose_bush-13.png",
-     "at": [
-      1568,
-      2503
-     ],
-     "w": 224,
+     "file": "plant-rose_bush-12.png",
+     "at": [1013, 2865],
+     "w": 243,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-06.png",
+     "at": [1266, 2865],
+     "w": 267,
      "h": 208
     }
    ],
    "tussock": [
     {
      "file": "plant-tussock-17.png",
-     "at": [
-      582,
-      2721
-     ],
+     "at": [1160, 3083],
      "w": 220,
      "h": 176
     },
     {
-     "file": "plant-tussock-01.png",
-     "at": [
-      812,
-      2721
-     ],
-     "w": 228,
+     "file": "plant-tussock-03.png",
+     "at": [1390, 3083],
+     "w": 271,
      "h": 176
     },
     {
-     "file": "plant-tussock-13.png",
-     "at": [
-      1050,
-      2721
-     ],
-     "w": 221,
+     "file": "plant-tussock-15.png",
+     "at": [1671, 3083],
+     "w": 233,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-07.png",
+     "at": [1914, 3083],
+     "w": 188,
      "h": 176
     }
    ],
    "tussock_dry": [
     {
      "file": "plant-tussock_dry-06.png",
-     "at": [
-      1281,
-      2721
-     ],
+     "at": [2112, 3083],
      "w": 182,
      "h": 176
     },
     {
-     "file": "plant-tussock_dry-11.png",
-     "at": [
-      1473,
-      2721
-     ],
-     "w": 182,
+     "file": "plant-tussock_dry-03.png",
+     "at": [2304, 3083],
+     "w": 191,
      "h": 176
     },
     {
-     "file": "plant-tussock_dry-05.png",
-     "at": [
-      1665,
-      2721
-     ],
-     "w": 167,
+     "file": "plant-tussock_dry-02.png",
+     "at": [2505, 3083],
+     "w": 186,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-13.png",
+     "at": [2701, 3083],
+     "w": 221,
      "h": 176
     }
    ],
    "vine": [
     {
      "file": "plant-vine-05.png",
-     "at": [
-      2495,
-      5
-     ],
+     "at": [1661, 5],
      "w": 742,
      "h": 512
     },
     {
-     "file": "plant-vine-07.png",
-     "at": [
-      3247,
-      5
-     ],
-     "w": 822,
-     "h": 512
-    },
-    {
-     "file": "plant-vine-08.png",
-     "at": [
-      5,
-      527
-     ],
-     "w": 820,
+     "file": "plant-vine-17.png",
+     "at": [2413, 5],
+     "w": 505,
      "h": 512
     }
    ],
    "weeds": [
     {
      "file": "plant-weeds-03.png",
-     "at": [
-      1842,
-      2721
-     ],
+     "at": [2932, 3083],
      "w": 179,
      "h": 176
     },
     {
-     "file": "plant-weeds-16.png",
-     "at": [
-      2031,
-      2721
-     ],
-     "w": 175,
+     "file": "plant-weeds-01.png",
+     "at": [3121, 3083],
+     "w": 170,
      "h": 176
     },
     {
-     "file": "plant-weeds-08.png",
-     "at": [
-      2216,
-      2721
-     ],
-     "w": 178,
+     "file": "plant-weeds-10.png",
+     "at": [3301, 3083],
+     "w": 164,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-00.png",
+     "at": [3475, 3083],
+     "w": 195,
      "h": 176
     }
    ],
    "agave": [
     {
      "file": "plant-agave-00.png",
-     "at": [
-      1802,
-      2503
-     ],
+     "at": [1543, 2865],
      "w": 290,
      "h": 208
     },
     {
-     "file": "plant-agave-06.png",
-     "at": [
-      2102,
-      2503
-     ],
-     "w": 291,
+     "file": "plant-agave-15.png",
+     "at": [1843, 2865],
+     "w": 283,
      "h": 208
     },
     {
-     "file": "plant-agave-14.png",
-     "at": [
-      2403,
-      2503
-     ],
-     "w": 291,
+     "file": "plant-agave-07.png",
+     "at": [2136, 2865],
+     "w": 304,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-01.png",
+     "at": [2450, 2865],
+     "w": 313,
      "h": 208
     }
    ],
    "bougainvillea": [
     {
      "file": "plant-bougainvillea-02.png",
-     "at": [
-      835,
-      527
-     ],
+     "at": [2928, 5],
      "w": 327,
      "h": 512
     },
     {
-     "file": "plant-bougainvillea-03.png",
-     "at": [
-      1172,
-      527
-     ],
-     "w": 294,
+     "file": "plant-bougainvillea-16.png",
+     "at": [3265, 5],
+     "w": 351,
      "h": 512
     },
     {
-     "file": "plant-bougainvillea-13.png",
-     "at": [
-      1476,
-      527
-     ],
-     "w": 315,
+     "file": "plant-bougainvillea-00.png",
+     "at": [3626, 5],
+     "w": 400,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-17.png",
+     "at": [5, 527],
+     "w": 248,
      "h": 512
     }
    ],
    "lavender": [
     {
      "file": "plant-lavender-09.png",
-     "at": [
-      2404,
-      2721
-     ],
+     "at": [3680, 3083],
      "w": 265,
      "h": 176
     },
     {
-     "file": "plant-lavender-14.png",
-     "at": [
-      2679,
-      2721
-     ],
-     "w": 271,
+     "file": "plant-lavender-04.png",
+     "at": [5, 3269],
+     "w": 255,
      "h": 176
     },
     {
-     "file": "plant-lavender-17.png",
-     "at": [
-      2960,
-      2721
-     ],
-     "w": 273,
+     "file": "plant-lavender-03.png",
+     "at": [270, 3269],
+     "w": 248,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-00.png",
+     "at": [528, 3269],
+     "w": 267,
      "h": 176
     }
    ],
    "oleander": [
     {
      "file": "plant-oleander-07.png",
-     "at": [
-      5,
-      1571
-     ],
+     "at": [995, 1571],
      "w": 569,
      "h": 480
     },
     {
-     "file": "plant-oleander-09.png",
-     "at": [
-      584,
-      1571
-     ],
-     "w": 562,
+     "file": "plant-oleander-00.png",
+     "at": [1574, 1571],
+     "w": 589,
      "h": 480
     },
     {
-     "file": "plant-oleander-10.png",
-     "at": [
-      1156,
-      1571
-     ],
-     "w": 551,
+     "file": "plant-oleander-05.png",
+     "at": [2173, 1571],
+     "w": 586,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-17.png",
+     "at": [2769, 1571],
+     "w": 543,
      "h": 480
     }
    ],
    "prickly_pear": [
     {
      "file": "plant-prickly_pear-09.png",
-     "at": [
-      440,
-      2093
-     ],
+     "at": [2580, 2141],
      "w": 249,
      "h": 352
     },
     {
-     "file": "plant-prickly_pear-05.png",
-     "at": [
-      699,
-      2093
-     ],
-     "w": 287,
+     "file": "plant-prickly_pear-15.png",
+     "at": [2839, 2141],
+     "w": 267,
      "h": 352
     },
     {
-     "file": "plant-prickly_pear-04.png",
-     "at": [
-      996,
-      2093
-     ],
-     "w": 253,
+     "file": "plant-prickly_pear-03.png",
+     "at": [3116, 2141],
+     "w": 212,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-12.png",
+     "at": [3338, 2141],
+     "w": 194,
      "h": 352
     }
    ],
    "sagebrush": [
     {
      "file": "plant-sagebrush-12.png",
-     "at": [
-      3243,
-      2721
-     ],
+     "at": [805, 3269],
      "w": 219,
      "h": 176
     },
     {
-     "file": "plant-sagebrush-02.png",
-     "at": [
-      3472,
-      2721
-     ],
-     "w": 224,
+     "file": "plant-sagebrush-01.png",
+     "at": [1034, 3269],
+     "w": 225,
      "h": 176
     },
     {
-     "file": "plant-sagebrush-11.png",
-     "at": [
-      3706,
-      2721
-     ],
-     "w": 203,
+     "file": "plant-sagebrush-16.png",
+     "at": [1269, 3269],
+     "w": 226,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-06.png",
+     "at": [1505, 3269],
+     "w": 187,
      "h": 176
     }
    ],
    "tumbleweed": [
     {
      "file": "plant-tumbleweed-01.png",
-     "at": [
-      3919,
-      2721
-     ],
+     "at": [1702, 3269],
      "w": 84,
      "h": 176
     },
     {
-     "file": "plant-tumbleweed-10.png",
-     "at": [
-      5,
-      2907
-     ],
-     "w": 83,
+     "file": "plant-tumbleweed-09.png",
+     "at": [1796, 3269],
+     "w": 77,
      "h": 176
     },
     {
-     "file": "plant-tumbleweed-12.png",
-     "at": [
-      98,
-      2907
-     ],
-     "w": 83,
+     "file": "plant-tumbleweed-08.png",
+     "at": [1883, 3269],
+     "w": 73,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-14.png",
+     "at": [1966, 3269],
+     "w": 119,
      "h": 176
     }
    ],
    "yucca": [
     {
      "file": "plant-yucca-05.png",
-     "at": [
-      1259,
-      2125
-     ],
+     "at": [3542, 2173],
      "w": 270,
      "h": 320
     },
     {
-     "file": "plant-yucca-10.png",
-     "at": [
-      1539,
-      2125
-     ],
-     "w": 257,
+     "file": "plant-yucca-01.png",
+     "at": [5, 2503],
+     "w": 272,
      "h": 320
     },
     {
-     "file": "plant-yucca-17.png",
-     "at": [
-      1806,
-      2125
-     ],
-     "w": 268,
+     "file": "plant-yucca-11.png",
+     "at": [287, 2503],
+     "w": 299,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-06.png",
+     "at": [596, 2503],
+     "w": 243,
      "h": 320
     }
    ],
    "banana": [
     {
      "file": "plant-banana-07.png",
-     "at": [
-      1801,
-      527
-     ],
+     "at": [263, 527],
      "w": 539,
      "h": 512
     },
     {
-     "file": "plant-banana-09.png",
-     "at": [
-      2350,
-      527
-     ],
-     "w": 548,
+     "file": "plant-banana-00.png",
+     "at": [812, 527],
+     "w": 531,
      "h": 512
     },
     {
-     "file": "plant-banana-17.png",
-     "at": [
-      2908,
-      527
-     ],
-     "w": 552,
+     "file": "plant-banana-04.png",
+     "at": [1353, 527],
+     "w": 513,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-14.png",
+     "at": [1876, 527],
+     "w": 522,
      "h": 512
     }
    ],
    "cassava": [
     {
      "file": "plant-cassava-03.png",
-     "at": [
-      1717,
-      1619
-     ],
+     "at": [3322, 1619],
      "w": 352,
      "h": 432
     },
     {
-     "file": "plant-cassava-11.png",
-     "at": [
-      2079,
-      1619
-     ],
-     "w": 367,
+     "file": "plant-cassava-09.png",
+     "at": [3684, 1619],
+     "w": 379,
      "h": 432
     },
     {
-     "file": "plant-cassava-02.png",
-     "at": [
-      2456,
-      1619
-     ],
-     "w": 367,
+     "file": "plant-cassava-07.png",
+     "at": [5, 2061],
+     "w": 305,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-04.png",
+     "at": [320, 2061],
+     "w": 455,
      "h": 432
     }
    ],
    "palm_small": [
     {
      "file": "plant-palm_small-07.png",
-     "at": [
-      3470,
-      527
-     ],
+     "at": [2408, 527],
      "w": 481,
      "h": 512
     },
     {
-     "file": "plant-palm_small-00.png",
-     "at": [
-      5,
-      1049
-     ],
+     "file": "plant-palm_small-05.png",
+     "at": [2899, 527],
      "w": 488,
      "h": 512
     },
     {
+     "file": "plant-palm_small-12.png",
+     "at": [3397, 527],
+     "w": 481,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-04.png",
+     "at": [5, 1049],
+     "w": 451,
+     "h": 512
+    }
+   ]
+  }
+ },
+ "south_2": {
+  "family": "south",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-12.png",
+     "at": [3143, 2583],
+     "w": 268,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-06.png",
+     "at": [3421, 2583],
+     "w": 271,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-11.png",
+     "at": [3702, 2583],
+     "w": 275,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-01.png",
+     "at": [5, 2833],
+     "w": 257,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-08.png",
+     "at": [371, 2551],
+     "w": 378,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-17.png",
+     "at": [759, 2551],
+     "w": 388,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-07.png",
+     "at": [1157, 2551],
+     "w": 402,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-05.png",
+     "at": [1569, 2551],
+     "w": 431,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-14.png",
+     "at": [320, 2109],
+     "w": 425,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-10.png",
+     "at": [755, 2109],
+     "w": 372,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-17.png",
+     "at": [1137, 2109],
+     "w": 451,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-04.png",
+     "at": [1598, 2109],
+     "w": 308,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-16.png",
+     "at": [5, 5],
+     "w": 422,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-02.png",
+     "at": [437, 5],
+     "w": 368,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-16.png",
+     "at": [3094, 2897],
+     "w": 112,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-00.png",
+     "at": [3216, 2897],
+     "w": 116,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-06.png",
+     "at": [3342, 2897],
+     "w": 134,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-05.png",
+     "at": [3486, 2897],
+     "w": 129,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-07.png",
+     "at": [3625, 2897],
+     "w": 281,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-15.png",
+     "at": [5, 3083],
+     "w": 256,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-17.png",
+     "at": [271, 3083],
+     "w": 241,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-06.png",
+     "at": [522, 3083],
+     "w": 352,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-14.png",
+     "at": [815, 5],
+     "w": 384,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-13.png",
+     "at": [1209, 5],
+     "w": 515,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-15.png",
+     "at": [2010, 2567],
+     "w": 278,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-14.png",
+     "at": [2298, 2567],
+     "w": 307,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-17.png",
+     "at": [2615, 2567],
+     "w": 307,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-09.png",
+     "at": [2932, 2567],
+     "w": 201,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-00.png",
+     "at": [460, 1081],
+     "w": 524,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-02.png",
+     "at": [994, 1081],
+     "w": 399,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-08.png",
+     "at": [1403, 1081],
+     "w": 653,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-13.png",
+     "at": [2066, 1081],
+     "w": 359,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-14.png",
+     "at": [2465, 2881],
+     "w": 212,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-01.png",
+     "at": [2687, 2881],
+     "w": 237,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-09.png",
+     "at": [2934, 2881],
+     "w": 150,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-08.png",
+     "at": [2435, 1081],
+     "w": 466,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-06.png",
+     "at": [2911, 1081],
+     "w": 486,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-07.png",
+     "at": [3407, 1081],
+     "w": 551,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-04.png",
+     "at": [5, 1571],
+     "w": 336,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-03.png",
+     "at": [272, 2865],
+     "w": 219,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-16.png",
+     "at": [501, 2865],
+     "w": 240,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-17.png",
+     "at": [751, 2865],
+     "w": 253,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-01.png",
+     "at": [1014, 2865],
+     "w": 181,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-01.png",
+     "at": [884, 3083],
+     "w": 228,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-06.png",
+     "at": [1122, 3083],
+     "w": 222,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-10.png",
+     "at": [1354, 3083],
+     "w": 214,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-08.png",
+     "at": [1578, 3083],
+     "w": 219,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-11.png",
+     "at": [1807, 3083],
+     "w": 182,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-08.png",
+     "at": [1999, 3083],
+     "w": 170,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-07.png",
+     "at": [2179, 3083],
+     "w": 176,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-09.png",
+     "at": [2365, 3083],
+     "w": 142,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-07.png",
+     "at": [1734, 5],
+     "w": 822,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-12.png",
+     "at": [2566, 5],
+     "w": 491,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-16.png",
+     "at": [2517, 3083],
+     "w": 175,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-07.png",
+     "at": [2702, 3083],
+     "w": 169,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-15.png",
+     "at": [2881, 3083],
+     "w": 195,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-06.png",
+     "at": [3086, 3083],
+     "w": 233,
+     "h": 176
+    }
+   ],
+   "agave": [
+    {
+     "file": "plant-agave-06.png",
+     "at": [1205, 2865],
+     "w": 291,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-03.png",
+     "at": [1506, 2865],
+     "w": 297,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-10.png",
+     "at": [1813, 2865],
+     "w": 307,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-09.png",
+     "at": [2130, 2865],
+     "w": 325,
+     "h": 208
+    }
+   ],
+   "bougainvillea": [
+    {
+     "file": "plant-bougainvillea-03.png",
+     "at": [3067, 5],
+     "w": 294,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-07.png",
+     "at": [3371, 5],
+     "w": 323,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-15.png",
+     "at": [3704, 5],
+     "w": 271,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-11.png",
+     "at": [5, 527],
+     "w": 246,
+     "h": 512
+    }
+   ],
+   "lavender": [
+    {
+     "file": "plant-lavender-14.png",
+     "at": [3329, 3083],
+     "w": 271,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-13.png",
+     "at": [3610, 3083],
+     "w": 252,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-11.png",
+     "at": [5, 3269],
+     "w": 258,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-06.png",
+     "at": [273, 3269],
+     "w": 285,
+     "h": 176
+    }
+   ],
+   "oleander": [
+    {
+     "file": "plant-oleander-09.png",
+     "at": [351, 1571],
+     "w": 562,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-03.png",
+     "at": [923, 1571],
+     "w": 550,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-12.png",
+     "at": [1483, 1571],
+     "w": 524,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-13.png",
+     "at": [2017, 1571],
+     "w": 591,
+     "h": 480
+    }
+   ],
+   "prickly_pear": [
+    {
+     "file": "plant-prickly_pear-05.png",
+     "at": [1916, 2141],
+     "w": 287,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-14.png",
+     "at": [2213, 2141],
+     "w": 264,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-10.png",
+     "at": [2487, 2141],
+     "w": 285,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-02.png",
+     "at": [2782, 2141],
+     "w": 180,
+     "h": 352
+    }
+   ],
+   "sagebrush": [
+    {
+     "file": "plant-sagebrush-02.png",
+     "at": [568, 3269],
+     "w": 224,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-17.png",
+     "at": [802, 3269],
+     "w": 211,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-13.png",
+     "at": [1023, 3269],
+     "w": 222,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-00.png",
+     "at": [1255, 3269],
+     "w": 185,
+     "h": 176
+    }
+   ],
+   "tumbleweed": [
+    {
+     "file": "plant-tumbleweed-10.png",
+     "at": [1450, 3269],
+     "w": 83,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-00.png",
+     "at": [1543, 3269],
+     "w": 91,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-02.png",
+     "at": [1644, 3269],
+     "w": 101,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-04.png",
+     "at": [1755, 3269],
+     "w": 117,
+     "h": 176
+    }
+   ],
+   "yucca": [
+    {
+     "file": "plant-yucca-10.png",
+     "at": [2972, 2173],
+     "w": 257,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-03.png",
+     "at": [3239, 2173],
+     "w": 253,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-04.png",
+     "at": [3502, 2173],
+     "w": 299,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-07.png",
+     "at": [5, 2503],
+     "w": 356,
+     "h": 320
+    }
+   ],
+   "banana": [
+    {
+     "file": "plant-banana-09.png",
+     "at": [261, 527],
+     "w": 548,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-01.png",
+     "at": [819, 527],
+     "w": 572,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-05.png",
+     "at": [1401, 527],
+     "w": 560,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-16.png",
+     "at": [1971, 527],
+     "w": 505,
+     "h": 512
+    }
+   ],
+   "cassava": [
+    {
+     "file": "plant-cassava-11.png",
+     "at": [2618, 1619],
+     "w": 367,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-12.png",
+     "at": [2995, 1619],
+     "w": 388,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-16.png",
+     "at": [3393, 1619],
+     "w": 425,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-13.png",
+     "at": [5, 2061],
+     "w": 305,
+     "h": 432
+    }
+   ],
+   "palm_small": [
+    {
+     "file": "plant-palm_small-00.png",
+     "at": [2486, 527],
+     "w": 488,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-03.png",
+     "at": [2984, 527],
+     "w": 498,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-15.png",
+     "at": [3492, 527],
+     "w": 481,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-13.png",
+     "at": [5, 1049],
+     "w": 445,
+     "h": 512
+    }
+   ]
+  }
+ },
+ "south_3": {
+  "family": "south",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-10.png",
+     "at": [3426, 2583],
+     "w": 267,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-09.png",
+     "at": [3703, 2583],
+     "w": 266,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-04.png",
+     "at": [5, 2833],
+     "w": 260,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-02.png",
+     "at": [275, 2833],
+     "w": 286,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-12.png",
+     "at": [537, 2551],
+     "w": 389,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-11.png",
+     "at": [936, 2551],
+     "w": 383,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-16.png",
+     "at": [1329, 2551],
+     "w": 403,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-04.png",
+     "at": [1742, 2551],
+     "w": 445,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-02.png",
+     "at": [941, 2109],
+     "w": 425,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-13.png",
+     "at": [1376, 2109],
+     "w": 398,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-01.png",
+     "at": [1784, 2109],
+     "w": 438,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-00.png",
+     "at": [2232, 2109],
+     "w": 295,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-09.png",
+     "at": [5, 5],
+     "w": 436,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-11.png",
+     "at": [451, 5],
+     "w": 496,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-10.png",
+     "at": [3258, 2897],
+     "w": 108,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-14.png",
+     "at": [3376, 2897],
+     "w": 125,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-07.png",
+     "at": [3511, 2897],
+     "w": 95,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-12.png",
+     "at": [3616, 2897],
+     "w": 82,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-08.png",
+     "at": [3708, 2897],
+     "w": 276,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-12.png",
+     "at": [5, 3083],
+     "w": 273,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-01.png",
+     "at": [288, 3083],
+     "w": 244,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-00.png",
+     "at": [542, 3083],
+     "w": 212,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-06.png",
+     "at": [957, 5],
+     "w": 393,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-08.png",
+     "at": [1360, 5],
+     "w": 539,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-12.png",
+     "at": [2197, 2567],
+     "w": 261,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-05.png",
+     "at": [2468, 2567],
+     "w": 267,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-10.png",
+     "at": [2745, 2567],
+     "w": 304,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-08.png",
+     "at": [3059, 2567],
+     "w": 357,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-14.png",
+     "at": [1462, 1081],
+     "w": 440,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-01.png",
+     "at": [1912, 1081],
+     "w": 401,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-05.png",
+     "at": [2323, 1081],
+     "w": 384,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-07.png",
+     "at": [2717, 1081],
+     "w": 336,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-03.png",
+     "at": [2629, 2881],
+     "w": 224,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-15.png",
+     "at": [2863, 2881],
+     "w": 233,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-10.png",
+     "at": [3106, 2881],
+     "w": 142,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-15.png",
+     "at": [3063, 1081],
+     "w": 486,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-17.png",
+     "at": [3559, 1081],
+     "w": 448,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-09.png",
+     "at": [5, 1571],
+     "w": 415,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-13.png",
+     "at": [430, 1571],
+     "w": 296,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-13.png",
+     "at": [571, 2865],
+     "w": 224,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-02.png",
+     "at": [805, 2865],
+     "w": 199,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-04.png",
+     "at": [1014, 2865],
+     "w": 211,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-11.png",
+     "at": [1235, 2865],
+     "w": 198,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-13.png",
+     "at": [764, 3083],
+     "w": 221,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-04.png",
+     "at": [995, 3083],
+     "w": 243,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-00.png",
+     "at": [1248, 3083],
+     "w": 243,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-11.png",
+     "at": [1501, 3083],
+     "w": 218,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-05.png",
+     "at": [1729, 3083],
+     "w": 167,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-16.png",
+     "at": [1906, 3083],
+     "w": 170,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-17.png",
+     "at": [2086, 3083],
+     "w": 184,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-00.png",
+     "at": [2280, 3083],
+     "w": 223,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-08.png",
+     "at": [1909, 5],
+     "w": 820,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-14.png",
+     "at": [2739, 5],
+     "w": 953,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-08.png",
+     "at": [2513, 3083],
+     "w": 178,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-13.png",
+     "at": [2701, 3083],
+     "w": 168,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-17.png",
+     "at": [2879, 3083],
+     "w": 196,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-04.png",
+     "at": [3085, 3083],
+     "w": 113,
+     "h": 176
+    }
+   ],
+   "agave": [
+    {
+     "file": "plant-agave-14.png",
+     "at": [1443, 2865],
+     "w": 291,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-04.png",
+     "at": [1744, 2865],
+     "w": 284,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-08.png",
+     "at": [2038, 2865],
+     "w": 315,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-16.png",
+     "at": [2363, 2865],
+     "w": 256,
+     "h": 208
+    }
+   ],
+   "bougainvillea": [
+    {
+     "file": "plant-bougainvillea-13.png",
+     "at": [3702, 5],
+     "w": 315,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-05.png",
+     "at": [5, 527],
+     "w": 352,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-09.png",
+     "at": [367, 527],
+     "w": 377,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-08.png",
+     "at": [754, 527],
+     "w": 445,
+     "h": 512
+    }
+   ],
+   "lavender": [
+    {
+     "file": "plant-lavender-17.png",
+     "at": [3208, 3083],
+     "w": 273,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-10.png",
+     "at": [3491, 3083],
+     "w": 257,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-12.png",
+     "at": [3758, 3083],
+     "w": 286,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-08.png",
+     "at": [5, 3269],
+     "w": 319,
+     "h": 176
+    }
+   ],
+   "oleander": [
+    {
+     "file": "plant-oleander-10.png",
+     "at": [736, 1571],
+     "w": 551,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-08.png",
+     "at": [1297, 1571],
+     "w": 581,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-15.png",
+     "at": [1888, 1571],
+     "w": 587,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-06.png",
+     "at": [2485, 1571],
+     "w": 603,
+     "h": 480
+    }
+   ],
+   "prickly_pear": [
+    {
+     "file": "plant-prickly_pear-04.png",
+     "at": [2537, 2141],
+     "w": 253,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-13.png",
+     "at": [2800, 2141],
+     "w": 231,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-06.png",
+     "at": [3041, 2141],
+     "w": 298,
+     "h": 352
+    }
+   ],
+   "sagebrush": [
+    {
+     "file": "plant-sagebrush-11.png",
+     "at": [334, 3269],
+     "w": 203,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-15.png",
+     "at": [547, 3269],
+     "w": 227,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-05.png",
+     "at": [784, 3269],
+     "w": 246,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-09.png",
+     "at": [1040, 3269],
+     "w": 182,
+     "h": 176
+    }
+   ],
+   "tumbleweed": [
+    {
+     "file": "plant-tumbleweed-12.png",
+     "at": [1232, 3269],
+     "w": 83,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-16.png",
+     "at": [1325, 3269],
+     "w": 101,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-15.png",
+     "at": [1436, 3269],
+     "w": 75,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-11.png",
+     "at": [1521, 3269],
+     "w": 60,
+     "h": 176
+    }
+   ],
+   "yucca": [
+    {
+     "file": "plant-yucca-17.png",
+     "at": [3349, 2173],
+     "w": 268,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-00.png",
+     "at": [3627, 2173],
+     "w": 277,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-16.png",
+     "at": [5, 2503],
+     "w": 228,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-08.png",
+     "at": [243, 2503],
+     "w": 284,
+     "h": 320
+    }
+   ],
+   "banana": [
+    {
+     "file": "plant-banana-17.png",
+     "at": [1209, 527],
+     "w": 552,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-03.png",
+     "at": [1771, 527],
+     "w": 546,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-15.png",
+     "at": [2327, 527],
+     "w": 506,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-12.png",
+     "at": [2843, 527],
+     "w": 484,
+     "h": 512
+    }
+   ],
+   "cassava": [
+    {
+     "file": "plant-cassava-02.png",
+     "at": [3098, 1619],
+     "w": 367,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-10.png",
+     "at": [3475, 1619],
+     "w": 331,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-05.png",
+     "at": [5, 2061],
+     "w": 457,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-08.png",
+     "at": [472, 2061],
+     "w": 459,
+     "h": 432
+    }
+   ],
+   "palm_small": [
+    {
      "file": "plant-palm_small-02.png",
-     "at": [
-      503,
-      1049
-     ],
+     "at": [3337, 527],
      "w": 472,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-09.png",
+     "at": [5, 1049],
+     "w": 504,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-08.png",
+     "at": [519, 1049],
+     "w": 487,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-01.png",
+     "at": [1016, 1049],
+     "w": 436,
+     "h": 512
+    }
+   ]
+  }
+ },
+ "south_4": {
+  "family": "south",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-15.png",
+     "at": [2196, 2109],
+     "w": 265,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-17.png",
+     "at": [2471, 2109],
+     "w": 273,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-08.png",
+     "at": [2754, 2109],
+     "w": 278,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-06.png",
+     "at": [285, 2077],
+     "w": 380,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-10.png",
+     "at": [675, 2077],
+     "w": 382,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-14.png",
+     "at": [1067, 2077],
+     "w": 358,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-11.png",
+     "at": [1572, 1635],
+     "w": 419,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-06.png",
+     "at": [2001, 1635],
+     "w": 452,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-16.png",
+     "at": [2463, 1635],
+     "w": 357,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-15.png",
+     "at": [5, 5],
+     "w": 370,
+     "h": 512
+    },
+    {
+     "file": "plant-creeper_red-12.png",
+     "at": [385, 5],
+     "w": 516,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-17.png",
+     "at": [1397, 2391],
+     "w": 116,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-13.png",
+     "at": [1523, 2391],
+     "w": 127,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-01.png",
+     "at": [1660, 2391],
+     "w": 90,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-05.png",
+     "at": [1760, 2391],
+     "w": 275,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-10.png",
+     "at": [2045, 2391],
+     "w": 298,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-03.png",
+     "at": [2353, 2391],
+     "w": 320,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-04.png",
+     "at": [911, 5],
+     "w": 453,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-15.png",
+     "at": [1374, 5],
+     "w": 315,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-13.png",
+     "at": [1435, 2093],
+     "w": 292,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-03.png",
+     "at": [1737, 2093],
+     "w": 234,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-02.png",
+     "at": [1981, 2093],
+     "w": 205,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-12.png",
+     "at": [3212, 559],
+     "w": 586,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-04.png",
+     "at": [5, 1049],
+     "w": 395,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-03.png",
+     "at": [410, 1049],
+     "w": 663,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-05.png",
+     "at": [578, 2375],
+     "w": 209,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-17.png",
+     "at": [797, 2375],
+     "w": 259,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-11.png",
+     "at": [1066, 2375],
+     "w": 321,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-10.png",
+     "at": [1083, 1049],
+     "w": 463,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-05.png",
+     "at": [1556, 1049],
+     "w": 507,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-01.png",
+     "at": [2073, 1049],
+     "w": 570,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-15.png",
+     "at": [3042, 2141],
+     "w": 226,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-14.png",
+     "at": [3278, 2141],
+     "w": 242,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-00.png",
+     "at": [3530, 2141],
+     "w": 220,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-09.png",
+     "at": [2683, 2391],
+     "w": 222,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-16.png",
+     "at": [2915, 2391],
+     "w": 226,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-12.png",
+     "at": [3151, 2391],
+     "w": 193,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-10.png",
+     "at": [3354, 2391],
+     "w": 165,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-14.png",
+     "at": [3529, 2391],
+     "w": 187,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-01.png",
+     "at": [3726, 2391],
+     "w": 162,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-06.png",
+     "at": [1699, 5],
+     "w": 645,
+     "h": 512
+    },
+    {
+     "file": "plant-vine-16.png",
+     "at": [2354, 5],
+     "w": 452,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-05.png",
+     "at": [3898, 2391],
+     "w": 172,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-02.png",
+     "at": [5, 2577],
+     "w": 169,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-11.png",
+     "at": [184, 2577],
+     "w": 199,
+     "h": 176
+    }
+   ],
+   "agave": [
+    {
+     "file": "plant-agave-11.png",
+     "at": [3760, 2141],
+     "w": 292,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-12.png",
+     "at": [5, 2359],
+     "w": 280,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-05.png",
+     "at": [295, 2359],
+     "w": 273,
+     "h": 208
+    }
+   ],
+   "bougainvillea": [
+    {
+     "file": "plant-bougainvillea-01.png",
+     "at": [2816, 5],
+     "w": 336,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-10.png",
+     "at": [3162, 5],
+     "w": 285,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-04.png",
+     "at": [3457, 5],
+     "w": 277,
+     "h": 512
+    }
+   ],
+   "lavender": [
+    {
+     "file": "plant-lavender-05.png",
+     "at": [393, 2577],
+     "w": 255,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-01.png",
+     "at": [658, 2577],
+     "w": 267,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-07.png",
+     "at": [935, 2577],
+     "w": 282,
+     "h": 176
+    }
+   ],
+   "oleander": [
+    {
+     "file": "plant-oleander-04.png",
+     "at": [2653, 1049],
+     "w": 547,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-14.png",
+     "at": [3210, 1049],
+     "w": 533,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-16.png",
+     "at": [5, 1539],
+     "w": 569,
+     "h": 480
+    }
+   ],
+   "prickly_pear": [
+    {
+     "file": "plant-prickly_pear-08.png",
+     "at": [2830, 1667],
+     "w": 259,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-11.png",
+     "at": [3099, 1667],
+     "w": 220,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-01.png",
+     "at": [3329, 1667],
+     "w": 194,
+     "h": 352
+    }
+   ],
+   "sagebrush": [
+    {
+     "file": "plant-sagebrush-04.png",
+     "at": [1227, 2577],
+     "w": 200,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-03.png",
+     "at": [1437, 2577],
+     "w": 233,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-10.png",
+     "at": [1680, 2577],
+     "w": 207,
+     "h": 176
+    }
+   ],
+   "tumbleweed": [
+    {
+     "file": "plant-tumbleweed-03.png",
+     "at": [1897, 2577],
+     "w": 81,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-07.png",
+     "at": [1988, 2577],
+     "w": 101,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-06.png",
+     "at": [2099, 2577],
+     "w": 67,
+     "h": 176
+    }
+   ],
+   "yucca": [
+    {
+     "file": "plant-yucca-02.png",
+     "at": [3533, 1699],
+     "w": 254,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-12.png",
+     "at": [3797, 1699],
+     "w": 245,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-15.png",
+     "at": [5, 2029],
+     "w": 270,
+     "h": 320
+    }
+   ],
+   "banana": [
+    {
+     "file": "plant-banana-11.png",
+     "at": [5, 527],
+     "w": 562,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-08.png",
+     "at": [577, 527],
+     "w": 571,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-02.png",
+     "at": [1158, 527],
+     "w": 555,
+     "h": 512
+    }
+   ],
+   "cassava": [
+    {
+     "file": "plant-cassava-17.png",
+     "at": [584, 1587],
+     "w": 341,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-06.png",
+     "at": [935, 1587],
+     "w": 324,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-15.png",
+     "at": [1269, 1587],
+     "w": 293,
+     "h": 432
+    }
+   ],
+   "palm_small": [
+    {
+     "file": "plant-palm_small-10.png",
+     "at": [1723, 527],
+     "w": 487,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-16.png",
+     "at": [2220, 527],
+     "w": 495,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-06.png",
+     "at": [2725, 527],
+     "w": 477,
+     "h": 512
+    }
+   ]
+  }
+ },
+ "south_5": {
+  "family": "south",
+  "tall": 4096,
+  "cells": {
+   "bush_round": [
+    {
+     "file": "plant-bush_round-14.png",
+     "at": [904, 1949],
+     "w": 266,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-16.png",
+     "at": [1180, 1949],
+     "w": 275,
+     "h": 240
+    },
+    {
+     "file": "plant-bush_round-00.png",
+     "at": [1465, 1949],
+     "w": 260,
+     "h": 240
+    }
+   ],
+   "bush_wild": [
+    {
+     "file": "plant-bush_wild-02.png",
+     "at": [2748, 1651],
+     "w": 374,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-00.png",
+     "at": [3132, 1651],
+     "w": 382,
+     "h": 272
+    },
+    {
+     "file": "plant-bush_wild-09.png",
+     "at": [3524, 1651],
+     "w": 348,
+     "h": 272
+    }
+   ],
+   "cattail": [
+    {
+     "file": "plant-cattail-05.png",
+     "at": [5, 1539],
+     "w": 411,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-07.png",
+     "at": [426, 1539],
+     "w": 366,
+     "h": 384
+    },
+    {
+     "file": "plant-cattail-08.png",
+     "at": [802, 1539],
+     "w": 350,
+     "h": 384
+    }
+   ],
+   "creeper_red": [
+    {
+     "file": "plant-creeper_red-00.png",
+     "at": [5, 5],
+     "w": 428,
+     "h": 512
+    }
+   ],
+   "fern": [
+    {
+     "file": "plant-fern-02.png",
+     "at": [3824, 2013],
+     "w": 113,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-04.png",
+     "at": [3947, 2013],
+     "w": 108,
+     "h": 176
+    },
+    {
+     "file": "plant-fern-08.png",
+     "at": [5, 2199],
+     "w": 90,
+     "h": 176
+    }
+   ],
+   "flowerbed": [
+    {
+     "file": "plant-flowerbed-16.png",
+     "at": [105, 2199],
+     "w": 263,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-09.png",
+     "at": [378, 2199],
+     "w": 308,
+     "h": 176
+    },
+    {
+     "file": "plant-flowerbed-14.png",
+     "at": [696, 2199],
+     "w": 254,
+     "h": 176
+    }
+   ],
+   "ivy": [
+    {
+     "file": "plant-ivy-09.png",
+     "at": [443, 5],
+     "w": 389,
+     "h": 512
+    },
+    {
+     "file": "plant-ivy-17.png",
+     "at": [842, 5],
+     "w": 562,
+     "h": 512
+    }
+   ],
+   "juniper": [
+    {
+     "file": "plant-juniper-16.png",
+     "at": [5, 1933],
+     "w": 303,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-01.png",
+     "at": [318, 1933],
+     "w": 262,
+     "h": 256
+    },
+    {
+     "file": "plant-juniper-07.png",
+     "at": [590, 1933],
+     "w": 304,
+     "h": 256
+    }
+   ],
+   "maize": [
+    {
+     "file": "plant-maize-10.png",
+     "at": [1966, 559],
+     "w": 412,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-17.png",
+     "at": [2388, 559],
+     "w": 643,
+     "h": 480
+    },
+    {
+     "file": "plant-maize-06.png",
+     "at": [3041, 559],
+     "w": 684,
+     "h": 480
+    }
+   ],
+   "nettle": [
+    {
+     "file": "plant-nettle-02.png",
+     "at": [3311, 1997],
+     "w": 225,
+     "h": 192
+    },
+    {
+     "file": "plant-nettle-08.png",
+     "at": [3546, 1997],
+     "w": 268,
+     "h": 192
+    }
+   ],
+   "reed": [
+    {
+     "file": "plant-reed-02.png",
+     "at": [5, 1049],
+     "w": 484,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-00.png",
+     "at": [499, 1049],
+     "w": 405,
+     "h": 480
+    },
+    {
+     "file": "plant-reed-16.png",
+     "at": [914, 1049],
+     "w": 405,
+     "h": 480
+    }
+   ],
+   "rose_bush": [
+    {
+     "file": "plant-rose_bush-08.png",
+     "at": [1735, 1981],
+     "w": 205,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-07.png",
+     "at": [1950, 1981],
+     "w": 226,
+     "h": 208
+    },
+    {
+     "file": "plant-rose_bush-10.png",
+     "at": [2186, 1981],
+     "w": 194,
+     "h": 208
+    }
+   ],
+   "tussock": [
+    {
+     "file": "plant-tussock-14.png",
+     "at": [960, 2199],
+     "w": 198,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-05.png",
+     "at": [1168, 2199],
+     "w": 238,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock-02.png",
+     "at": [1416, 2199],
+     "w": 227,
+     "h": 176
+    }
+   ],
+   "tussock_dry": [
+    {
+     "file": "plant-tussock_dry-04.png",
+     "at": [1653, 2199],
+     "w": 161,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-15.png",
+     "at": [1824, 2199],
+     "w": 185,
+     "h": 176
+    },
+    {
+     "file": "plant-tussock_dry-12.png",
+     "at": [2019, 2199],
+     "w": 157,
+     "h": 176
+    }
+   ],
+   "vine": [
+    {
+     "file": "plant-vine-15.png",
+     "at": [1414, 5],
+     "w": 571,
+     "h": 512
+    }
+   ],
+   "weeds": [
+    {
+     "file": "plant-weeds-14.png",
+     "at": [2186, 2199],
+     "w": 174,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-12.png",
+     "at": [2370, 2199],
+     "w": 190,
+     "h": 176
+    },
+    {
+     "file": "plant-weeds-09.png",
+     "at": [2570, 2199],
+     "w": 197,
+     "h": 176
+    }
+   ],
+   "agave": [
+    {
+     "file": "plant-agave-13.png",
+     "at": [2390, 1981],
+     "w": 286,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-17.png",
+     "at": [2686, 1981],
+     "w": 293,
+     "h": 208
+    },
+    {
+     "file": "plant-agave-02.png",
+     "at": [2989, 1981],
+     "w": 312,
+     "h": 208
+    }
+   ],
+   "bougainvillea": [
+    {
+     "file": "plant-bougainvillea-06.png",
+     "at": [1995, 5],
+     "w": 335,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-14.png",
+     "at": [2340, 5],
+     "w": 334,
+     "h": 512
+    },
+    {
+     "file": "plant-bougainvillea-12.png",
+     "at": [2684, 5],
+     "w": 269,
+     "h": 512
+    }
+   ],
+   "lavender": [
+    {
+     "file": "plant-lavender-16.png",
+     "at": [2777, 2199],
+     "w": 262,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-02.png",
+     "at": [3049, 2199],
+     "w": 278,
+     "h": 176
+    },
+    {
+     "file": "plant-lavender-15.png",
+     "at": [3337, 2199],
+     "w": 291,
+     "h": 176
+    }
+   ],
+   "oleander": [
+    {
+     "file": "plant-oleander-11.png",
+     "at": [1329, 1049],
+     "w": 545,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-01.png",
+     "at": [1884, 1049],
+     "w": 542,
+     "h": 480
+    },
+    {
+     "file": "plant-oleander-02.png",
+     "at": [2436, 1049],
+     "w": 531,
+     "h": 480
+    }
+   ],
+   "prickly_pear": [
+    {
+     "file": "plant-prickly_pear-17.png",
+     "at": [1162, 1571],
+     "w": 245,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-00.png",
+     "at": [1417, 1571],
+     "w": 214,
+     "h": 352
+    },
+    {
+     "file": "plant-prickly_pear-07.png",
+     "at": [1641, 1571],
+     "w": 351,
+     "h": 352
+    }
+   ],
+   "sagebrush": [
+    {
+     "file": "plant-sagebrush-14.png",
+     "at": [3638, 2199],
+     "w": 186,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-08.png",
+     "at": [3834, 2199],
+     "w": 239,
+     "h": 176
+    },
+    {
+     "file": "plant-sagebrush-07.png",
+     "at": [5, 2385],
+     "w": 189,
+     "h": 176
+    }
+   ],
+   "tumbleweed": [
+    {
+     "file": "plant-tumbleweed-05.png",
+     "at": [204, 2385],
+     "w": 95,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-17.png",
+     "at": [309, 2385],
+     "w": 105,
+     "h": 176
+    },
+    {
+     "file": "plant-tumbleweed-13.png",
+     "at": [424, 2385],
+     "w": 101,
+     "h": 176
+    }
+   ],
+   "yucca": [
+    {
+     "file": "plant-yucca-09.png",
+     "at": [2002, 1603],
+     "w": 252,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-13.png",
+     "at": [2264, 1603],
+     "w": 246,
+     "h": 320
+    },
+    {
+     "file": "plant-yucca-14.png",
+     "at": [2520, 1603],
+     "w": 218,
+     "h": 320
+    }
+   ],
+   "banana": [
+    {
+     "file": "plant-banana-10.png",
+     "at": [2963, 5],
+     "w": 515,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-06.png",
+     "at": [3488, 5],
+     "w": 563,
+     "h": 512
+    },
+    {
+     "file": "plant-banana-13.png",
+     "at": [5, 527],
+     "w": 536,
+     "h": 512
+    }
+   ],
+   "cassava": [
+    {
+     "file": "plant-cassava-01.png",
+     "at": [2977, 1097],
+     "w": 390,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-00.png",
+     "at": [3377, 1097],
+     "w": 324,
+     "h": 432
+    },
+    {
+     "file": "plant-cassava-14.png",
+     "at": [3711, 1097],
+     "w": 277,
+     "h": 432
+    }
+   ],
+   "palm_small": [
+    {
+     "file": "plant-palm_small-11.png",
+     "at": [551, 527],
+     "w": 483,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-17.png",
+     "at": [1044, 527],
+     "w": 442,
+     "h": 512
+    },
+    {
+     "file": "plant-palm_small-14.png",
+     "at": [1496, 527],
+     "w": 460,
      "h": 512
     }
    ]

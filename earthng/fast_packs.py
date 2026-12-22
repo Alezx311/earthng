@@ -448,10 +448,13 @@ def fields(pack, base, real):
                 put(name[5:], emissiveMap=f'{base}/real/{name[5:]}.glow.png', emissiveFactor=GLOW[pack],
                     baseColorFactor=DUSK[pack])
         put('brand_photo', emissiveMap=f'{base}/real/brand_photo.glow.png', emissiveFactor=GLOW[pack])
-        if 'e2rf_sign_body' in out:     # lightboxes, the pharmacy's cross, a city-light's face (sign_art)
-            put('sign_body', emissiveMap=f'{base}/real/sign_body.glow.png', emissiveFactor=GLOW[pack], baseColorFactor=DUSK[pack])
+        for name in list(out):
+            if name.startswith('e2rf_sign_body'):       # lightboxes, the pharmacy's cross, a city-light's face (sign_art)
+                put(name[5:], emissiveMap=f'{base}/real/{name[5:]}.glow.png', emissiveFactor=GLOW[pack], baseColorFactor=DUSK[pack])
             # the room behind a display's glass is lit, and so is a poster in its case: the picture itself shines
-            put('sign_display', emissiveMap=f'{base}/real/sign_display.color.png', emissiveFactor=GLOW[pack])
+            if name.startswith('e2rf_sign_display'):
+                put(name[5:], emissiveMap=f'{base}/real/{name[5:]}.color.png', emissiveFactor=GLOW[pack])
+        if 'e2rf_sign_poster' in out:
             put('sign_poster', emissiveMap=f'{base}/real/sign_poster.color.png', emissiveFactor='0.6 0.6 0.6')
     if pack == 'cyber':
         for w in walls:

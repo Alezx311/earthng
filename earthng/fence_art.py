@@ -32,17 +32,21 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import library2d
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-SOURCE = ROOT / 'data' / 'library2d' / 'raw'
+SOURCE = library2d.raw()
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/fence_lib.lua'
 CHOSEN = HERE / 'fence_cells.json'          # what build() packs: written by --lua, so a planet build repeats it
-VERSION = '1'                               # change whenever a cell, its place or its metres change
-KIND = 'fence_lib'                          # the material (fast_style), one for every region: a tile has one
+VERSION = '2'                               # change whenever a cell, its place or its metres change
+KIND = 'fence_lib'                          # the material (fast_style) of the first volume; the others': library2d.kind
+VOLUMES = 4                                 # atlases of every kind in other takes (library2d.py): a quarter of a town has one
+JUDGE = '2'                                 # change whenever candidate() would say something else of a picture
 SIZE, GUTTER = 4096, 8
 PPM = 128                                   # px a metre of a panel at most; pack() takes less where the atlas is full
 REF = 110                                   # the material's alpha test, of 255
-TAKES, GATE_TAKES = 3, 2                    # how many takes of a fence and of a gate the atlas holds
+TAKES, GATE_TAKES = 3, 3                    # how many takes of a fence and of a gate a volume holds at most
 
 # A fence of the library: how tall it stands, m; what it is made of for the cutter ('wall': no holes;
 # 'open': see-through between its bars or boards; 'wire': a welded mesh, its wire a pixel wide;
@@ -66,7 +70,7 @@ SOLID = ('concrete_slab', 'brick', 'stone_dry', 'ceu_gabion', 'med_stone', 'swah
 GATES = {
     'garage_rust': (2.5, 'wall'), 'garage_swing': (2.6, 'wall'), 'garage_shell': (2.8, 'wall'), 'garage_roller': (2.5, 'wall'),
     'garage_section': (2.6, 'wall'), 'garage_usa': (4.6, 'wall'), 'garage_brit': (2.3, 'wall'), 'garage_wood': (2.6, 'wall'),
-    'yard_forged': (3.4, 'open'), 'yard_sheet': (3.4, 'wall'), 'yard_wood': (3.0, 'wall'), 'yard_mesh': (3.6, 'wire'),
+    'yard_forged': (3.4, 'open'), 'yard_sheet': (3.4, 'wall'), 'yard_wood': (3.2, 'open'), 'yard_mesh': (3.6, 'wire'),
     'yard_sliding': (3.8, 'wall'), 'yard_usa': (3.6, 'wire'), 'yard_med': (3.4, 'open'), 'yard_brit': (3.0, 'open'),
     'barrier_boom': (3.2, 'open'), 'shutter_shop': (2.8, 'wall'), 'shutter_perforated': (2.8, 'wall'), 'warehouse': (3.6, 'wall'),
 }
@@ -266,8 +270,13 @@ def cut(path, make='open'):
     colour = np.where(alpha[..., None] >= .98, rgb, np.where(wn[..., None] > .04, beside, mixed))
     if make == 'wire' and whole.any():
         # (a wire's own colour is lost in the mix: its posts' and frame's, a little darker)
-        paint = np.median(rgb[whole > 0], axis=0) * .85
+        # (22.12: and whatever is still pink, whole pixels too: a yard gate's mesh hung as a pink net)
+        def pinkish(c):
+            return (c[..., 0] - c[..., 1] > 14) & (c[..., 2] - c[..., 1] > 14)
+        frame = rgb[(whole > 0) & ~pinkish(rgb)]
+        paint = np.median(frame if len(frame) else rgb[whole > 0], axis=0) * .85
         colour = np.where((thin > 0)[..., None] & (wn[..., None] <= .04), paint, colour)
+        colour = np.where(pinkish(colour)[..., None], paint, colour)
     cols, rows = np.where((alpha > .5).sum(0) > 2)[0], np.where((alpha > .5).sum(1) > 4)[0]
     if not len(cols) or not len(rows):
         return None, 1., False
@@ -352,18 +361,28 @@ def candidate(path, cls, key):
             'seam': seam}
 
 
+def _rate(path, cls, key):
+    """candidate() without its picture, for library2d.judged."""
+    c = candidate(Path(path), cls, key)
+    return c and {'class': cls, 'key': key, 'aspect': c['aspect'], 'score': c['score'], 'through': c['through'], 'seam': c['seam']}
+
+
 def choose(emit=None):
-    """[candidate]: the best TAKES takes of every fence and GATE_TAKES of every gate, by score."""
-    out = []
-    for cls, table, most in (('fence', FENCES, TAKES), ('gate', GATES, GATE_TAKES)):
-        for key in table:
-            if table[key][1] == 'strip':
-                continue
-            cands = [c for c in (candidate(p, cls, key) for p in sorted((SOURCE / cls).glob(f'{cls}-{key}-*.png'))) if c]
-            cands.sort(key=lambda c: -c['score'])
-            out += cands[:most]
-            if emit:
-                emit(f'{cls} {key}: {len(cands)} usable, ' + ', '.join(f"{c['path'].stem[-2:]} {c['score']:.2f}" for c in cands[:most]))
+    """[[candidate] a volume]: the takes of every fence and every gate dealt over the volumes, the
+    best first: the first volume has the best one, the second the next."""
+    keys = [(cls, key) for cls, table in (('fence', FENCES), ('gate', GATES)) for key in table if table[key][1] != 'strip']
+    jobs = [(str(p), cls, key) for cls, key in keys for p in sorted((SOURCE / cls).glob(f'{cls}-{key}-*.png'))]
+    found = {ck: [] for ck in keys}
+    for (path, cls, key), c in zip(jobs, library2d.judged('fence', JUDGE, _rate, jobs)):
+        if c:
+            found[cls, key].append({**c, 'path': Path(path)})
+    out = [[] for _ in range(VOLUMES)]
+    for (cls, key), cands in found.items():
+        cands.sort(key=lambda c: -c['score'])
+        for volume, own in zip(out, library2d.spread(cands, VOLUMES)):
+            volume += [dict(c) for c in own[:TAKES if cls == 'fence' else GATE_TAKES]]
+        if emit:
+            emit(f'{cls} {key}: {len(cands)} usable, ' + ', '.join(f"{c['path'].stem[-2:]} {c['score']:.2f}" for c in cands))
     return out
 
 
@@ -472,21 +491,40 @@ def build(r):
     library there is no file."""
     if not ready():
         return False
-    colour, alpha = atlas(json.loads(CHOSEN.read_text(encoding='utf8')))
-    flip = Image.FLIP_TOP_BOTTOM
-    colour.transpose(flip).save(r / f'{KIND}.color.png')
-    alpha.convert('RGB').transpose(flip).save(r / f'{KIND}_o.data.png')
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(library2d.ATLASES) as pool:
+        for future in [pool.submit(write, r, name, cells) for name, cells in zip(kinds(), chosen_cells())]:
+            future.result()
     (r / 'fence_lib.version').write_text(VERSION)
     return True
+
+
+def write(r, name, cells):
+    """The maps of one volume."""
+    colour, alpha = atlas(cells)
+    flip = Image.FLIP_TOP_BOTTOM
+    colour.transpose(flip).save(r / f'{name}.color.png', compress_level=1)
+    alpha.convert('RGB').transpose(flip).save(r / f'{name}_o.data.png')
+
+
+def chosen_cells():
+    """The records of every volume (fence_cells.json)."""
+    return json.loads(CHOSEN.read_text(encoding='utf8')) if CHOSEN.exists() else []
+
+
+def kinds():
+    """The materials of the volumes."""
+    return tuple(library2d.kind(KIND, n + 1) for n in range(len(chosen_cells())))
 
 
 def words(text):
     return [(k, int(n)) for k, n in zip(text.split()[::2], text.split()[1::2])]
 
 
-def lua_text(cells=None):
+def lua_text(volumes=None):
     import fast_style
-    cells = cells if cells is not None else json.loads(CHOSEN.read_text(encoding='utf8'))
+    volumes = volumes if volumes is not None else chosen_cells()
+    cells = volumes[0]
     have, gates = cells['fence'], cells['gate']
     strips = [k for k, (_, make) in FENCES.items() if make == 'strip']
     known = set(have) | set(strips)
@@ -511,9 +549,14 @@ def lua_text(cells=None):
              '  blocks = {' + ', '.join(f"['{b}'] = '{r}'" for b, r in BLOCKS.items()) + '},',
              f"  other = '{ELSE}',",
              '  kinds = {']
+    def fence_cells(key, takes):
+        return ', '.join('{{{}, {:.2f}}}'.format(uv(t), FENCES[key][0] * t['aspect']) for t in takes)
+
+    def gate_cells(key, takes):
+        return ', '.join('{{{}, {:.2f}, {:.2f}}}'.format(uv(t), GATES[key][0], GATES[key][0] / t['aspect']) for t in takes)
     for key, takes in have.items():
         tall, make = FENCES[key]
-        rows = ', '.join('{{{}, {:.2f}}}'.format(uv(t), tall * t['aspect']) for t in takes)
+        rows = fence_cells(key, takes)
         lines.append(f"    {key} = {{tall = {tall:g}, solid = {'true' if key in SOLID else 'false'}, cells = {{{rows}}}}},")
     for key in strips:
         lines.append(f"    {key} = {{tall = {FENCES[key][0]:g}, solid = false, strip = '{STRIP}'}},")
@@ -535,12 +578,18 @@ def lua_text(cells=None):
         lines.append(f'    {region} = {{' + ', '.join(f"['{word}'] = '{k}'" for word, k in table.items() if k in known) + '},')
     lines += ['  },', '  gates = {']
     for key, takes in gates.items():
-        wide = GATES[key][0]
-        rows = ', '.join('{{{}, {:.2f}, {:.2f}}}'.format(uv(t), wide, wide / t['aspect']) for t in takes)
-        lines.append(f'    {key} = {{{rows}}},')
+        lines.append(f'    {key} = {{{gate_cells(key, takes)}}},')
     lines += ['  },', '  -- a region\'s gates by use', '  gateRegions = {']
     for region, uses in GATE_REGIONS.items():
         lines.append(f'    {region} = {{' + ', '.join(f'{use} = {dealt({**GATE_ANY, **uses}[use], gates)}' for use in GATE_USES) + '},')
+    lines += ['  },', '  -- the further volumes: the same kinds and gates in other takes (volumes.lua), an atlas each',
+              '  more = {']
+    for name, other in zip(kinds()[1:], volumes[1:]):
+        lines.append(f"    {{art = '{fast_style.ART}/real/{name}.color.dds', kind = '{name}', cells = {{")
+        lines += [f'      {key} = {{{fence_cells(key, takes)}}},' for key, takes in other['fence'].items()]
+        lines.append('    }, gates = {')
+        lines += [f'      {key} = {{{gate_cells(key, takes)}}},' for key, takes in other['gate'].items()]
+        lines.append('    }},')
     lines += ['  },', '}', '']
     return '\n'.join(lines)
 
@@ -635,17 +684,19 @@ def main():
         raise SystemExit(f'no picture library at {SOURCE}')
     if a.lua:
         chosen = choose(print)
-        ppm = pack(chosen)
-        cells = records(chosen)
-        CHOSEN.write_text(json.dumps(cells, indent=1), encoding='utf8', newline='\n')
-        LUA.write_text(lua_text(cells), encoding='utf8', newline='\n')
-        print(f'{len(chosen)} cells at {ppm} px a metre', CHOSEN, LUA)
-    cells = json.loads(CHOSEN.read_text(encoding='utf8'))
-    if a.sheet:
-        print(sheet(cells, a.sheet))
-    if a.look:
-        look(cells, a.look)
-        print(a.look)
+        for n, volume in enumerate(chosen):
+            ppm = pack(volume)
+            print(f'volume {n + 1}: {len(volume)} cells at {ppm} px a metre')
+        volumes = [records(volume) for volume in chosen]
+        CHOSEN.write_text(library2d.dump(volumes), encoding='utf8', newline='\n')
+        LUA.write_text(lua_text(volumes), encoding='utf8', newline='\n')
+        print(CHOSEN, LUA)
+    for name, cells in zip(kinds(), chosen_cells()):
+        if a.sheet:
+            print(sheet(cells, Path(a.sheet) / name))
+        if a.look:
+            look(cells, Path(a.look) / name)
+            print(Path(a.look) / name)
 
 
 if __name__ == '__main__':

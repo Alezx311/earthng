@@ -16,7 +16,9 @@ data/library2d/raw, kept out of Git) give a shop what stands off its wall and a 
   picture     murals for the blank gable end of a block of flats, and wordless posters for
               billboards, city-lights, poster cases and advertising columns
 
-Four atlases, the same for every region (a subject that belongs to one says so: SUBJECT_REGION):
+Four atlases, the same for every region (a subject that belongs to one says so: SUBJECT_REGION),
+three of them in volumes (library2d.py: a quarter of a town has the objects, the displays and the
+murals of one, sign_body, sign_body_2 ...):
 
   sign_body.color / _o.data / .glow    the cut objects, their outlines, what shines by night
   sign_display.color                   a cell a trade and take
@@ -35,24 +37,29 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import library2d
+
+import facade_art
 import shop_art
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-SOURCE = ROOT / 'data' / 'library2d' / 'raw'
+SOURCE = library2d.raw()
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/sign_lib.lua'
 CHOSEN = HERE / 'sign_art.json'             # what build() packs: written by --lua, so a planet build repeats it
-VERSION = '1'                               # change whenever a cell, its place or its face changes
+VERSION = '2'                               # change whenever a cell, its place or its face changes
+JUDGE = '2'                                 # change whenever body() would say something else of a picture
+VOLUMES = {'body': 3, 'display': 3, 'mural': 2}
 REF = 128
 GUTTER = 12
-KINDS = ('sign_body', 'sign_display', 'sign_mural', 'sign_poster')
 
 # --- the objects -------------------------------------------------------------------------------
-BODY_SIZE = (4096, 2048)
+BODY_SIZE = (4096, 4096)
+FINE = 1.35                                 # the cells' px over those named below: a board is read from the pavement
 # subject: n takes; px its cell is tall; the least and most a usable cut is wide for its height;
 # tall, m: how tall it stands in the world (the generator scales an awning to its window instead);
-# face: its blank face takes letters or a poster; glow: the face shines by night; holes: the
-# background shows through it (a bracket's scrolls, an A-frame's legs)
+# face: its blank face takes letters or a poster (flat: all of it, it has no frame); glow: the face shines by night; holes: the
+# background shows through it (a bracket's scrolls, an A-frame's legs); cls: its class of the library
 BODIES = {
     'awning': dict(n=6, px=176, wide=(2.5, 6.5), tall=.95),
     'awning_plain': dict(n=6, px=176, wide=(2.5, 6.5), tall=.95),
@@ -62,14 +69,17 @@ BODIES = {
     'cross': dict(n=3, px=192, wide=(.8, 1.25), tall=.6, glow=True, mark='cross'),
     'lightbox': dict(n=4, px=160, wide=(1.8, 4.2), tall=.75, face=True, glow=True),
     'lightbox_long': dict(n=4, px=144, wide=(2.6, 6.0), tall=.7, face=True, glow=True),
-    'composite': dict(n=4, px=160, wide=(1.8, 4.6), tall=.8, face=True),
+    'composite': dict(n=4, px=160, wide=(1.8, 4.6), tall=.8, face=True, flat=True),
     'board_wood': dict(n=4, px=160, wide=(1.8, 4.6), tall=.75, face=True),
-    'board_old': dict(n=4, px=160, wide=(1.8, 4.6), tall=.75, face=True),
-    'banner': dict(n=4, px=160, wide=(1.8, 4.6), tall=.85, face=True),
+    'board_old': dict(n=4, px=160, wide=(1.8, 4.6), tall=.75, face=True, flat=True),
+    'banner': dict(n=4, px=160, wide=(1.8, 4.6), tall=.85, face=True, flat=True),
     'aframe': dict(n=6, px=256, wide=(.45, .9), tall=.95, holes=True),
     'chalk': dict(n=4, px=256, wide=(.45, .9), tall=1.0, holes=True),
     'citylight': dict(n=4, px=384, wide=(.35, .75), tall=2.45, face=True, glow=True),
     'poster_case': dict(n=4, px=320, wide=(.55, .9), tall=1.25, face=True, glow=True),
+    'billboard': dict(n=3, px=224, wide=(1.5, 2.3), tall=3.2, face=True, glow=True),
+    'atm': dict(n=3, px=256, wide=(.6, 1.0), tall=1.5, cls='detail'),
+    'parcel_locker': dict(n=4, px=256, wide=(.9, 1.7), tall=1.9, cls='detail'),
 }
 # a subject that belongs to one region of the world (shop_art.BLOCKS); the rest are anywhere's
 SUBJECT_REGION = {'board_old': 'eeu', 'mural_soviet': 'eeu', 'mural_flowers': 'eeu'}
@@ -77,7 +87,9 @@ VALANCE = .26                               # the share of an awning's picture, 
 # file stems a look at the sheets threw out: an empty cut, a picture with a border, a market stall's
 # curtain, a wall under the awning, canopies that are all window; a figure in a window's reflection
 REJECT = {'signbody-aframe-04', 'signbody-blade_round-02', 'signbody-awning-05', 'signbody-awning_plain-03',
-          'signbody-canopy_dutch-06', 'signbody-canopy_dutch-13', 'shopwindow-jewellery-01', 'shopwindow-greengrocer-03'}
+          'signbody-canopy_dutch-06', 'signbody-canopy_dutch-13', 'shopwindow-jewellery-01', 'shopwindow-greengrocer-03',
+          'signbody-aframe-11', 'detail-atm-13', 'signbody-poster_case-06', 'detail-atm-01', 'detail-atm-09', 'detail-atm-15',
+          'signbody-cross-08', 'signbody-awning_plain-21', 'signbody-canopy_dutch-23'}
 
 # --- the displays ------------------------------------------------------------------------------
 DISPLAY_SIZE = (4096, 2048)
@@ -95,13 +107,13 @@ DISPLAY_ONLY = {'hairdresser': (5,), 'bank': (), 'bakery': (2, 3)}
 MURAL_SIZE = (4096, 4096)
 MURAL_PX = 1008                             # a mural's longer side
 # chosen by eye (out/lib140/signs/look-*.jpg): most 'forests' and 'skylines' are photographs, not murals
-MURALS = {'mural_nature': (0,), 'mural_flowers': (2, 3, 12, 20), 'mural_soviet': (0, 2, 7, 9, 15),
-          'mural_geometric': (2, 9, 10, 14), 'mural_sea': (0, 9, 12), 'mural_city': (12,)}
+MURALS = {'mural_nature': (0,), 'mural_flowers': (2, 3, 4, 8, 12, 20, 21), 'mural_soviet': (0, 1, 2, 7, 9, 15),
+          'mural_geometric': (2, 0, 9, 10, 14, 12, 13, 18, 20, 22), 'mural_sea': (0, 9, 12, 1, 4), 'mural_city': (12,)}
 POSTER_SIZE = (4096, 2048)
 POSTER_TALL = (398, 512)                    # a city-light's sheet
 POSTER_WIDE = (768, 384)                    # a billboard's, 2 : 1
-POSTERS_TALL = {'poster_circus': (0, 2), 'poster_coffee': (1, 3), 'poster_concert': (3, 4), 'poster_fashion': (1, 4),
-                'poster_film': (0, 3), 'poster_food': (0, 3), 'poster_mountain': (1, 3), 'poster_phone': (2, 4),
+POSTERS_TALL = {'poster_circus': (0, 2), 'poster_coffee': (1, 3), 'poster_concert': (3, 4), 'poster_fashion': (10, 4),
+                'poster_film': (0, 13), 'poster_food': (0, 3), 'poster_mountain': (1, 3), 'poster_phone': (2, 4),
                 'poster_travel': (0, 2)}
 # (most of the cars wear a badge, one of them a real maker's: the one whose grille is bare)
 POSTERS_WIDE = {'poster_car': (1,), 'poster_fruit': (0, 2, 6), 'poster_house': (0, 3), 'poster_food': (1, 3), 'poster_mountain': (2, 5)}
@@ -112,37 +124,27 @@ def ready():
     return all((SOURCE / c).is_dir() for c in ('signbody', 'shopwindow', 'picture')) and CHOSEN.exists()
 
 
+def kinds():
+    """The materials of the atlases there are (sign_art.json): every volume's and the posters'."""
+    if not ready():
+        return ()
+    return tuple(library2d.kind(f'sign_{what}', n + 1) for what in ('body', 'display', 'mural')
+                 for n in range(len(chosen()[what]))) + ('sign_poster',)
+
+
 def source(cls, subject, take):
     return SOURCE / cls / f'{cls}-{subject}-{take:02d}.png'
 
 
 def cut(path, holes=False):
-    """(RGBA, share of the object that has the background's colour) as shop_art.cut; `holes`: the
-    background seen through the object goes too (a wrought-iron bracket, the legs of an A-frame)."""
-    if not holes:
-        return shop_art.cut(path)
-    import cv2
-    bgr = cv2.imread(str(path))
-    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV).astype(int)
-    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    edge = np.concatenate([hsv[:12].reshape(-1, 3), hsv[-12:].reshape(-1, 3), hsv[:, :12].reshape(-1, 3),
-                           hsv[:, -12:].reshape(-1, 3)])
-    bh, bs = np.median(edge[:, 0]), np.median(edge[:, 1])
-    like = (np.abs((h - bh + 90) % 180 - 90) < 14) & (s > .4 * bs) & (v > 50)
-    solid = (~like).astype(np.uint8)
-    solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
-    if count > 1:                                                  # the object and what hangs with it, not specks
-        big = stats[1:, cv2.CC_STAT_AREA].max()
-        keep = [k for k in range(1, count) if stats[k, cv2.CC_STAT_AREA] > .02 * big]
-        solid = np.isin(labels, keep).astype(np.uint8)
-    solid = cv2.erode(solid, np.ones((3, 3), np.uint8), iterations=1)
-    alpha = cv2.GaussianBlur(solid * 255, (0, 0), 1.0)
-    ys, xs = np.where(alpha > 16)
-    if not len(ys):
+    """(RGBA, share of the object that has the background's colour) of facade_art.cut, which keeps a
+    bracket's thin bars; `holes`: the background seen through the object goes too (a wrought-iron
+    bracket, the legs of an A-frame). (None, 1) where the picture has a white border round it."""
+    c = facade_art.cut(path, open_=holes)
+    if c is None:
         return None, 1.0
-    rgba = np.dstack([cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), alpha])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    return Image.fromarray(rgba, 'RGBA'), 0.0
+    rgb, alpha, (x0, y0, x1, y1), inside, _, _ = c
+    return Image.fromarray(np.dstack([rgb, alpha])[y0:y1, x0:x1], 'RGBA'), 0.0 if holes else inside
 
 
 def canopy_top(obj):
@@ -201,7 +203,7 @@ def face(obj):
 def body(subject, take):
     """A usable object of a library picture at its cell's height: {img, face, colour} or None."""
     spec = BODIES[subject]
-    path = source('signbody', subject, take)
+    path = source(spec.get('cls', 'signbody'), subject, take)
     if path.stem in REJECT or not path.exists():
         return None
     obj, inside = cut(path, spec.get('holes', False))
@@ -215,52 +217,58 @@ def body(subject, take):
     lo, hi = spec['wide']
     if not lo <= obj.width / obj.height <= hi:
         return None                                                # a market stall's curtain, a wall under the awning
-    k = spec['px'] / obj.height
-    obj = obj.resize((max(8, round(obj.width * k)), spec['px']), Image.LANCZOS)
+    px = round(spec['px'] * FINE / 4) * 4
+    k = px / obj.height
+    obj = obj.resize((max(8, round(obj.width * k)), px), Image.LANCZOS)
     out = {'img': obj, 'face': None, 'colour': None}
+    a = np.asarray(obj)[..., 3]
+    if (a[int(.35 * obj.height):int(.55 * obj.height), int(.35 * obj.width):int(.65 * obj.width)] > 200).mean() < .97:
+        return None                                                # its face is the background's own pink
     if spec.get('face'):
         f = face(obj)
+        if spec.get('flat'):
+            x, y = int(.03 * obj.width), int(.06 * obj.height)
+            tone = np.median(np.asarray(obj)[y:-y, x:-x, :3].reshape(-1, 3), axis=0)
+            f = (x, y, obj.width - x, obj.height - y, tuple(int(c) for c in tone))
         if not f:
             return None
         out['face'], out['colour'] = list(f[:4]), list(f[4])
     return out
 
 
+def _rate(path, subject):
+    """body() without its picture, for library2d.judged."""
+    c = body(subject, int(Path(path).stem[-2:]))
+    return c and {'w': c['img'].width, 'h': c['img'].height, 'face': c['face'], 'colour': c['colour']}
+
+
 def choose_bodies(emit=None):
-    """{subject: [record]} with every cell's place: shelves of the atlas, the tallest cells first."""
-    found = {}
-    for subject, spec in BODIES.items():
-        got = []
-        for take in range(24):
-            if len(got) >= spec['n']:
-                break
-            c = body(subject, take)
-            if c:
-                c['take'] = take
-                got.append(c)
-        found[subject] = got
-        if emit:
-            emit(f'signbody {subject}: {len(got)} of {spec["n"]} wanted')
-    cells = sorted(((s, c) for s, got in found.items() for c in got), key=lambda e: (-e[1]['img'].height, e[0], e[1]['take']))
-    x = y = shelf = 0
-    out = {}
-    for subject, c in cells:
-        w, h = c['img'].size
-        if x + w + GUTTER > BODY_SIZE[0]:
-            x, y, shelf = 0, y + shelf + GUTTER, 0
-        if y + h + GUTTER > BODY_SIZE[1]:
-            raise SystemExit('the sign bodies do not fit their atlas')
-        c['at'] = [x + GUTTER // 2, y + GUTTER // 2]
-        x, shelf = x + w + GUTTER, max(shelf, h)
-        out.setdefault(subject, []).append({'file': source('signbody', subject, c['take']).name, 'at': c['at'], 'w': w, 'h': h,
-                                            'face': c['face'], 'colour': c['colour']})
-    return {s: out[s] for s in BODIES if s in out}
+    """[{subject: [record]}], a dictionary a volume, with every cell's place: shelves of the atlas,
+    the tallest cells first."""
+    jobs = [(str(p), subject) for subject, spec in BODIES.items()
+            for p in sorted((SOURCE / spec.get('cls', 'signbody')).glob(f"{spec.get('cls', 'signbody')}-{subject}-[0-9][0-9].png"))]
+    said = library2d.judged('sign', JUDGE, _rate, jobs)
+    found = {subject: [{**c, 'file': Path(p).name} for (p, s), c in zip(jobs, said) if s == subject and c] for subject in BODIES}
+    volumes = []
+    for volume in range(VOLUMES['body']):
+        cells = []
+        for subject, spec in BODIES.items():
+            cells += [(subject, c) for c in library2d.spread(found[subject], VOLUMES['body'])[volume][:spec['n']]]
+        cells.sort(key=lambda e: (-e[1]['h'], e[0], e[1]['file']))
+        out = {}
+        for (subject, c), at in zip(cells, shelves([(c['w'], c['h']) for _, c in cells], BODY_SIZE)):
+            out.setdefault(subject, []).append({'file': c['file'], 'at': at, 'w': c['w'], 'h': c['h'], 'face': c['face'], 'colour': c['colour']})
+        volumes.append({s: out[s] for s in BODIES if s in out})
+    if emit:
+        for subject, spec in BODIES.items():
+            emit(f"{subject}: {len(found[subject])} usable, {len({v['file'] for vol in volumes for v in vol.get(subject, ())})} used")
+    return volumes
 
 
 def body_image(subject, v):
     """The cut object of a record at its cell's size (the same steps as body())."""
     spec = BODIES[subject]
-    obj, _ = cut(SOURCE / 'signbody' / v['file'], spec.get('holes', False))
+    obj, _ = cut(SOURCE / spec.get('cls', 'signbody') / v['file'], spec.get('holes', False))
     if spec.get('top'):
         obj = canopy_top(obj)
     obj = obj.resize((v['w'], v['h']), Image.LANCZOS)
@@ -331,19 +339,23 @@ def display(trade, file):
 
 
 def choose_displays(emit=None):
-    """{trade: [{file, cell}]}: the first takes of each trade that a look did not throw out."""
-    out, k = {}, 0
-    for trade in shop_art.TRADES:
-        files = [p.name for p in sorted((SOURCE / 'shopwindow').glob(f'shopwindow-{trade}-*.png')) if p.stem not in REJECT]
-        if trade in DISPLAY_ONLY:
-            files = [source('shopwindow', trade, t).name for t in DISPLAY_ONLY[trade]]
-        out[trade] = []
-        for name in files[:DISPLAY_TAKES]:
-            out[trade].append({'file': name, 'cell': k})
-            k += 1
-        if emit and len(out[trade]) < DISPLAY_TAKES and trade not in DISPLAY_ONLY:
-            emit(f'shopwindow {trade}: {len(out[trade])} of {DISPLAY_TAKES}')
-    return out
+    """[{trade: [{file, cell}]}], a dictionary a volume: the takes of each trade that a look did not
+    throw out, dealt over the volumes."""
+    volumes = []
+    for volume in range(VOLUMES['display']):
+        out, k = {}, 0
+        for trade in shop_art.TRADES:
+            files = [p.name for p in sorted((SOURCE / 'shopwindow').glob(f'shopwindow-{trade}-*.png')) if p.stem not in REJECT]
+            if trade in DISPLAY_ONLY:
+                files = [source('shopwindow', trade, t).name for t in DISPLAY_ONLY[trade]]
+            out[trade] = []
+            for name in library2d.spread(files, VOLUMES['display'])[volume][:DISPLAY_TAKES]:
+                out[trade].append({'file': name, 'cell': k})
+                k += 1
+            if emit and len(out[trade]) < DISPLAY_TAKES and trade not in DISPLAY_ONLY:
+                emit(f'shopwindow {trade}: {len(out[trade])} of {DISPLAY_TAKES}')
+        volumes.append(out)
+    return volumes
 
 
 def display_atlas(displays):
@@ -418,9 +430,12 @@ def choose_pictures(emit=None):
                 continue
             im = mural(path.name)
             murals.append({'file': path.name, 'subject': subject, 'w': im.width, 'h': im.height})
-    murals.sort(key=lambda m: (-m['h'], m['file']))
-    for m, at in zip(murals, shelves([(m['w'], m['h']) for m in murals], MURAL_SIZE)):
-        m['at'] = at
+    # (dealt a subject at a time: every volume has some of each)
+    order = sorted(murals, key=lambda m: m['subject'])
+    volumes = [sorted(order[k::VOLUMES['mural']], key=lambda m: (-m['h'], m['file'])) for k in range(VOLUMES['mural'])]
+    for volume in volumes:
+        for m, at in zip(volume, shelves([(m['w'], m['h']) for m in volume], MURAL_SIZE)):
+            m['at'] = at
     tall = [{'file': source('picture', s, t).name, 'subject': s} for s, takes in POSTERS_TALL.items() for t in takes
             if source('picture', s, t).stem not in REJECT]
     wide = [{'file': source('picture', s, t).name, 'subject': s} for s, takes in POSTERS_WIDE.items() for t in takes
@@ -430,7 +445,7 @@ def choose_pictures(emit=None):
         p['at'] = at
     if emit:
         emit(f'pictures: {len(murals)} murals, {len(tall)} upright posters, {len(wide)} wide ones')
-    return murals, {'tall': tall, 'wide': wide}
+    return volumes, {'tall': tall, 'wide': wide}
 
 
 def mural_atlas(murals):
@@ -454,22 +469,34 @@ def poster_atlas(posters):
 # --- the whole ---------------------------------------------------------------------------------
 def choose(emit=None):
     murals, posters = choose_pictures(emit)
-    return {'bodies': choose_bodies(emit), 'displays': choose_displays(emit), 'murals': murals, 'posters': posters}
+    return {'body': choose_bodies(emit), 'display': choose_displays(emit), 'mural': murals, 'posters': posters}
 
 
 def chosen():
     return json.loads(CHOSEN.read_text(encoding='utf8'))
 
 
-def atlases(records):
-    """{file stem: image} of everything build() writes, unflipped."""
-    colour, alpha, glow = body_atlas(records['bodies'])
-    half = (BODY_SIZE[0] // 2, BODY_SIZE[1] // 2)
-    return {'sign_body.color': colour, 'sign_body_o.data': alpha.resize(half, Image.LANCZOS).convert('RGB'),
-            'sign_body.glow': glow.resize(half, Image.LANCZOS),
-            'sign_display.color': display_atlas(records['displays']),
-            'sign_mural.color': mural_atlas(records['murals']),
-            'sign_poster.color': poster_atlas(records['posters'])}
+def atlas(records, what, volume=0):
+    """{file stem: image} of one atlas, unflipped. what: body, display, mural or poster."""
+    name = library2d.kind(f'sign_{what}', volume + 1)
+    if what == 'body':
+        colour, alpha, glow = body_atlas(records['body'][volume])
+        half = (BODY_SIZE[0] // 2, BODY_SIZE[1] // 2)
+        return {f'{name}.color': colour, f'{name}_o.data': alpha.resize(half, Image.LANCZOS).convert('RGB'),
+                f'{name}.glow': glow.resize(half, Image.LANCZOS)}
+    if what == 'poster':
+        return {f'{name}.color': poster_atlas(records['posters'])}
+    return {f'{name}.color': (display_atlas if what == 'display' else mural_atlas)(records[what][volume])}
+
+
+def every(records):
+    """(what, volume) of every atlas."""
+    return [(what, n) for what in ('body', 'display', 'mural') for n in range(len(records[what]))] + [('poster', 0)]
+
+
+def write(r, what, volume):
+    for name, im in atlas(chosen(), what, volume).items():
+        im.transpose(Image.FLIP_TOP_BOTTOM).save(r / f'{name}.png', compress_level=1)
 
 
 def build(r):
@@ -477,8 +504,10 @@ def build(r):
     library there is no file."""
     if not ready():
         return False
-    for name, im in atlases(chosen()).items():
-        im.transpose(Image.FLIP_TOP_BOTTOM).save(r / f'{name}.png')
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(library2d.ATLASES) as pool:
+        for future in [pool.submit(write, r, what, n) for what, n in every(chosen())]:
+            future.result()
     (r / 'sign_art.version').write_text(VERSION)
     return True
 
@@ -488,23 +517,10 @@ def box(at, w, h, size, inset=0):
     return ((at[0] + inset) / size[0], 1 - (at[1] + h - inset) / size[1], (at[0] + w - inset) / size[0], 1 - (at[1] + inset) / size[1])
 
 
-def lua_text(records=None):
-    import fast_style
-    R = records if records is not None else chosen()
-    art = f'{fast_style.ART}/real'
+def _body_lua(bodies, kind, art):
     fmt = '{:.5f}, {:.5f}, {:.5f}, {:.5f}'
-    lines = ['-- Generated by earthng/sign_art.py --lua from the picture library; do not edit.',
-             "-- What stands off a shop's wall, what shows behind its glass, and a town's pictures",
-             '-- (generator.lua BLD.SIGN). A box is {u0, v0, u1, v1} in its atlas, v growing upward.',
-             'return {',
-             f'  version = {VERSION},',
-             '  -- a subject that belongs to one regional look (shop_lib.blocks); the rest are anywhere\'s',
-             '  only = {' + ', '.join(f"{s} = '{r}'" for s, r in SUBJECT_REGION.items()) + '},',
-             '  -- the cut objects (kind sign_body): `tall` m as it stands; a cell: its box, how many times wider',
-             "  -- than tall, its blank face {x0, y0, x1, y1} as shares of its width from the left and of its",
-             '  -- height from its foot, whether the face is pale (dark letters on it)',
-             f"  body = {{art = '{art}/sign_body.color.dds', valance = {VALANCE},"]
-    for subject, cells in R['bodies'].items():
+    lines = [f"body = {{art = '{art}/{kind}.color.dds', kind = '{kind}', valance = {VALANCE},"]
+    for subject, cells in bodies.items():
         spec = BODIES[subject]
         rows = []
         for v in cells:
@@ -516,28 +532,66 @@ def lua_text(records=None):
                 row += ', face = {' + fmt.format(x0 / v['w'], 1 - (y1 + 1) / v['h'], (x1 + 1) / v['w'], 1 - y0 / v['h']) + '}'
                 row += ', pale = ' + ('true' if pale else 'false')
             rows.append('{' + row + '}')
-        lines.append(f"    {subject} = {{tall = {spec['tall']:g}, glow = {'true' if spec.get('glow') else 'false'}, "
-                     + ', '.join(rows) + '},')
-    lines.append('  },')
+        lines.append(f"  {subject} = {{tall = {spec['tall']:g}, glow = {'true' if spec.get('glow') else 'false'}, " + ', '.join(rows) + '},')
+    return lines + ['},']
+
+
+def _display_lua(displays, kind, art):
     cw, ch = display_cell()
-    lines += ['  -- the displays (kind sign_display): a grid of cells, the cells of each trade (shop_lib.shop / amenity)',
-              f"  display = {{art = '{art}/sign_display.color.dds', cols = {DISPLAY_COLS}, rows = {DISPLAY_ROWS}, aspect = {cw / ch:.4f}, trades = {{"]
-    for trade, cells in R['displays'].items():
-        lines.append(f'    {trade} = {{' + ', '.join(str(v['cell']) for v in cells) + '},')
-    lines += ['  }},',
-              '  -- the murals (kind sign_mural), each at its own proportions',
-              f"  mural = {{art = '{art}/sign_mural.color.dds',"]
-    for m in R['murals']:
-        lines.append("    {subject = '" + m['subject'] + "', uv = {" + fmt.format(*box(m['at'], m['w'], m['h'], MURAL_SIZE, 1))
+    lines = [f"display = {{art = '{art}/{kind}.color.dds', kind = '{kind}', cols = {DISPLAY_COLS}, rows = {DISPLAY_ROWS}, aspect = {cw / ch:.4f}, trades = {{"]
+    for trade, cells in displays.items():
+        lines.append(f'  {trade} = {{' + ', '.join(str(v['cell']) for v in cells) + '},')
+    return lines + ['}},']
+
+
+def _mural_lua(murals, kind, art):
+    fmt = '{:.5f}, {:.5f}, {:.5f}, {:.5f}'
+    lines = [f"mural = {{art = '{art}/{kind}.color.dds', kind = '{kind}',"]
+    for m in murals:
+        lines.append("  {subject = '" + m['subject'] + "', uv = {" + fmt.format(*box(m['at'], m['w'], m['h'], MURAL_SIZE, 1))
                      + '}, aspect = ' + f"{m['w'] / m['h']:.4f}" + '},')
-    lines += ['  },',
-              '  -- the posters (kind sign_poster) on their paper: upright ones and wide ones (a billboard\'s 2 : 1)',
-              f"  poster = {{art = '{art}/sign_poster.color.dds', tallAspect = {POSTER_TALL[0] / POSTER_TALL[1]:.4f}, "
-              f'wideAspect = {POSTER_WIDE[0] / POSTER_WIDE[1]:.4f},']
+    return lines + ['},']
+
+
+def lua_text(records=None):
+    import fast_style
+    R = records if records is not None else chosen()
+    art = f'{fast_style.ART}/real'
+    fmt = '{:.5f}, {:.5f}, {:.5f}, {:.5f}'
+    parts = (('body', _body_lua), ('display', _display_lua), ('mural', _mural_lua))
+
+    def part(what, write_, n, indent):
+        return [indent + line for line in write_(R[what][n], library2d.kind(f'sign_{what}', n + 1), art)]
+    lines = ['-- Generated by earthng/sign_art.py --lua from the picture library; do not edit.',
+             "-- What stands off a shop's wall, what shows behind its glass, and a town's pictures",
+             '-- (generator.lua BLD.SIGN). A box is {u0, v0, u1, v1} in its atlas, v growing upward.',
+             'return {',
+             f'  version = {VERSION},',
+             '  -- a subject that belongs to one regional look (shop_lib.blocks); the rest are anywhere\'s',
+             '  only = {' + ', '.join(f"{s} = '{r}'" for s, r in SUBJECT_REGION.items()) + '},',
+             '  -- the cut objects (kind sign_body): `tall` m as it stands; a cell: its box, how many times wider',
+             "  -- than tall, its blank face {x0, y0, x1, y1} as shares of its width from the left and of its",
+             '  -- height from its foot, whether the face is pale (dark letters on it)',
+             *part('body', _body_lua, 0, '  '),
+             '  -- the displays (kind sign_display): a grid of cells, the cells of each trade (shop_lib.shop / amenity)',
+             *part('display', _display_lua, 0, '  '),
+             '  -- the murals (kind sign_mural), each at its own proportions',
+             *part('mural', _mural_lua, 0, '  '),
+             '  -- the posters (kind sign_poster) on their paper: upright ones and wide ones (a billboard\'s 2 : 1); what each shows',
+             f"  poster = {{art = '{art}/sign_poster.color.dds', kind = 'sign_poster', tallAspect = {POSTER_TALL[0] / POSTER_TALL[1]:.4f}, "
+             f'wideAspect = {POSTER_WIDE[0] / POSTER_WIDE[1]:.4f},']
     for key, size in (('tall', POSTER_TALL), ('wide', POSTER_WIDE)):
         lines.append(f'    {key} = {{')
         for p in R['posters'][key]:
-            lines.append('      {' + fmt.format(*box(p['at'], size[0], size[1], POSTER_SIZE, 1)) + '},')
+            what = p['file'].split('-')[1].replace('poster_', '')
+            lines.append('      {' + fmt.format(*box(p['at'], size[0], size[1], POSTER_SIZE, 1)) + f", what = '{what}'}},")
+        lines.append('    },')
+    lines += ['  },', '  -- the other volumes (volumes.lua): the same subjects and trades in other takes', '  more = {']
+    for n in range(1, max(len(R[what]) for what, _ in parts)):
+        lines.append('    {')
+        for what, write_ in parts:
+            if n < len(R[what]):
+                lines += part(what, write_, n, '      ')
         lines.append('    },')
     lines += ['  },', '}', '']
     return '\n'.join(lines)
@@ -547,38 +601,49 @@ def used():
     """{class: (pictures used, pictures there)} for the record."""
     R = chosen()
     there = {c: len(list((SOURCE / c).glob('*.png'))) for c in ('signbody', 'shopwindow', 'picture')}
-    return {'signbody': (sum(len(v) for v in R['bodies'].values()), there['signbody']),
-            'shopwindow': (sum(len(v) for v in R['displays'].values()), there['shopwindow']),
-            'picture': (len(R['murals']) + len(R['posters']['tall']) + len(R['posters']['wide']), there['picture'])}
+    names = {'signbody': {v['file'] for vol in R['body'] for s, cells in vol.items() for v in cells if 'cls' not in BODIES[s]},
+             'shopwindow': {v['file'] for vol in R['display'] for cells in vol.values() for v in cells},
+             'picture': {m['file'] for vol in R['mural'] for m in vol} | {p['file'] for key in ('tall', 'wide') for p in R['posters'][key]}}
+    return {c: (len(names[c]), there[c]) for c in there}
+
+
+def sheet_of(records, out, what, n):
+    """One atlas with its cells named and the faces marked, to look at."""
+    ims = atlas(records, what, n)
+    name = library2d.kind(f'sign_{what}', n + 1)
+    size = {'body': BODY_SIZE, 'display': DISPLAY_SIZE, 'mural': MURAL_SIZE, 'poster': POSTER_SIZE}[what]
+    im = ims[f'{name}.color'].copy()
+    d = ImageDraw.Draw(im)
+
+    def label(at, text):
+        d.text((at[0] + 3, at[1] + 3), text, fill=(255, 255, 0), stroke_width=2, stroke_fill=(0, 0, 0), font_size=22)
+    if what == 'body':
+        back = Image.new('RGB', size, (255, 0, 255))
+        back.paste(im, (0, 0), ims[f'{name}_o.data'].resize(size).convert('L'))
+        im = back
+        d = ImageDraw.Draw(im)
+        for subject, cells in records['body'][n].items():
+            for v in cells:
+                x, y = v['at']
+                if v['face']:
+                    x0, y0, x1, y1 = v['face']
+                    d.rectangle((x + x0, y + y0, x + x1, y + y1), outline=(0, 255, 0), width=2)
+                label(v['at'], Path(v['file']).stem.split('-', 1)[1])
+    elif what == 'display':
+        cw, ch = display_cell()
+        for trade, cells in records['display'][n].items():
+            for v in cells:
+                label((v['cell'] % DISPLAY_COLS * cw, v['cell'] // DISPLAY_COLS * ch), Path(v['file']).stem.split('-', 1)[1])
+    im.resize((size[0] // 2, size[1] // 2), Image.LANCZOS).save(out / f'sheet-{name}.jpg', quality=87)
 
 
 def sheet(records, out):
-    """The atlases with their cells named and the faces marked, to look at."""
+    from concurrent.futures import ProcessPoolExecutor
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    ims = atlases(records)
-    body = Image.new('RGB', BODY_SIZE, (255, 0, 255))
-    body.paste(ims['sign_body.color'], (0, 0), ims['sign_body_o.data'].resize(BODY_SIZE).convert('L'))
-    d = ImageDraw.Draw(body)
-    for subject, cells in records['bodies'].items():
-        for v in cells:
-            x, y = v['at']
-            if v['face']:
-                x0, y0, x1, y1 = v['face']
-                d.rectangle((x + x0, y + y0, x + x1, y + y1), outline=(0, 255, 0), width=2)
-            d.text((x + 3, y + 3), v['file'][9:-4], fill=(255, 255, 0), stroke_width=2, stroke_fill=(0, 0, 0))
-    body.save(out / 'sheet-body.jpg', quality=88)
-    ims['sign_body.glow'].save(out / 'sheet-body-glow.jpg', quality=85)
-    disp = ims['sign_display.color'].copy()
-    d = ImageDraw.Draw(disp)
-    cw, ch = display_cell()
-    for trade, cells in records['displays'].items():
-        for v in cells:
-            d.text((v['cell'] % DISPLAY_COLS * cw + 4, v['cell'] // DISPLAY_COLS * ch + 4), v['file'][11:-4], fill=(255, 255, 0),
-                   stroke_width=2, stroke_fill=(0, 0, 0))
-    disp.resize((DISPLAY_SIZE[0] // 2, DISPLAY_SIZE[1] // 2), Image.LANCZOS).save(out / 'sheet-display.jpg', quality=85)
-    ims['sign_mural.color'].resize((1536, 1536), Image.LANCZOS).save(out / 'sheet-mural.jpg', quality=85)
-    ims['sign_poster.color'].resize((POSTER_SIZE[0] // 2, POSTER_SIZE[1] // 2), Image.LANCZOS).save(out / 'sheet-poster.jpg', quality=85)
+    with ProcessPoolExecutor(library2d.ATLASES) as pool:
+        for future in [pool.submit(sheet_of, records, out, what, n) for what, n in every(records)]:
+            future.result()
 
 
 def main():
@@ -590,7 +655,7 @@ def main():
         raise SystemExit(f'no picture library at {SOURCE}')
     records = choose(print) if a.lua or not CHOSEN.exists() else chosen()
     if a.lua:
-        CHOSEN.write_text(json.dumps(records, indent=1), encoding='utf8', newline='\n')
+        CHOSEN.write_text(library2d.dump(records), encoding='utf8', newline='\n')
         LUA.write_text(lua_text(records), encoding='utf8', newline='\n')
         print(CHOSEN, LUA)
     if a.sheet:

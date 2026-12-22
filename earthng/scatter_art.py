@@ -16,6 +16,7 @@ import json
 import math
 import random
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -23,10 +24,12 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import library2d  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'data' / 'library2d' / 'raw'
+SOURCE = library2d.raw()
 LUA = ROOT / 'mod' / 'lua' / 'ge' / 'extensions' / 'e2r' / 'bits_lib.lua'
-VERSION = '3'                               # change whenever a sheet or its place changes
+VERSION = '5'                               # change whenever a sheet or its place changes
 SIZE, CELL, PXM = 4096, 1024, 512           # the atlas, a sheet, pixels a metre: a sheet is 2 m square
 SMALL = 2048                                # the outlines
 REF = 128
@@ -126,36 +129,49 @@ TONE = {'tyre': ((44, 44, 46), .7), 'tar_seal': ((26, 26, 28), .6), 'gum': ((150
 # (group, subject, how many looks, the cover's longer side in metres)
 # 1.4.0: twenty-five cells, five a row (a metre is 408 px), and the subjects no rule laid: a kerb's
 # drain and a telecom hatch. `old`: a post-Soviet town's cast iron, laid only there.
-COVER_KIND, COVER_SIZE, COVER_CELL = 'street_covers', 2048, 408
+COVER_KIND, COVER_SIZE, COVER_CELL = 'street_covers', 4096, 512
 COVER_COLS = COVER_SIZE // COVER_CELL
-COVERS = (('old', 'manhole_old', 3, .7), ('manhole', 'manhole_concrete', 2, .74), ('manhole', 'manhole_round', 3, .66),
-          ('hatch', 'manhole_square', 3, .62), ('hatch', 'plate_steel', 2, .9),
-          ('valve', 'valve_cover', 3, .24), ('grate', 'drain_grate', 3, .5), ('kerbdrain', 'drain_kerb', 3, .6),
-          ('telecom', 'hatch_telecom', 3, .8))
+COVERS = (('old', 'manhole_old', 9, .7), ('manhole', 'manhole_concrete', 6, .74), ('manhole', 'manhole_round', 9, .66),
+          ('hatch', 'manhole_square', 8, .62), ('hatch', 'plate_steel', 5, .9),
+          ('valve', 'valve_cover', 6, .24), ('grate', 'drain_grate', 7, .5), ('kerbdrain', 'drain_kerb', 5, .6),
+          ('telecom', 'hatch_telecom', 3, .8), ('tree', 'tree_grate', 6, 1.2))
+COVER_ROOM = .95        # a cell's metre holds so much: a larger thing is drawn smaller in it, and laid at its size
 SEEN = 24
 # The marks' atlas (the library's `mark` class: a mark drawn dark on a plain pale surface): sixty-four
-# cells, eight a row, a mark in each, its longer side upright. (subject, how many looks, the mark's
-# longer side in metres). A ground mark lies on asphalt as a flat quad (generator.lua ROADS.MARKS);
+# cells, eight a row, a mark in each, its longer side upright. (subject, the takes that read as one from
+# above, the mark's longer side in metres). A ground mark lies on asphalt as a flat quad (generator.lua ROADS.MARKS);
 # the last four are a wall's, for a facade to lay (ROADS.MARKS.cell).
 MARK_KIND, MARK_SIZE, MARK_CELL = 'street_marks', 4096, 512
 MARK_COLS = MARK_SIZE // MARK_CELL
-MARK_SHEET = (('crack_branch', 5, 1.7), ('crack_long', 5, 2.6), ('crack_net', 5, 1.6), ('pothole', 5, .8), ('patch_edge', 4, 1.9),
-              ('tar_seal', 4, 2.4), ('oil', 6, .9), ('oil_drips', 4, .8), ('tyre', 5, 2.6), ('puddle_dry', 4, 1.7),
-              ('mud_tracks', 4, 2.4), ('paint_splash', 3, .6),
-              ('damp', 2, 1.6), ('rain_streak', 3, 1.2), ('rust_run', 3, .9), ('soot', 2, 1.2))
-MARK_WALL = {'damp', 'rain_streak', 'rust_run', 'soot'}
+MARK_SHEET = (('crack_branch', (2, 4, 5, 6, 7, 11), 1.7), ('crack_long', (3, 7, 8, 10), 2.6), ('crack_net', (3, 4, 5, 7, 8), 1.6),
+              ('pothole', (5, 6, 7, 9, 11), .8), ('patch_edge', (2, 5, 7, 9, 11), 1.9), ('tar_seal', (2, 3, 5, 10), 2.4),
+              ('oil', (3, 5, 6, 8, 10, 11), .9), ('oil_drips', (2, 5, 8, 10), .8), ('tyre', (3, 4, 5, 7, 10), 2.6),
+              ('puddle_dry', (7, 10, 11), 1.7), ('mud_tracks', (4, 7, 8, 10), 2.4), ('paint_splash', (3, 8, 11), .6),
+              ('damp', (4, 5, 6, 10), 2.4), ('rust_run', (3, 5, 11), 1.5), ('moss_patch', (2, 5, 9), .8))
+MARK_THIN = {'crack_branch', 'crack_long', 'crack_net'}     # a line of a pixel or two: drawn half as wide again
+MARK_TRACK = {'tyre': 1.75, 'mud_tracks': 1.8}              # two tracks drawn away from the eye: laid flat, so far apart
+# A wall's: in their own colour, upright as they were drawn, a soft edge broken into blots (the atlas
+# is cut by its outline, not blended). subject: how far from the wall's colour a pixel is whole
+MARK_WALL = {'damp': 62, 'rust_run': 105, 'moss_patch': 80}
+MARK_TALL = {'damp': 1.9}     # drawn that much taller than its picture's band, which is a hand high
 # the asphalt a mark is drawn on: its dark is the asphalt's own grey times the mark's shade of its paper
 MARK_GROUND = (86, 86, 85)
 # The first pictures of a subject each class is cut from: the library still grows on rented GPUs, and
 # a longer list moves the sheets, the atlas and the table in the mod (test_scatter_art). Raise one
 # with VERSION when the new pictures are wanted.
-FIRST = {'scatter': 12, 'mark': 8, 'cover': SEEN}
+FIRST = {'scatter': 18, 'mark': 12, 'cover': SEEN}
 # What autumn adds to every sheet (a strip of a kerb's takes a third)
 AUTUMN = (('leaf_maple', 30), ('leaf_oak', 18), ('leaf_birch', 26), ('leaf_poplar', 12), ('leaf_rot', 8), ('leaves', 10))
 AUTUMN_ROAD = (('leaf_maple', 6), ('leaf_birch', 8), ('leaf_rot', 4), ('leaves', 4))     # a carriageway's cars blow them off
 # A subject asked on white before the scatter class stands in for one not drawn yet
 ALSO = {'leaf_maple': ('mark', 'mark-leaves'), 'leaves': ('mark', 'mark-leaves'), 'litter': ('mark', 'mark-litter'),
         'butts': ('mark', 'mark-litter')}
+
+
+def side_by_side(work, items):
+    """[work(item)] in their order, a few at a time (numpy and OpenCV leave the interpreter free)."""
+    with ThreadPoolExecutor(8) as pool:
+        return list(pool.map(work, items))
 
 
 def ready():
@@ -170,6 +186,17 @@ def seen(cls, pattern):
         count[subject] = count.get(subject, 0) + 1
         if count[subject] <= FIRST[cls]:
             out.append(path)
+    return out
+
+
+def named():
+    """The names of the pictures the atlases may draw of, for the census of the library (library2d.named):
+    every take of a scattered thing and of a cover, the marks by number."""
+    things = {key for _, _, sheets, _ in SETS for sheet in sheets for key, _ in sheet[1]} | {key for key, _ in AUTUMN + AUTUMN_ROAD}
+    out = [f'scatter-{key}-{k:02d}' for key in things for k in range(FIRST['scatter'])]
+    out += [f'cover-{name}-{k:02d}' for _, name, count, _ in COVERS for k in range(count)]
+    out += [f'mark-{name}-{k:02d}' for name, takes, _ in MARK_SHEET for k in takes]
+    out += [f'{name}-{k:02d}' for _, name in ALSO.values() for k in range(FIRST['mark'])]
     return out
 
 
@@ -287,6 +314,27 @@ def ink(path, key):
     return out
 
 
+def square(rgba, outer):
+    """(picture, True) of a four-cornered cover seen at a slant, its trapezium made a rectangle; (None, False)
+    where its outline has no four corners."""
+    import cv2
+    hull = cv2.convexHull(outer)
+    for part in (.02, .03, .045, .06):
+        quad = cv2.approxPolyDP(hull, part * cv2.arcLength(hull, True), True)
+        if len(quad) == 4:
+            break
+    if len(quad) != 4 or not .94 < cv2.contourArea(hull) / max(1., cv2.contourArea(quad)) < 1.06:       # (a round one: 1.57)
+        return None, False
+    pts = quad.reshape(4, 2).astype(np.float32)
+    pts = pts[np.argsort(pts[:, 1])]
+    (a, b), (d, c) = sorted(pts[:2].tolist()), sorted(pts[2:].tolist())
+    src = np.float32([a, b, c, d])
+    w = int((np.hypot(b[0] - a[0], b[1] - a[1]) + np.hypot(c[0] - d[0], c[1] - d[1])) / 2)
+    h = int((np.hypot(d[0] - a[0], d[1] - a[1]) + np.hypot(c[0] - b[0], c[1] - b[1])) / 2)
+    turn = cv2.getPerspectiveTransform(src, np.float32([[0, 0], [w, 0], [w, h], [0, h]]))
+    return cv2.warpPerspective(rgba, turn, (w, h), flags=cv2.INTER_LINEAR), True
+
+
 def cover(path):
     """A cover photographed from above on a flat colour, as (RGBA, how much of it the background's
     colour tints). What shows through its holes is the dark of the pit, not the road."""
@@ -316,7 +364,11 @@ def cover(path):
     rgb = np.where(tinted[..., None], grey * .9, rgb)                   # a reflection of the background: its grey
     rgb = np.where(holes[..., None], np.array([16, 15, 14], np.float32), rgb)
     alpha = cv2.GaussianBlur(hull * 255, (0, 0), 1)
-    piece = Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8), 'RGBA').crop((x, y, x + w, y + h))
+    whole = np.dstack([rgb, alpha]).astype(np.uint8)
+    flatted, done = square(whole, outer)
+    if done:
+        return Image.fromarray(flatted, 'RGBA'), float(tinted.sum() - holes.sum()) / max(1, hull.sum())
+    piece = Image.fromarray(whole, 'RGBA').crop((x, y, x + w, y + h))
     # (how round or square it stands: a cover seen at a slant is a trapezium)
     fill = cv2.contourArea(outer) / max(1, w * h)
     slant = abs(w - h) / max(w, h)
@@ -331,8 +383,7 @@ def covers(cache={}):
             found = []
             # (the first SEEN of a subject's pictures: the library still grows, and the best of a
             # longer list would move the covers' cells, and the table in the mod with them)
-            for path in seen('cover', f'cover-{subject}-*.png'):
-                piece, bad = cover(path)
+            for piece, bad in side_by_side(cover, seen('cover', f'cover-{subject}-*.png')):
                 if piece is not None:
                     found.append((bad, len(found), piece))
             found.sort(key=lambda e: e[:2])
@@ -349,29 +400,68 @@ def cover_atlas():
     for index, (_, piece, metres) in enumerate(covers()):
         if piece is None:
             continue
-        scale = metres * COVER_CELL / max(piece.size)
+        scale = min(metres, COVER_ROOM) * COVER_CELL / max(piece.size)
         p = piece.resize((max(2, round(piece.width * scale)), max(2, round(piece.height * scale))), Image.LANCZOS)
         cx, cy = index % COVER_COLS * COVER_CELL + COVER_CELL // 2, index // COVER_COLS * COVER_CELL + COVER_CELL // 2
         rgba.paste(p, (cx - p.width // 2, cy - p.height // 2), p)
     return shop_art.spread(rgba), rgba.getchannel('A')
 
 
-def mark(path):
+def flat(bgr, metres, long):
+    """Two tracks drawn running away from the eye, seen from above: the outer edges of the pair made parallel."""
+    import cv2
+    grey = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    on = np.median(grey) - cv2.GaussianBlur(grey, (0, 0), 2) > 24
+    rows = [y for y in range(on.shape[0]) if on[y].sum() > 6]
+    if len(rows) < on.shape[0] // 2:
+        return None
+
+    def edge(at):
+        xs, ys = np.array([np.flatnonzero(on[y])[at] for y in rows], float), np.array(rows, float)
+        line = np.polyfit(ys, xs, 1)
+        for _ in range(6):                          # (less the rows whose outermost pixel is a speck)
+            off = np.abs(np.polyval(line, ys) - xs)
+            near = off <= max(3., np.median(off) * 1.5)
+            xs, ys = xs[near], ys[near]
+            line = np.polyfit(ys, xs, 1)
+        return line
+    left, right = edge(0), edge(-1)
+    y0, y1, h, w = rows[0], rows[-1], 1000, int(1000 * metres / long)
+    pad = int(w * .04)
+    src = np.float32([[np.polyval(left, y0), y0], [np.polyval(right, y0), y0], [np.polyval(right, y1), y1], [np.polyval(left, y1), y1]])
+    dst = np.float32([[pad, 0], [w - pad, 0], [w - pad, h], [pad, h]])
+    return cv2.warpPerspective(bgr, cv2.getPerspectiveTransform(src, dst), (w, h), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
+
+
+def mark(path, subject='', metres=1.):
     """A mark of the library as RGBA, or None: what differs from its plain surface, its colour the
     asphalt's grey times the mark's shade of that surface (dark multiplies), its longer side upright."""
     import cv2
     bgr = cv2.imread(str(path))
     if bgr is None:
         return None
+    if subject in MARK_TRACK:
+        bgr = flat(bgr, MARK_TRACK[subject], metres)
+        if bgr is None:
+            return None
     rim = np.concatenate([bgr[:8].reshape(-1, 3), bgr[-8:].reshape(-1, 3), bgr[:, :8].reshape(-1, 3), bgr[:, -8:].reshape(-1, 3)])
-    paper = np.median(rim, axis=0)
+    paper = np.median(rim if subject not in MARK_TRACK else bgr[:, bgr.shape[1] // 2 - 20:bgr.shape[1] // 2 + 20].reshape(-1, 3), axis=0)
     plain = np.abs(bgr.astype(int) - paper).max(axis=2) < 30
     local = cv2.GaussianBlur(np.where(plain[..., None], bgr, paper).astype(np.float32), (0, 0), 25)
     far = np.abs(bgr.astype(np.float32) - local).max(axis=2)
     alpha = np.clip((far - 14) / 30, 0, 1)
+    if subject in MARK_THIN:
+        alpha = cv2.dilate(alpha, np.ones((3, 3), np.uint8))
     alpha = cv2.GaussianBlur(alpha, (0, 0), 1.2)
-    solid = cv2.dilate((alpha > .5).astype(np.uint8), np.ones((21, 21), np.uint8))
-    if solid.sum() < .004 * solid.size or solid.sum() > .9 * solid.size:
+    reach = 9 if subject in MARK_THIN else 21
+    solid = cv2.dilate((alpha > (.7 if subject in MARK_THIN else .5)).astype(np.uint8), np.ones((reach, reach), np.uint8))
+    # (specks of the plain surface away from the mark are none of it, and make its cell no wider)
+    n, label, stats, _ = cv2.connectedComponentsWithStats(solid)
+    if n > 2:
+        keep = np.flatnonzero(stats[:, cv2.CC_STAT_AREA] >= (.25 if subject in MARK_THIN else .04) * stats[1:, cv2.CC_STAT_AREA].max())
+        solid = np.isin(label, keep[keep > 0]).astype(np.uint8)
+        alpha = alpha * solid
+    if solid.sum() < (.0015 if subject in MARK_THIN else .004) * solid.size or solid.sum() > .9 * solid.size:
         return None                                 # nothing drawn, or a picture with no plain surface
     ys, xs = np.nonzero(solid)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
@@ -381,18 +471,53 @@ def mark(path):
     return piece.transpose(Image.ROTATE_90) if piece.width > piece.height else piece
 
 
+def wall_mark(path, subject):
+    """A wall's mark as RGBA in its own colour, or None: the picture less the plain wall behind it. What
+    is half there is there in half of its pixels."""
+    import cv2
+    bgr = cv2.imread(str(path))
+    if bgr is None:
+        return None
+    img = bgr.astype(np.float32)
+    h, w = img.shape[:2]
+    wall = np.median(img[h // 8:h // 2, :w // 8].reshape(-1, 3), axis=0)
+    share = np.clip((np.abs(img - wall).max(axis=2) - 9) / MARK_WALL[subject], 0, 1)
+    share = cv2.GaussianBlur(share, (0, 0), w / 700)
+    # its colour less the wall's that shows through; taken before the ends are thinned
+    part = np.maximum(share[..., None], .4)
+    own = np.clip((img - (1 - part) * wall) / part, 0, 255)
+    if subject == 'damp':                           # the band at the wall's foot, thinning to its two ends
+        band = share[int(h * .72):]
+        if band[band.shape[0] // 2:].mean() < .1:
+            return None
+        ends = np.clip(np.minimum(np.arange(w), np.arange(w)[::-1]) / (w * .16), 0, 1)
+        y0, y1, x0, x1 = int(h * .8), int(h * .985), 0, w        # (less the joint with the ground)
+        share = share * ends
+    else:
+        solid = cv2.dilate((share > .3).astype(np.uint8), np.ones((15, 15), np.uint8))
+        if not .012 * solid.size < solid.sum() < .7 * solid.size:
+            return None
+        ys, xs = np.nonzero(solid)
+        y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+        if subject == 'rust_run':                   # it runs out downwards, not at the picture's edge
+            share = share * np.clip((h - np.arange(h)) / (h * .35), 0, 1)[:, None]
+    # blots of a few sizes, not specks: specks of a texel are gone from the second mip on
+    rng = np.random.default_rng(int(hashlib.sha1(path.name.encode()).hexdigest()[:8], 16))
+    noise = sum(k * cv2.resize(rng.random((h // cell + 2, w // cell + 2), np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
+                for cell, k in ((w // 14, .45), (w // 40, .35), (w // 110, .2)))
+    noise = (noise - noise.mean()) / noise.std() * .2 + .4
+    alpha = np.where(share > np.clip(noise, .08, .9), 255, 0).astype(np.uint8)
+    out = Image.fromarray(np.dstack([own[..., ::-1].astype(np.uint8), alpha]), 'RGBA').crop((x0, y0, x1, y1))
+    return out.resize((out.width, round(out.height * MARK_TALL[subject])), Image.LANCZOS) if subject in MARK_TALL else out
+
+
 def marks(cache={}):
     """The marks of the atlas in its cells' order: (subject, RGBA or None, metres)."""
     if 'list' not in cache:
         out = []
-        for subject, count, metres in MARK_SHEET:
-            found = []
-            for path in seen('mark', f'mark-{subject}-*.png'):
-                piece = mark(path)
-                if piece is not None:
-                    found.append(piece)
-            for k in range(count):
-                out.append((subject, found[k] if k < len(found) else None, metres))
+        jobs = [(subject, SOURCE / 'mark' / f'mark-{subject}-{take:02d}.png', metres) for subject, takes, metres in MARK_SHEET for take in takes]
+        cut = side_by_side(lambda job: wall_mark(job[1], job[0]) if job[0] in MARK_WALL else mark(job[1], job[0], job[2]), jobs)
+        out = [(subject, piece, metres) for (subject, _, metres), piece in zip(jobs, cut)]
         cache['list'] = out
     return cache['list']
 
@@ -415,8 +540,8 @@ def stock(key, cache={}):
     """Every cut piece of a subject, from all its pictures, in the pictures' order."""
     if key not in cache:
         found = []
-        for path in seen('scatter', f'scatter-{key}-*.png'):
-            found.extend(pieces(path, whole=key in SOLID))
+        for part in side_by_side(lambda path: pieces(path, whole=key in SOLID), seen('scatter', f'scatter-{key}-*.png')):
+            found.extend(part)
         if not found and key in MARKS:
             for path in seen('mark', f'mark-{key}-*.png'):
                 found.extend(ink(path, key))
@@ -530,8 +655,9 @@ def lua_text():
         scale = metres / max(piece.size)
         w, h = piece.width * scale + .04, piece.height * scale + .04           # (metres, with a rim for the mips)
         cu, cv = (index % COVER_COLS + .5) * cell, 1 - (index // COVER_COLS + .5) * cell
+        k = cell * min(1, COVER_ROOM / metres)                                  # (what is larger than its cell is drawn smaller there)
         groups.setdefault(group, []).append(
-            f"      {{size = {{{w:.3f}, {h:.3f}}}, uv = {{{cu - w / 2 * cell:.4f}, {cv - h / 2 * cell:.4f}, {cu + w / 2 * cell:.4f}, {cv + h / 2 * cell:.4f}}}}},")
+            f"      {{size = {{{w:.3f}, {h:.3f}}}, uv = {{{cu - w / 2 * k:.4f}, {cv - h / 2 * k:.4f}, {cu + w / 2 * k:.4f}, {cv + h / 2 * k:.4f}}}}},")
     cover_rows = []
     for group in sorted(groups):
         cover_rows += [f'    {group} = {{', *groups[group], '    },']
@@ -573,8 +699,8 @@ def lua_text():
         '  covers = {',
         *cover_rows,
         '  },',
-        '  -- marks on asphalt (cracks, sealed seams, potholes, oil, tyres, dried puddles) and on walls (damp, rain',
-        "  -- streaks, rust runs, soot) in the atlas street_marks: a mark's size in metres, its longer side along v",
+        '  -- marks on asphalt (cracks, sealed seams, potholes, oil, tyres, dried puddles) and on walls (damp,',
+        "  -- rust runs, moss: upright, v up the wall) in the atlas street_marks: size in metres, a ground mark's longer side along v",
         f"  markKind = '{MARK_KIND}', markArt = '/e2r_stream/fast-art/v10/real/{MARK_KIND}.color.dds',",
         '  marks = {',
         *mark_rows,

@@ -22,9 +22,11 @@ from PIL import Image, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import library2d  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'data' / 'library2d' / 'raw'
-VERSION = '4'           # change whenever a map this module writes changes
+SOURCE = library2d.raw()
+VERSION = '5'           # change whenever a map this module writes changes
 SIZE = 1024
 # kind: (class, subject, which of its pictures (None: the evenest of them all, paving_chosen.json),
 # metres a repeat, depth of its relief 0..1[, the material's grey over the picture: a pale stone in
@@ -82,15 +84,32 @@ MATERIALS = {
     'pave_laterite': ('ground', 'laterite', None, 3, .5, .86),         # East Africa's red roads
     'pave_coral': ('ground', 'coral_sand', None, 3, .4, .84),
     'pave_sand': ('ground', 'sand_track', None, 3, .4, .74),
+    # 1.4.2: the asphalts, stones and earths no rule named yet
+    'pave_new': ('ground', 'asphalt_new', 0, 5, .25),
+    'pave_worn': ('ground', 'asphalt_worn', None, 5, .3, .5),
+    'pave_seams': ('street', 'asphalt_seams', 4, 7, .35, .56),          # crack-sealed, an American car park's
+    'pave_dusty': ('street', 'asphalt_dusty', None, 4, .25, .4),        # under the dust of a dry land
+    'pave_coarse': ('ground', 'asphalt_coarse', None, 3, .5, .6),       # surface dressing: chippings rolled into tar
+    'pave_round': ('ground', 'cobble_round', 10, 3, .9, .8),
+    'pave_crush': ('ground', 'scree', None, 2, .9, .74),
+    'pave_weeds': ('ground', 'weeds_gravel', 12, 4, .6, .8),
+    'pave_weedy': ('street', 'gravel_weeds', 0, 5, .4, .54),
+    'pave_crushed': ('street', 'gravel_coarse', None, 2.5, .5, .62),
+    'pave_dirtgravel': ('street', 'dirt_gravel', None, 3, .4, .7),
+    'pave_mud': ('ground', 'mud_dry', None, 3, .7, .62),
+    'pave_mulch': ('street', 'bark_mulch', 12, 2, .8, .75),
+    'pave_tactile': ('ground', 'tactile', 10, .6, .9, .7),              # the knobs before a crossing (ROADS.TACTILE)
 }
 # What the tyres feel on a kind (the material's groundType); asphalt where not said
 FEEL = {'pave_dirt': 'DIRT', 'pave_dirtyard': 'DIRT', 'pave_path': 'DIRT', 'pave_clay': 'DIRT', 'pave_laterite': 'DIRT',
         'pave_gravel': 'GRAVEL', 'pave_pea': 'GRAVEL', 'pave_ballast': 'GRAVEL', 'pave_coral': 'SAND', 'pave_sand': 'SAND',
-        'pave_sandplay': 'SAND', 'pave_grass': 'GRASS'}
+        'pave_sandplay': 'SAND', 'pave_grass': 'GRASS', 'pave_crush': 'GRAVEL', 'pave_weeds': 'GRAVEL', 'pave_weedy': 'GRAVEL',
+        'pave_crushed': 'GRAVEL', 'pave_dirtgravel': 'DIRT', 'pave_mud': 'DIRT', 'pave_mulch': 'DIRT'}
 # The kinds drawn at half the size: soft ground with no joints, and asphalt (a quarter of the planet's megabytes)
 SMALL = {'pave_walk', 'pave_walkpatch', 'pave_yard', 'pave_patched', 'pave_cracked', 'pave_red', 'pave_conroad', 'pave_rubber', 'pave_sandplay',
          'pave_ballast', 'pave_dirt', 'pave_dirtyard', 'pave_path', 'pave_clay', 'pave_gravel', 'pave_pea', 'pave_laterite',
-         'pave_coral', 'pave_sand'}
+         'pave_coral', 'pave_sand', 'pave_new', 'pave_worn', 'pave_seams', 'pave_dusty', 'pave_coarse', 'pave_crush', 'pave_weeds',
+         'pave_weedy', 'pave_crushed', 'pave_dirtgravel', 'pave_mud', 'pave_mulch', 'pave_tactile'}
 CHOSEN = Path(__file__).with_name('paving_chosen.json')
 # Which paving a block of countries (generator.lua BLD.countries, look.block) lays along a main
 # street, along the rest, over a pedestrian square, along a footpath, over a car park and over other
@@ -130,20 +149,22 @@ COUNTRIES = {
 # twice as often. By block (a country reads its block's), `any` where a block has no word. A
 # post-Soviet town's first two are street_art's sheets, named here as they are.
 MORE = {
-    'any': {5: ('pave_lot', 'pave_cracked', 'pave_lot', 'pave_grass'), 6: ('pave_conc', 'pave_exposed', 'pave_conc')},
+    'any': {5: ('pave_lot', 'pave_cracked', 'pave_worn', 'pave_grass', 'pave_new'), 6: ('pave_conc', 'pave_exposed', 'pave_worn', 'pave_crushed')},
     'postsoviet': {1: ('sidewalk_tile', 'pave_fem', 'sidewalk_tile'), 2: ('sidewalk_asphalt', 'pave_walk', 'pave_walkpatch', 'sidewalk_asphalt'),
                    3: ('pave_plate', 'pave_cobble', 'pave_plate', 'pave_fem'), 4: ('pave_hex', 'pave_fem', 'pave_walk', 'pave_hex'),
-                   5: ('pave_lot', 'pave_yard', 'pave_patched', 'pave_lot'), 6: ('pave_slabs', 'pave_patched', 'pave_slabs')},
+                   5: ('pave_lot', 'pave_yard', 'pave_patched', 'pave_worn', 'pave_new'), 6: ('pave_slabs', 'pave_patched', 'pave_slabs')},
     'north-america': {1: ('pave_usa', 'pave_broom', 'pave_usa'), 2: ('pave_usa', 'pave_broom'), 4: ('pave_usa', 'pave_broom'),
-                      5: ('pave_lot', 'pave_cracked', 'pave_lot'), 6: ('pave_conc', 'pave_conroad', 'pave_broom')},
+                      5: ('pave_lot', 'pave_seams', 'pave_new', 'pave_cracked', 'pave_worn'), 6: ('pave_conc', 'pave_conroad', 'pave_broom')},
     'oceania': {1: ('pave_usa', 'pave_broom', 'pave_usa'), 2: ('pave_usa', 'pave_broom'), 6: ('pave_conc', 'pave_conroad')},
-    'british': {3: ('pave_york', 'pave_cobble', 'pave_york'), 5: ('pave_lot', 'pave_cracked', 'pave_lot')},
-    'western': {1: ('pave_granite', 'pave_exposed', 'pave_granite'), 3: ('pave_granite', 'pave_fan', 'pave_cobble')},
-    'central': {3: ('pave_tram', 'pave_fan', 'pave_cobble'), 4: ('pave_mix', 'pave_redgrey', 'pave_mix')},
-    'nordic': {3: ('pave_granite', 'pave_cobble', 'pave_granite')},
-    'mediterranean': {3: ('pave_terra', 'pave_basalt', 'pave_cobble'), 4: ('pave_square', 'pave_basalt', 'pave_square')},
-    'latin': {3: ('pave_redgrey', 'pave_basalt'), 6: ('pave_conc', 'pave_conroad')},
-    'middle-east': {3: ('pave_terra', 'pave_basalt')},
+    'british': {3: ('pave_york', 'pave_cobble', 'pave_york'), 5: ('pave_lot', 'pave_cracked', 'pave_coarse', 'pave_new')},
+    'western': {1: ('pave_granite', 'pave_exposed', 'pave_granite'), 3: ('pave_granite', 'pave_fan', 'pave_cobble', 'pave_round')},
+    'central': {3: ('pave_tram', 'pave_fan', 'pave_cobble', 'pave_round'), 4: ('pave_mix', 'pave_redgrey', 'pave_mix')},
+    'nordic': {3: ('pave_granite', 'pave_cobble', 'pave_round')},
+    'mediterranean': {3: ('pave_terra', 'pave_basalt', 'pave_cobble', 'pave_round'), 4: ('pave_square', 'pave_basalt', 'pave_square')},
+    'latin': {3: ('pave_redgrey', 'pave_basalt', 'pave_round'), 5: ('pave_lot', 'pave_dusty', 'pave_cracked'), 6: ('pave_conc', 'pave_conroad')},
+    'middle-east': {3: ('pave_terra', 'pave_basalt'), 5: ('pave_lot', 'pave_dusty', 'pave_worn')},
+    'africa': {5: ('pave_lot', 'pave_dusty', 'pave_cracked')},
+    'south-asia': {5: ('pave_lot', 'pave_dusty', 'pave_cracked')},
 }
 # What a way or an area is surfaced with besides its paving, by name: a list a block, one of it by the
 # way's id; None in a list: as the generator draws it without the library.
@@ -152,21 +173,24 @@ MORE = {
 #   sand: an unpaved road by its surface (roadGrade 2, 3, surface=sand); path: an earth footpath;
 #   play: a playground's ground; ballast: a railway's yard.
 GROUND = {
-    'any': {'yard': (None, None, 'pave_cracked'), 'sett': ('pave_cobble', None), 'paving': ('pave_block',), 'grasspave': ('pave_grass',),
-            'gravel': (None, 'pave_gravel'), 'dirt': (None, 'pave_dirt'), 'sand': ('pave_sand',), 'path': (None, None, 'pave_path'),
-            'play': ('pave_sandplay', 'pave_rubber'), 'ballast': ('pave_ballast', None)},
-    'postsoviet': {'yard': (None, 'pave_yard', 'pave_patched', 'pave_cracked'), 'sett': ('pave_cobble', None), 'paving': ('pave_fem', 'pave_block'),
-                   'dirt': (None, 'pave_dirtyard', 'pave_dirt'), 'play': ('pave_sandplay', 'pave_sandplay', 'pave_rubber')},
-    'british': {'gravel': (None, 'pave_gravel', 'pave_pea'), 'path': (None, 'pave_pea', 'pave_path'), 'play': ('pave_rubber', 'pave_sandplay')},
+    'any': {'yard': (None, None, 'pave_cracked', 'pave_worn', 'pave_new'), 'sett': ('pave_cobble', 'pave_round'), 'paving': ('pave_block',), 'grasspave': ('pave_grass',),
+            'gravel': (None, 'pave_gravel', 'pave_crushed', 'pave_weedy'), 'dirt': (None, 'pave_dirt', 'pave_dirtgravel'), 'sand': ('pave_sand',),
+            'path': (None, None, 'pave_path', 'pave_dirtgravel'), 'play': ('pave_sandplay', 'pave_rubber'),
+            'ballast': ('pave_ballast', 'pave_crush')},
+    'postsoviet': {'yard': (None, 'pave_yard', 'pave_patched', 'pave_cracked', 'pave_worn'), 'sett': ('pave_cobble', 'pave_round'), 'paving': ('pave_fem', 'pave_block'),
+                   'gravel': (None, 'pave_gravel', 'pave_weeds', 'pave_crushed'), 'dirt': (None, 'pave_dirtyard', 'pave_dirt', 'pave_dirtgravel'), 'play': ('pave_sandplay', 'pave_sandplay', 'pave_rubber')},
+    'british': {'yard': (None, 'pave_coarse', 'pave_worn'), 'gravel': (None, 'pave_gravel', 'pave_pea', 'pave_weedy'), 'path': (None, 'pave_pea', 'pave_path'),
+                'play': ('pave_rubber', 'pave_mulch', 'pave_sandplay')},
     'western': {'sett': ('pave_fan', 'pave_cobble'), 'play': ('pave_rubber', 'pave_sandplay')},
     'central': {'sett': ('pave_fan', 'pave_cobble'), 'cycle': (None, 'pave_red'), 'play': ('pave_sandplay', 'pave_rubber')},
-    'nordic': {'sett': ('pave_cobble', 'pave_fan'), 'play': ('pave_rubber', 'pave_sandplay')},
-    'mediterranean': {'sett': ('pave_basalt', 'pave_cobble'), 'dirt': ('pave_clay', 'pave_dirt', None)},
-    'middle-east': {'sett': ('pave_basalt',), 'dirt': ('pave_clay', 'pave_sand', None), 'path': ('pave_clay', None)},
-    'latin': {'sett': ('pave_basalt', 'pave_cobble'), 'dirt': ('pave_dirt', 'pave_clay', None)},
-    'north-america': {'play': ('pave_rubber', 'pave_sandplay', 'pave_rubber')},
+    'nordic': {'yard': (None, 'pave_coarse', 'pave_new'), 'sett': ('pave_cobble', 'pave_round'), 'play': ('pave_rubber', 'pave_mulch')},
+    'mediterranean': {'sett': ('pave_basalt', 'pave_cobble', 'pave_round'), 'dirt': ('pave_clay', 'pave_dirt', 'pave_mud', None)},
+    'middle-east': {'yard': (None, 'pave_dusty'), 'sett': ('pave_basalt',), 'dirt': ('pave_clay', 'pave_sand', 'pave_mud'), 'path': ('pave_clay', None)},
+    'latin': {'yard': (None, 'pave_dusty', 'pave_cracked'), 'sett': ('pave_basalt', 'pave_round'), 'dirt': ('pave_dirt', 'pave_clay', 'pave_mud')},
+    'north-america': {'yard': (None, 'pave_seams', 'pave_new', 'pave_worn'), 'play': ('pave_mulch', 'pave_rubber', 'pave_sandplay')},
+    'oceania': {'yard': (None, 'pave_coarse', 'pave_new'), 'play': ('pave_mulch', 'pave_rubber')},
     'africa': {'dirt': ('pave_laterite',), 'gravel': ('pave_laterite', 'pave_gravel'), 'sand': ('pave_coral',),
-               'path': ('pave_laterite', 'pave_path'), 'yard': (None, 'pave_cracked')},
+               'path': ('pave_laterite', 'pave_path'), 'yard': (None, 'pave_cracked', 'pave_dusty')},
     # a land of its own in its block: the red cycle tracks and the brick streets of the Low Countries
     'netherlands': {'cycle': ('pave_red',), 'paving': ('pave_dutch', 'pave_brick', 'pave_dutch'), 'sett': ('pave_dutch', 'pave_cobble'),
                     'play': ('pave_rubber', 'pave_sandplay')},

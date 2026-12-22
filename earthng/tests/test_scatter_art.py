@@ -29,8 +29,9 @@ class Atlas(unittest.TestCase):
                 self.assertIn(key, scatter_art.METRES)
                 self.assertGreater(count, 0)
         self.assertEqual(sum(count for _, _, count, _ in scatter_art.COVERS), (scatter_art.COVER_SIZE // scatter_art.COVER_CELL) ** 2)
-        # a cover lies within its cell of a metre
-        self.assertLess(max(metres for *_, metres in scatter_art.COVERS), .96)
+        # a cover lies within its cell (a larger one is drawn smaller there), and none is a metre and a half
+        self.assertLess(scatter_art.COVER_ROOM, .96)
+        self.assertLess(max(metres for *_, metres in scatter_art.COVERS), 1.3)
 
     def test_the_cutter_takes_separate_things_off_a_flat_colour(self):
         try:

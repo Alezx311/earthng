@@ -1,1935 +1,3538 @@
 {
- "bodies": {
-  "awning": [
-   {
-    "file": "signbody-awning-03.png",
-    "at": [
-     3097,
-     402
-    ],
-    "w": 547,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning-04.png",
-    "at": [
-     6,
-     622
-    ],
-    "w": 1032,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning-06.png",
-    "at": [
-     1050,
-     622
-    ],
-    "w": 762,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning-08.png",
-    "at": [
-     1824,
-     622
-    ],
-    "w": 516,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning-09.png",
-    "at": [
-     2352,
-     622
-    ],
-    "w": 524,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning-11.png",
-    "at": [
-     2888,
-     622
-    ],
-    "w": 458,
-    "h": 176,
-    "face": null,
-    "colour": null
-   }
-  ],
-  "awning_plain": [
-   {
-    "file": "signbody-awning_plain-01.png",
-    "at": [
-     6,
-     810
-    ],
-    "w": 1080,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning_plain-04.png",
-    "at": [
-     1098,
-     810
-    ],
-    "w": 708,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning_plain-08.png",
-    "at": [
-     1818,
-     810
-    ],
-    "w": 1096,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning_plain-09.png",
-    "at": [
-     2926,
-     810
-    ],
-    "w": 993,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning_plain-10.png",
-    "at": [
-     6,
-     998
-    ],
-    "w": 596,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-awning_plain-12.png",
-    "at": [
-     614,
-     998
-    ],
-    "w": 718,
-    "h": 176,
-    "face": null,
-    "colour": null
-   }
-  ],
-  "canopy_dutch": [
-   {
-    "file": "signbody-canopy_dutch-00.png",
-    "at": [
-     1344,
-     998
-    ],
-    "w": 1099,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-canopy_dutch-12.png",
-    "at": [
-     2455,
-     998
-    ],
-    "w": 1073,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-canopy_dutch-14.png",
-    "at": [
-     6,
-     1186
-    ],
-    "w": 905,
-    "h": 176,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-canopy_dutch-16.png",
-    "at": [
-     923,
-     1186
-    ],
-    "w": 1099,
-    "h": 176,
-    "face": null,
-    "colour": null
-   }
-  ],
-  "blade": [
-   {
-    "file": "signbody-blade-00.png",
-    "at": [
-     965,
-     402
-    ],
-    "w": 267,
-    "h": 192,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade-01.png",
-    "at": [
-     1244,
-     402
-    ],
-    "w": 248,
-    "h": 192,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade-02.png",
-    "at": [
-     1504,
-     402
-    ],
-    "w": 197,
-    "h": 192,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade-03.png",
-    "at": [
-     1713,
-     402
-    ],
-    "w": 284,
-    "h": 192,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade-04.png",
-    "at": [
-     2009,
-     402
-    ],
-    "w": 186,
-    "h": 192,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade-05.png",
-    "at": [
-     2207,
-     402
-    ],
-    "w": 269,
-    "h": 192,
-    "face": null,
-    "colour": null
-   }
-  ],
-  "blade_round": [
-   {
-    "file": "signbody-blade_round-00.png",
-    "at": [
-     3510,
-     6
-    ],
-    "w": 223,
-    "h": 208,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade_round-01.png",
-    "at": [
-     3745,
-     6
-    ],
-    "w": 230,
-    "h": 208,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade_round-03.png",
-    "at": [
-     6,
-     402
-    ],
-    "w": 201,
-    "h": 208,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade_round-04.png",
-    "at": [
-     219,
-     402
-    ],
-    "w": 260,
-    "h": 208,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade_round-05.png",
-    "at": [
-     491,
-     402
-    ],
-    "w": 200,
-    "h": 208,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-blade_round-06.png",
-    "at": [
-     703,
-     402
-    ],
-    "w": 250,
-    "h": 208,
-    "face": null,
-    "colour": null
-   }
-  ],
-  "cross": [
-   {
-    "file": "signbody-cross-00.png",
-    "at": [
-     2488,
-     402
-    ],
-    "w": 191,
-    "h": 192,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-cross-01.png",
-    "at": [
-     2691,
-     402
-    ],
-    "w": 191,
-    "h": 192,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-cross-02.png",
-    "at": [
-     2894,
-     402
-    ],
-    "w": 191,
-    "h": 192,
-    "face": null,
-    "colour": null
-   }
-  ],
-  "lightbox": [
-   {
-    "file": "signbody-lightbox-00.png",
-    "at": [
-     910,
-     1546
-    ],
-    "w": 289,
-    "h": 160,
-    "face": [
-     10,
-     10,
-     280,
-     151
-    ],
-    "colour": [
-     229,
-     231,
-     233
-    ]
-   },
-   {
-    "file": "signbody-lightbox-01.png",
-    "at": [
-     1211,
-     1546
-    ],
-    "w": 368,
-    "h": 160,
-    "face": [
-     14,
-     14,
-     357,
-     149
-    ],
-    "colour": [
-     229,
-     234,
-     238
-    ]
-   },
-   {
-    "file": "signbody-lightbox-02.png",
-    "at": [
-     1591,
-     1546
-    ],
-    "w": 350,
-    "h": 160,
-    "face": [
-     13,
-     14,
-     336,
-     146
-    ],
-    "colour": [
-     190,
-     25,
-     33
-    ]
-   },
-   {
-    "file": "signbody-lightbox-03.png",
-    "at": [
-     1953,
-     1546
-    ],
-    "w": 330,
-    "h": 160,
-    "face": [
-     13,
-     14,
-     317,
-     146
-    ],
-    "colour": [
-     225,
-     107,
-     30
-    ]
-   }
-  ],
-  "lightbox_long": [
-   {
-    "file": "signbody-lightbox_long-00.png",
-    "at": [
-     2295,
-     1546
-    ],
-    "w": 418,
-    "h": 144,
-    "face": [
-     10,
-     10,
-     408,
-     133
-    ],
-    "colour": [
-     240,
-     138,
-     83
-    ]
-   },
-   {
-    "file": "signbody-lightbox_long-01.png",
-    "at": [
-     2725,
-     1546
-    ],
-    "w": 387,
-    "h": 144,
-    "face": [
-     6,
-     9,
-     381,
-     137
-    ],
-    "colour": [
-     230,
-     236,
-     238
-    ]
-   },
-   {
-    "file": "signbody-lightbox_long-02.png",
-    "at": [
-     3124,
-     1546
-    ],
-    "w": 442,
-    "h": 144,
-    "face": [
-     12,
-     11,
-     430,
-     130
-    ],
-    "colour": [
-     203,
-     24,
-     48
-    ]
-   },
-   {
-    "file": "signbody-lightbox_long-03.png",
-    "at": [
-     3578,
-     1546
-    ],
-    "w": 489,
-    "h": 144,
-    "face": [
-     10,
-     9,
-     481,
-     136
-    ],
-    "colour": [
-     177,
-     22,
-     39
-    ]
-   }
-  ],
-  "composite": [
-   {
-    "file": "signbody-composite-00.png",
-    "at": [
-     2884,
-     1374
-    ],
-    "w": 461,
-    "h": 160,
-    "face": [
-     7,
-     6,
-     454,
-     153
-    ],
-    "colour": [
-     220,
-     227,
-     231
-    ]
-   },
-   {
-    "file": "signbody-composite-01.png",
-    "at": [
-     3357,
-     1374
-    ],
-    "w": 369,
-    "h": 160,
-    "face": [
-     5,
-     5,
-     363,
-     154
-    ],
-    "colour": [
-     35,
-     41,
-     50
-    ]
-   },
-   {
-    "file": "signbody-composite-02.png",
-    "at": [
-     6,
-     1546
-    ],
-    "w": 453,
-    "h": 160,
-    "face": [
-     6,
-     32,
-     446,
-     153
-    ],
-    "colour": [
-     29,
-     67,
-     112
-    ]
-   },
-   {
-    "file": "signbody-composite-03.png",
-    "at": [
-     471,
-     1546
-    ],
-    "w": 427,
-    "h": 160,
-    "face": [
-     6,
-     7,
-     420,
-     153
-    ],
-    "colour": [
-     224,
-     230,
-     232
-    ]
-   }
-  ],
-  "board_wood": [
-   {
-    "file": "signbody-board_wood-00.png",
-    "at": [
-     1272,
-     1374
-    ],
-    "w": 432,
-    "h": 160,
-    "face": [
-     19,
-     20,
-     413,
-     145
-    ],
-    "colour": [
-     162,
-     169,
-     178
-    ]
-   },
-   {
-    "file": "signbody-board_wood-01.png",
-    "at": [
-     1716,
-     1374
-    ],
-    "w": 380,
-    "h": 160,
-    "face": [
-     16,
-     17,
-     374,
-     144
-    ],
-    "colour": [
-     16,
-     64,
-     117
-    ]
-   },
-   {
-    "file": "signbody-board_wood-02.png",
-    "at": [
-     2108,
-     1374
-    ],
-    "w": 395,
-    "h": 160,
-    "face": [
-     17,
-     19,
-     389,
-     143
-    ],
-    "colour": [
-     55,
-     151,
-     106
-    ]
-   },
-   {
-    "file": "signbody-board_wood-03.png",
-    "at": [
-     2515,
-     1374
-    ],
-    "w": 357,
-    "h": 160,
-    "face": [
-     6,
-     7,
-     351,
-     142
-    ],
-    "colour": [
-     32,
-     39,
-     47
-    ]
-   }
-  ],
-  "board_old": [
-   {
-    "file": "signbody-board_old-00.png",
-    "at": [
-     3775,
-     1186
-    ],
-    "w": 315,
-    "h": 160,
-    "face": [
-     8,
-     9,
-     309,
-     151
-    ],
-    "colour": [
-     148,
-     153,
-     161
-    ]
-   },
-   {
-    "file": "signbody-board_old-01.png",
-    "at": [
-     6,
-     1374
-    ],
-    "w": 417,
-    "h": 160,
-    "face": [
-     6,
-     6,
-     410,
-     152
-    ],
-    "colour": [
-     228,
-     231,
-     234
-    ]
-   },
-   {
-    "file": "signbody-board_old-02.png",
-    "at": [
-     435,
-     1374
-    ],
-    "w": 408,
-    "h": 160,
-    "face": [
-     5,
-     5,
-     396,
-     148
-    ],
-    "colour": [
-     25,
-     30,
-     39
-    ]
-   },
-   {
-    "file": "signbody-board_old-03.png",
-    "at": [
-     855,
-     1374
-    ],
-    "w": 405,
-    "h": 160,
-    "face": [
-     10,
-     11,
-     399,
-     148
-    ],
-    "colour": [
-     235,
-     237,
-     237
-    ]
-   }
-  ],
-  "banner": [
-   {
-    "file": "signbody-banner-00.png",
-    "at": [
-     2034,
-     1186
-    ],
-    "w": 475,
-    "h": 160,
-    "face": [
-     7,
-     9,
-     467,
-     151
-    ],
-    "colour": [
-     146,
-     203,
-     233
-    ]
-   },
-   {
-    "file": "signbody-banner-01.png",
-    "at": [
-     2521,
-     1186
-    ],
-    "w": 392,
-    "h": 160,
-    "face": [
-     6,
-     6,
-     385,
-     154
-    ],
-    "colour": [
-     240,
-     240,
-     240
-    ]
-   },
-   {
-    "file": "signbody-banner-02.png",
-    "at": [
-     2925,
-     1186
-    ],
-    "w": 404,
-    "h": 160,
-    "face": [
-     7,
-     7,
-     396,
-     153
-    ],
-    "colour": [
-     136,
-     204,
-     236
-    ]
-   },
-   {
-    "file": "signbody-banner-03.png",
-    "at": [
-     3341,
-     1186
-    ],
-    "w": 422,
-    "h": 160,
-    "face": [
-     7,
-     10,
-     414,
-     150
-    ],
-    "colour": [
-     155,
-     161,
-     167
-    ]
-   }
-  ],
-  "aframe": [
-   {
-    "file": "signbody-aframe-00.png",
-    "at": [
-     1871,
-     6
-    ],
-    "w": 157,
-    "h": 256,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-aframe-01.png",
-    "at": [
-     2040,
-     6
-    ],
-    "w": 145,
-    "h": 256,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-aframe-02.png",
-    "at": [
-     2197,
-     6
-    ],
-    "w": 148,
-    "h": 256,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-aframe-03.png",
-    "at": [
-     2357,
-     6
-    ],
-    "w": 152,
-    "h": 256,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-aframe-05.png",
-    "at": [
-     2521,
-     6
-    ],
-    "w": 154,
-    "h": 256,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-aframe-06.png",
-    "at": [
-     2687,
-     6
-    ],
-    "w": 144,
-    "h": 256,
-    "face": null,
-    "colour": null
-   }
-  ],
-  "chalk": [
-   {
-    "file": "signbody-chalk-00.png",
-    "at": [
-     2843,
-     6
-    ],
-    "w": 160,
-    "h": 256,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-chalk-01.png",
-    "at": [
-     3015,
-     6
-    ],
-    "w": 158,
-    "h": 256,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-chalk-02.png",
-    "at": [
-     3185,
-     6
-    ],
-    "w": 152,
-    "h": 256,
-    "face": null,
-    "colour": null
-   },
-   {
-    "file": "signbody-chalk-03.png",
-    "at": [
-     3349,
-     6
-    ],
-    "w": 149,
-    "h": 256,
-    "face": null,
-    "colour": null
-   }
-  ],
-  "citylight": [
-   {
-    "file": "signbody-citylight-00.png",
-    "at": [
-     6,
-     6
-    ],
-    "w": 207,
-    "h": 384,
-    "face": [
-     18,
-     19,
-     189,
-     288
-    ],
-    "colour": [
-     255,
-     255,
-     255
-    ]
-   },
-   {
-    "file": "signbody-citylight-01.png",
-    "at": [
-     225,
-     6
-    ],
-    "w": 215,
-    "h": 384,
-    "face": [
-     20,
-     21,
-     194,
-     287
-    ],
-    "colour": [
-     255,
-     255,
-     255
-    ]
-   },
-   {
-    "file": "signbody-citylight-02.png",
-    "at": [
-     452,
-     6
-    ],
-    "w": 224,
-    "h": 384,
-    "face": [
-     22,
-     24,
-     201,
-     299
-    ],
-    "colour": [
-     255,
-     255,
-     255
-    ]
-   },
-   {
-    "file": "signbody-citylight-03.png",
-    "at": [
-     688,
-     6
-    ],
-    "w": 231,
-    "h": 384,
-    "face": [
-     20,
-     20,
-     211,
-     292
-    ],
-    "colour": [
-     255,
-     255,
-     255
-    ]
-   }
-  ],
-  "poster_case": [
-   {
-    "file": "signbody-poster_case-00.png",
-    "at": [
-     931,
-     6
-    ],
-    "w": 213,
-    "h": 320,
-    "face": [
-     14,
-     16,
-     199,
-     306
-    ],
-    "colour": [
-     249,
-     249,
-     251
-    ]
-   },
-   {
-    "file": "signbody-poster_case-01.png",
-    "at": [
-     1156,
-     6
-    ],
-    "w": 228,
-    "h": 320,
-    "face": [
-     15,
-     18,
-     213,
-     307
-    ],
-    "colour": [
-     227,
-     233,
-     239
-    ]
-   },
-   {
-    "file": "signbody-poster_case-02.png",
-    "at": [
-     1396,
-     6
-    ],
-    "w": 220,
-    "h": 320,
-    "face": [
-     14,
-     17,
-     206,
-     308
-    ],
-    "colour": [
-     227,
-     234,
-     239
-    ]
-   },
-   {
-    "file": "signbody-poster_case-03.png",
-    "at": [
-     1628,
-     6
-    ],
-    "w": 231,
-    "h": 320,
-    "face": [
-     15,
-     19,
-     215,
-     308
-    ],
-    "colour": [
-     223,
-     229,
-     234
-    ]
-   }
-  ]
- },
- "displays": {
-  "grocery": [
-   {
-    "file": "shopwindow-grocery-00.png",
-    "cell": 0
-   },
-   {
-    "file": "shopwindow-grocery-01.png",
-    "cell": 1
-   },
-   {
-    "file": "shopwindow-grocery-02.png",
-    "cell": 2
-   },
-   {
-    "file": "shopwindow-grocery-03.png",
-    "cell": 3
-   }
-  ],
-  "supermarket": [
-   {
-    "file": "shopwindow-supermarket-00.png",
-    "cell": 4
-   },
-   {
-    "file": "shopwindow-supermarket-01.png",
-    "cell": 5
-   },
-   {
-    "file": "shopwindow-supermarket-02.png",
-    "cell": 6
-   },
-   {
-    "file": "shopwindow-supermarket-03.png",
-    "cell": 7
-   }
-  ],
-  "bakery": [
-   {
-    "file": "shopwindow-bakery-02.png",
-    "cell": 8
-   },
-   {
-    "file": "shopwindow-bakery-03.png",
-    "cell": 9
-   }
-  ],
-  "pharmacy": [
-   {
-    "file": "shopwindow-pharmacy-00.png",
-    "cell": 10
-   },
-   {
-    "file": "shopwindow-pharmacy-01.png",
-    "cell": 11
-   },
-   {
-    "file": "shopwindow-pharmacy-02.png",
-    "cell": 12
-   },
-   {
-    "file": "shopwindow-pharmacy-03.png",
-    "cell": 13
-   }
-  ],
-  "cafe": [
-   {
-    "file": "shopwindow-cafe-00.png",
-    "cell": 14
-   },
-   {
-    "file": "shopwindow-cafe-01.png",
-    "cell": 15
-   },
-   {
-    "file": "shopwindow-cafe-02.png",
-    "cell": 16
-   },
-   {
-    "file": "shopwindow-cafe-03.png",
-    "cell": 17
-   }
-  ],
-  "restaurant": [
-   {
-    "file": "shopwindow-restaurant-00.png",
-    "cell": 18
-   },
-   {
-    "file": "shopwindow-restaurant-01.png",
-    "cell": 19
-   },
-   {
-    "file": "shopwindow-restaurant-02.png",
-    "cell": 20
-   },
-   {
-    "file": "shopwindow-restaurant-03.png",
-    "cell": 21
-   }
-  ],
-  "clothes": [
-   {
-    "file": "shopwindow-clothes-00.png",
-    "cell": 22
-   },
-   {
-    "file": "shopwindow-clothes-01.png",
-    "cell": 23
-   },
-   {
-    "file": "shopwindow-clothes-02.png",
-    "cell": 24
-   },
-   {
-    "file": "shopwindow-clothes-03.png",
-    "cell": 25
-   }
-  ],
-  "shoes": [
-   {
-    "file": "shopwindow-shoes-00.png",
-    "cell": 26
-   },
-   {
-    "file": "shopwindow-shoes-01.png",
-    "cell": 27
-   },
-   {
-    "file": "shopwindow-shoes-02.png",
-    "cell": 28
-   },
-   {
-    "file": "shopwindow-shoes-03.png",
-    "cell": 29
-   }
-  ],
-  "hairdresser": [
-   {
-    "file": "shopwindow-hairdresser-05.png",
-    "cell": 30
-   }
-  ],
-  "flowers": [
-   {
-    "file": "shopwindow-flowers-00.png",
-    "cell": 31
-   },
-   {
-    "file": "shopwindow-flowers-01.png",
-    "cell": 32
-   },
-   {
-    "file": "shopwindow-flowers-02.png",
-    "cell": 33
-   },
-   {
-    "file": "shopwindow-flowers-03.png",
-    "cell": 34
-   }
-  ],
-  "butcher": [
-   {
-    "file": "shopwindow-butcher-00.png",
-    "cell": 35
-   },
-   {
-    "file": "shopwindow-butcher-01.png",
-    "cell": 36
-   },
-   {
-    "file": "shopwindow-butcher-02.png",
-    "cell": 37
-   },
-   {
-    "file": "shopwindow-butcher-03.png",
-    "cell": 38
-   }
-  ],
-  "electronics": [
-   {
-    "file": "shopwindow-electronics-00.png",
-    "cell": 39
-   },
-   {
-    "file": "shopwindow-electronics-01.png",
-    "cell": 40
-   },
-   {
-    "file": "shopwindow-electronics-02.png",
-    "cell": 41
-   },
-   {
-    "file": "shopwindow-electronics-03.png",
-    "cell": 42
-   }
-  ],
-  "books": [
-   {
-    "file": "shopwindow-books-00.png",
-    "cell": 43
-   },
-   {
-    "file": "shopwindow-books-01.png",
-    "cell": 44
-   },
-   {
-    "file": "shopwindow-books-02.png",
-    "cell": 45
-   },
-   {
-    "file": "shopwindow-books-03.png",
-    "cell": 46
-   }
-  ],
-  "hardware": [
-   {
-    "file": "shopwindow-hardware-00.png",
-    "cell": 47
-   },
-   {
-    "file": "shopwindow-hardware-01.png",
-    "cell": 48
-   },
-   {
-    "file": "shopwindow-hardware-02.png",
-    "cell": 49
-   },
-   {
-    "file": "shopwindow-hardware-03.png",
-    "cell": 50
-   }
-  ],
-  "pet": [
-   {
-    "file": "shopwindow-pet-00.png",
-    "cell": 51
-   },
-   {
-    "file": "shopwindow-pet-01.png",
-    "cell": 52
-   },
-   {
-    "file": "shopwindow-pet-02.png",
-    "cell": 53
-   },
-   {
-    "file": "shopwindow-pet-03.png",
-    "cell": 54
-   }
-  ],
-  "alcohol": [
-   {
-    "file": "shopwindow-alcohol-00.png",
-    "cell": 55
-   },
-   {
-    "file": "shopwindow-alcohol-01.png",
-    "cell": 56
-   },
-   {
-    "file": "shopwindow-alcohol-02.png",
-    "cell": 57
-   },
-   {
-    "file": "shopwindow-alcohol-03.png",
-    "cell": 58
-   }
-  ],
-  "greengrocer": [
-   {
-    "file": "shopwindow-greengrocer-00.png",
-    "cell": 59
-   },
-   {
-    "file": "shopwindow-greengrocer-01.png",
-    "cell": 60
-   },
-   {
-    "file": "shopwindow-greengrocer-02.png",
-    "cell": 61
-   },
-   {
-    "file": "shopwindow-greengrocer-04.png",
-    "cell": 62
-   }
-  ],
-  "chemist": [
-   {
-    "file": "shopwindow-chemist-00.png",
-    "cell": 63
-   },
-   {
-    "file": "shopwindow-chemist-01.png",
-    "cell": 64
-   },
-   {
-    "file": "shopwindow-chemist-02.png",
-    "cell": 65
-   },
-   {
-    "file": "shopwindow-chemist-03.png",
-    "cell": 66
-   }
-  ],
-  "bank": [],
-  "jewellery": [
-   {
-    "file": "shopwindow-jewellery-00.png",
-    "cell": 67
-   },
-   {
-    "file": "shopwindow-jewellery-02.png",
-    "cell": 68
-   },
-   {
-    "file": "shopwindow-jewellery-03.png",
-    "cell": 69
-   },
-   {
-    "file": "shopwindow-jewellery-04.png",
-    "cell": 70
-   }
-  ],
-  "toys": [
-   {
-    "file": "shopwindow-toys-00.png",
-    "cell": 71
-   },
-   {
-    "file": "shopwindow-toys-01.png",
-    "cell": 72
-   },
-   {
-    "file": "shopwindow-toys-02.png",
-    "cell": 73
-   },
-   {
-    "file": "shopwindow-toys-03.png",
-    "cell": 74
-   }
-  ],
-  "furniture": [
-   {
-    "file": "shopwindow-furniture-00.png",
-    "cell": 75
-   },
-   {
-    "file": "shopwindow-furniture-01.png",
-    "cell": 76
-   },
-   {
-    "file": "shopwindow-furniture-02.png",
-    "cell": 77
-   },
-   {
-    "file": "shopwindow-furniture-03.png",
-    "cell": 78
-   }
-  ],
-  "optician": [
-   {
-    "file": "shopwindow-optician-00.png",
-    "cell": 79
-   },
-   {
-    "file": "shopwindow-optician-01.png",
-    "cell": 80
-   },
-   {
-    "file": "shopwindow-optician-02.png",
-    "cell": 81
-   },
-   {
-    "file": "shopwindow-optician-03.png",
-    "cell": 82
-   }
-  ],
-  "post": [
-   {
-    "file": "shopwindow-post-00.png",
-    "cell": 83
-   },
-   {
-    "file": "shopwindow-post-01.png",
-    "cell": 84
-   },
-   {
-    "file": "shopwindow-post-02.png",
-    "cell": 85
-   },
-   {
-    "file": "shopwindow-post-03.png",
-    "cell": 86
-   }
-  ]
- },
- "murals": [
+ "body": [
   {
-   "file": "picture-mural_flowers-02.png",
-   "subject": "mural_flowers",
-   "w": 744,
-   "h": 1008,
-   "at": [
-    6,
-    6
+   "awning": [
+    {
+     "file": "signbody-awning-03.png",
+     "at": [1570, 1210],
+     "w": 733,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-08.png",
+     "at": [2315, 1210],
+     "w": 693,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-12.png",
+     "at": [3020, 1210],
+     "w": 812,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-15.png",
+     "at": [6, 1482],
+     "w": 1403,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-22.png",
+     "at": [1421, 1482],
+     "w": 926,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "awning_plain": [
+    {
+     "file": "signbody-awning_plain-01.png",
+     "at": [2359, 1482],
+     "w": 1448,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-09.png",
+     "at": [6, 1730],
+     "w": 1331,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-13.png",
+     "at": [1349, 1730],
+     "w": 1340,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-17.png",
+     "at": [2701, 1730],
+     "w": 1231,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-22.png",
+     "at": [6, 1978],
+     "w": 836,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "canopy_dutch": [
+    {
+     "file": "signbody-canopy_dutch-00.png",
+     "at": [854, 1978],
+     "w": 1474,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-canopy_dutch-16.png",
+     "at": [2340, 1978],
+     "w": 1474,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "blade": [
+    {
+     "file": "signbody-blade-00.png",
+     "at": [2442, 894],
+     "w": 361,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-03.png",
+     "at": [2815, 894],
+     "w": 385,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-06.png",
+     "at": [3212, 894],
+     "w": 288,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-09.png",
+     "at": [3512, 894],
+     "w": 285,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-13.png",
+     "at": [6, 1210],
+     "w": 366,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-18.png",
+     "at": [384, 1210],
+     "w": 340,
+     "h": 260,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "blade_round": [
+    {
+     "file": "signbody-blade_round-00.png",
+     "at": [532, 894],
+     "w": 274,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-04.png",
+     "at": [818, 894],
+     "w": 329,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-08.png",
+     "at": [1159, 894],
+     "w": 243,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-11.png",
+     "at": [1414, 894],
+     "w": 346,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-14.png",
+     "at": [1772, 894],
+     "w": 328,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-19.png",
+     "at": [2112, 894],
+     "w": 318,
+     "h": 280,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "cross": [
+    {
+     "file": "signbody-cross-00.png",
+     "at": [736, 1210],
+     "w": 259,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-cross-03.png",
+     "at": [1007, 1210],
+     "w": 267,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-cross-07.png",
+     "at": [1286, 1210],
+     "w": 272,
+     "h": 260,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "lightbox": [
+    {
+     "file": "signbody-lightbox-00.png",
+     "at": [1166, 2682],
+     "w": 390,
+     "h": 216,
+     "face": [14, 14, 378, 204],
+     "colour": [229, 231, 233]
+    },
+    {
+     "file": "signbody-lightbox-03.png",
+     "at": [1568, 2682],
+     "w": 445,
+     "h": 216,
+     "face": [18, 20, 426, 197],
+     "colour": [225, 107, 31]
+    },
+    {
+     "file": "signbody-lightbox-06.png",
+     "at": [2025, 2682],
+     "w": 459,
+     "h": 216,
+     "face": [17, 20, 441, 197],
+     "colour": [220, 80, 89]
+    },
+    {
+     "file": "signbody-lightbox-09.png",
+     "at": [2496, 2682],
+     "w": 458,
+     "h": 216,
+     "face": [15, 15, 443, 201],
+     "colour": [29, 40, 117]
+    }
+   ],
+   "lightbox_long": [
+    {
+     "file": "signbody-lightbox_long-00.png",
+     "at": [2966, 2682],
+     "w": 569,
+     "h": 196,
+     "face": [13, 13, 556, 182],
+     "colour": [240, 138, 83]
+    },
+    {
+     "file": "signbody-lightbox_long-03.png",
+     "at": [6, 2910],
+     "w": 666,
+     "h": 196,
+     "face": [14, 12, 655, 185],
+     "colour": [177, 22, 39]
+    },
+    {
+     "file": "signbody-lightbox_long-07.png",
+     "at": [684, 2910],
+     "w": 520,
+     "h": 196,
+     "face": [13, 13, 507, 184],
+     "colour": [174, 208, 229]
+    },
+    {
+     "file": "signbody-lightbox_long-11.png",
+     "at": [1216, 2910],
+     "w": 821,
+     "h": 196,
+     "face": [14, 14, 806, 180],
+     "colour": [24, 134, 100]
+    }
+   ],
+   "composite": [
+    {
+     "file": "signbody-composite-00.png",
+     "at": [2678, 2454],
+     "w": 622,
+     "h": 216,
+     "face": [18, 12, 604, 204],
+     "colour": [220, 226, 231]
+    },
+    {
+     "file": "signbody-composite-03.png",
+     "at": [3312, 2454],
+     "w": 576,
+     "h": 216,
+     "face": [17, 12, 559, 204],
+     "colour": [224, 230, 232]
+    },
+    {
+     "file": "signbody-composite-06.png",
+     "at": [6, 2682],
+     "w": 578,
+     "h": 216,
+     "face": [17, 12, 561, 204],
+     "colour": [223, 200, 91]
+    },
+    {
+     "file": "signbody-composite-09.png",
+     "at": [596, 2682],
+     "w": 558,
+     "h": 216,
+     "face": [16, 12, 542, 204],
+     "colour": [184, 46, 71]
+    }
+   ],
+   "board_wood": [
+    {
+     "file": "signbody-board_wood-00.png",
+     "at": [446, 2454],
+     "w": 583,
+     "h": 216,
+     "face": [24, 27, 558, 198],
+     "colour": [162, 169, 178]
+    },
+    {
+     "file": "signbody-board_wood-03.png",
+     "at": [1041, 2454],
+     "w": 482,
+     "h": 216,
+     "face": [7, 23, 474, 192],
+     "colour": [33, 39, 47]
+    },
+    {
+     "file": "signbody-board_wood-07.png",
+     "at": [1535, 2454],
+     "w": 569,
+     "h": 216,
+     "face": [26, 27, 560, 193],
+     "colour": [233, 196, 67]
+    },
+    {
+     "file": "signbody-board_wood-10.png",
+     "at": [2116, 2454],
+     "w": 550,
+     "h": 216,
+     "face": [25, 27, 524, 192],
+     "colour": [207, 46, 46]
+    }
+   ],
+   "board_old": [
+    {
+     "file": "signbody-board_old-00.png",
+     "at": [2320, 2226],
+     "w": 426,
+     "h": 216,
+     "face": [12, 12, 414, 204],
+     "colour": [146, 151, 159]
+    },
+    {
+     "file": "signbody-board_old-03.png",
+     "at": [2758, 2226],
+     "w": 547,
+     "h": 216,
+     "face": [16, 12, 531, 204],
+     "colour": [233, 235, 237]
+    },
+    {
+     "file": "signbody-board_old-07.png",
+     "at": [3317, 2226],
+     "w": 463,
+     "h": 216,
+     "face": [13, 12, 450, 204],
+     "colour": [199, 40, 47]
+    },
+    {
+     "file": "signbody-board_old-11.png",
+     "at": [6, 2454],
+     "w": 428,
+     "h": 216,
+     "face": [12, 12, 416, 204],
+     "colour": [222, 111, 51]
+    }
+   ],
+   "banner": [
+    {
+     "file": "signbody-banner-00.png",
+     "at": [6, 2226],
+     "w": 641,
+     "h": 216,
+     "face": [19, 12, 622, 204],
+     "colour": [146, 202, 232]
+    },
+    {
+     "file": "signbody-banner-03.png",
+     "at": [659, 2226],
+     "w": 570,
+     "h": 216,
+     "face": [17, 12, 553, 204],
+     "colour": [152, 158, 165]
+    },
+    {
+     "file": "signbody-banner-06.png",
+     "at": [1241, 2226],
+     "w": 548,
+     "h": 216,
+     "face": [16, 12, 532, 204],
+     "colour": [23, 139, 83]
+    },
+    {
+     "file": "signbody-banner-09.png",
+     "at": [1801, 2226],
+     "w": 507,
+     "h": 216,
+     "face": [15, 12, 492, 204],
+     "colour": [229, 200, 49]
+    }
+   ],
+   "aframe": [
+    {
+     "file": "signbody-aframe-00.png",
+     "at": [2486, 6],
+     "w": 211,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-03.png",
+     "at": [2709, 6],
+     "w": 205,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-07.png",
+     "at": [2926, 6],
+     "w": 237,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-12.png",
+     "at": [3175, 6],
+     "w": 198,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-15.png",
+     "at": [3385, 6],
+     "w": 210,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-19.png",
+     "at": [3607, 6],
+     "w": 195,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "chalk": [
+    {
+     "file": "signbody-chalk-00.png",
+     "at": [516, 538],
+     "w": 215,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-03.png",
+     "at": [743, 538],
+     "w": 200,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-06.png",
+     "at": [955, 538],
+     "w": 220,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-09.png",
+     "at": [1187, 538],
+     "w": 209,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "citylight": [
+    {
+     "file": "signbody-citylight-00.png",
+     "at": [6, 6],
+     "w": 281,
+     "h": 520,
+     "face": [25, 26, 256, 389],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-03.png",
+     "at": [299, 6],
+     "w": 312,
+     "h": 520,
+     "face": [28, 28, 285, 396],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-06.png",
+     "at": [623, 6],
+     "w": 307,
+     "h": 520,
+     "face": [29, 31, 278, 401],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-09.png",
+     "at": [942, 6],
+     "w": 291,
+     "h": 520,
+     "face": [30, 34, 261, 389],
+     "colour": [255, 255, 255]
+    }
+   ],
+   "poster_case": [
+    {
+     "file": "signbody-poster_case-00.png",
+     "at": [1245, 6],
+     "w": 288,
+     "h": 432,
+     "face": [20, 22, 269, 413],
+     "colour": [249, 249, 251]
+    },
+    {
+     "file": "signbody-poster_case-03.png",
+     "at": [1545, 6],
+     "w": 311,
+     "h": 432,
+     "face": [21, 27, 289, 415],
+     "colour": [223, 229, 234]
+    },
+    {
+     "file": "signbody-poster_case-07.png",
+     "at": [1868, 6],
+     "w": 300,
+     "h": 432,
+     "face": [21, 24, 280, 414],
+     "colour": [228, 235, 240]
+    },
+    {
+     "file": "signbody-poster_case-10.png",
+     "at": [2180, 6],
+     "w": 294,
+     "h": 432,
+     "face": [23, 26, 272, 411],
+     "colour": [236, 241, 245]
+    }
+   ],
+   "billboard": [
+    {
+     "file": "signbody-billboard-01.png",
+     "at": [2956, 538],
+     "w": 505,
+     "h": 304,
+     "face": [22, 20, 487, 277],
+     "colour": [238, 241, 242]
+    },
+    {
+     "file": "signbody-billboard-07.png",
+     "at": [3473, 538],
+     "w": 527,
+     "h": 304,
+     "face": [21, 18, 507, 268],
+     "colour": [250, 251, 251]
+    },
+    {
+     "file": "signbody-billboard-11.png",
+     "at": [6, 894],
+     "w": 514,
+     "h": 304,
+     "face": [14, 12, 499, 277],
+     "colour": [247, 248, 250]
+    }
+   ],
+   "atm": [
+    {
+     "file": "detail-atm-00.png",
+     "at": [3814, 6],
+     "w": 260,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-atm-04.png",
+     "at": [6, 538],
+     "w": 258,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-atm-07.png",
+     "at": [276, 538],
+     "w": 228,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "parcel_locker": [
+    {
+     "file": "detail-parcel_locker-00.png",
+     "at": [1408, 538],
+     "w": 388,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-04.png",
+     "at": [1808, 538],
+     "w": 348,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-07.png",
+     "at": [2168, 538],
+     "w": 382,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-10.png",
+     "at": [2562, 538],
+     "w": 382,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
    ]
   },
   {
-   "file": "picture-mural_flowers-03.png",
-   "subject": "mural_flowers",
-   "w": 771,
-   "h": 1008,
-   "at": [
-    762,
-    6
+   "awning": [
+    {
+     "file": "signbody-awning-04.png",
+     "at": [1560, 1210],
+     "w": 1384,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-09.png",
+     "at": [2956, 1210],
+     "w": 703,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-13.png",
+     "at": [6, 1482],
+     "w": 964,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-17.png",
+     "at": [982, 1482],
+     "w": 992,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-23.png",
+     "at": [1986, 1482],
+     "w": 920,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "awning_plain": [
+    {
+     "file": "signbody-awning_plain-04.png",
+     "at": [2918, 1482],
+     "w": 950,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-10.png",
+     "at": [6, 1730],
+     "w": 799,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-14.png",
+     "at": [817, 1730],
+     "w": 1266,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-19.png",
+     "at": [2095, 1730],
+     "w": 1427,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-23.png",
+     "at": [6, 1978],
+     "w": 800,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "canopy_dutch": [
+    {
+     "file": "signbody-canopy_dutch-12.png",
+     "at": [818, 1978],
+     "w": 1438,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-canopy_dutch-18.png",
+     "at": [2268, 1978],
+     "w": 1164,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "blade": [
+    {
+     "file": "signbody-blade-01.png",
+     "at": [2466, 894],
+     "w": 336,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-04.png",
+     "at": [2814, 894],
+     "w": 251,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-07.png",
+     "at": [3077, 894],
+     "w": 352,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-10.png",
+     "at": [3441, 894],
+     "w": 372,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-14.png",
+     "at": [6, 1210],
+     "w": 404,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-19.png",
+     "at": [422, 1210],
+     "w": 314,
+     "h": 260,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "blade_round": [
+    {
+     "file": "signbody-blade_round-01.png",
+     "at": [567, 894],
+     "w": 310,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-05.png",
+     "at": [889, 894],
+     "w": 269,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-09.png",
+     "at": [1170, 894],
+     "w": 312,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-12.png",
+     "at": [1494, 894],
+     "w": 282,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-15.png",
+     "at": [1788, 894],
+     "w": 337,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-20.png",
+     "at": [2137, 894],
+     "w": 317,
+     "h": 280,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "cross": [
+    {
+     "file": "signbody-cross-01.png",
+     "at": [748, 1210],
+     "w": 259,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-cross-04.png",
+     "at": [1019, 1210],
+     "w": 256,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-cross-09.png",
+     "at": [1287, 1210],
+     "w": 261,
+     "h": 260,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "lightbox": [
+    {
+     "file": "signbody-lightbox-01.png",
+     "at": [6, 2682],
+     "w": 496,
+     "h": 216,
+     "face": [18, 19, 482, 203],
+     "colour": [229, 234, 238]
+    },
+    {
+     "file": "signbody-lightbox-04.png",
+     "at": [514, 2682],
+     "w": 509,
+     "h": 216,
+     "face": [20, 21, 490, 206],
+     "colour": [171, 177, 184]
+    },
+    {
+     "file": "signbody-lightbox-07.png",
+     "at": [1035, 2682],
+     "w": 457,
+     "h": 216,
+     "face": [16, 18, 441, 199],
+     "colour": [228, 113, 31]
+    },
+    {
+     "file": "signbody-lightbox-10.png",
+     "at": [1504, 2682],
+     "w": 508,
+     "h": 216,
+     "face": [17, 18, 490, 206],
+     "colour": [194, 224, 244]
+    }
+   ],
+   "lightbox_long": [
+    {
+     "file": "signbody-lightbox_long-01.png",
+     "at": [2024, 2682],
+     "w": 527,
+     "h": 196,
+     "face": [12, 13, 519, 187],
+     "colour": [230, 236, 238]
+    },
+    {
+     "file": "signbody-lightbox_long-05.png",
+     "at": [2563, 2682],
+     "w": 546,
+     "h": 196,
+     "face": [14, 15, 533, 185],
+     "colour": [214, 123, 74]
+    },
+    {
+     "file": "signbody-lightbox_long-08.png",
+     "at": [3121, 2682],
+     "w": 513,
+     "h": 196,
+     "face": [13, 14, 500, 183],
+     "colour": [235, 201, 83]
+    },
+    {
+     "file": "signbody-lightbox_long-12.png",
+     "at": [6, 2910],
+     "w": 536,
+     "h": 196,
+     "face": [14, 14, 523, 182],
+     "colour": [233, 109, 54]
+    }
+   ],
+   "composite": [
+    {
+     "file": "signbody-composite-01.png",
+     "at": [1976, 2454],
+     "w": 499,
+     "h": 216,
+     "face": [14, 12, 485, 204],
+     "colour": [37, 41, 49]
+    },
+    {
+     "file": "signbody-composite-04.png",
+     "at": [2487, 2454],
+     "w": 453,
+     "h": 216,
+     "face": [13, 12, 440, 204],
+     "colour": [61, 162, 117]
+    },
+    {
+     "file": "signbody-composite-07.png",
+     "at": [2952, 2454],
+     "w": 558,
+     "h": 216,
+     "face": [16, 12, 542, 204],
+     "colour": [165, 193, 219]
+    },
+    {
+     "file": "signbody-composite-10.png",
+     "at": [3522, 2454],
+     "w": 510,
+     "h": 216,
+     "face": [15, 12, 495, 204],
+     "colour": [42, 48, 57]
+    }
+   ],
+   "board_wood": [
+    {
+     "file": "signbody-board_wood-01.png",
+     "at": [6, 2454],
+     "w": 513,
+     "h": 216,
+     "face": [22, 24, 504, 194],
+     "colour": [16, 64, 117]
+    },
+    {
+     "file": "signbody-board_wood-05.png",
+     "at": [531, 2454],
+     "w": 541,
+     "h": 216,
+     "face": [8, 25, 532, 191],
+     "colour": [34, 39, 46]
+    },
+    {
+     "file": "signbody-board_wood-08.png",
+     "at": [1084, 2454],
+     "w": 438,
+     "h": 216,
+     "face": [6, 26, 430, 209],
+     "colour": [231, 236, 237]
+    },
+    {
+     "file": "signbody-board_wood-11.png",
+     "at": [1534, 2454],
+     "w": 430,
+     "h": 216,
+     "face": [6, 8, 422, 195],
+     "colour": [28, 32, 41]
+    }
+   ],
+   "board_old": [
+    {
+     "file": "signbody-board_old-01.png",
+     "at": [1836, 2226],
+     "w": 563,
+     "h": 216,
+     "face": [16, 12, 547, 204],
+     "colour": [226, 231, 234]
+    },
+    {
+     "file": "signbody-board_old-04.png",
+     "at": [2411, 2226],
+     "w": 511,
+     "h": 216,
+     "face": [15, 12, 496, 204],
+     "colour": [230, 107, 39]
+    },
+    {
+     "file": "signbody-board_old-09.png",
+     "at": [2934, 2226],
+     "w": 572,
+     "h": 216,
+     "face": [17, 12, 555, 204],
+     "colour": [30, 36, 43]
+    },
+    {
+     "file": "signbody-board_old-12.png",
+     "at": [3518, 2226],
+     "w": 490,
+     "h": 216,
+     "face": [14, 12, 476, 204],
+     "colour": [34, 41, 49]
+    }
+   ],
+   "banner": [
+    {
+     "file": "signbody-banner-01.png",
+     "at": [3444, 1978],
+     "w": 529,
+     "h": 216,
+     "face": [15, 12, 514, 204],
+     "colour": [239, 239, 239]
+    },
+    {
+     "file": "signbody-banner-04.png",
+     "at": [6, 2226],
+     "w": 610,
+     "h": 216,
+     "face": [18, 12, 592, 204],
+     "colour": [17, 39, 91]
+    },
+    {
+     "file": "signbody-banner-07.png",
+     "at": [628, 2226],
+     "w": 676,
+     "h": 216,
+     "face": [20, 12, 656, 204],
+     "colour": [200, 35, 42]
+    },
+    {
+     "file": "signbody-banner-10.png",
+     "at": [1316, 2226],
+     "w": 508,
+     "h": 216,
+     "face": [15, 12, 493, 204],
+     "colour": [154, 159, 164]
+    }
+   ],
+   "aframe": [
+    {
+     "file": "signbody-aframe-01.png",
+     "at": [2527, 6],
+     "w": 196,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-05.png",
+     "at": [2735, 6],
+     "w": 207,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-08.png",
+     "at": [2954, 6],
+     "w": 234,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-13.png",
+     "at": [3200, 6],
+     "w": 190,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-17.png",
+     "at": [3402, 6],
+     "w": 171,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-20.png",
+     "at": [3585, 6],
+     "w": 212,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "chalk": [
+    {
+     "file": "signbody-chalk-01.png",
+     "at": [559, 538],
+     "w": 213,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-04.png",
+     "at": [784, 538],
+     "w": 199,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-07.png",
+     "at": [995, 538],
+     "w": 211,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-10.png",
+     "at": [1218, 538],
+     "w": 216,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "citylight": [
+    {
+     "file": "signbody-citylight-01.png",
+     "at": [6, 6],
+     "w": 291,
+     "h": 520,
+     "face": [28, 29, 263, 389],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-04.png",
+     "at": [309, 6],
+     "w": 280,
+     "h": 520,
+     "face": [28, 31, 252, 387],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-07.png",
+     "at": [601, 6],
+     "w": 308,
+     "h": 520,
+     "face": [33, 36, 276, 395],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-10.png",
+     "at": [921, 6],
+     "w": 306,
+     "h": 520,
+     "face": [28, 31, 278, 405],
+     "colour": [255, 255, 255]
+    }
+   ],
+   "poster_case": [
+    {
+     "file": "signbody-poster_case-01.png",
+     "at": [1239, 6],
+     "w": 307,
+     "h": 432,
+     "face": [21, 25, 286, 413],
+     "colour": [227, 233, 239]
+    },
+    {
+     "file": "signbody-poster_case-04.png",
+     "at": [1558, 6],
+     "w": 318,
+     "h": 432,
+     "face": [22, 24, 297, 413],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-poster_case-08.png",
+     "at": [1888, 6],
+     "w": 315,
+     "h": 432,
+     "face": [23, 29, 293, 414],
+     "colour": [227, 234, 238]
+    },
+    {
+     "file": "signbody-poster_case-11.png",
+     "at": [2215, 6],
+     "w": 300,
+     "h": 432,
+     "face": [20, 23, 279, 415],
+     "colour": [248, 250, 251]
+    }
+   ],
+   "billboard": [
+    {
+     "file": "signbody-billboard-03.png",
+     "at": [2963, 538],
+     "w": 531,
+     "h": 304,
+     "face": [15, 7, 515, 282],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-billboard-09.png",
+     "at": [3506, 538],
+     "w": 457,
+     "h": 304,
+     "face": [14, 14, 442, 285],
+     "colour": [243, 245, 247]
+    },
+    {
+     "file": "signbody-billboard-13.png",
+     "at": [6, 894],
+     "w": 549,
+     "h": 304,
+     "face": [17, 9, 531, 276],
+     "colour": [255, 255, 255]
+    }
+   ],
+   "atm": [
+    {
+     "file": "detail-atm-02.png",
+     "at": [3809, 6],
+     "w": 224,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-atm-05.png",
+     "at": [6, 538],
+     "w": 244,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-atm-08.png",
+     "at": [262, 538],
+     "w": 285,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "parcel_locker": [
+    {
+     "file": "detail-parcel_locker-01.png",
+     "at": [1446, 538],
+     "w": 439,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-05.png",
+     "at": [1897, 538],
+     "w": 402,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-08.png",
+     "at": [2311, 538],
+     "w": 314,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-11.png",
+     "at": [2637, 538],
+     "w": 314,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
    ]
   },
   {
-   "file": "picture-mural_flowers-12.png",
-   "subject": "mural_flowers",
-   "w": 758,
-   "h": 1008,
-   "at": [
-    1545,
-    6
-   ]
-  },
-  {
-   "file": "picture-mural_flowers-20.png",
-   "subject": "mural_flowers",
-   "w": 765,
-   "h": 1008,
-   "at": [
-    2315,
-    6
-   ]
-  },
-  {
-   "file": "picture-mural_nature-00.png",
-   "subject": "mural_nature",
-   "w": 903,
-   "h": 1008,
-   "at": [
-    3092,
-    6
-   ]
-  },
-  {
-   "file": "picture-mural_soviet-00.png",
-   "subject": "mural_soviet",
-   "w": 784,
-   "h": 1008,
-   "at": [
-    6,
-    1026
-   ]
-  },
-  {
-   "file": "picture-mural_soviet-02.png",
-   "subject": "mural_soviet",
-   "w": 784,
-   "h": 1008,
-   "at": [
-    802,
-    1026
-   ]
-  },
-  {
-   "file": "picture-mural_soviet-07.png",
-   "subject": "mural_soviet",
-   "w": 784,
-   "h": 1008,
-   "at": [
-    1598,
-    1026
-   ]
-  },
-  {
-   "file": "picture-mural_soviet-09.png",
-   "subject": "mural_soviet",
-   "w": 784,
-   "h": 1008,
-   "at": [
-    2394,
-    1026
-   ]
-  },
-  {
-   "file": "picture-mural_soviet-15.png",
-   "subject": "mural_soviet",
-   "w": 784,
-   "h": 1008,
-   "at": [
-    3190,
-    1026
-   ]
-  },
-  {
-   "file": "picture-mural_city-12.png",
-   "subject": "mural_city",
-   "w": 1008,
-   "h": 784,
-   "at": [
-    6,
-    2046
-   ]
-  },
-  {
-   "file": "picture-mural_geometric-09.png",
-   "subject": "mural_geometric",
-   "w": 1008,
-   "h": 784,
-   "at": [
-    1026,
-    2046
-   ]
-  },
-  {
-   "file": "picture-mural_geometric-10.png",
-   "subject": "mural_geometric",
-   "w": 1008,
-   "h": 784,
-   "at": [
-    2046,
-    2046
-   ]
-  },
-  {
-   "file": "picture-mural_geometric-14.png",
-   "subject": "mural_geometric",
-   "w": 1008,
-   "h": 784,
-   "at": [
-    3066,
-    2046
-   ]
-  },
-  {
-   "file": "picture-mural_sea-00.png",
-   "subject": "mural_sea",
-   "w": 1008,
-   "h": 784,
-   "at": [
-    6,
-    2842
-   ]
-  },
-  {
-   "file": "picture-mural_sea-12.png",
-   "subject": "mural_sea",
-   "w": 1008,
-   "h": 784,
-   "at": [
-    1026,
-    2842
-   ]
-  },
-  {
-   "file": "picture-mural_geometric-02.png",
-   "subject": "mural_geometric",
-   "w": 1008,
-   "h": 757,
-   "at": [
-    2046,
-    2842
-   ]
-  },
-  {
-   "file": "picture-mural_sea-09.png",
-   "subject": "mural_sea",
-   "w": 1008,
-   "h": 744,
-   "at": [
-    3066,
-    2842
+   "awning": [
+    {
+     "file": "signbody-awning-06.png",
+     "at": [1793, 1210],
+     "w": 1022,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-11.png",
+     "at": [2827, 1210],
+     "w": 614,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-14.png",
+     "at": [6, 1482],
+     "w": 734,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning-18.png",
+     "at": [752, 1482],
+     "w": 684,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "awning_plain": [
+    {
+     "file": "signbody-awning_plain-08.png",
+     "at": [1448, 1482],
+     "w": 1470,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-12.png",
+     "at": [2930, 1482],
+     "w": 963,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-15.png",
+     "at": [6, 1730],
+     "w": 1219,
+     "h": 236,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-awning_plain-20.png",
+     "at": [1237, 1730],
+     "w": 724,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "canopy_dutch": [
+    {
+     "file": "signbody-canopy_dutch-14.png",
+     "at": [1973, 1730],
+     "w": 1214,
+     "h": 236,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "blade": [
+    {
+     "file": "signbody-blade-02.png",
+     "at": [2945, 894],
+     "w": 267,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-05.png",
+     "at": [3224, 894],
+     "w": 364,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-08.png",
+     "at": [3600, 894],
+     "w": 231,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-11.png",
+     "at": [6, 1210],
+     "w": 267,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-16.png",
+     "at": [285, 1210],
+     "w": 319,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade-20.png",
+     "at": [616, 1210],
+     "w": 346,
+     "h": 260,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "blade_round": [
+    {
+     "file": "signbody-blade_round-03.png",
+     "at": [1049, 894],
+     "w": 271,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-06.png",
+     "at": [1332, 894],
+     "w": 336,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-10.png",
+     "at": [1680, 894],
+     "w": 293,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-13.png",
+     "at": [1985, 894],
+     "w": 296,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-16.png",
+     "at": [2293, 894],
+     "w": 313,
+     "h": 280,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-blade_round-21.png",
+     "at": [2618, 894],
+     "w": 315,
+     "h": 280,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "cross": [
+    {
+     "file": "signbody-cross-02.png",
+     "at": [974, 1210],
+     "w": 259,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-cross-05.png",
+     "at": [1245, 1210],
+     "w": 260,
+     "h": 260,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-cross-10.png",
+     "at": [1517, 1210],
+     "w": 264,
+     "h": 260,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "lightbox": [
+    {
+     "file": "signbody-lightbox-02.png",
+     "at": [551, 2434],
+     "w": 472,
+     "h": 216,
+     "face": [17, 18, 454, 197],
+     "colour": [190, 25, 33]
+    },
+    {
+     "file": "signbody-lightbox-05.png",
+     "at": [1035, 2434],
+     "w": 576,
+     "h": 216,
+     "face": [18, 21, 557, 199],
+     "colour": [171, 175, 183]
+    },
+    {
+     "file": "signbody-lightbox-08.png",
+     "at": [1623, 2434],
+     "w": 579,
+     "h": 216,
+     "face": [17, 19, 561, 198],
+     "colour": [236, 189, 25]
+    },
+    {
+     "file": "signbody-lightbox-11.png",
+     "at": [2214, 2434],
+     "w": 524,
+     "h": 216,
+     "face": [17, 19, 507, 202],
+     "colour": [231, 236, 241]
+    }
+   ],
+   "lightbox_long": [
+    {
+     "file": "signbody-lightbox_long-02.png",
+     "at": [2750, 2434],
+     "w": 601,
+     "h": 196,
+     "face": [16, 15, 584, 178],
+     "colour": [203, 24, 48]
+    },
+    {
+     "file": "signbody-lightbox_long-06.png",
+     "at": [3363, 2434],
+     "w": 582,
+     "h": 196,
+     "face": [8, 8, 573, 182],
+     "colour": [17, 21, 28]
+    },
+    {
+     "file": "signbody-lightbox_long-10.png",
+     "at": [6, 2662],
+     "w": 609,
+     "h": 196,
+     "face": [9, 9, 599, 179],
+     "colour": [30, 35, 43]
+    },
+    {
+     "file": "signbody-lightbox_long-13.png",
+     "at": [627, 2662],
+     "w": 525,
+     "h": 196,
+     "face": [9, 14, 512, 183],
+     "colour": [15, 66, 119]
+    }
+   ],
+   "composite": [
+    {
+     "file": "signbody-composite-02.png",
+     "at": [2112, 2206],
+     "w": 611,
+     "h": 216,
+     "face": [18, 12, 593, 204],
+     "colour": [36, 69, 111]
+    },
+    {
+     "file": "signbody-composite-05.png",
+     "at": [2735, 2206],
+     "w": 503,
+     "h": 216,
+     "face": [15, 12, 488, 204],
+     "colour": [222, 227, 231]
+    },
+    {
+     "file": "signbody-composite-08.png",
+     "at": [3250, 2206],
+     "w": 544,
+     "h": 216,
+     "face": [16, 12, 528, 204],
+     "colour": [44, 75, 116]
+    },
+    {
+     "file": "signbody-composite-11.png",
+     "at": [6, 2434],
+     "w": 533,
+     "h": 216,
+     "face": [15, 12, 518, 204],
+     "colour": [164, 173, 183]
+    }
+   ],
+   "board_wood": [
+    {
+     "file": "signbody-board_wood-02.png",
+     "at": [6, 2206],
+     "w": 533,
+     "h": 216,
+     "face": [24, 26, 524, 193],
+     "colour": [55, 151, 106]
+    },
+    {
+     "file": "signbody-board_wood-06.png",
+     "at": [551, 2206],
+     "w": 537,
+     "h": 216,
+     "face": [8, 21, 528, 193],
+     "colour": [38, 42, 49]
+    },
+    {
+     "file": "signbody-board_wood-09.png",
+     "at": [1100, 2206],
+     "w": 505,
+     "h": 216,
+     "face": [26, 26, 480, 192],
+     "colour": [208, 41, 44]
+    },
+    {
+     "file": "signbody-board_wood-12.png",
+     "at": [1617, 2206],
+     "w": 483,
+     "h": 216,
+     "face": [26, 27, 475, 192],
+     "colour": [233, 209, 101]
+    }
+   ],
+   "board_old": [
+    {
+     "file": "signbody-board_old-02.png",
+     "at": [1757, 1978],
+     "w": 550,
+     "h": 216,
+     "face": [16, 12, 534, 204],
+     "colour": [30, 36, 44]
+    },
+    {
+     "file": "signbody-board_old-06.png",
+     "at": [2319, 1978],
+     "w": 568,
+     "h": 216,
+     "face": [17, 12, 551, 204],
+     "colour": [10, 48, 98]
+    },
+    {
+     "file": "signbody-board_old-10.png",
+     "at": [2899, 1978],
+     "w": 403,
+     "h": 216,
+     "face": [12, 12, 391, 204],
+     "colour": [26, 146, 107]
+    },
+    {
+     "file": "signbody-board_old-13.png",
+     "at": [3314, 1978],
+     "w": 441,
+     "h": 216,
+     "face": [13, 12, 428, 204],
+     "colour": [219, 102, 52]
+    }
+   ],
+   "banner": [
+    {
+     "file": "signbody-banner-02.png",
+     "at": [3199, 1730],
+     "w": 545,
+     "h": 216,
+     "face": [16, 12, 529, 204],
+     "colour": [136, 203, 234]
+    },
+    {
+     "file": "signbody-banner-05.png",
+     "at": [6, 1978],
+     "w": 559,
+     "h": 216,
+     "face": [16, 12, 543, 204],
+     "colour": [221, 226, 230]
+    },
+    {
+     "file": "signbody-banner-08.png",
+     "at": [577, 1978],
+     "w": 578,
+     "h": 216,
+     "face": [17, 12, 561, 204],
+     "colour": [21, 139, 89]
+    },
+    {
+     "file": "signbody-banner-11.png",
+     "at": [1167, 1978],
+     "w": 578,
+     "h": 216,
+     "face": [17, 12, 561, 204],
+     "colour": [223, 229, 232]
+    }
+   ],
+   "aframe": [
+    {
+     "file": "signbody-aframe-02.png",
+     "at": [2557, 6],
+     "w": 199,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-06.png",
+     "at": [2768, 6],
+     "w": 194,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-10.png",
+     "at": [2974, 6],
+     "w": 195,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-14.png",
+     "at": [3181, 6],
+     "w": 199,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-18.png",
+     "at": [3392, 6],
+     "w": 196,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-aframe-21.png",
+     "at": [3600, 6],
+     "w": 206,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "chalk": [
+    {
+     "file": "signbody-chalk-02.png",
+     "at": [548, 538],
+     "w": 204,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-05.png",
+     "at": [764, 538],
+     "w": 210,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-08.png",
+     "at": [986, 538],
+     "w": 235,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "signbody-chalk-11.png",
+     "at": [1233, 538],
+     "w": 214,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "citylight": [
+    {
+     "file": "signbody-citylight-02.png",
+     "at": [6, 6],
+     "w": 304,
+     "h": 520,
+     "face": [30, 32, 273, 405],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-05.png",
+     "at": [322, 6],
+     "w": 299,
+     "h": 520,
+     "face": [32, 32, 267, 424],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-08.png",
+     "at": [633, 6],
+     "w": 316,
+     "h": 520,
+     "face": [29, 32, 286, 405],
+     "colour": [255, 255, 255]
+    },
+    {
+     "file": "signbody-citylight-11.png",
+     "at": [961, 6],
+     "w": 300,
+     "h": 520,
+     "face": [28, 32, 272, 401],
+     "colour": [255, 255, 255]
+    }
+   ],
+   "poster_case": [
+    {
+     "file": "signbody-poster_case-02.png",
+     "at": [1273, 6],
+     "w": 297,
+     "h": 432,
+     "face": [20, 23, 277, 415],
+     "colour": [227, 234, 239]
+    },
+    {
+     "file": "signbody-poster_case-05.png",
+     "at": [1582, 6],
+     "w": 306,
+     "h": 432,
+     "face": [21, 26, 285, 413],
+     "colour": [230, 237, 241]
+    },
+    {
+     "file": "signbody-poster_case-09.png",
+     "at": [1900, 6],
+     "w": 305,
+     "h": 432,
+     "face": [22, 26, 284, 413],
+     "colour": [237, 242, 246]
+    },
+    {
+     "file": "signbody-poster_case-12.png",
+     "at": [2217, 6],
+     "w": 328,
+     "h": 432,
+     "face": [22, 27, 306, 416],
+     "colour": [229, 235, 240]
+    }
+   ],
+   "billboard": [
+    {
+     "file": "signbody-billboard-04.png",
+     "at": [3087, 538],
+     "w": 502,
+     "h": 304,
+     "face": [11, 12, 489, 281],
+     "colour": [249, 249, 249]
+    },
+    {
+     "file": "signbody-billboard-10.png",
+     "at": [6, 894],
+     "w": 495,
+     "h": 304,
+     "face": [20, 20, 478, 281],
+     "colour": [246, 247, 249]
+    },
+    {
+     "file": "signbody-billboard-14.png",
+     "at": [513, 894],
+     "w": 524,
+     "h": 304,
+     "face": [13, 8, 511, 281],
+     "colour": [255, 255, 255]
+    }
+   ],
+   "atm": [
+    {
+     "file": "detail-atm-03.png",
+     "at": [3818, 6],
+     "w": 255,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-atm-06.png",
+     "at": [6, 538],
+     "w": 261,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-atm-10.png",
+     "at": [279, 538],
+     "w": 257,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
+   ],
+   "parcel_locker": [
+    {
+     "file": "detail-parcel_locker-03.png",
+     "at": [1459, 538],
+     "w": 416,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-06.png",
+     "at": [1887, 538],
+     "w": 414,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-09.png",
+     "at": [2313, 538],
+     "w": 351,
+     "h": 344,
+     "face": null,
+     "colour": null
+    },
+    {
+     "file": "detail-parcel_locker-12.png",
+     "at": [2676, 538],
+     "w": 399,
+     "h": 344,
+     "face": null,
+     "colour": null
+    }
    ]
   }
+ ],
+ "display": [
+  {
+   "grocery": [
+    {
+     "file": "shopwindow-grocery-00.png",
+     "cell": 0
+    },
+    {
+     "file": "shopwindow-grocery-03.png",
+     "cell": 1
+    },
+    {
+     "file": "shopwindow-grocery-06.png",
+     "cell": 2
+    },
+    {
+     "file": "shopwindow-grocery-09.png",
+     "cell": 3
+    }
+   ],
+   "supermarket": [
+    {
+     "file": "shopwindow-supermarket-00.png",
+     "cell": 4
+    },
+    {
+     "file": "shopwindow-supermarket-03.png",
+     "cell": 5
+    },
+    {
+     "file": "shopwindow-supermarket-06.png",
+     "cell": 6
+    },
+    {
+     "file": "shopwindow-supermarket-09.png",
+     "cell": 7
+    }
+   ],
+   "bakery": [
+    {
+     "file": "shopwindow-bakery-02.png",
+     "cell": 8
+    }
+   ],
+   "pharmacy": [
+    {
+     "file": "shopwindow-pharmacy-00.png",
+     "cell": 9
+    },
+    {
+     "file": "shopwindow-pharmacy-03.png",
+     "cell": 10
+    },
+    {
+     "file": "shopwindow-pharmacy-06.png",
+     "cell": 11
+    },
+    {
+     "file": "shopwindow-pharmacy-09.png",
+     "cell": 12
+    }
+   ],
+   "cafe": [
+    {
+     "file": "shopwindow-cafe-00.png",
+     "cell": 13
+    },
+    {
+     "file": "shopwindow-cafe-03.png",
+     "cell": 14
+    },
+    {
+     "file": "shopwindow-cafe-06.png",
+     "cell": 15
+    },
+    {
+     "file": "shopwindow-cafe-09.png",
+     "cell": 16
+    }
+   ],
+   "restaurant": [
+    {
+     "file": "shopwindow-restaurant-00.png",
+     "cell": 17
+    },
+    {
+     "file": "shopwindow-restaurant-03.png",
+     "cell": 18
+    },
+    {
+     "file": "shopwindow-restaurant-06.png",
+     "cell": 19
+    },
+    {
+     "file": "shopwindow-restaurant-09.png",
+     "cell": 20
+    }
+   ],
+   "clothes": [
+    {
+     "file": "shopwindow-clothes-00.png",
+     "cell": 21
+    },
+    {
+     "file": "shopwindow-clothes-03.png",
+     "cell": 22
+    },
+    {
+     "file": "shopwindow-clothes-06.png",
+     "cell": 23
+    },
+    {
+     "file": "shopwindow-clothes-09.png",
+     "cell": 24
+    }
+   ],
+   "shoes": [
+    {
+     "file": "shopwindow-shoes-00.png",
+     "cell": 25
+    },
+    {
+     "file": "shopwindow-shoes-03.png",
+     "cell": 26
+    },
+    {
+     "file": "shopwindow-shoes-06.png",
+     "cell": 27
+    },
+    {
+     "file": "shopwindow-shoes-09.png",
+     "cell": 28
+    }
+   ],
+   "hairdresser": [
+    {
+     "file": "shopwindow-hairdresser-05.png",
+     "cell": 29
+    }
+   ],
+   "flowers": [
+    {
+     "file": "shopwindow-flowers-00.png",
+     "cell": 30
+    },
+    {
+     "file": "shopwindow-flowers-03.png",
+     "cell": 31
+    },
+    {
+     "file": "shopwindow-flowers-06.png",
+     "cell": 32
+    },
+    {
+     "file": "shopwindow-flowers-09.png",
+     "cell": 33
+    }
+   ],
+   "butcher": [
+    {
+     "file": "shopwindow-butcher-00.png",
+     "cell": 34
+    },
+    {
+     "file": "shopwindow-butcher-03.png",
+     "cell": 35
+    },
+    {
+     "file": "shopwindow-butcher-06.png",
+     "cell": 36
+    },
+    {
+     "file": "shopwindow-butcher-09.png",
+     "cell": 37
+    }
+   ],
+   "electronics": [
+    {
+     "file": "shopwindow-electronics-00.png",
+     "cell": 38
+    },
+    {
+     "file": "shopwindow-electronics-03.png",
+     "cell": 39
+    },
+    {
+     "file": "shopwindow-electronics-06.png",
+     "cell": 40
+    },
+    {
+     "file": "shopwindow-electronics-09.png",
+     "cell": 41
+    }
+   ],
+   "books": [
+    {
+     "file": "shopwindow-books-00.png",
+     "cell": 42
+    },
+    {
+     "file": "shopwindow-books-03.png",
+     "cell": 43
+    },
+    {
+     "file": "shopwindow-books-06.png",
+     "cell": 44
+    },
+    {
+     "file": "shopwindow-books-09.png",
+     "cell": 45
+    }
+   ],
+   "hardware": [
+    {
+     "file": "shopwindow-hardware-00.png",
+     "cell": 46
+    },
+    {
+     "file": "shopwindow-hardware-03.png",
+     "cell": 47
+    },
+    {
+     "file": "shopwindow-hardware-06.png",
+     "cell": 48
+    },
+    {
+     "file": "shopwindow-hardware-09.png",
+     "cell": 49
+    }
+   ],
+   "pet": [
+    {
+     "file": "shopwindow-pet-00.png",
+     "cell": 50
+    },
+    {
+     "file": "shopwindow-pet-03.png",
+     "cell": 51
+    },
+    {
+     "file": "shopwindow-pet-06.png",
+     "cell": 52
+    },
+    {
+     "file": "shopwindow-pet-09.png",
+     "cell": 53
+    }
+   ],
+   "alcohol": [
+    {
+     "file": "shopwindow-alcohol-00.png",
+     "cell": 54
+    },
+    {
+     "file": "shopwindow-alcohol-03.png",
+     "cell": 55
+    },
+    {
+     "file": "shopwindow-alcohol-06.png",
+     "cell": 56
+    },
+    {
+     "file": "shopwindow-alcohol-09.png",
+     "cell": 57
+    }
+   ],
+   "greengrocer": [
+    {
+     "file": "shopwindow-greengrocer-00.png",
+     "cell": 58
+    },
+    {
+     "file": "shopwindow-greengrocer-04.png",
+     "cell": 59
+    },
+    {
+     "file": "shopwindow-greengrocer-07.png",
+     "cell": 60
+    },
+    {
+     "file": "shopwindow-greengrocer-10.png",
+     "cell": 61
+    }
+   ],
+   "chemist": [
+    {
+     "file": "shopwindow-chemist-00.png",
+     "cell": 62
+    },
+    {
+     "file": "shopwindow-chemist-03.png",
+     "cell": 63
+    },
+    {
+     "file": "shopwindow-chemist-06.png",
+     "cell": 64
+    },
+    {
+     "file": "shopwindow-chemist-09.png",
+     "cell": 65
+    }
+   ],
+   "bank": [],
+   "jewellery": [
+    {
+     "file": "shopwindow-jewellery-00.png",
+     "cell": 66
+    },
+    {
+     "file": "shopwindow-jewellery-04.png",
+     "cell": 67
+    },
+    {
+     "file": "shopwindow-jewellery-07.png",
+     "cell": 68
+    },
+    {
+     "file": "shopwindow-jewellery-10.png",
+     "cell": 69
+    }
+   ],
+   "toys": [
+    {
+     "file": "shopwindow-toys-00.png",
+     "cell": 70
+    },
+    {
+     "file": "shopwindow-toys-03.png",
+     "cell": 71
+    },
+    {
+     "file": "shopwindow-toys-06.png",
+     "cell": 72
+    },
+    {
+     "file": "shopwindow-toys-09.png",
+     "cell": 73
+    }
+   ],
+   "furniture": [
+    {
+     "file": "shopwindow-furniture-00.png",
+     "cell": 74
+    },
+    {
+     "file": "shopwindow-furniture-03.png",
+     "cell": 75
+    },
+    {
+     "file": "shopwindow-furniture-06.png",
+     "cell": 76
+    },
+    {
+     "file": "shopwindow-furniture-09.png",
+     "cell": 77
+    }
+   ],
+   "optician": [
+    {
+     "file": "shopwindow-optician-00.png",
+     "cell": 78
+    },
+    {
+     "file": "shopwindow-optician-03.png",
+     "cell": 79
+    },
+    {
+     "file": "shopwindow-optician-06.png",
+     "cell": 80
+    },
+    {
+     "file": "shopwindow-optician-09.png",
+     "cell": 81
+    }
+   ],
+   "post": [
+    {
+     "file": "shopwindow-post-00.png",
+     "cell": 82
+    },
+    {
+     "file": "shopwindow-post-03.png",
+     "cell": 83
+    },
+    {
+     "file": "shopwindow-post-06.png",
+     "cell": 84
+    },
+    {
+     "file": "shopwindow-post-09.png",
+     "cell": 85
+    }
+   ]
+  },
+  {
+   "grocery": [
+    {
+     "file": "shopwindow-grocery-01.png",
+     "cell": 0
+    },
+    {
+     "file": "shopwindow-grocery-04.png",
+     "cell": 1
+    },
+    {
+     "file": "shopwindow-grocery-07.png",
+     "cell": 2
+    },
+    {
+     "file": "shopwindow-grocery-10.png",
+     "cell": 3
+    }
+   ],
+   "supermarket": [
+    {
+     "file": "shopwindow-supermarket-01.png",
+     "cell": 4
+    },
+    {
+     "file": "shopwindow-supermarket-04.png",
+     "cell": 5
+    },
+    {
+     "file": "shopwindow-supermarket-07.png",
+     "cell": 6
+    },
+    {
+     "file": "shopwindow-supermarket-10.png",
+     "cell": 7
+    }
+   ],
+   "bakery": [
+    {
+     "file": "shopwindow-bakery-03.png",
+     "cell": 8
+    }
+   ],
+   "pharmacy": [
+    {
+     "file": "shopwindow-pharmacy-01.png",
+     "cell": 9
+    },
+    {
+     "file": "shopwindow-pharmacy-04.png",
+     "cell": 10
+    },
+    {
+     "file": "shopwindow-pharmacy-07.png",
+     "cell": 11
+    },
+    {
+     "file": "shopwindow-pharmacy-10.png",
+     "cell": 12
+    }
+   ],
+   "cafe": [
+    {
+     "file": "shopwindow-cafe-01.png",
+     "cell": 13
+    },
+    {
+     "file": "shopwindow-cafe-04.png",
+     "cell": 14
+    },
+    {
+     "file": "shopwindow-cafe-07.png",
+     "cell": 15
+    },
+    {
+     "file": "shopwindow-cafe-10.png",
+     "cell": 16
+    }
+   ],
+   "restaurant": [
+    {
+     "file": "shopwindow-restaurant-01.png",
+     "cell": 17
+    },
+    {
+     "file": "shopwindow-restaurant-04.png",
+     "cell": 18
+    },
+    {
+     "file": "shopwindow-restaurant-07.png",
+     "cell": 19
+    },
+    {
+     "file": "shopwindow-restaurant-10.png",
+     "cell": 20
+    }
+   ],
+   "clothes": [
+    {
+     "file": "shopwindow-clothes-01.png",
+     "cell": 21
+    },
+    {
+     "file": "shopwindow-clothes-04.png",
+     "cell": 22
+    },
+    {
+     "file": "shopwindow-clothes-07.png",
+     "cell": 23
+    },
+    {
+     "file": "shopwindow-clothes-10.png",
+     "cell": 24
+    }
+   ],
+   "shoes": [
+    {
+     "file": "shopwindow-shoes-01.png",
+     "cell": 25
+    },
+    {
+     "file": "shopwindow-shoes-04.png",
+     "cell": 26
+    },
+    {
+     "file": "shopwindow-shoes-07.png",
+     "cell": 27
+    },
+    {
+     "file": "shopwindow-shoes-10.png",
+     "cell": 28
+    }
+   ],
+   "hairdresser": [
+    {
+     "file": "shopwindow-hairdresser-05.png",
+     "cell": 29
+    }
+   ],
+   "flowers": [
+    {
+     "file": "shopwindow-flowers-01.png",
+     "cell": 30
+    },
+    {
+     "file": "shopwindow-flowers-04.png",
+     "cell": 31
+    },
+    {
+     "file": "shopwindow-flowers-07.png",
+     "cell": 32
+    },
+    {
+     "file": "shopwindow-flowers-10.png",
+     "cell": 33
+    }
+   ],
+   "butcher": [
+    {
+     "file": "shopwindow-butcher-01.png",
+     "cell": 34
+    },
+    {
+     "file": "shopwindow-butcher-04.png",
+     "cell": 35
+    },
+    {
+     "file": "shopwindow-butcher-07.png",
+     "cell": 36
+    },
+    {
+     "file": "shopwindow-butcher-10.png",
+     "cell": 37
+    }
+   ],
+   "electronics": [
+    {
+     "file": "shopwindow-electronics-01.png",
+     "cell": 38
+    },
+    {
+     "file": "shopwindow-electronics-04.png",
+     "cell": 39
+    },
+    {
+     "file": "shopwindow-electronics-07.png",
+     "cell": 40
+    },
+    {
+     "file": "shopwindow-electronics-10.png",
+     "cell": 41
+    }
+   ],
+   "books": [
+    {
+     "file": "shopwindow-books-01.png",
+     "cell": 42
+    },
+    {
+     "file": "shopwindow-books-04.png",
+     "cell": 43
+    },
+    {
+     "file": "shopwindow-books-07.png",
+     "cell": 44
+    },
+    {
+     "file": "shopwindow-books-10.png",
+     "cell": 45
+    }
+   ],
+   "hardware": [
+    {
+     "file": "shopwindow-hardware-01.png",
+     "cell": 46
+    },
+    {
+     "file": "shopwindow-hardware-04.png",
+     "cell": 47
+    },
+    {
+     "file": "shopwindow-hardware-07.png",
+     "cell": 48
+    },
+    {
+     "file": "shopwindow-hardware-10.png",
+     "cell": 49
+    }
+   ],
+   "pet": [
+    {
+     "file": "shopwindow-pet-01.png",
+     "cell": 50
+    },
+    {
+     "file": "shopwindow-pet-04.png",
+     "cell": 51
+    },
+    {
+     "file": "shopwindow-pet-07.png",
+     "cell": 52
+    },
+    {
+     "file": "shopwindow-pet-10.png",
+     "cell": 53
+    }
+   ],
+   "alcohol": [
+    {
+     "file": "shopwindow-alcohol-01.png",
+     "cell": 54
+    },
+    {
+     "file": "shopwindow-alcohol-04.png",
+     "cell": 55
+    },
+    {
+     "file": "shopwindow-alcohol-07.png",
+     "cell": 56
+    },
+    {
+     "file": "shopwindow-alcohol-10.png",
+     "cell": 57
+    }
+   ],
+   "greengrocer": [
+    {
+     "file": "shopwindow-greengrocer-01.png",
+     "cell": 58
+    },
+    {
+     "file": "shopwindow-greengrocer-05.png",
+     "cell": 59
+    },
+    {
+     "file": "shopwindow-greengrocer-08.png",
+     "cell": 60
+    },
+    {
+     "file": "shopwindow-greengrocer-11.png",
+     "cell": 61
+    }
+   ],
+   "chemist": [
+    {
+     "file": "shopwindow-chemist-01.png",
+     "cell": 62
+    },
+    {
+     "file": "shopwindow-chemist-04.png",
+     "cell": 63
+    },
+    {
+     "file": "shopwindow-chemist-07.png",
+     "cell": 64
+    },
+    {
+     "file": "shopwindow-chemist-10.png",
+     "cell": 65
+    }
+   ],
+   "bank": [],
+   "jewellery": [
+    {
+     "file": "shopwindow-jewellery-02.png",
+     "cell": 66
+    },
+    {
+     "file": "shopwindow-jewellery-05.png",
+     "cell": 67
+    },
+    {
+     "file": "shopwindow-jewellery-08.png",
+     "cell": 68
+    },
+    {
+     "file": "shopwindow-jewellery-11.png",
+     "cell": 69
+    }
+   ],
+   "toys": [
+    {
+     "file": "shopwindow-toys-01.png",
+     "cell": 70
+    },
+    {
+     "file": "shopwindow-toys-04.png",
+     "cell": 71
+    },
+    {
+     "file": "shopwindow-toys-07.png",
+     "cell": 72
+    },
+    {
+     "file": "shopwindow-toys-10.png",
+     "cell": 73
+    }
+   ],
+   "furniture": [
+    {
+     "file": "shopwindow-furniture-01.png",
+     "cell": 74
+    },
+    {
+     "file": "shopwindow-furniture-04.png",
+     "cell": 75
+    },
+    {
+     "file": "shopwindow-furniture-07.png",
+     "cell": 76
+    },
+    {
+     "file": "shopwindow-furniture-10.png",
+     "cell": 77
+    }
+   ],
+   "optician": [
+    {
+     "file": "shopwindow-optician-01.png",
+     "cell": 78
+    },
+    {
+     "file": "shopwindow-optician-04.png",
+     "cell": 79
+    },
+    {
+     "file": "shopwindow-optician-07.png",
+     "cell": 80
+    },
+    {
+     "file": "shopwindow-optician-10.png",
+     "cell": 81
+    }
+   ],
+   "post": [
+    {
+     "file": "shopwindow-post-01.png",
+     "cell": 82
+    },
+    {
+     "file": "shopwindow-post-04.png",
+     "cell": 83
+    },
+    {
+     "file": "shopwindow-post-07.png",
+     "cell": 84
+    },
+    {
+     "file": "shopwindow-post-10.png",
+     "cell": 85
+    }
+   ]
+  },
+  {
+   "grocery": [
+    {
+     "file": "shopwindow-grocery-02.png",
+     "cell": 0
+    },
+    {
+     "file": "shopwindow-grocery-05.png",
+     "cell": 1
+    },
+    {
+     "file": "shopwindow-grocery-08.png",
+     "cell": 2
+    },
+    {
+     "file": "shopwindow-grocery-11.png",
+     "cell": 3
+    }
+   ],
+   "supermarket": [
+    {
+     "file": "shopwindow-supermarket-02.png",
+     "cell": 4
+    },
+    {
+     "file": "shopwindow-supermarket-05.png",
+     "cell": 5
+    },
+    {
+     "file": "shopwindow-supermarket-08.png",
+     "cell": 6
+    },
+    {
+     "file": "shopwindow-supermarket-11.png",
+     "cell": 7
+    }
+   ],
+   "bakery": [
+    {
+     "file": "shopwindow-bakery-02.png",
+     "cell": 8
+    }
+   ],
+   "pharmacy": [
+    {
+     "file": "shopwindow-pharmacy-02.png",
+     "cell": 9
+    },
+    {
+     "file": "shopwindow-pharmacy-05.png",
+     "cell": 10
+    },
+    {
+     "file": "shopwindow-pharmacy-08.png",
+     "cell": 11
+    },
+    {
+     "file": "shopwindow-pharmacy-11.png",
+     "cell": 12
+    }
+   ],
+   "cafe": [
+    {
+     "file": "shopwindow-cafe-02.png",
+     "cell": 13
+    },
+    {
+     "file": "shopwindow-cafe-05.png",
+     "cell": 14
+    },
+    {
+     "file": "shopwindow-cafe-08.png",
+     "cell": 15
+    },
+    {
+     "file": "shopwindow-cafe-11.png",
+     "cell": 16
+    }
+   ],
+   "restaurant": [
+    {
+     "file": "shopwindow-restaurant-02.png",
+     "cell": 17
+    },
+    {
+     "file": "shopwindow-restaurant-05.png",
+     "cell": 18
+    },
+    {
+     "file": "shopwindow-restaurant-08.png",
+     "cell": 19
+    },
+    {
+     "file": "shopwindow-restaurant-11.png",
+     "cell": 20
+    }
+   ],
+   "clothes": [
+    {
+     "file": "shopwindow-clothes-02.png",
+     "cell": 21
+    },
+    {
+     "file": "shopwindow-clothes-05.png",
+     "cell": 22
+    },
+    {
+     "file": "shopwindow-clothes-08.png",
+     "cell": 23
+    },
+    {
+     "file": "shopwindow-clothes-11.png",
+     "cell": 24
+    }
+   ],
+   "shoes": [
+    {
+     "file": "shopwindow-shoes-02.png",
+     "cell": 25
+    },
+    {
+     "file": "shopwindow-shoes-05.png",
+     "cell": 26
+    },
+    {
+     "file": "shopwindow-shoes-08.png",
+     "cell": 27
+    },
+    {
+     "file": "shopwindow-shoes-11.png",
+     "cell": 28
+    }
+   ],
+   "hairdresser": [
+    {
+     "file": "shopwindow-hairdresser-05.png",
+     "cell": 29
+    }
+   ],
+   "flowers": [
+    {
+     "file": "shopwindow-flowers-02.png",
+     "cell": 30
+    },
+    {
+     "file": "shopwindow-flowers-05.png",
+     "cell": 31
+    },
+    {
+     "file": "shopwindow-flowers-08.png",
+     "cell": 32
+    },
+    {
+     "file": "shopwindow-flowers-11.png",
+     "cell": 33
+    }
+   ],
+   "butcher": [
+    {
+     "file": "shopwindow-butcher-02.png",
+     "cell": 34
+    },
+    {
+     "file": "shopwindow-butcher-05.png",
+     "cell": 35
+    },
+    {
+     "file": "shopwindow-butcher-08.png",
+     "cell": 36
+    },
+    {
+     "file": "shopwindow-butcher-11.png",
+     "cell": 37
+    }
+   ],
+   "electronics": [
+    {
+     "file": "shopwindow-electronics-02.png",
+     "cell": 38
+    },
+    {
+     "file": "shopwindow-electronics-05.png",
+     "cell": 39
+    },
+    {
+     "file": "shopwindow-electronics-08.png",
+     "cell": 40
+    },
+    {
+     "file": "shopwindow-electronics-11.png",
+     "cell": 41
+    }
+   ],
+   "books": [
+    {
+     "file": "shopwindow-books-02.png",
+     "cell": 42
+    },
+    {
+     "file": "shopwindow-books-05.png",
+     "cell": 43
+    },
+    {
+     "file": "shopwindow-books-08.png",
+     "cell": 44
+    },
+    {
+     "file": "shopwindow-books-11.png",
+     "cell": 45
+    }
+   ],
+   "hardware": [
+    {
+     "file": "shopwindow-hardware-02.png",
+     "cell": 46
+    },
+    {
+     "file": "shopwindow-hardware-05.png",
+     "cell": 47
+    },
+    {
+     "file": "shopwindow-hardware-08.png",
+     "cell": 48
+    },
+    {
+     "file": "shopwindow-hardware-11.png",
+     "cell": 49
+    }
+   ],
+   "pet": [
+    {
+     "file": "shopwindow-pet-02.png",
+     "cell": 50
+    },
+    {
+     "file": "shopwindow-pet-05.png",
+     "cell": 51
+    },
+    {
+     "file": "shopwindow-pet-08.png",
+     "cell": 52
+    },
+    {
+     "file": "shopwindow-pet-11.png",
+     "cell": 53
+    }
+   ],
+   "alcohol": [
+    {
+     "file": "shopwindow-alcohol-02.png",
+     "cell": 54
+    },
+    {
+     "file": "shopwindow-alcohol-05.png",
+     "cell": 55
+    },
+    {
+     "file": "shopwindow-alcohol-08.png",
+     "cell": 56
+    },
+    {
+     "file": "shopwindow-alcohol-11.png",
+     "cell": 57
+    }
+   ],
+   "greengrocer": [
+    {
+     "file": "shopwindow-greengrocer-02.png",
+     "cell": 58
+    },
+    {
+     "file": "shopwindow-greengrocer-06.png",
+     "cell": 59
+    },
+    {
+     "file": "shopwindow-greengrocer-09.png",
+     "cell": 60
+    },
+    {
+     "file": "shopwindow-greengrocer-12.png",
+     "cell": 61
+    }
+   ],
+   "chemist": [
+    {
+     "file": "shopwindow-chemist-02.png",
+     "cell": 62
+    },
+    {
+     "file": "shopwindow-chemist-05.png",
+     "cell": 63
+    },
+    {
+     "file": "shopwindow-chemist-08.png",
+     "cell": 64
+    },
+    {
+     "file": "shopwindow-chemist-11.png",
+     "cell": 65
+    }
+   ],
+   "bank": [],
+   "jewellery": [
+    {
+     "file": "shopwindow-jewellery-03.png",
+     "cell": 66
+    },
+    {
+     "file": "shopwindow-jewellery-06.png",
+     "cell": 67
+    },
+    {
+     "file": "shopwindow-jewellery-09.png",
+     "cell": 68
+    },
+    {
+     "file": "shopwindow-jewellery-12.png",
+     "cell": 69
+    }
+   ],
+   "toys": [
+    {
+     "file": "shopwindow-toys-02.png",
+     "cell": 70
+    },
+    {
+     "file": "shopwindow-toys-05.png",
+     "cell": 71
+    },
+    {
+     "file": "shopwindow-toys-08.png",
+     "cell": 72
+    },
+    {
+     "file": "shopwindow-toys-11.png",
+     "cell": 73
+    }
+   ],
+   "furniture": [
+    {
+     "file": "shopwindow-furniture-02.png",
+     "cell": 74
+    },
+    {
+     "file": "shopwindow-furniture-05.png",
+     "cell": 75
+    },
+    {
+     "file": "shopwindow-furniture-08.png",
+     "cell": 76
+    },
+    {
+     "file": "shopwindow-furniture-11.png",
+     "cell": 77
+    }
+   ],
+   "optician": [
+    {
+     "file": "shopwindow-optician-02.png",
+     "cell": 78
+    },
+    {
+     "file": "shopwindow-optician-05.png",
+     "cell": 79
+    },
+    {
+     "file": "shopwindow-optician-08.png",
+     "cell": 80
+    },
+    {
+     "file": "shopwindow-optician-11.png",
+     "cell": 81
+    }
+   ],
+   "post": [
+    {
+     "file": "shopwindow-post-02.png",
+     "cell": 82
+    },
+    {
+     "file": "shopwindow-post-05.png",
+     "cell": 83
+    },
+    {
+     "file": "shopwindow-post-08.png",
+     "cell": 84
+    },
+    {
+     "file": "shopwindow-post-11.png",
+     "cell": 85
+    }
+   ]
+  }
+ ],
+ "mural": [
+  [
+   {
+    "file": "picture-mural_flowers-03.png",
+    "subject": "mural_flowers",
+    "w": 771,
+    "h": 1008,
+    "at": [6, 6]
+   },
+   {
+    "file": "picture-mural_flowers-08.png",
+    "subject": "mural_flowers",
+    "w": 754,
+    "h": 1008,
+    "at": [789, 6]
+   },
+   {
+    "file": "picture-mural_flowers-20.png",
+    "subject": "mural_flowers",
+    "w": 765,
+    "h": 1008,
+    "at": [1555, 6]
+   },
+   {
+    "file": "picture-mural_nature-00.png",
+    "subject": "mural_nature",
+    "w": 903,
+    "h": 1008,
+    "at": [2332, 6]
+   },
+   {
+    "file": "picture-mural_soviet-00.png",
+    "subject": "mural_soviet",
+    "w": 784,
+    "h": 1008,
+    "at": [3247, 6]
+   },
+   {
+    "file": "picture-mural_soviet-02.png",
+    "subject": "mural_soviet",
+    "w": 784,
+    "h": 1008,
+    "at": [6, 1026]
+   },
+   {
+    "file": "picture-mural_soviet-09.png",
+    "subject": "mural_soviet",
+    "w": 784,
+    "h": 1008,
+    "at": [802, 1026]
+   },
+   {
+    "file": "picture-mural_city-12.png",
+    "subject": "mural_city",
+    "w": 1008,
+    "h": 784,
+    "at": [1598, 1026]
+   },
+   {
+    "file": "picture-mural_geometric-09.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 784,
+    "at": [2618, 1026]
+   },
+   {
+    "file": "picture-mural_geometric-13.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 784,
+    "at": [6, 2046]
+   },
+   {
+    "file": "picture-mural_geometric-14.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 784,
+    "at": [1026, 2046]
+   },
+   {
+    "file": "picture-mural_geometric-20.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 784,
+    "at": [2046, 2046]
+   },
+   {
+    "file": "picture-mural_geometric-02.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 757,
+    "at": [3066, 2046]
+   },
+   {
+    "file": "picture-mural_sea-09.png",
+    "subject": "mural_sea",
+    "w": 1008,
+    "h": 744,
+    "at": [6, 2842]
+   },
+   {
+    "file": "picture-mural_sea-01.png",
+    "subject": "mural_sea",
+    "w": 1008,
+    "h": 671,
+    "at": [1026, 2842]
+   }
+  ],
+  [
+   {
+    "file": "picture-mural_flowers-02.png",
+    "subject": "mural_flowers",
+    "w": 744,
+    "h": 1008,
+    "at": [6, 6]
+   },
+   {
+    "file": "picture-mural_flowers-04.png",
+    "subject": "mural_flowers",
+    "w": 749,
+    "h": 1008,
+    "at": [762, 6]
+   },
+   {
+    "file": "picture-mural_flowers-12.png",
+    "subject": "mural_flowers",
+    "w": 758,
+    "h": 1008,
+    "at": [1523, 6]
+   },
+   {
+    "file": "picture-mural_flowers-21.png",
+    "subject": "mural_flowers",
+    "w": 774,
+    "h": 1008,
+    "at": [2293, 6]
+   },
+   {
+    "file": "picture-mural_soviet-01.png",
+    "subject": "mural_soviet",
+    "w": 784,
+    "h": 1008,
+    "at": [3079, 6]
+   },
+   {
+    "file": "picture-mural_soviet-07.png",
+    "subject": "mural_soviet",
+    "w": 784,
+    "h": 1008,
+    "at": [6, 1026]
+   },
+   {
+    "file": "picture-mural_soviet-15.png",
+    "subject": "mural_soviet",
+    "w": 784,
+    "h": 1008,
+    "at": [802, 1026]
+   },
+   {
+    "file": "picture-mural_geometric-10.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 784,
+    "at": [1598, 1026]
+   },
+   {
+    "file": "picture-mural_geometric-12.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 784,
+    "at": [2618, 1026]
+   },
+   {
+    "file": "picture-mural_geometric-18.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 784,
+    "at": [6, 2046]
+   },
+   {
+    "file": "picture-mural_geometric-22.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 784,
+    "at": [1026, 2046]
+   },
+   {
+    "file": "picture-mural_sea-00.png",
+    "subject": "mural_sea",
+    "w": 1008,
+    "h": 784,
+    "at": [2046, 2046]
+   },
+   {
+    "file": "picture-mural_sea-12.png",
+    "subject": "mural_sea",
+    "w": 1008,
+    "h": 784,
+    "at": [3066, 2046]
+   },
+   {
+    "file": "picture-mural_geometric-00.png",
+    "subject": "mural_geometric",
+    "w": 1008,
+    "h": 781,
+    "at": [6, 2842]
+   },
+   {
+    "file": "picture-mural_sea-04.png",
+    "subject": "mural_sea",
+    "w": 1008,
+    "h": 722,
+    "at": [1026, 2842]
+   }
+  ]
  ],
  "posters": {
   "tall": [
    {
     "file": "picture-poster_circus-00.png",
     "subject": "poster_circus",
-    "at": [
-     6,
-     6
-    ]
+    "at": [6, 6]
    },
    {
     "file": "picture-poster_circus-02.png",
     "subject": "poster_circus",
-    "at": [
-     416,
-     6
-    ]
+    "at": [416, 6]
    },
    {
     "file": "picture-poster_coffee-01.png",
     "subject": "poster_coffee",
-    "at": [
-     826,
-     6
-    ]
+    "at": [826, 6]
    },
    {
     "file": "picture-poster_coffee-03.png",
     "subject": "poster_coffee",
-    "at": [
-     1236,
-     6
-    ]
+    "at": [1236, 6]
    },
    {
     "file": "picture-poster_concert-03.png",
     "subject": "poster_concert",
-    "at": [
-     1646,
-     6
-    ]
+    "at": [1646, 6]
    },
    {
     "file": "picture-poster_concert-04.png",
     "subject": "poster_concert",
-    "at": [
-     2056,
-     6
-    ]
+    "at": [2056, 6]
    },
    {
-    "file": "picture-poster_fashion-01.png",
+    "file": "picture-poster_fashion-10.png",
     "subject": "poster_fashion",
-    "at": [
-     2466,
-     6
-    ]
+    "at": [2466, 6]
    },
    {
     "file": "picture-poster_fashion-04.png",
     "subject": "poster_fashion",
-    "at": [
-     2876,
-     6
-    ]
+    "at": [2876, 6]
    },
    {
     "file": "picture-poster_film-00.png",
     "subject": "poster_film",
-    "at": [
-     3286,
-     6
-    ]
+    "at": [3286, 6]
    },
    {
-    "file": "picture-poster_film-03.png",
+    "file": "picture-poster_film-13.png",
     "subject": "poster_film",
-    "at": [
-     6,
-     530
-    ]
+    "at": [6, 530]
    },
    {
     "file": "picture-poster_food-00.png",
     "subject": "poster_food",
-    "at": [
-     416,
-     530
-    ]
+    "at": [416, 530]
    },
    {
     "file": "picture-poster_food-03.png",
     "subject": "poster_food",
-    "at": [
-     826,
-     530
-    ]
+    "at": [826, 530]
    },
    {
     "file": "picture-poster_mountain-01.png",
     "subject": "poster_mountain",
-    "at": [
-     1236,
-     530
-    ]
+    "at": [1236, 530]
    },
    {
     "file": "picture-poster_mountain-03.png",
     "subject": "poster_mountain",
-    "at": [
-     1646,
-     530
-    ]
+    "at": [1646, 530]
    },
    {
     "file": "picture-poster_phone-02.png",
     "subject": "poster_phone",
-    "at": [
-     2056,
-     530
-    ]
+    "at": [2056, 530]
    },
    {
     "file": "picture-poster_phone-04.png",
     "subject": "poster_phone",
-    "at": [
-     2466,
-     530
-    ]
+    "at": [2466, 530]
    },
    {
     "file": "picture-poster_travel-00.png",
     "subject": "poster_travel",
-    "at": [
-     2876,
-     530
-    ]
+    "at": [2876, 530]
    },
    {
     "file": "picture-poster_travel-02.png",
     "subject": "poster_travel",
-    "at": [
-     3286,
-     530
-    ]
+    "at": [3286, 530]
    }
   ],
   "wide": [
    {
     "file": "picture-poster_car-01.png",
     "subject": "poster_car",
-    "at": [
-     6,
-     1054
-    ]
+    "at": [6, 1054]
    },
    {
     "file": "picture-poster_fruit-00.png",
     "subject": "poster_fruit",
-    "at": [
-     786,
-     1054
-    ]
+    "at": [786, 1054]
    },
    {
     "file": "picture-poster_fruit-02.png",
     "subject": "poster_fruit",
-    "at": [
-     1566,
-     1054
-    ]
+    "at": [1566, 1054]
    },
    {
     "file": "picture-poster_fruit-06.png",
     "subject": "poster_fruit",
-    "at": [
-     2346,
-     1054
-    ]
+    "at": [2346, 1054]
    },
    {
     "file": "picture-poster_house-00.png",
     "subject": "poster_house",
-    "at": [
-     3126,
-     1054
-    ]
+    "at": [3126, 1054]
    },
    {
     "file": "picture-poster_house-03.png",
     "subject": "poster_house",
-    "at": [
-     6,
-     1450
-    ]
+    "at": [6, 1450]
    },
    {
     "file": "picture-poster_food-01.png",
     "subject": "poster_food",
-    "at": [
-     786,
-     1450
-    ]
+    "at": [786, 1450]
    },
    {
     "file": "picture-poster_food-03.png",
     "subject": "poster_food",
-    "at": [
-     1566,
-     1450
-    ]
+    "at": [1566, 1450]
    },
    {
     "file": "picture-poster_mountain-02.png",
     "subject": "poster_mountain",
-    "at": [
-     2346,
-     1450
-    ]
+    "at": [2346, 1450]
    },
    {
     "file": "picture-poster_mountain-05.png",
     "subject": "poster_mountain",
-    "at": [
-     3126,
-     1450
-    ]
+    "at": [3126, 1450]
    }
   ]
  }

@@ -360,13 +360,13 @@ for _kind in SHOP_FRONTS:
 # (sign_art.py, generator.lua BLD.SIGN): the cut objects an atlas with its outlines, the rest whole
 # pictures. Only where the library is there.
 import sign_art as _sign  # noqa: E402
-SIGN_KINDS = _sign.KINDS if _sign.ready() else ()
+SIGN_KINDS = _sign.kinds()
 for _kind in SIGN_KINDS:
     TEXTURES[_kind] = {'baseColorMap': f'{ART}/real/{_kind}.color.png', 'roughnessFactor': .7}
     KINDS[_kind] = (_kind, [1, 1, 1, 1], 'METAL', 1.0, 'wall')
-if SIGN_KINDS:
-    TEXTURES['sign_body']['opacityMap'] = f'{ART}/real/sign_body_o.data.png'
-    EXTRA['sign_body'] = {'alphaTest': True, 'alphaRef': _sign.REF, 'castShadows': False, 'doubleSided': True}
+    if _kind.startswith('sign_body'):
+        TEXTURES[_kind]['opacityMap'] = f'{ART}/real/{_kind}_o.data.png'
+        EXTRA[_kind] = {'alphaTest': True, 'alphaRef': _sign.REF, 'castShadows': False, 'doubleSided': True}
 import type_art as _type
 TYPE_REF = 110
 TYPE_KINDS = {}
@@ -1483,7 +1483,7 @@ if _street.ready():
 # generator.lua BLD.FENCE): one atlas for every region, cut by its opacity, a panel seen from both
 # sides. Only where the library is.
 import fence_art as _fence
-FENCE_LIB = (_fence.KIND,) if _fence.ready() else ()
+FENCE_LIB = _fence.kinds() if _fence.ready() else ()
 for _k in FENCE_LIB:
     TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'opacityMap': f'{ART}/real/{_k}_o.data.png', 'roughnessFactor': .85}
     KINDS[_k] = (_k, [.5, .48, .45, 1], 'METAL', 1.0, 'wall')
@@ -1503,6 +1503,12 @@ if _paving.ready():
         KINDS[_k] = (_k, [.55, .55, .52, 1], _paving.FEEL.get(_k, 'ASPHALT'), _m[3], 'plan')
         if _paving.tint(_k):
             TINT[_k] = _paving.tint(_k)
+        # the library's asphalts wear the roads' own grain over their 1K sheet: a street of one lay flat
+        # beside a road (Monaco, 22.12)
+        if _m[1].startswith('asphalt'):
+            _worn = TEXTURES['road_fresh' if _k == 'pave_new' else 'road_worn']
+            TEXTURES[_k] = {**TEXTURES[_k], **{_f: _worn[_f] for _f in _worn if _f.startswith('detail') or _f == 'roughnessDetailMap'},
+                            'detailScale': [_m[3] / DETAIL_M] * 2, 'detailBaseColorMapStrength': .08}
     PAVE_KINDS = tuple(_paving.MATERIALS)
 
 # A region's own walls and roofs (wall_art: seamless pictures of the library; wall_lib.lua says

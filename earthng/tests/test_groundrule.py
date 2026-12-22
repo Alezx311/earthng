@@ -276,6 +276,48 @@ class GeneratorRule(unittest.TestCase):
 
     HEATH = {'id': 'h', 'kind': 'heath', 'rings': [[[-200, -200], [700, -200], [700, 700], [-200, 700]]]}
 
+    def over_net(self, cls, height, grade):
+        """How far the block's squares lie over the collision net under them (options.groundPhysics)."""
+        import numpy as np
+        self.start(cls)
+        gen, roads = self.gen, []
+
+        class Keep:
+            def build(self, *a):
+                roads.append(gen.build(*a)[0])
+                return roads[-1:]
+        self.gen = Keep()
+        pts = np.array([(x, y, v[0]) for (x, y), v in self.grid(height, grade, groundForm=True, groundPhysics=True).items()])
+        over = np.full(len(pts), np.inf)
+        for item in roads[0]['items'].values():
+            for mesh in (item['meshes'] or self.lua.table()).values():
+                if 'e2rf_col_' not in str(mesh.material):
+                    continue
+                v = np.array([(p.x + item.pos[1], p.y + item.pos[2], p.z + item.pos[3]) for p in mesh.verts.values()])
+                f = [q.v for q in mesh.faces.values()]
+                for a, b, c in ((v[f[k]], v[f[k + 1]], v[f[k + 2]]) for k in range(0, len(f), 3)):
+                    det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+                    lo, hi = np.minimum(np.minimum(a, b), c), np.maximum(np.maximum(a, b), c)
+                    m = np.where(((pts[:, :2] >= lo[:2]) & (pts[:, :2] <= hi[:2])).all(1))[0]
+                    if abs(det) < 1e-6 or not len(m):
+                        continue
+                    dx, dy = pts[m, 0] - c[0], pts[m, 1] - c[1]
+                    u = ((b[1] - c[1]) * dx + (c[0] - b[0]) * dy) / det
+                    w = ((c[1] - a[1]) * dx + (a[0] - c[0]) * dy) / det
+                    on = (u >= -1e-6) & (w >= -1e-6) & (u + w <= 1 + 1e-6)
+                    net = u * a[2] + w * b[2] + (1 - u - w) * c[2]
+                    over[m[on]] = np.minimum(over[m[on]], (pts[m, 2] - net)[on])
+        self.dir.cleanup()
+        self.assertTrue(np.isfinite(over).all())
+        return float(over.min()), float(np.median(over))
+
+    def test_the_net_under_the_block_is_below_every_square_and_no_deeper_than_it_must(self):
+        # (22.12: the rule's stone was counted whole, and the net lay 6 m under level grass)
+        for cls, height, grade, most in ((CFB, 60, 0, 4.2), (DFB, 60, 0, 2.6), (CFB, 1500, .45, 8), (BWH, 60, .9, 9)):
+            least, middle = self.over_net(cls, height, grade)
+            self.assertGreater(least, .4, (cls, height, grade))
+            self.assertLess(middle, most, (cls, height, grade))
+
     def test_a_humid_heath_slope_keeps_its_sward(self):
         # 35 deg under an oceanic sky: the old block painted it rubble and scree from 30 deg
         self.start(CFB)

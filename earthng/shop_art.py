@@ -28,12 +28,16 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops
 
+import library2d
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-SOURCE = ROOT / 'data' / 'library2d' / 'raw' / 'front'
+SOURCE = library2d.raw() / 'front'
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/shop_lib.lua'
 CHOSEN = HERE / 'shop_fronts.json'          # what build() packs: written by --lua, so a planet build repeats it
-VERSION = '2'                               # change whenever a front, its place or its fascia changes
+VERSION = '3'                               # change whenever a front, its place or its fascia changes
+JUDGE = '1'                                 # change whenever candidate() would say something else of a picture
+VOLUMES = 5                                 # atlases of a region at most (library2d.py): a quarter of a town has one
 SIZE, ROW, GUTTER = 4096, 512, 12
 SMALL = 2048                                # the outlines and the glow: half the colour's size
 WIDEST = 1400                               # px of a front ROW px tall: 2.7 times as wide as tall
@@ -45,8 +49,8 @@ TALL = {'eeu': 3.5, 'ceu': 3.7, 'brit': 3.6, 'med': 3.7, 'usa': 3.9}
 BLOCKS = {'postsoviet': 'eeu', 'central': 'ceu', 'western': 'ceu', 'nordic': 'ceu', 'british': 'brit', 'oceania': 'brit',
           'mediterranean': 'med', 'latin': 'med', 'africa': 'med', 'middle-east': 'med', 'north-america': 'usa'}
 ELSE = 'ceu'
-# a region without its own atlas yet borrows another's
-BORROW = {'brit': 'ceu'}
+# a region without its own atlas borrows another's (none does since the fronts of rounds 04 to 11)
+BORROW = {}
 # what a trade of the library is in OSM: shop= and amenity= values
 TRADES = {
     'grocery': {'shop': ('convenience', 'grocery', 'general', 'deli', 'dairy', 'food')},
@@ -199,35 +203,58 @@ def candidate(path):
             'score': (x1 - x0) / front.width * min(1., (y1 - y0) / (.2 * ROW))}
 
 
+def _rate(path):
+    """candidate() without its picture, for library2d.judged."""
+    c = candidate(Path(path))
+    return c and {'w': c['front'].width, 'band': [*c['band'][:4], list(c['band'][4])], 'score': c['score']}
+
+
 def choose(emit=None):
-    """{region: [(trade, variant, candidate)]}: the best front of every trade, then second and
-    third ones while the atlas has rows for them. A region with fronts for under half the trades
-    has no atlas."""
+    """{atlas: [(trade, variant, front)]}, an atlas a volume of a region (library2d.kind): the
+    fronts of every trade dealt over the volumes, the best first; a volume has a front of every
+    trade that has any, then second and third ones while its rows have room. A region with fronts
+    for under half the trades has no atlas."""
+    jobs = [(str(p),) for region in TALL for trade in TRADES for p in sorted(SOURCE.glob(f'front-{trade}_{region}-*.png'))]
+    said = {job[0]: c for job, c in zip(jobs, library2d.judged('front', JUDGE, _rate, jobs)) if c}
     out = {}
     for region in TALL:
         found = {}
         for trade in TRADES:
-            cands = [c for c in (candidate(p) for p in sorted(SOURCE.glob(f'front-{trade}_{region}-*.png'))) if c]
+            cands = [{**said[str(p)], 'path': p} for p in sorted(SOURCE.glob(f'front-{trade}_{region}-*.png')) if str(p) in said]
             found[trade] = sorted(cands, key=lambda c: -c['score'])
         if sum(1 for c in found.values() if c) < len(TRADES) / 2:
             if emit:
                 emit(f'{region}: fronts for {sum(1 for c in found.values() if c)} trades of {len(TRADES)}, no atlas')
             continue
-        picked, rows = [], [0] * (SIZE // ROW)
-        for variant in range(3):
-            for trade in TRADES:
-                if variant < len(found[trade]):
-                    c = found[trade][variant]
-                    row = next((r for r in range(len(rows)) if rows[r] + c['front'].width + GUTTER <= SIZE), None)
+        full = sum(c['w'] + GUTTER for cands in found.values() for c in cands) / (SIZE * (SIZE // ROW))
+        volumes, used = max(1, min(VOLUMES, round(full))), set()
+        for volume in range(volumes):
+            picked, rows = [], [0] * (SIZE // ROW)
+            dealt = {trade: library2d.spread(cands, volumes)[volume] for trade, cands in found.items()}
+            for variant in range(6):
+                for trade in TRADES:
+                    if variant >= len(dealt[trade]):
+                        continue
+                    c = dict(dealt[trade][variant])
+                    row = next((r for r in range(len(rows)) if rows[r] + c['w'] + GUTTER <= SIZE), None)
                     if row is None:
                         continue
                     c['at'] = (rows[row] + GUTTER // 2, row * ROW)
-                    rows[row] += c['front'].width + GUTTER
+                    rows[row] += c['w'] + GUTTER
                     picked.append((trade, variant, c))
-        out[region] = picked
+                    used.add(c['path'].name)
+            name = library2d.kind(region, volume + 1)
+            out[name] = picked
+            if emit:
+                emit(f'{name}: {len(picked)} fronts, {len({t for t, _, _ in picked})} trades')
         if emit:
-            emit(f'{region}: {len(picked)} fronts, {len({t for t, _, _ in picked})} trades')
+            emit(f'{region}: {volumes} volumes, {len(used)} of {sum(len(c) for c in found.values())} usable fronts')
     return out
+
+
+def region_of(atlas):
+    """The region of an atlas: eeu of eeu_2."""
+    return atlas.split('_')[0]
 
 
 def spread(rgba):
@@ -255,7 +282,7 @@ def records(chosen):
     for region, picked in chosen.items():
         for trade, variant, c in picked:
             x0, y0, x1, y1, colour = c['band']
-            w, (ax, ay) = c['front'].width, c['at']
+            w, (ax, ay) = c['w'], c['at']
             out.setdefault(region, {}).setdefault(trade, []).append({
                 'file': c['path'].name, 'at': [ax, ay], 'w': w,
                 'fascia': [x0, y0, x1, y1], 'colour': list(colour)})
@@ -294,18 +321,25 @@ def build(r):
     Without the library there is no file."""
     if not ready():
         return False
-    for region, fronts in json.loads(CHOSEN.read_text(encoding='utf8')).items():
-        colour, alpha, glow = atlas(region, fronts)
-        flip = Image.FLIP_TOP_BOTTOM
-        colour.transpose(flip).save(r / f'shop_front_{region}.color.png')
-        alpha.resize((SMALL, SMALL), Image.LANCZOS).convert('RGB').transpose(flip).save(r / f'shop_front_{region}_o.data.png')
-        glow.resize((SMALL, SMALL), Image.LANCZOS).transpose(flip).save(r / f'shop_front_{region}.glow.png')
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(library2d.ATLASES) as pool:
+        for future in [pool.submit(write, r, region, fronts) for region, fronts in json.loads(CHOSEN.read_text(encoding='utf8')).items()]:
+            future.result()
     (r / 'shop_front.version').write_text(VERSION)
     return True
 
 
+def write(r, region, fronts):
+    """The maps of one atlas."""
+    colour, alpha, glow = atlas(region, fronts)
+    flip = Image.FLIP_TOP_BOTTOM
+    colour.transpose(flip).save(r / f'shop_front_{region}.color.png', compress_level=1)
+    alpha.resize((SMALL, SMALL), Image.LANCZOS).convert('RGB').transpose(flip).save(r / f'shop_front_{region}_o.data.png')
+    glow.resize((SMALL, SMALL), Image.LANCZOS).transpose(flip).save(r / f'shop_front_{region}.glow.png')
+
+
 def regions():
-    """The regions with an atlas (shop_fronts.json), for the materials."""
+    """The atlases (shop_fronts.json: every volume of every region), for the materials."""
     return list(json.loads(CHOSEN.read_text(encoding='utf8'))) if CHOSEN.exists() else []
 
 
@@ -327,7 +361,7 @@ def lua_text(fronts=None):
              '  amenity = {' + ', '.join(f"['{v}'] = '{t}'" for t, tags in TRADES.items() for v in tags.get('amenity', ())) + '},',
              '  regions = {']
     for region, trades in fronts.items():
-        lines.append(f"    {region} = {{art = '{fast_style.ART}/real/shop_front_{region}.color.dds', tall = {TALL[region]:g}, fronts = {{")
+        lines.append(f"    {region} = {{art = '{fast_style.ART}/real/shop_front_{region}.color.dds', tall = {TALL[region_of(region)]:g}, fronts = {{")
         for trade, variants in trades.items():
             rows = []
             for v in variants:
@@ -339,7 +373,12 @@ def lua_text(fronts=None):
                     x0 / w, 1 - (y1 + 1) / ROW, (x1 + 1) / w, 1 - y0 / ROW, 'true' if pale else 'false'))
             lines.append(f'      {trade} = {{' + ', '.join(rows) + '},')
         lines.append('    }},')
-    lines += ['  },', '}', '']
+    volumes = {}
+    for region in fronts:
+        volumes.setdefault(region_of(region), []).append(region)
+    lines += ['  },', "  -- the volumes of a region's atlas (volumes.lua): the same trades in other fronts",
+              '  volumes = {' + ', '.join(f'{r} = {{' + ', '.join(f"'{a}'" for a in names) + '}' for r, names in volumes.items()) + '},',
+              '}', '']
     return '\n'.join(lines)
 
 
@@ -352,7 +391,9 @@ def sheet(chosen, out):
         im = Image.new('RGB', (SIZE, SIZE), (255, 0, 255))
         d = ImageDraw.Draw(im)
         for trade, variant, c in picked:
-            im.paste(c['front'], c['at'], c['front'])
+            front, _ = cut(c['path'])
+            front = front.resize((c['w'], ROW), Image.LANCZOS)
+            im.paste(front, c['at'], front)
             x0, y0, x1, y1, _ = c['band']
             d.rectangle((c['at'][0] + x0, c['at'][1] + y0, c['at'][0] + x1, c['at'][1] + y1), outline=(0, 255, 0), width=3)
             d.text((c['at'][0] + 8, c['at'][1] + ROW - 22), f"{c['path'].stem[6:]}", fill=(255, 255, 0))
@@ -371,7 +412,7 @@ def main():
         sheet(chosen, a.sheet)
     if a.lua:
         fronts = records(chosen)
-        CHOSEN.write_text(json.dumps(fronts, indent=1), encoding='utf8', newline='\n')
+        CHOSEN.write_text(library2d.dump(fronts), encoding='utf8', newline='\n')
         LUA.write_text(lua_text(fronts), encoding='utf8', newline='\n')
         print(CHOSEN, LUA)
 

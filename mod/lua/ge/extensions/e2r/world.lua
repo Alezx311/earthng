@@ -1061,7 +1061,7 @@ end
 -- The landing draws a quad of each material the profile has met (the forest list's file, t.mats,
 -- counted once a session like the kinds) and of the land fades and road decals any drive meets,
 -- in one shape of the warm-up (a TSStatic, the way the tiles draw them, not a ProceduralMesh).
-LIMIT.matWarm = {max = 320, dir = '/temp/e2r_warm/',
+LIMIT.matWarm = {max = 420, volumes = 5, dir = '/temp/e2r_warm/',
   fixed = {'^e2rf_fade_', '^e2rf_cut_', '^e2rf_ruts', '^e2rf_crack', '^e2rf_edge_', '^e2rf_manhole$', '^e2rf_patch$',
     '^e2rf_wear$', '^e2rf_drain$', '^e2rf_mark$', '^e2rf_mark_yellow$', '^e2rf_street_bits$', '^e2rf_street_covers$',
     -- the far tiles' wall families (tileshapes.lua PALETTE): every far tile's files draw with them
@@ -1089,6 +1089,15 @@ function M.matWarmShape()
     for name, n in pairs(t.mats) do if tonumber(n) then met[#met + 1] = {name, tonumber(n)} end end
     table.sort(met, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
     for _, row in ipairs(met) do take(row[1]) end
+    -- (then the other volumes of a met atlas, volumes.lua, and the other takes of a met wall: the
+    -- next quarter of the town draws from them, a different one every 500 m)
+    for _, row in ipairs(met) do
+      local base = type(row[1]) == 'string' and row[1]:gsub('_%d+$', '') or nil
+      if base then
+        take(base)
+        for n = 2, LIMIT.matWarm.volumes do take(base .. '_' .. n) end
+      end
+    end
   end
   result.matWarmList = #list
   if #list == 0 then return nil end
@@ -5262,6 +5271,8 @@ function LIMIT.reloadCollision()
   local ok, err = pcall(be.reloadCollision, be)
   if restore then restore() end
   if not ok then error(err) end
+  -- (the physics has every square of the block as it is now: turf.lua solidDue)
+  if detail.turf and detail.turf.solidified then detail.turf.solidified() end
 end
 
 -- The block became the wheels' ground over a car that stood on the net under it (turf.lua
@@ -5326,11 +5337,16 @@ function LIMIT.unbury()
   if not h or p.z >= h - LIMIT.buried or h - p.z > 30 then return end
   -- A car in a tunnel is under the land too, and was put on the hill over it (Mexico City, Supervía
   -- Poniente). By the mouth the block's square is a hole; farther in the car is deeper than the
-  -- collision net ever lies (LIMIT.netMost m) and has the tunnel's floor under its wheels.
+  -- collision net mostly lies (LIMIT.netMost m), has the tunnel's floor under its wheels and its
+  -- roof overhead, below the land. (22.12: without the roof a car on a net deeper than that, 6 m on
+  -- the proving ground, was taken for one in a tunnel and stayed under the land.)
   if turf.emptyAt and turf.emptyAt(p.x, p.y) then return end
   if h - p.z > LIMIT.netMost and castRayStatic then
-    local ok, d = pcall(castRayStatic, vec3(p.x, p.y, p.z + 1), vec3(0, 0, -1), 3)
-    if ok and type(d) == 'number' and d < 3 then return end
+    local function solid(way, far)
+      local ok, d = pcall(castRayStatic, vec3(p.x, p.y, p.z + 1), vec3(0, 0, way), far)
+      return ok and type(d) == 'number' and d < far
+    end
+    if solid(-1, 3) and solid(1, h - p.z - 1.1) then return end
   end
   local q = quat(veh:getRotation())
   veh:setPositionRotation(p.x, p.y, h + .35, q.x, q.y, q.z, q.w)
@@ -6055,13 +6071,28 @@ local function beginArrival(job, early)
     end
     -- every pack's textures load now, the normal way, on warm-up triangles (removed with the
     -- warm-up; the materials keep them): a texture first met through a runtime swap streams in broken
-    if okP and packs and packs.warm and not S.packsWarm then
+    -- (of the picture library its own region's: warmset.lua; a landing in another region adds its own)
+    local block, country
+    if NATIVE and native.block then block, country = native.block() end
+    local region = tostring(block) .. ' ' .. tostring(country)
+    S.packsWarm = S.packsWarm or {}
+    if okP and packs and packs.warm and not S.packsWarm[region] then
       local group = tileGroup('E2RWorldPacks')
       local n = 0
+      local okF, foreign = pcall(function() return require('ge/extensions/e2r/warmset').foreign(packs.fields and packs.fields.real, block, country) end)
+      if not okF then log('W', logTag, 'warm set: ' .. tostring(foreign)); foreign = function() return false end end
+      local left = 0
       local all = {}
       for pack, defs in pairs(packs.warm) do all[pack] = defs end
       if packs.extra then all.extra = packs.extra end
       for pack, defs in pairs(all) do
+        local own = {}
+        for name, def in pairs(defs) do
+          if S.packsWarm[name] then
+          elseif foreign('e2rf_' .. name:gsub('^e2rf_pk_' .. pack .. '_', '')) then left = left + 1
+          else own[name], S.packsWarm[name] = def, true end
+        end
+        defs = own
         S.matSeq = (S.matSeq or 0) + 1
         local tmp = string.format('e2r_world/materials_%d.json', S.matSeq)
         jsonWriteFile(tmp, defs, false)
@@ -6080,8 +6111,8 @@ local function beginArrival(job, early)
           obj:setPosition(vec3(sp0[1] + (n % 20) * 4 - 40, sp0[2] + math.floor(n / 20) * 4 + 30, sp0[3] + 3))
         end
       end
-      S.packsWarm = true
-      result.packMaterialsWarmed = n
+      S.packsWarm[region] = true
+      result.packMaterialsWarmed, result.packMaterialsLeft = n, left
     end
     arrival.packWarm = arrivalTimer:stopAndReset()
     -- (a style saved by another build may be gone from this one: the world is then the real one)

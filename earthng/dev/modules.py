@@ -60,6 +60,8 @@ MODULES = {
     'shop_lib': _m(DATA, True, holders=['generator']),
     'sign_lib': _m(DATA, True, holders=['generator']),
     'bits_lib': _m(DATA, True, holders=['generator']),
+    'volumes': _m(A, True, holders=['kit', 'generator'], note='which files are there is asked once: a volume added to the planet is seen after a restart'),
+    'warmset': _m(A, note='read at a landing: a swap is seen at the next one'),
     'paving_lib': _m(DATA, True, holders=['generator']),
     'fence_lib': _m(DATA, True, holders=['generator']),
     'plant_lib': _m(DATA, True, holders=['generator']),

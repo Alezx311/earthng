@@ -35,6 +35,14 @@ local function keys(t)
   return out
 end
 
+-- The names of a library's atlases that have a stand: the first volume of each (volumes.lua). The
+-- others hold more takes of the same subjects; they hang in the halls of the whole library.
+local function firsts(t)
+  local out = {}
+  for _, name in ipairs(keys(t)) do if not name:find('_%d+$') then out[#out + 1] = name end end
+  return out
+end
+
 M.LIFT = .06    -- m: the stands' floor over the ground (the paving in front of them lies on it)
 M.ROOT = .6     -- m: how deep a stand's walls go under it
 
@@ -514,7 +522,7 @@ end
 function M.plantList()
   local P = M.libs.plant_lib
   local out = {}
-  for _, family in ipairs(keys(P and P.families)) do
+  for _, family in ipairs(firsts(P and P.families)) do
     local F = P.families[family]
     for _, name in ipairs(keys(F.plants)) do out[#out + 1] = {family = family, name = name, kind = F.kind, p = F.plants[name]} end
   end
@@ -896,18 +904,24 @@ function S.gallery(side, show)
   side:heading(show.title or 'The whole library', n)
 end
 
+-- The regions whose shop fronts have no street here: the island's plan is the polygon's pack
+-- (proving_expo.HALLS), made before Britain had an atlas of fronts. They hang in the gallery.
+M.NO_STREET = {brit = true}
 -- How many of each class stand here: {{what, n}, ...}, the entrance's board
 function M.census(gallery)
   local out = {}
   local function add(what, n) if n and n > 0 then out[#out + 1] = {what, n} end end
   local n, night = 0, 0
-  for _, look in ipairs(keys(M.libs.facade_lib and M.libs.facade_lib.atlases)) do
+  for _, look in ipairs(firsts(M.libs.facade_lib and M.libs.facade_lib.atlases)) do
     for _, t in ipairs((M.facadeTakes(look))) do n = n + 1; if t.lit then night = night + 1 end end
   end
   add('Windows, doors, balconies, fittings', n)
   add('Windows lit at night', night)
   n = 0
-  for _, R in pairs(M.libs.shop_lib and M.libs.shop_lib.regions or {}) do for _, list in pairs(R.fronts) do n = n + #list end end
+  local shops = M.libs.shop_lib and M.libs.shop_lib.regions
+  for _, look in ipairs(firsts(shops)) do
+    if not M.NO_STREET[look] then for _, list in pairs(shops[look].fronts) do n = n + #list end end
+  end
   add('Shop fronts', n)
   add('Walls', #M.walls())
   add('Roofs', #M.roofs())

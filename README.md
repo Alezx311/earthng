@@ -44,7 +44,7 @@ The island has real mountains (a piece of Austria's Hohe Tauern with the Grossgl
 Alpine Road) and an exhibition of the picture library to drive through. Its last three halls show
 every picture of the library from **earthng_gallery.zip** (about 105 MB): tick **Picture library
 gallery** in EarthNG.exe, or copy the file into `mods`. The exhibition and the mountains need the
-planet of 1.4.1 or later.
+planet of 1.4.2 or later.
 
 **Flora pack.** **earthng_flora.zip** in the [latest release](https://github.com/Alezx311/earthng/releases/latest)
 puts real species in place of the stock trees: 106 models made with

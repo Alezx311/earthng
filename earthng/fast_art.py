@@ -569,8 +569,8 @@ def _pack_fields(pack, base, toned=True):
             f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png', baseColorFactor='1 1 1 1')
         if kind in style.SIGN_KINDS:            # so are the signs' bodies, the displays and the pictures (sign_art)
             f.update(baseColorMap=f'{base}/real/{kind}.color.png', baseColorFactor='1 1 1 1')
-            if kind == 'sign_body':
-                f['opacityMap'] = f'{base}/real/sign_body_o.data.png'
+            if kind.startswith('sign_body'):
+                f['opacityMap'] = f'{base}/real/{kind}_o.data.png'
         if kind in style.FENCE_LIB:             # the library's fences are photographs in every pack, cut by their opacity
             f.update(baseColorMap=f'{base}/real/{kind}.color.png', opacityMap=f'{base}/real/{kind}_o.data.png', baseColorFactor='1 1 1 1')
         if kind in style.STREET_BITS:    # the small things on the ground are the real pack's and its seasons'
@@ -625,7 +625,9 @@ def warm_defs(pack, fields, seen):
     holds the maps warmed already: a material with nothing new adds only an object to the landing."""
     out = {}
     for mat, f in fields.items():
-        stage = {k: v for k, v in f.items() if k in MAP_FIELDS and v}
+        # (.dds, as the whole file is written: a pack that takes a map from MATERIALS names it so
+        # already, and 600 materials of `real` were warmed twice)
+        stage = style.dds({k: v for k, v in f.items() if k in MAP_FIELDS and v})
         if not stage or seen.issuperset(stage.values()):
             continue
         seen.update(stage.values())
@@ -1092,7 +1094,7 @@ MIP_REFS = {'chainlink_o.data.png': style.CHAINLINK_MIP_REF, 'line_o.data.png': 
             **{f'{kind}_o.data.png': library_facades.REF for kind in style.FACADE_KINDS},
             **{f'{kind}_o.data.png': plant_art.REF for kind in style.PLANT_KINDS},
             # and of the signs' bodies (sign_art)
-            **({'sign_body_o.data.png': sign_art.REF} if style.SIGN_KINDS else {}),
+            **{f'{kind}_o.data.png': sign_art.REF for kind in style.SIGN_KINDS if kind.startswith('sign_body')},
             # and of the sheets of small things on the ground (scatter_art)
             **{f'{kind}_o.data.png': scatter_art.REF for kind in style.STREET_BITS}}
 # The yard atlas (generator.lua YARD.cell keeps the same order): playground paint, wood, metal,

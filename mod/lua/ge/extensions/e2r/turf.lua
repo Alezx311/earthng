@@ -1559,6 +1559,81 @@ function M.resort(P, x0, y0, px, py)
   P.sx, P.sy = px, py
 end
 
+-- (22.12) A near tile's land that came while a patch went in waited for the patch's end: 825
+-- chunks are 11-26 s of the first drive's frames, and a car that left the road into the next tile
+-- in that time went through the grass it saw onto the collision net under it (the proving ground,
+-- 6 m down). A tile the car is on, or will be in AHEAD.s s (AHEAD.least..most m), is gathered beside
+-- the patch and joins it (M.extend), its chunks put nearest the car like the rest.
+M.AHEAD = {s = 4, least = 100, most = 250, solid = 80, under = 24}
+function M.landWanted(x, y, speed)
+  if not (M.GROUND and block and block.x0) then return false end
+  local A, span = M.AHEAD, (M.N - 1) * M.SQUARE
+  local reach = max(A.least, min(A.most, (speed or 0) * A.s))
+  for key, g in pairs(land.grids) do
+    if not (block.held and block.held[key] == g) and not (patch and patch.held and patch.held[key] == g) then
+      local x1, y1 = g.x0 + (g.n - 1) * g.step, g.y0 + (g.n - 1) * g.step
+      -- (a tile not wholly in the block is left out of it: M.gatherGround)
+      if g.x0 >= block.x0 and g.y0 >= block.y0 and x1 <= block.x0 + span and y1 <= block.y0 + span then
+        local dx, dy = max(g.x0 - x, 0, x - x1), max(g.y0 - y, 0, y - y1)
+        if dx * dx + dy * dy < reach * reach then return true end
+      end
+    end
+  end
+  return false
+end
+-- Pure: what a gathering found beside the patch P ({chunks, heights, layers, held}: chunks the
+-- samples that differ from P's own rows) joins it. A chunk still to be done takes the samples of
+-- both; one done already comes again. Their samples are all set (c.all): what the engine has there
+-- may be the block's rows or P's.
+function M.extend(P, r)
+  local N, C = M.N, M.PATCH_CHUNK
+  local per = floor((N + C - 1) / C)
+  local left = {}
+  for k = P.i, #P.chunks do
+    local c = P.chunks[k]
+    left[floor(c[2] / C) * per + floor(c[1] / C)] = c
+  end
+  for k = 1, #r.chunks do
+    local c = r.chunks[k]
+    local id = floor(c[2] / C) * per + floor(c[1] / C)
+    local was = left[id]
+    if was then
+      local list = was[5] or {}
+      for n = 1, #c[5] do list[#list + 1] = c[5][n] end
+      was[5], was.all = list, true
+    else
+      c.all = true
+      P.chunks[#P.chunks + 1] = c
+    end
+    if P.done then P.done[id] = nil end
+  end
+  P.heights, P.layers, P.held, P.refresh = r.heights, r.layers, r.held, nil
+  P.sx, P.sy = nil, nil      -- nearest the car first again, at the next step (M.resort)
+end
+
+-- The physics has the block as it was at the last rebuild of the collision, and a patch asked for
+-- one only at its end. unsolid: the chunks put in since then. The physics is due (M.physicsDirty)
+-- once the car comes within AHEAD.under m of one and every chunk within AHEAD.solid m of it is in,
+-- so one rebuild lasts the car the next AHEAD.solid - AHEAD.under m.
+local unsolid = {}
+function M.solidified() if next(unsolid) then unsolid = {} end end
+function M.solidDue(x, y)
+  if M.PHYSICS_FREE or not (block and block.x0) or not next(unsolid) then return false end
+  local C, side = M.PATCH_CHUNK, M.PATCH_CHUNK * M.SQUARE
+  local A, per = M.AHEAD, floor((M.N + C - 1) / C)
+  local near = false
+  for cy = floor((y - A.under - block.y0) / side), floor((y + A.under - block.y0) / side) do
+    for cx = floor((x - A.under - block.x0) / side), floor((x + A.under - block.x0) / side) do
+      if cx >= 0 and cy >= 0 and cx < per and unsolid[cy * per + cx] then near = true end
+    end
+  end
+  if not near then return false end
+  local c = patch and patch.chunks[patch.i]
+  if not c then return true end
+  local dx, dy = block.x0 + (c[1] + c[3]) * M.SQUARE / 2 - x, block.y0 + (c[2] + c[4]) * M.SQUARE / 2 - y
+  return dx * dx + dy * dy > A.solid * A.solid
+end
+
 local function patchStep()
   local P = patch
   local tb = scenetree.findObject(M.NAME)
@@ -1600,11 +1675,11 @@ local function patchStep()
         if olk ~= lk then NR.lay = NR.lay + 1 end
       end
       -- (the block's rows are the patch's once it is all in)
-      if hOld ~= hk then
+      if hOld ~= hk or c.all then
         tb:setHeightGrid(x, y, hk * scale)
-        calls = calls + 1
+        calls, P.raised = calls + 1, true
       end
-      if olk ~= lk then
+      if olk ~= lk or c.all then
         setLayer(tb, x, y, lk)
         calls, P.layersDirty = calls + 1, true
       end
@@ -1628,6 +1703,10 @@ local function patchStep()
         end
       end
       calls, grown = calls + 2, grown + 1
+      if P.raised then
+        unsolid[floor(c[2] / M.PATCH_CHUNK) * floor((N + M.PATCH_CHUNK - 1) / M.PATCH_CHUNK) + floor(c[1] / M.PATCH_CHUNK)] = true
+        P.raised = nil
+      end
       -- (the block's rows stay as they were until the patch is all in: a move gathered meanwhile
       -- takes the chunks done here from the patch's rows, M.moveDiff, as their grass grew on them)
       if not P.refresh then
@@ -1809,11 +1888,17 @@ function M.step(p, now, tune)
       stats.error, patch, M.PATCH = tostring(calls), nil, false
       log('W', 'e2r.turf', 'patch: ' .. tostring(calls))
       if block then block.revision = -1 end
+      if M.workBeside then work, M.workBeside = nil, nil end
       return false
     end
     M.patchCalls = calls
+    if not M.landing and M.solidDue(p.x, p.y) then M.physicsDirty = true end
     -- (a move gathers beside the patch; the patch goes on until the move comes in)
-    if not (due or (work and M.workMove)) then return false end
+    -- (and so does the land the car is about to drive on, which joins the patch: M.landWanted)
+    if not (due or (work and (M.workMove or M.workBeside))
+        or (patch and block and block.revision ~= revision and M.landWanted(p.x, p.y, M.speed))) then
+      return false
+    end
   end
   if work and due and not M.workMove then
     -- (a gathering for the same place gives way to a move due: the move gathers it all)
@@ -1864,11 +1949,17 @@ function M.step(p, now, tune)
         local sx, sy = (p.x - x0) / M.SQUARE, (p.y - y0) / M.SQUARE
         local function d(c) return ((c[1] + c[3]) / 2 - sx) ^ 2 + ((c[2] + c[4]) / 2 - sy) ^ 2 end
         table.sort(r.chunks, function(a, b) return d(a) < d(b) end)
-        patch = {chunks = r.chunks, i = 1, heights = heights, layers = layers, n = r.changed, held = r.held}
-        note('patch' .. #r.chunks)
+        if patch then
+          M.extend(patch, r)
+          note('patch+' .. #r.chunks)
+        else
+          patch = {chunks = r.chunks, i = 1, heights = heights, layers = layers, n = r.changed, held = r.held}
+          note('patch' .. #r.chunks)
+        end
         stats.patchSamples = (stats.patchSamples or 0) + r.changed
       elseif r.held then
-        setHeld(r.held)
+        -- (beside a patch: held once the patch is in)
+        if patch and not patch.refresh then patch.held = r.held else setHeld(r.held) end
       end
       block.revision, stats.squares, stats.patches = M.gathered, squares, M.GROUND and land.count or count
       return false
@@ -1894,20 +1985,22 @@ function M.step(p, now, tune)
   if near then x0, y0 = mx, my
   elseif block then x0, y0 = block.x0, block.y0
   else x0, y0 = M.originFor(p.x, p.y) end
-  M.workMove = near and true or false
+  M.workMove, M.workBeside = near and true or false, patch ~= nil and not near or nil
   M.gathered, pending = revision, {}
   -- the same place: the block keeps its scale if the lawn fits, and only what changed goes in
   -- (an emptied block, out of sight, is written whole)
   local keep = M.PATCH and block and not near and block.heights and not block.empty and block or nil
   -- a move (or the block written again in place): the cells near the car over what changed
   local old = M.MOVE == 'diff' and block and block.heights and block or nil
+  -- (beside a patch: what differs from the block as the patch will leave it, M.extend)
+  local from = keep and patch and not patch.refresh and patch or keep
   M.workAt, M.workFrames, M.workMs = now, 0, 0
   work = coroutine.create(function(pause)
     local heights, layers, base, range, squares, kept, holds = (M.GROUND and M.gatherGround or M.gather)(x0, y0, pause, keep)
     local r = {x0 = x0, y0 = y0, heights = heights, layers = layers, base = base, range = range, squares = squares,
       held = holds}
     if heights and kept then
-      r.chunks, r.changed = M.diff(keep.heights, keep.layers, heights, layers, pause)
+      r.chunks, r.changed = M.diff(from.heights, from.layers, heights, layers, pause)
     end
     if heights and old and not r.chunks then
       -- (the car where it is now: the gathering took a second or so)
