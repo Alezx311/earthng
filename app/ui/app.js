@@ -39,7 +39,8 @@ function call(cmd, args = {}, to = 'service') {
 
 // Opened as a plain file (design work in a browser): a small fake service.
 const mockAddons = [{ id: 'polygon', size: 699962, state: 'missing', chosen: true },
-  { id: 'flora', size: 273937290, state: 'missing', chosen: true }];
+  { id: 'flora', size: 273937290, state: 'missing', chosen: true },
+  { id: 'gallery', size: 105372760, state: 'missing', chosen: false }];
 let mockAuthor = null;
 function mockService(m) {
   const answer = extra => setTimeout(() => window.earthng.receive({ id: m.id, ok: true, ...extra }), 50);
@@ -380,7 +381,7 @@ function planetNeeded() {
   return null;
 }
 
-// The proving ground and flora packs (earthng/addons.py): chosen ones that are not in mods yet.
+// The proving ground, flora and gallery packs (earthng/addons.py): chosen ones that are not in mods yet.
 function pendingAddons() {
   const s = state.status;
   return s && s.addons ? s.addons.filter(a => a.chosen && a.state !== 'installed') : [];

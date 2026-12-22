@@ -1,9 +1,11 @@
-"""Optional packs EarthNG.exe puts beside the planet: the proving ground and the flora pack.
+"""Optional packs EarthNG.exe puts beside the planet: the proving ground, the flora pack and the
+picture library's gallery.
 
-    .venv\\Scripts\\python.exe earthng\\addons.py --release v1.1.0 <earthng_polygon.zip> <earthng_flora.zip>
+    .venv\\Scripts\\python.exe earthng\\addons.py --release v1.4.0 --keep <earthng_polygon.zip> <earthng_gallery.zip>
 
 writes earthng/addons.json from the files published on that GitHub release: each pack's file
-name, download URL, size and sha256. The catalog is committed, so the exe and the Linux package
+name, download URL, size and sha256; --keep leaves the rows of the packs not named as they are
+(published on an older release). A row pins its file: never replace a file a catalog names. The catalog is committed, so the exe and the Linux package
 carry it in their runtime (prepare_release.builder_files). The service (app_service.py) downloads
 a chosen pack once, checks its size, sha256 and contents, and installs it into <user folder>/mods
 next to the planet (docs/MAPBUILDER_APP.md). A pack whose file in mods has another size than the
@@ -33,7 +35,10 @@ RELEASES = 'https://github.com/Alezx311/earthng/releases/download'
 KNOWN = {
     'polygon': {'file': 'earthng_polygon.zip', 'marker': 'earthng/countries/polygon/manifest.json'},
     'flora': {'file': 'earthng_flora.zip', 'marker': 'art/shapes/earthng/flora/flora.json'},
+    # the raw pictures for the last halls of the proving ground's exhibition: only when asked for
+    'gallery': {'file': 'earthng_gallery.zip', 'marker': 'art/shapes/earthng/gallery/main.materials.json', 'extra': True},
 }
+DEFAULT = tuple(k for k, known in KNOWN.items() if not known.get('extra'))      # ticked until the player chooses
 BYTES_PER_SECOND = 3_000_000       # the planet came at ~3 MB/s from GitHub (app_service.PLANET_SECONDS)
 
 
@@ -160,7 +165,7 @@ def entry_for(path, release, releases=RELEASES):
         names = set(archive.namelist())
     kinds = [k for k, known in KNOWN.items() if known['marker'] in names]
     if len(kinds) != 1:
-        raise ValueError(f'{path.name}: not the proving ground or the flora pack')
+        raise ValueError(f'{path.name}: not the proving ground, the flora pack or the gallery')
     kind = kinds[0]
     if path.name != KNOWN[kind]['file']:
         raise ValueError(f"{path.name}: the {kind} pack is published as {KNOWN[kind]['file']}")
@@ -170,13 +175,15 @@ def entry_for(path, release, releases=RELEASES):
                         'size': path.stat().st_size, 'sha256': file_sha256(path)})
 
 
-def write(paths, release, out=CATALOG):
+def write(paths, release, out=CATALOG, keep=False):
     entries = {}
     for path in paths:
         entry = entry_for(path, release)
         if entry['id'] in entries:
             raise ValueError(f"two {entry['id']} packs given")
         entries[entry['id']] = entry
+    if keep:
+        entries = {**{e['id']: e for e in load(out)}, **entries}
     payload = {'schema': SCHEMA, 'release': release, 'addons': [entries[k] for k in KNOWN if k in entries]}
     Path(out).write_text(json.dumps(payload, indent=2) + '\n', encoding='utf-8')
     return payload
@@ -186,9 +193,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--release', required=True, help='the GitHub release tag the packs are published on (v1.1.0)')
     p.add_argument('--out', type=Path, default=CATALOG)
+    p.add_argument('--keep', action='store_true', help='keep the rows of the packs not named here')
     p.add_argument('packs', nargs='+', type=Path)
     a = p.parse_args()
-    payload = write(a.packs, a.release, a.out)
+    payload = write(a.packs, a.release, a.out, a.keep)
     for entry in payload['addons']:
         print(f"{entry['sha256']}  {entry['file']}  {entry['size']}  {entry['url']}")
     print(f'Output: {a.out.resolve()}')

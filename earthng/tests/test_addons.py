@@ -1,4 +1,4 @@
-"""Proving ground and flora packs beside the planet: the catalog, the checks, the install with the
+"""Proving ground, flora and gallery packs beside the planet: the catalog, the checks, the install with the
 planet and the map (addons.py, app_service.py; no network)."""
 import hashlib
 import json
@@ -25,9 +25,9 @@ def pack_zip(path, kind):
 
 
 class CatalogTests(unittest.TestCase):
-    def test_the_committed_catalog_offers_both_packs_from_a_github_release(self):
+    def test_the_committed_catalog_offers_every_pack_from_a_github_release(self):
         entries = addons.load()
-        self.assertEqual([e['id'] for e in entries], ['polygon', 'flora'])
+        self.assertEqual([e['id'] for e in entries], ['polygon', 'flora', 'gallery'])
         for entry in entries:
             self.assertTrue(entry['url'].startswith(f'{addons.RELEASES}/v'), entry['url'])
             self.assertTrue(entry['url'].endswith('/' + entry['file']))
@@ -63,6 +63,20 @@ class CatalogTests(unittest.TestCase):
             out.write_text(json.dumps(payload), encoding='utf-8')
             self.assertEqual(addons.load(out), [])
             self.assertEqual(addons.load(tmp / 'missing.json'), [])
+
+    def test_keep_leaves_the_rows_of_the_packs_not_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            out = tmp / 'addons.json'
+            addons.write([pack_zip(tmp / 'earthng_polygon.zip', 'polygon'), pack_zip(tmp / 'earthng_flora.zip', 'flora')], 'v1', out)
+            old = addons.load(out)
+            with zipfile.ZipFile(tmp / 'earthng_polygon.zip', 'a') as archive:
+                archive.writestr('more.bin', 'x' * 99)
+            addons.write([tmp / 'earthng_polygon.zip', pack_zip(tmp / 'earthng_gallery.zip', 'gallery')], 'v2', out, keep=True)
+            new = addons.load(out)
+            self.assertEqual([(e['id'], e['url'].split('/')[-2]) for e in new], [('polygon', 'v2'), ('flora', 'v1'), ('gallery', 'v2')])
+            self.assertEqual(new[1], old[1])
+            self.assertNotEqual(new[0]['sha256'], old[0]['sha256'])
 
 
 class ServiceAddonTests(unittest.TestCase):
@@ -114,10 +128,10 @@ class ServiceAddonTests(unittest.TestCase):
     def test_status_lists_the_packs_chosen_until_the_player_says_otherwise(self):
         state = self.ask(cmd='status')['addons']
         self.assertEqual([(a['id'], a['state'], a['chosen']) for a in state],
-                         [('polygon', 'missing', True), ('flora', 'missing', True)])
+                         [('polygon', 'missing', True), ('flora', 'missing', True), ('gallery', 'missing', False)])
         self.assertEqual(state[1]['size'], self.packs['flora'].stat().st_size)
         answer = self.ask(cmd='set_addons', chosen=['flora'])
-        self.assertEqual([a['chosen'] for a in answer['addons']], [False, True])
+        self.assertEqual([a['chosen'] for a in answer['addons']], [False, True, False])
         self.assertFalse(self.ask(cmd='set_addons', chosen=['../x'])['ok'])
         with patch.object(app_service.country_fetch, 'default_mods', return_value=self.game):
             again = app_service.Service(out=Recorder(), root=self.root / 'home')
@@ -133,9 +147,10 @@ class ServiceAddonTests(unittest.TestCase):
         self.assertNotIn('warnings', done)
         self.assertEqual(self.downloaded, [app_service.PLANET, 'earthng_polygon.zip', 'earthng_flora.zip'])
         self.assertEqual(self.stages(), ['Planet', 'Add-ons'])
-        for kind, source in self.packs.items():
+        for kind in ('polygon', 'flora'):
+            source = self.packs[kind]
             self.assertEqual((self.game / 'mods' / source.name).read_bytes(), source.read_bytes())
-        self.assertEqual([a['state'] for a in self.ask(cmd='status')['addons']], ['installed', 'installed'])
+        self.assertEqual([a['state'] for a in self.ask(cmd='status')['addons']], ['installed', 'installed', 'missing'])
         self.assertFalse((self.service.root / 'downloads' / 'earthng_flora.zip').exists())
         self.assertFalse(list((self.game / 'mods').glob('*.part')))
 

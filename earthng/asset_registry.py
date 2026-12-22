@@ -388,6 +388,13 @@ def folimesh(root):
                 'title': f'earthng_flora.zip {version}: the FoliMesh pack approved for BeamNG',
                 'provenance': 'complete', 'files': [entry], 'outputs': [],
                 'licence': family['licence']}
+        elif addon['id'] == 'gallery':
+            assets['addon/gallery'] = {
+                'family': 'addons', 'origin': 'ai-generated', 'status': 'released', 'channels': ['beamng-pack'],
+                'title': f"{addon['file']} {version}: every picture of the picture library, small "
+                         '(Z-Image Turbo, Apache 2.0, on rented GPUs; earthng/assetlab)',
+                'provenance': 'complete', 'files': [entry], 'outputs': ['art/shapes/earthng/gallery/**'],
+                'source': {'code': 'earthng/expo_gallery.py', 'note': 'data/library2d is kept out of Git'}}
         else:
             assets[f"addon/{addon['id']}"] = {
                 'family': 'addons', 'origin': 'procedural', 'status': 'released', 'channels': ['beamng-pack'],

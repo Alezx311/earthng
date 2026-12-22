@@ -8,7 +8,7 @@ same builder ships as **EarthNG-linux-x86_64.tar.gz** and opens in your web brow
 ## Install and play
 
 1. Download **EarthNG-linux-x86_64.tar.gz** from the
-   [release](https://github.com/Alezx311/earthng/releases/tag/v1.2.0) and unpack it anywhere:
+   [latest release](https://github.com/Alezx311/earthng/releases/latest) and unpack it anywhere:
 
    ```sh
    tar -xzf EarthNG-linux-x86_64.tar.gz -C ~
@@ -24,7 +24,9 @@ same builder ships as **EarthNG-linux-x86_64.tar.gz** and opens in your web brow
 
 The proving ground (`earthng_polygon.zip`) and the flora pack (`earthng_flora.zip`, about 270 MB)
 are ticked under the mod's row: they come with the planet, each checked against its SHA-256.
-Untick what you don't want; **install now** adds the ticked ones to a planet you already have.
+The picture library's gallery (`earthng_gallery.zip`, about 105 MB) is not ticked: only the proving
+ground's exhibition uses it. Untick what you don't want; **install now** adds the ticked ones to a
+planet you already have.
 Other packs are copied into the same `mods` folder.
 
 ## Where things are
