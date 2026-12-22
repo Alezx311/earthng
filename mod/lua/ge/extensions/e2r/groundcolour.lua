@@ -1,4 +1,4 @@
--- The colour of a place's bare open land, measured (earthng/bare_colour.py, red rocks 17.12): the
+-- The colour of a place's bare open land, measured (earthng/tools/bare_colour.py, red rocks 17.12): the
 -- Sentinel-2 composite's bare pixels round each cell of a degree (~2 km), with how many there are,
 -- the share of the land they are and their spread. A layer is a mod of its own, one file a degree
 -- (/earthng/groundcolour/N36W111.json); nothing of it lives in a pack, so any pack over that degree

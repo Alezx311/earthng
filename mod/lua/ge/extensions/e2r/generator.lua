@@ -37,7 +37,7 @@ end
 -- Source grids at or under FINE_DEM.grid metres are a measured DEM: the ground follows it closer
 -- to the roads (pullFull/pullZero for a 10 m LiDAR grid; a 25 m Terrarium grid keeps TUNE's).
 local FINE_DEM = {grid = 12.5, pullFull = 3, pullZero = 15}
--- Road and ground shaping; the road quality bench (earthng/road_quality.py) overrides them
+-- Road and ground shaping; the road quality bench (earthng/tools/road_quality.py) overrides them
 -- through options.tune. Metres.
 local TUNE = {roadLift = ROAD_LIFT, groundDrop = .25, pullFull = 12, pullZero = 70, shoulder = 3, margin = .12,
   terrainStep = 25, farBend = 1.5, sidewalk = 2, curb = .25, vergeCut = 1, vergeSink = 0, pressEven = 1, mitre = 2,
@@ -16546,7 +16546,7 @@ VEG.KIT = (function()
   local ok, module = pcall(require, 'ge/extensions/e2r/groundkit')
   return ok and type(module) == 'table' and module.lay and module or nil
 end)()
--- The measured colour and share of a place's bare land (groundcolour.lua, earthng/bare_colour.py):
+-- The measured colour and share of a place's bare land (groundcolour.lua, earthng/tools/bare_colour.py):
 -- a layer of its own, read where it is mounted (VEG.BARE_MEASURED).
 VEG.GROUNDCOLOUR = (function()
   local ok, module = pcall(require, 'ge/extensions/e2r/groundcolour')
@@ -17465,7 +17465,7 @@ function VEG.groundGrid(o, rect, pause)
   -- (the relief in metres while the samples come: its unit is the grid's, below)
   local rels = ffi and ffi.new('double[?]', count) or VEG.newTable(count)
   local low, high, most = math.huge, -math.huge, 0
-  -- options.gridProbe(o, x, y, z, code, rel, k): a census's look at every sample (earthng/ground_census.py)
+  -- options.gridProbe(o, x, y, z, code, rel, k): a census's look at every sample (earthng/tools/ground_census.py)
   local probe = o.options.gridProbe
   for iy = 0, n - 1 do
     local y = rect[2] + iy * step
@@ -17511,7 +17511,7 @@ function VEG.groundGrid(o, rect, pause)
   -- fades the relief out there). At .02 m the i8 held 2.54 m: on Monument Valley's plinths the
   -- stone's relief was more, and where the block fades its relief out it stood up to 2.5 m off
   -- the lattice beside it (red rocks 18.12; 479 samples of West Mitten's 4 tiles clipped,
-  -- earthng/ground_census.py's `clipped`).
+  -- earthng/tools/ground_census.py's `clipped`).
   local unit = math.max(GR.relief, most / 127)
   local grid = {x0 = rect[1], y0 = rect[2], n = n, step = step, size = rect[3] - rect[1], base = base, range = range,
     codes = GR.codes, hole = GR.hole, relief = unit}
@@ -28316,7 +28316,7 @@ local function build(cells, i, j, options)
         dress.kitWin, dress.kitDoor = BLD.kit.house(look.block or BLD.packBlock, h)
       end
       if dress then plinth = not distant and not lifted and dress.plinth end
-      -- (the world tour's census, earthng/tour_census.py: what each stop's buildings became)
+      -- (the world tour's census, earthng/tools/tour_census.py: what each stop's buildings became)
       if BLD.tourLog and BLD.tourNow then BLD.tourLog(BLD.tourNow, kind, dress and dress.style, tags, height) end
       -- Grammar v0, near tiles at Balanced and above: cornice, porch, one balcony, chimney.
       if dress and not options.far and BLD.mass(options.detail) then
@@ -31263,7 +31263,7 @@ M.shopStyle = BLD.shopStyle
 M.seamLip = ROADS.seamLip
 -- a seated road's parts, for the tests (test_road_seat.py)
 M.VERGE, M.FALL, M.YARD_ROADS = ROADS.VERGE, ROADS.FALL, ROADS.YARD
--- the lawn beside a road and a far tile's tree cards (earthng/test_ahead.py)
+-- the lawn beside a road and a far tile's tree cards (earthng/tests/test_ahead.py)
 M.roadEdges, M.roadside, M.verge = VEG.roadEdges, VEG.roadside, VEG.verge
 M.card, M.cardClass, M.CARD = VEG.card, VEG.cardClass, VEG.CARD
 M.curbSlab = ROADS.curbSlab
@@ -31272,15 +31272,15 @@ M.clip = clip
 -- the defaults of options.tune, for the lab's sliders (lab.lua bind)
 M.TUNE = TUNE
 -- f(stop, wall kind, house style, tags, height) for every building of a world tour's stop
--- (earthng/tour_census.py); nil: none
+-- (earthng/tools/tour_census.py); nil: none
 function M.tourLog(f) BLD.tourLog = f end
--- ERI: the road patches' parts, for their tests (earthng/test_roads_v2.py)
+-- ERI: the road patches' parts, for their tests (earthng/tests/test_roads_v2.py)
 M.ERI = {FILLET = ROADS.FILLET, CLUSTER = ROADS.CLUSTER, fillKerbs = ROADS.fillKerbs, ringInsets = ROADS.ringInsets}
 M.EDGE_MAPS = EDGE_MAPS
 M.GROUND_GRID = VEG.GRID
--- the fine relief's and the block's rules, for the ground's census (earthng/ground_census.py)
+-- the fine relief's and the block's rules, for the ground's census (earthng/tools/ground_census.py)
 M.FINE, M.GROUND_BLOCK = VEG.fine, VEG.groundBlock
--- the open moor of an oceanic upland (earthng/test_groundrule.py)
+-- the open moor of an oceanic upland (earthng/tests/test_groundrule.py)
 M.MOOR, M.moorOf = VEG.MOOR, VEG.moorOf
 M.BARE_MEASURED, M.measuredOf, M.measuredPatch, M.measuredThins = VEG.BARE_MEASURED, VEG.measuredOf, VEG.measuredPatch,
   VEG.measuredThins
@@ -31309,7 +31309,7 @@ function M.signalMeshes(reach)
   end
   return out
 end
--- an arch through a house and the wall of supporters (earthng/test_arches.py, test_supporters.py)
+-- an arch through a house and the wall of supporters (earthng/tests/test_arches.py, test_supporters.py)
 M.ARCH, M.wallPlan, M.supportersWall = BLD.ARCH, BLD.wallPlan, BLD.supportersWall
 M.fenceKind = BLD.fenceKind
 M.buildingHeight, M.flatsMedian = BLD.height, BLD.flatsMedian

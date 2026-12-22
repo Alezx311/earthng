@@ -1,6 +1,6 @@
 -- One registry of the player's settings for two views: the ImGui widget (world.lua) and the
 -- game's own UI app (ui/modules/apps/EarthNG, docs/INGAME_UI.md). Pure Lua: nothing here calls
--- the engine at load, so lupa tests run it as is (earthng/test_options.py).
+-- the engine at load, so lupa tests run it as is (earthng/tests/test_options.py).
 --
 -- An option is a value with a kind (bool, int, float, enum), a range, a group and labels in both
 -- languages. `read` returns the live value from where the game keeps it, `apply` changes it there;

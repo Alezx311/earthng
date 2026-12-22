@@ -162,4 +162,4 @@ of a second after the change.
   `x, y` is another place; keep `lat, lon` if you store positions.
 - The code is in [`mod/lua/ge/extensions/e2r/api.lua`](../mod/lua/ge/extensions/e2r/api.lua) and
   [`mod/lua/ge/extensions/earthng.lua`](../mod/lua/ge/extensions/earthng.lua); the tests are
-  `earthng/test_api.py`.
+  `earthng/tests/test_api.py`.

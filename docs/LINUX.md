@@ -96,5 +96,5 @@ Download the new package and unpack it over the old folder (or next to it). Your
   (`--addons polygon`, the default): it must be downloaded from the release with the planet stage,
   and the flora pack must stay out. The release takes that artifact and adds the planet with
   `--repack`.
-- Tests: `earthng/test_linux.py` (user folders on Linux and Proton, the server's guards, the
+- Tests: `earthng/tests/test_linux.py` (user folders on Linux and Proton, the server's guards, the
   tarball's modes and symlinks).

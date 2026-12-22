@@ -6,7 +6,7 @@
 -- pack's look, looks.py) or 'option' (a field of generator.build's options). Only knobs that
 -- differ from their default are handed to the generator: a lab nobody touched changes nothing.
 -- A tile's value wins over the world's. Tiles are named '<region id>:<i>_<j>'.
--- Pure Lua (earthng/test_lab.py runs it in lupa); native.lua asks resolve() for every tile.
+-- Pure Lua (earthng/tests/test_lab.py runs it in lupa); native.lua asks resolve() for every tile.
 local M = {}
 M.path = 'settings/earthng-lab.json'
 M.schema = 'earthng-lab-v1'

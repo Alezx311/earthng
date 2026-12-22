@@ -205,7 +205,7 @@ pauses while it is open (a switch in the panel; a game the player paused stays p
   still treats the pack as current. A whole-country zip receives the articles at its next fleet
   build. Approved mark names and descriptions go to `encyclopedia/marks.json` in the download bucket
   and to `data/encyclopedia/marks.json` for the next planet release. Tests are in
-  `earthng/test_encyclopedia_week.py`.
+  `earthng/tests/test_encyclopedia_week.py`.
 - **Click.** It only picks: a point, or a plain spot on the map. The card in the panel offers
   "Navigate here" (driving, within the current pack), "Land here" (where a pack covers it),
   "Show" and "Clear". A stray click never moves the car. To land somewhere else while

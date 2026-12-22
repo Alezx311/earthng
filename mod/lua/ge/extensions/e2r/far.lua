@@ -88,7 +88,7 @@ function M.skirt(L)
   return 8 + 1.5 * half * (2 * math.sqrt(2) * s) / FAR.R_EFF
 end
 
--- class -> {material, sRGB colour, roughness}; earthng/far_preview.py COLOURS is the same order.
+-- class -> {material, sRGB colour, roughness}; earthng/tools/far_preview.py COLOURS is the same order.
 -- The open land's classes are the colours the land has from above: the Sentinel-2 composite's
 -- median of each class (earthng/ground_targets.json, ground_colour.py; 22.11, Kyiv oblast), which
 -- the near ground's sheets are toned to as well (fast_tone.SATELLITE). They were a painter's

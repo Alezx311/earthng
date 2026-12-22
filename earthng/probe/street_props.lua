@@ -1,6 +1,6 @@
 -- Street props microbenchmark for earthng/probe.py (env persists between commands).
 -- Load once:  python earthng/probe.py --user <out>/user -f earthng/probe/street_props.lua
--- Run:        python earthng/props_bench.py <out>/user out.jsonl "method=..."  (or probe.py "return B.run{method='forest', count=3000, radius=250}" --timeout 300
+-- Run:        python earthng/tools/props_bench.py <out>/user out.jsonl "method=..."  (or probe.py "return B.run{method='forest', count=3000, radius=250}" --timeout 300
 -- method: 'static' (TSStatic, no collision), 'staticColl' (TSStatic, collision mesh),
 --         'forest' (items in the level's e2rForest, one ForestItemData per shape)
 B = B or {}

@@ -25,7 +25,7 @@
 --     walker walks on. Hit: it lies, and once still (POOL_T, POOL_V) a pool of blood spreads under
 --     it (api.splat kind 'pool'); out of FREE_R from the player it is reset
 --     and parked, and the walker's slot fills again elsewhere.
--- The game calls go through `api` (M.gameApi), so earthng/test_walkers.py runs this in lupa.
+-- The game calls go through `api` (M.gameApi), so earthng/tests/test_walkers.py runs this in lupa.
 local M = {}
 
 M.SIZE = 24             -- bodies in the pool (was 6: crowds left most walkers without a hit)

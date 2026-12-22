@@ -49,7 +49,7 @@
 --   - No garbage while walking: transit legs, lists and the cell grid of walkers (M.near) are
 --     tables reused in place; colours are made once per palette entry.
 -- No collision: pedhit.lua puts a physical body (earthng/ped_body.py) in a walker's place just before
--- a car hits it. Pure Lua apart from M.view / M.draw, so earthng/test_walkers.py runs it in lupa.
+-- a car hits it. Pure Lua apart from M.view / M.draw, so earthng/tests/test_walkers.py runs it in lupa.
 local M = {}
 
 local SIDE_GAP = 1.7      -- m beyond the road's half width: the middle of the sidewalk

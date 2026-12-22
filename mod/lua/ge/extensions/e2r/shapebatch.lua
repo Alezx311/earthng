@@ -40,7 +40,7 @@
 -- gets no TSStatic before that batch is made (the trap of a TSStatic loading the shape first,
 -- above): M.addSolid gives a batch copy until then.
 -- M.available() is false where the class or its calls are missing (an older game): the callers
--- keep a TSStatic per copy there. Pure Lua with a stand-in createObject: earthng/test_shapebatch.py.
+-- keep a TSStatic per copy there. Pure Lua with a stand-in createObject: earthng/tests/test_shapebatch.py.
 local M = {}
 
 local FIRST = 16          -- slots of a new batch

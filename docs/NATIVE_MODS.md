@@ -252,14 +252,10 @@ python earthng/s2_colour.py --pack earthng_ukraine.zip --out ua_s2.zip --lat 50.
 ## Перевірки
 
 ```powershell
-python earthng/test_countries.py
-python earthng/test_country.py
-python earthng/test_coordinates.py
-python earthng/test_generator.py
-python earthng/test_native.py
-python earthng/test_widget.py
-python earthng/road_quality.py --step 4 --compare baseline   # якість доріг на полігоні
-python earthng/tree_census.py --label try --compare after   # крони за джерелом (docs/NATURE.md)
+python -m unittest discover -s earthng -p "test_*.py"          # усі тести (earthng/tests)
+python -m unittest discover -s earthng -p "test_generator.py"  # один файл
+python earthng/tools/road_quality.py --step 4 --compare baseline   # якість доріг на полігоні
+python earthng/tools/tree_census.py --label try --compare after   # крони за джерелом (docs/NATURE.md)
 python earthng/test_world.py --mod out/mods/earthng_ukraine.zip `
   --lat 50.4475 --lon 30.5225 --out out/native-game-test
 ```
@@ -304,7 +300,7 @@ BeamNG використовують наявне застосування пол
 
 Перевірки: `python -m unittest discover -s earthng -p "test_*.py"`;
 галерея — `earthng/test_world.py --native --pack-gallery real,night,rain,cyber,pixel,real`
-з параметрами країни та висадки. `earthng/check_styles.py --run <каталог-прогону>
+з параметрами країни та висадки. `earthng/tools/check_styles.py --run <каталог-прогону>
 --zip <earthng_planet.zip>` перевіряє посилання на арт у ZIP, фактичну висоту
 сонця й експозицію на знімках та частки білого засвічення/чорного кадру.
 Візуальну оцінку робити за знімками самої гри: Windows Auto HDR може змінювати
@@ -402,7 +398,7 @@ BeamNG використовують наявне застосування пол
 python earthng/build_country.py --id kyiv10 --title "Полігон Київ" `
   --region out/world/fast-index/fast-9-ac139415d248f150 --bbox -21000 -10000 -11000 0 `
   --landing 50.4501 30.5234 --out out/polygon
-python earthng/road_quality.py --label try --step 4 --repeat 3 --compare baseline [--set groundDrop=0.3 ...]
+python earthng/tools/road_quality.py --label try --step 4 --repeat 3 --compare baseline [--set groundDrop=0.3 ...]
 ```
 
 `road_quality.py` будує тайли генератором поза грою (LuaJIT), растеризує асфальт, тротуари, землю

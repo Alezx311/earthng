@@ -22,7 +22,7 @@
 --   - Through a junction a car follows an arc from ARC m before the node to ARC m past it, not
 --     the corner of the two lane lines (M.carPose).
 --   F.stats counts what the probe asks (spawned, removed, edge, uturn, hairpin, gaveUp).
--- Pure Lua apart from M.view (the scene side), so earthng/test_flow.py runs it in lupa.
+-- Pure Lua apart from M.view (the scene side), so earthng/tests/test_flow.py runs it in lupa.
 local M = {}
 
 local LEN, S0, T, AMAX, BRAKE = 4.6, 2.2, 1.4, 1.6, 2.4  -- car length, IDM jam gap, headway, comfortable accel/brake
