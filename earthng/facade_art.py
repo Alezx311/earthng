@@ -28,6 +28,10 @@ A take is used when its picture has the magenta to its rim (some came with a whi
 object is whole, alone, not painted the background's colour, and of its subject's usual proportions
 (judge). What was chosen is written to facade_takes.json, so a planet build repeats it without
 choosing again. A planet built where the library is absent has no atlas, and the kit keeps its own.
+
+An atlas comes in volumes (library2d.py): kit_lib_eeu, kit_lib_eeu_2 ..., each with takes of every
+subject of the look that the others do not have. A quarter of a town draws from one of them
+(kit.lua M.facadeOf), so the next quarter has other windows, doors and balconies.
 """
 import argparse
 import json
@@ -36,12 +40,16 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import library2d
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-SOURCE = ROOT / 'data' / 'library2d' / 'raw'
+SOURCE = library2d.raw()
 LUA = ROOT / 'mod/lua/ge/extensions/e2r/facade_lib.lua'
 CHOSEN = HERE / 'facade_takes.json'         # what build() packs: written by --lua
-VERSION = '1'                               # change whenever a take, its place or a map changes
+VERSION = '2'                               # change whenever a take, its place or a map changes
+JUDGE = '2'                                 # change whenever judge() or night_judge() would say something else
+VOLUMES = 5                                 # of an atlas at most; as many as its takes fill
 SIZE, GUTTER = 4096, 8
 SMALL, MASK = 2048, 1024                    # the outlines; roughness and metal (a pane is a soft shape)
 LIT = 2048                                  # the night atlas: a glow needs no more
@@ -49,9 +57,11 @@ REF = 128
 # rows of cells, px tall, down the atlas: windows and doors; balconies; fittings
 ROWS = (352,) * 8 + (256,) * 2 + (176,) * 4
 ROW_OF = {'window': 352, 'door': 352, 'balcony': 256, 'detail': 176}
+# balconies photographed a storey tall, or two: their railing would be lost in a low row
+TALL = ('usa_fire', 'med_awning', 'sov_clutter', 'sov_open', 'sov_glazed_front', 'sov_glazed_pvc')
 WIDEST = {'window': 640, 'door': 352, 'balcony': 600, 'detail': 300}
-# how many takes of a subject at most, and the least share of its picture an object fills
-TAKES = {'window': 8, 'door': 4, 'balcony': 3, 'detail': 3}
+# how many takes of a subject a volume has at most, and the least share of its picture an object fills
+TAKES = {'window': 8, 'door': 5, 'balcony': 5, 'detail': 3}
 LEAST = {'window': .1, 'door': .1, 'balcony': .05, 'detail': .012}
 # the atlases, the seventh number of their cells (0..3 are the kit's two and the houses' two) and the
 # library's regions each holds; `modern` and `any` subjects go into every one
@@ -108,13 +118,19 @@ SUBJECTS = {
         'usa_craftsman': ('d_usa_craftsman', 2.1, 'rect'), 'usa_steel': ('d_usa_steel', 2.1, 'rect'),
         'swahili_carved': ('d_swahili_carved', 2.6, 'rect'), 'swahili_plain': ('d_swahili_plain', 2.3, 'rect'),
     },
-    # whole balconies seen from the street: a slab on its brackets and a railing or a parapet. The
-    # glazed-in ones and the loggias came out as whole fronts of several floors and are not used.
+    # whole balconies seen from the street: a slab on its brackets and a railing or a parapet
     'balcony': {
         'prewar_iron': ('b_prewar_iron', 1.25, 'card'), 'stalin': ('b_stalin', 1.3, 'card'), 'french': ('b_french', 1.35, 'card'),
         'german': ('b_german', 1.3, 'card'), 'alpine': ('b_alpine', 1.35, 'card'), 'med_iron': ('b_med_iron', 1.4, 'card'),
         'modern_glass': ('b_modern_glass', 1.25, 'card'), 'modern_slats': ('b_modern_slats', 1.25, 'card'),
         'usa_porch': ('b_usa_porch', 1.3, 'card'), 'swahili': ('b_swahili', 1.6, 'card'),
+        # an iron balcony behind its green awning; a flight of a fire escape with the landings at its ends
+        'med_awning': ('b_med_awning', 2.2, 'card'), 'usa_fire': ('b_usa_fire', 4.9, 'card'),
+        # what the flats have made of a block's balconies: the glazing over a parapet (wood, aluminium),
+        # and fronts a storey tall: boarded and glazed, white plastic, the washing and the bicycle, open
+        'sov_glazed_wood': ('g_sov_wood', 1.6, 'rect'), 'loggia_glazed': ('g_loggia', 1.6, 'rect'),
+        'sov_glazed_front': ('b_sov_glazed', 2.7, 'rect'), 'sov_glazed_pvc': ('b_sov_pvc', 2.7, 'rect'),
+        'sov_clutter': ('b_sov_clutter', 2.7, 'rect'), 'sov_open': ('b_sov_open', 2.7, 'rect'),
     },
     'detail': {
         'ac_unit': ('x_ac_white', .55, 'rect'), 'ac_old': ('x_ac_old', .55, 'rect'), 'dish': ('x_dish', .75, 'card'),
@@ -123,12 +139,26 @@ SUBJECTS = {
         'vent': ('x_vent', .3, 'rect'), 'vent_cellar': ('x_grate', .3, 'rect'), 'downpipe': ('x_downpipe', 3.0, 'card'),
         'downpipe_old': ('x_downpipe_old', 3.0, 'card'), 'cctv': ('x_cctv', .25, 'card'), 'hydrant_plate': ('x_hydrant', .7, 'rect'),
         'junction': ('x_junction', .4, 'card'), 'gas_pipe': ('x_gas_pipe', .4, 'card'),
-        'flowerbox': ('x_flowerbox', .38, 'card'), 'awning_small': ('x_awning', .6, 'card'), 'canopy_poly': ('x_canopy_poly', .55, 'card'),
+        'flowerbox': ('x_flowerbox', .38, 'card'), 'canopy_poly': ('x_canopy_poly', .55, 'card'),
         'plaque': ('x_plaque', .5, 'rect'), 'number_plate': ('x_number', .2, 'rect'), 'water_tap': ('x_tap', .5, 'card'),
     },
 }
 # subjects of another region lent to an atlas: the kit's cells a style of that look draws anyway
 LENT = {'eeu': {'window': ('ceu_kasten',)}}
+# subjects made of another's pictures: the takes of `sov_glazed_wood` that show the boarded parapet
+# too are fronts a storey tall
+PART = {'sov_glazed_front': ('sov_glazed_wood', (5, 6, 7, 9, 11, 14, 16, 20, 21))}
+# pictures of a whole block's front, of which a balcony is one square: per take the edges of its
+# storeys down the picture and of its bays across it (shares of 1000)
+SQUARES = {'sov_glazed_pvc': {
+    6: ((406, 629, 844), ((148, 363), (683, 856))),
+    7: ((205, 381, 589, 802), ((148, 317), (317, 494), (498, 669), (669, 842))),
+    10: ((183, 406, 626, 844), ((115, 327), (675, 887))),
+    15: ((158, 403, 644, 884), ((173, 354), (625, 821))),
+    18: ((208, 411, 624, 824), ((154, 367), (631, 846))),
+    19: ((203, 436, 658, 879), ((138, 356), (650, 863))),
+    21: ((171, 374), ((160, 385), (610, 840))),
+}}
 # a kit cell with no subject of its own takes another's takes in an atlas, so that a building
 # draws from one atlas: the cell = the cell whose takes it shares
 ALIAS = {
@@ -145,12 +175,20 @@ ALIAS = {
 BLEED = ('gas_pipe',)                       # a run of pipe crosses its picture from side to side
 BLEED_Y = ('downpipe', 'downpipe_old')      # and a section of drainpipe from top to bottom
 # the background shows through these (bars, a lantern's glass, brackets): it goes wherever it is
-OPEN = ('lamp_wall', 'junction', 'water_tap', 'cctv', 'awning_small', 'canopy_poly', 'meter_gas')
+OPEN = ('lamp_wall', 'junction', 'water_tap', 'cctv', 'canopy_poly', 'meter_gas')
 # the model left these windows' panes the background's colour: they are painted as dark glass
-PANES = ('med_rejas', 'swahili_carved')
+PANES = ('med_rejas', 'swahili_carved', 'loggia_glazed')
 PINK = {'flowerbox': .2, 'ceu_flowerbox': .12}      # pink geraniums are no background
+# balconies whose background shows between their bars; the others are boxes and stand whole
+RAILED = ('prewar_iron', 'stalin', 'french', 'german', 'alpine', 'med_iron', 'modern_glass', 'modern_slats', 'usa_porch', 'swahili',
+          'med_awning', 'usa_fire')
+GLAZED = ('sov_glazed_wood', 'loggia_glazed', 'sov_glazed_front', 'sov_glazed_pvc')     # their panes mirror the sky
 GLASS_DOORS = ('flats_modern', 'shop_glass', 'shop_wood', 'usa_brownstone', 'brit_pub')
-REJECT = set()                              # file stems a look at the sheet threw out
+# file stems a look at the sheet threw out: two storeys or a house's front for a balcony, half a fire
+# escape or one with the windows behind it, the background showing in a niche
+REJECT = {f'balcony-{k}-{n:02d}' for k, numbers in {
+    'sov_open': (5, 8, 18, 22), 'usa_fire': (0, 3, 7, 8, 11, 16, 17, 18, 22), 'sov_clutter': (1, 3, 10, 14, 17, 18, 21),
+    'loggia_glazed': (6, 19)}.items() for n in numbers}
 
 
 def ready():
@@ -190,11 +228,26 @@ def cut(path, open_=False, panes=False):
     if bs < 70 or not 135 <= bh <= 178:
         return None
     like = ((np.abs((h - bh + 90) % 180 - 90) < 14) & (s > .4 * bs) & (v > 50)).astype(np.uint8)
+    if open_:
+        # (22.12) A thin dark bar before the background has taken its hue: what is told from a soft
+        # shadow by being much darker than the wall a few pixels to either side of it
+        wall = cv2.morphologyEx(v.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((19, 19), np.uint8)).astype(int)
+        like[(v < .7 * wall) & (like > 0)] = 0
     count, labels = cv2.connectedComponents(like, connectivity=4)
     rim = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
     back = (like > 0) if open_ else np.isin(labels, rim[rim > 0]) & (like > 0)
     solid = (~back).astype(np.uint8)
-    solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    if open_:
+        # (opening and eroding by 3 px took the bars too: a wrought-iron balcony stood as a slab with
+        # its two end posts.) Only specks go, and the background's glow on what is left: red and
+        # blue that are both over the green
+        speck = cv2.connectedComponentsWithStats(solid, connectivity=8)
+        solid = np.isin(speck[1], 1 + np.where(speck[2][1:, cv2.CC_STAT_AREA] >= 24)[0]).astype(np.uint8)
+        near = (cv2.dilate(back.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2) > 0) | (np.abs((h - bh + 90) % 180 - 90) < 12)
+        spill = np.clip(np.minimum(bgr[..., 2], bgr[..., 0]).astype(int) - bgr[..., 1], 0, 255) * near
+        bgr = np.dstack([bgr[..., 0] - spill, bgr[..., 1], bgr[..., 2] - spill]).clip(0, 255).astype(np.uint8)
+    else:
+        solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     count, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
     if count < 2:
         return None
@@ -214,17 +267,21 @@ def cut(path, open_=False, panes=False):
         if len(ys):
             ramp = np.interp(np.arange(solid.shape[0]), [ys[0], ys[-1] + 1], [1.15, .8])[:, None, None]
             rgb = np.where(filled[..., None], np.clip(np.array([58., 66, 76])[None, None, :] * ramp, 0, 255), rgb).astype(np.uint8)
-    solid = cv2.erode(solid, np.ones((3, 3), np.uint8), iterations=1 if open_ else 2)
-    alpha = cv2.GaussianBlur(solid * 255, (0, 0), .8 if open_ else 1.0)
-    ys, xs = np.where(alpha > 16)
-    if not len(ys):
+    if not open_:
+        solid = cv2.erode(solid, np.ones((3, 3), np.uint8), iterations=2)
+    alpha = cv2.GaussianBlur(solid * 255, (0, 0), .7 if open_ else 1.0)
+    # (a crack of the wall running out from a balcony is not the balcony: a line or a column with a
+    # few pixels of the object is outside its box)
+    least = 6 if open_ else 1
+    ys, xs = np.where((alpha > 16).sum(axis=1) >= least)[0], np.where((alpha > 16).sum(axis=0) >= least)[0]
+    if not len(ys) or not len(xs):
         return None
     return (rgb, alpha, (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1), inside, second, filled)
 
 
 def flags(cls, key):
     """(open, panes) of a subject for cut()."""
-    return cls == 'balcony' or key in OPEN, key in PANES
+    return cls == 'balcony' and key in RAILED or key in OPEN, key in PANES
 
 
 def core(alpha, box):
@@ -239,6 +296,7 @@ def core(alpha, box):
 
 def judge(path, cls, key):
     """A usable take of a library picture: its file, the box cut from it and its proportions; or None."""
+    path = Path(path)
     if path.stem in REJECT:
         return None
     open_, panes = flags(cls, key)
@@ -276,61 +334,116 @@ def subjects(atlas):
     return out
 
 
-def takes(cls, key, source=None):
-    """The usable takes of a subject in the order of their numbers: of the proportions most of them have."""
-    found = [t for t in (judge(p, cls, key) for p in sorted(((source or SOURCE) / cls).glob(f'{cls}-{key}-[0-9]*.png'))) if t]
+def pictures(cls, key):
+    """The library's pictures of a subject, in the order of their numbers."""
+    base, only = PART.get(key, (key, None))
+    others = {n for a, (b, numbers) in PART.items() if b == key for n in numbers}
+    out = []
+    for p in sorted((SOURCE / cls).glob(f'{cls}-{base}-[0-9]*.png')):
+        n = int(p.stem.rsplit('-', 1)[1])
+        if n not in others and (only is None or n in only):
+            out.append(p)
+    return out
+
+
+def squares(cls, key):
+    """The takes of a subject cut from pictures of a whole front (SQUARES)."""
+    out = []
+    for n, (storeys, bays) in SQUARES[key].items():
+        path = SOURCE / cls / f'{cls}-{key}-{n:02d}.png'
+        if not path.exists():
+            continue
+        W, H = Image.open(path).size
+        for y0, y1 in zip(storeys, storeys[1:]):
+            for x0, x1 in bays:
+                box = [round(x0 * W / 1000), round(y0 * H / 1000), round(x1 * W / 1000), round(y1 * H / 1000)]
+                out.append({'file': f'{cls}/{path.name}', 'box': box, 'aspect': (box[2] - box[0]) / (box[3] - box[1]), 'k': n})
+    # (a front's squares apart, so that a volume does not have one front's alone)
+    return out[::3] + out[1::3] + out[2::3]
+
+
+# how far from its subject's usual proportions a take may be: a balcony's glazing and front are drawn
+# to the bay they stand in
+AWAY = {'sov_glazed_wood': .4, 'loggia_glazed': .4, 'sov_glazed_front': .4, 'sov_glazed_pvc': .4, 'sov_clutter': .4, 'sov_open': .4,
+        'usa_fire': .25, 'med_awning': .25}
+
+
+def usual(found, key=None):
+    """The takes of the proportions most of them have."""
     if not found:
         return []
     mid = float(np.median([t['aspect'] for t in found]))
-    return [t for t in found if abs(t['aspect'] / mid - 1) <= .15]
+    return [t for t in found if abs(t['aspect'] / mid - 1) <= AWAY.get(key, .15)]
 
 
-def _takes(ck):
-    return takes(*ck)
+def takes(wanted):
+    """{(class, subject): its usable takes in the order of their numbers}."""
+    jobs = [(str(p), cls, key) for cls, key in wanted if key not in SQUARES for p in pictures(cls, key)]
+    said = library2d.judged('facade', JUDGE + '-' + str(len(REJECT)), judge, jobs)
+    out = {(cls, key): [] for cls, key in wanted}
+    for (path, cls, key), t in zip(jobs, said):
+        if t:
+            out[cls, key].append(t)
+    return {ck: squares(*ck) if ck[1] in SQUARES else usual(found, ck[1]) for ck, found in out.items()}
+
+
+def size_of(t, cls, key):
+    """(the row's height, px wide, px tall) of a take in an atlas: at its own proportions."""
+    tall = ROW_OF[cls]
+    if key in TALL or (cls == 'detail' and t['aspect'] < .45):
+        tall = ROW_OF['window']                 # tall things in the rows of windows
+    h = tall - GUTTER                           # a gutter between the rows too
+    w = max(8, round(h * t['aspect']))
+    if w > WIDEST[cls]:
+        w, h = WIDEST[cls], max(8, round(WIDEST[cls] / t['aspect']))
+    return tall, w, h
 
 
 def choose(emit=None):
-    """{atlas: {cell: {...}}}: a first take of every subject of the atlas, then second and third
-    ones while its rows have room. Every cell of a row is the row's height; a wide one is as wide
-    as its class allows and lower."""
-    from concurrent.futures import ProcessPoolExecutor
-    wanted = sorted({ck for atlas in ATLASES for ck in subjects(atlas)})
-    with ProcessPoolExecutor(6) as pool:
-        cache = dict(zip(wanted, pool.map(_takes, wanted)))
+    """{atlas: {cell: {...}}}, an atlas a volume of a look: every volume has a first take of every
+    subject of the look, then second and third ones while its rows have room. As many volumes as
+    the usable takes fill (VOLUMES at most)."""
+    wanted = sorted({ck for look in ATLASES for ck in subjects(look)})
+    cache = takes(wanted)
     out = {}
-    for atlas in ATLASES:
-        rows = [0] * len(ROWS)
-        cells = {}
-        subs = subjects(atlas)
-        for n in range(max(TAKES.values())):
-            for cls, key in subs:
-                found = cache[cls, key]
-                if n >= TAKES[cls] or n >= len(found):
-                    continue
-                cell, metres, mode = SUBJECTS[cls][key]
-                t = found[n]
-                mid = float(np.median([f['aspect'] for f in found]))
-                tall = ROW_OF[cls]
-                # the take at its own proportions: tall things in the rows of windows
-                if cls == 'detail' and t['aspect'] < .45:
-                    tall = ROW_OF['window']
-                h = tall - GUTTER                       # a gutter between the rows too
-                w = max(8, round(h * t['aspect']))
-                if w > WIDEST[cls]:
-                    w, h = WIDEST[cls], max(8, round(WIDEST[cls] / t['aspect']))
-                row = next((r for r in range(len(ROWS)) if ROWS[r] == tall and rows[r] + w + GUTTER <= SIZE), None)
-                if row is None:
-                    continue
-                at = [rows[row] + GUTTER // 2, sum(ROWS[:row]) + GUTTER // 2]
-                rows[row] += w + GUTTER
-                c = cells.setdefault(cell, {'class': cls, 'subject': key, 'mode': mode, 'h': metres,
-                                            'w': round(metres * mid, 3), 'takes': []})
-                c['takes'].append({'file': t['file'], 'box': t['box'], 'at': at, 'px': [w, h]})
-        out[atlas] = {'cells': cells, 'alias': {a: b for a, b in ALIAS.get(atlas, {}).items() if b in cells and a not in cells}}
+    for look in ATLASES:
+        subs = [ck for ck in subjects(look) if cache[ck]]
+        # the rows of windows are what fills first
+        full = sum(size_of(t, *ck)[1] + GUTTER for ck in subs for t in cache[ck] if size_of(t, *ck)[0] == ROW_OF['window'])
+        volumes = max(1, min(VOLUMES, round(full / (SIZE * ROWS.count(ROW_OF['window'])))))
+        used = 0
+        for volume in range(volumes):
+            rows, cells = [0] * len(ROWS), {}
+            dealt = {ck: library2d.spread(cache[ck], volumes)[volume] for ck in subs}
+            for n in range(max(TAKES.values())):
+                for cls, key in subs:
+                    found = dealt[cls, key]
+                    if n >= TAKES[cls] or n >= len(found):
+                        continue
+                    cell, metres, mode = SUBJECTS[cls][key]
+                    t = found[n]
+                    tall, w, h = size_of(t, cls, key)
+                    row = next((r for r in range(len(ROWS)) if ROWS[r] == tall and rows[r] + w + GUTTER <= SIZE), None)
+                    if row is None:
+                        if n == 0:
+                            raise ValueError(f'{look} volume {volume + 1}: no room for a first take of {key}')
+                        continue
+                    at = [rows[row] + GUTTER // 2, sum(ROWS[:row]) + GUTTER // 2]
+                    rows[row] += w + GUTTER
+                    mid = float(np.median([f['aspect'] for f in cache[cls, key]]))
+                    c = cells.setdefault(cell, {'class': cls, 'subject': key, 'mode': mode, 'h': metres,
+                                                'w': round(metres * mid, 3), 'takes': []})
+                    c['takes'].append({'file': t['file'], 'box': t['box'], 'at': at, 'px': [w, h]})
+                    used += 1
+            name = library2d.kind(look, volume + 1)
+            out[name] = {'look': look, 'cells': cells,
+                         'alias': {a: b for a, b in ALIAS.get(look, {}).items() if b in cells and a not in cells}}
+            if emit:
+                count = {cls: sum(len(c['takes']) for c in cells.values() if c['class'] == cls) for cls in SUBJECTS}
+                emit(f"{name}: {len(cells)} cells, " + ', '.join(f'{n} {cls}' for cls, n in count.items())
+                     + f"; rows filled {', '.join(str(round(100 * r / SIZE)) for r in rows)} %")
         if emit:
-            count = {cls: sum(len(c['takes']) for c in cells.values() if c['class'] == cls) for cls in SUBJECTS}
-            emit(f"{atlas}: {len(cells)} cells, " + ', '.join(f'{n} {cls}' for cls, n in count.items())
-                 + f"; rows filled {', '.join(str(round(100 * r / SIZE)) for r in rows)} %")
+            emit(f'{look}: {volumes} volumes, {used} of {sum(len(cache[ck]) for ck in subs)} usable takes')
     return out
 
 
@@ -338,20 +451,27 @@ def choose_lit(atlases, emit=None):
     """The night takes of the cells of the chosen windows: their places in the atlas of lit windows,
     kit_lit_<atlas>, in rows of a fixed height. A subject with no usable night take has none: its
     panes stay dark."""
-    from concurrent.futures import ProcessPoolExecutor
     tall, gutter = 176, 6
     wanted = sorted({c['subject'] for data in atlases.values() for c in data['cells'].values() if c['class'] == 'window'})
-    with ProcessPoolExecutor(6) as pool:
-        cache = dict(zip(wanted, pool.map(night_takes, wanted)))
-    for atlas, data in atlases.items():
+    jobs = [(str(p), key) for key in wanted for p in sorted((SOURCE / 'window_night').glob(f'window_night-{key}-[0-9]*.png'))]
+    found = {key: [] for key in wanted}
+    for (path, key), t in zip(jobs, library2d.judged('facade-night', JUDGE, night_judge, jobs)):
+        if t:
+            found[key].append(t)
+    cache = {key: usual(v) for key, v in found.items()}
+    volumes = {}
+    for name, data in atlases.items():
+        volumes.setdefault(data['look'], []).append(name)
+    for name, data in atlases.items():
+        own = volumes[data['look']]
         rows, lit = [0] * (LIT // tall), {}
         subs = [(cell, c['subject']) for cell, c in data['cells'].items() if c['class'] == 'window']
+        dealt = {key: library2d.spread(cache[key], len(own))[own.index(name)] for _, key in subs}
         for n in range(4):
             for cell, key in subs:
-                found = cache[key]
-                if n >= len(found):
+                if n >= len(dealt[key]):
                     continue
-                t = found[n]
+                t = dealt[key][n]
                 w = min(360, max(8, round((tall - gutter) * t['aspect'])))
                 row = next((r for r in range(len(rows)) if rows[r] + w + gutter <= LIT), None)
                 if row is None:
@@ -361,37 +481,30 @@ def choose_lit(atlases, emit=None):
                 rows[row] += w + gutter
         data['lit'] = lit
         if emit:
-            emit(f'{atlas}: {sum(len(v) for v in lit.values())} lit windows of {len(lit)} cells')
+            emit(f'{name}: {sum(len(v) for v in lit.values())} lit windows of {len(lit)} cells')
     return atlases
 
 
-def night_takes(key):
-    """The usable night takes of a window: the pane's box alone, found as the lit part of the cut
-    object (the frame is dim after dark, and the day take's frame stays under the glow)."""
-    out = []
-    for path in sorted((SOURCE / 'window_night').glob(f'window_night-{key}-[0-9]*.png')):
-        got = cut(path)
-        if got is None:
-            continue
-        rgb, alpha, box, inside, second, _ = got
-        H, W = alpha.shape
-        x0, y0, x1, y1 = box
-        if inside >= .06 or second > .35 or (x1 - x0) * (y1 - y0) < LEAST['window'] * W * H:
-            continue
-        if x0 < 3 or y0 < 3 or x1 > W - 3 or y1 > H - 3:
-            continue
-        mode = SUBJECTS['window'][key][2]
-        if mode == 'rect':
-            x0, y0, x1, y1 = core(alpha, box)
-        part = rgb[y0:y1, x0:x1].astype(float)
-        lum = part @ (.299, .587, .114)
-        if (lum > 110).mean() < .12:
-            continue                                # a dark room: nothing to light a pane with
-        out.append({'file': f'window_night/{path.name}', 'box': [x0, y0, x1, y1], 'aspect': (x1 - x0) / (y1 - y0)})
-    if not out:
-        return []
-    mid = float(np.median([t['aspect'] for t in out]))
-    return [t for t in out if abs(t['aspect'] / mid - 1) <= .15]
+def night_judge(path, key):
+    """A usable night take of a window: the pane's box alone, found as the lit part of the cut
+    object (the frame is dim after dark, and the day take's frame stays under the glow); or None."""
+    path = Path(path)
+    got = cut(path)
+    if got is None:
+        return None
+    rgb, alpha, box, inside, second, _ = got
+    H, W = alpha.shape
+    x0, y0, x1, y1 = box
+    if inside >= .06 or second > .35 or (x1 - x0) * (y1 - y0) < LEAST['window'] * W * H:
+        return None
+    if x0 < 3 or y0 < 3 or x1 > W - 3 or y1 > H - 3:
+        return None
+    if SUBJECTS['window'][key][2] == 'rect':
+        x0, y0, x1, y1 = core(alpha, box)
+    lum = rgb[y0:y1, x0:x1].astype(float) @ (.299, .587, .114)
+    if (lum > 110).mean() < .12:
+        return None                                 # a dark room: nothing to light a pane with
+    return {'file': f'window_night/{path.name}', 'box': [x0, y0, x1, y1], 'aspect': (x1 - x0) / (y1 - y0)}
 
 
 def spread(rgb, alpha):
@@ -430,7 +543,7 @@ def panes(cell, cls, subject, mode, rgb, alpha):
     """The glass of a take, 0..1, as the kit finds its own cells' (kit_art.cell_maps): what is far
     from the frame's colour and not pale. Fittings, balconies and most doors have none."""
     import kit_art
-    if cls == 'balcony' or cls == 'detail' or (cls == 'door' and subject not in GLASS_DOORS) or subject in ('med_closed',):
+    if (cls == 'balcony' and subject not in GLAZED) or cls == 'detail' or (cls == 'door' and subject not in GLASS_DOORS) or subject in ('med_closed',):
         return np.zeros(alpha.shape)
     solid = alpha > 128
     _, mask = kit_art.cell_maps(cell, rgb, ~solid if mode != 'rect' else np.zeros(alpha.shape, bool), glass=True, fill=False)
@@ -451,17 +564,16 @@ def atlas(name, data, source=None):
     with ThreadPoolExecutor(6) as pool:
         pieces = list(pool.map(lambda j: piece(j[2], j[1]['class'], j[1]['subject'], source), jobs))
     for (cell, c, take), (rgb, a, filled) in zip(jobs, pieces):
-        if True:
-            (x, y), (w, h) = take['at'], take['px']
-            colour[y:y + h, x:x + w] = rgb
-            glass[y:y + h, x:x + w] = np.maximum(panes(cell, c['class'], c['subject'], c['mode'], rgb, a), filled)
-            if c['mode'] == 'rect':
-                weight[y:y + h, x:x + w] = 255
-                g = GUTTER // 2 - 1                 # whole to its edge and a little past it
-                alpha[max(0, y - g):y + h + g, max(0, x - g):x + w + g] = 255
-            else:
-                weight[y:y + h, x:x + w] = a
-                alpha[y:y + h, x:x + w] = a
+        (x, y), (w, h) = take['at'], take['px']
+        colour[y:y + h, x:x + w] = rgb
+        glass[y:y + h, x:x + w] = np.maximum(panes(cell, c['class'], c['subject'], c['mode'], rgb, a), filled)
+        if c['mode'] == 'rect':
+            weight[y:y + h, x:x + w] = 255
+            g = GUTTER // 2 - 1                 # whole to its edge and a little past it
+            alpha[max(0, y - g):y + h + g, max(0, x - g):x + w + g] = 255
+        else:
+            weight[y:y + h, x:x + w] = a
+            alpha[y:y + h, x:x + w] = a
     colour = spread(colour, weight)
     rough = ((.82 - .72 * glass) * 255).astype(np.uint8)
     small, mask = (SMALL, SMALL), (MASK, MASK)
@@ -488,17 +600,24 @@ def build(r, source=None):
     library there is no file."""
     if not ready():
         return False
-    flip = Image.FLIP_TOP_BOTTOM
-    for name, data in chosen()['atlases'].items():
-        colour, outline, rough, metal = atlas(name, data, source)
-        colour.transpose(flip).save(r / f'kit_lib_{name}.color.png')
-        outline.transpose(flip).save(r / f'kit_lib_{name}_o.data.png')
-        rough.transpose(flip).save(r / f'kit_lib_{name}_r.data.png')
-        metal.transpose(flip).save(r / f'kit_lib_{name}_m.data.png')
-        if data.get('lit'):
-            lit_atlas(data, source).transpose(flip).save(r / f'kit_lit_{name}.color.png')
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(library2d.ATLASES) as pool:
+        for future in [pool.submit(write, r, name, data, source) for name, data in chosen()['atlases'].items()]:
+            future.result()
     (r / 'kit_lib.version').write_text(VERSION)
     return True
+
+
+def write(r, name, data, source=None):
+    """The maps of one atlas."""
+    flip = Image.FLIP_TOP_BOTTOM
+    colour, outline, rough, metal = atlas(name, data, source)
+    colour.transpose(flip).save(r / f'kit_lib_{name}.color.png', compress_level=1)
+    outline.transpose(flip).save(r / f'kit_lib_{name}_o.data.png', compress_level=1)
+    rough.transpose(flip).save(r / f'kit_lib_{name}_r.data.png')
+    metal.transpose(flip).save(r / f'kit_lib_{name}_m.data.png')
+    if data.get('lit'):
+        lit_atlas(data, source).transpose(flip).save(r / f'kit_lit_{name}.color.png', compress_level=1)
 
 
 def lua_text(data=None):
@@ -509,6 +628,14 @@ def lua_text(data=None):
         (x, y), (w, h) = take['at'], take['px']
         # half a pixel in from the cell's edge; v0 is the top of the picture as stored (flipped)
         return ((x + .5) / size, 1 - (y + .5) / size, (x + w - .5) / size, 1 - (y + h - .5) / size)
+
+    atlases, volumes = data.get('atlases', {}), {}
+    for name, a in atlases.items():
+        volumes.setdefault(a.get('look', name), []).append(name)
+
+    def index(name, a):
+        look = a.get('look', name)
+        return ATLASES[look] + len(ATLASES) * volumes[look].index(name)
 
     lines = ['-- Generated by earthng/facade_art.py --lua from the picture library; do not edit.',
              '-- The takes of every cell the building kit draws (kit.lua), an atlas a regional look. A take is a',
@@ -521,12 +648,14 @@ def lua_text(data=None):
              '  -- the look of a block of countries, the atlas a look is in, the material of an atlas by number',
              '  blocks = {' + ', '.join(f"['{b}'] = '{r}'" for b, r in BLOCKS.items()) + '},',
              f"  other = '{ELSE}', looks = {{" + ', '.join(f"{a} = '{b}'" for a, b in LOOKS.items()) + '},',
-             '  kinds = {' + ', '.join(f"[{n}] = 'kit_lib_{a}'" for a, n in ATLASES.items() if a in data.get('atlases', {})) + '},',
+             '  kinds = {' + ', '.join(f"[{index(a, d)}] = 'kit_lib_{a}'" for a, d in atlases.items()) + '},',
+             '  -- the volumes of a look\'s atlas: a quarter of a town draws from one (kit.lua M.facadeOf)',
+             '  volumes = {' + ', '.join(f"{look} = {{" + ', '.join(f"'{a}'" for a in names) + '}' for look, names in volumes.items()) + '},',
              '  atlases = {']
-    for name, a in data.get('atlases', {}).items():
-        index = ATLASES[name]
+    for name, a in atlases.items():
+        number = index(name, a)
         lit = f", lit = 'kit_lit_{name}'" if a.get('lit') else ''
-        lines.append(f"    {name} = {{kind = 'kit_lib_{name}'{lit}, art = '{fast_style.ART}/real/kit_lib_{name}.color.dds', index = {index},")
+        lines.append(f"    {name} = {{kind = 'kit_lib_{name}'{lit}, art = '{fast_style.ART}/real/kit_lib_{name}.color.dds', index = {number},")
         lines.append('      alias = {' + ', '.join(f"{x} = '{y}'" for x, y in sorted(a.get('alias', {}).items())) + '},')
         lines.append('      cells = {')
         for cell, c in sorted(a['cells'].items()):
@@ -534,7 +663,7 @@ def lua_text(data=None):
             for take in c['takes']:
                 u0, v0, u1, v1 = uv(take, SIZE)
                 w = c['h'] * take['px'][0] / take['px'][1]
-                rows.append(f"{{{u0:.5f}, {v0:.5f}, {u1:.5f}, {v1:.5f}, {w:.3g}, {c['h']:g}, {index}}}")
+                rows.append(f"{{{u0:.5f}, {v0:.5f}, {u1:.5f}, {v1:.5f}, {w:.3g}, {c['h']:g}, {number}}}")
             flags = f"w = {c['w']:g}, h = {c['h']:g}" + (', proud = true' if c['mode'] == 'proud' else '') + (', card = true' if c['mode'] == 'card' else '')
             night = a.get('lit', {}).get(cell)
             if night:
@@ -549,10 +678,17 @@ def lua_text(data=None):
 
 def sheet(data, out, source=None):
     """A picture an atlas of the chosen takes on grey with their cells named, to look at."""
-    from PIL import ImageDraw
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    for name, a in data['atlases'].items():
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(library2d.ATLASES) as pool:
+        for future in [pool.submit(sheet_of, name, a, out, source) for name, a in data['atlases'].items()]:
+            future.result()
+
+
+def sheet_of(name, a, out, source=None):
+    from PIL import ImageDraw
+    if True:
         colour, outline, rough, metal = atlas(name, a, source)
         back = Image.new('RGB', (SIZE, SIZE), (70, 110, 150))
         back.paste(colour, (0, 0), outline.convert('L').resize((SIZE, SIZE), Image.BILINEAR).point(lambda v: 255 if v >= REF else 0))
@@ -576,7 +712,7 @@ def main():
         raise SystemExit(f'no picture library at {SOURCE}')
     if a.lua:
         data = {'version': VERSION, 'atlases': choose_lit(choose(print), print)}
-        CHOSEN.write_text(json.dumps(data, indent=1), encoding='utf8', newline='\n')
+        CHOSEN.write_text(library2d.dump(data), encoding='utf8', newline='\n')
         LUA.write_text(lua_text(data), encoding='utf8', newline='\n')
         print(CHOSEN, LUA)
     if a.sheet:

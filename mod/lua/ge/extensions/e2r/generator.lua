@@ -1908,8 +1908,16 @@ local QUIET_KEY = setmetatable({}, {__index = function(t, material)
 end})
 -- (4.12) a surface's material name, made once: 'e2rf_' .. kind was a new string (hashed and looked
 -- up in the string table) for every triangle drawn
+-- (22.12) A wall or a roof of the picture library is of several pictures (wall_lib.lua `takes`): the
+-- tile's quarter draws one of them (TAKES.at: BLD.wallTakes), under the same kind everywhere above.
+local TAKES = {of = nil, x = nil, y = nil, options = nil}
 local MATERIAL_OF = setmetatable({}, {__index = function(t, kind)
   local material = 'e2rf_' .. kind
+  local n = TAKES.of and TAKES.of[kind]
+  if n then
+    local take = TAKES.volumes.at(TAKES.x, TAKES.y, n, TAKES.options)
+    if take > 1 then material = material .. '_' .. take end
+  end
   t[kind] = material
   return material
 end})
@@ -6972,6 +6980,7 @@ function DETAIL.paint(ctx)
             local o = first + n * pitch
             paintQuad(ctx.emitTop or ctx.emit, {c[1] - ty * o, c[2] + tx * o}, tx, ty, zebra, DETAIL.stripe, z0, z1)
           end
+          if ctx.tactile then ctx.tactile(c, tx, ty, -width / 2, width / 2, zebra) end
           painted = painted + 1
         else
           -- the approach: the tagged direction, else towards the nearer road end
@@ -8901,6 +8910,19 @@ BLD.FENCE = {most = 1500, side = 2.5, stretch = {.75, 1.35}, leaf = 1.45, gateLe
   old = {fence_prof_green = 'corrugated', fence_prof_brown = 'corrugated', fence_prof_grey = 'corrugated', fence_boards = 'plank_old',
     fence_mesh = 'mesh', fence_brick = 'brick', fence_stone = 'stone_dry', fence_wall = 'concrete_slab'}}
 
+-- The volumes of the library's atlases (volumes.lua): which one a quarter of the world draws from
+do
+  local ok, volumes = pcall(require, 'ge/extensions/e2r/volumes')
+  BLD.VOL = ok and volumes or {at = function() return 1 end, pick = function(list) return list[1] end, there = function() return false end}
+end
+-- Which pictures of the library's walls and roofs the tile round (x, y) is built of. of: the
+-- library's `takes`, nil without the library.
+function BLD.wallTakes(of, x, y, options)
+  for kind in pairs(TAKES.of or NONE) do MATERIAL_OF[kind] = nil end
+  for kind in pairs(of or NONE) do MATERIAL_OF[kind] = nil end
+  TAKES.volumes, TAKES.of, TAKES.x, TAKES.y, TAKES.options = BLD.VOL, of, x, y, options
+end
+
 -- The library for a tile: {lib, region, gates, name, left}, or nil where it is off or absent.
 function BLD.fenceLib(options, block)
   local F = BLD.FENCE
@@ -8909,6 +8931,20 @@ function BLD.fenceLib(options, block)
     local ok, lib = pcall(require, 'ge/extensions/e2r/fence_lib')
     F.found = ok and type(lib) == 'table' and type(lib.kinds) == 'table' and lib or false
     F.there = F.found and FS and FS:fileExists(F.found.art) or false
+    if F.found then
+      -- its volumes: the first is the library's own kinds and gates, the others the same in other takes
+      local lib = F.found
+      lib.sets = {{art = lib.art, kind = lib.kind, kinds = lib.kinds, gates = lib.gates}}
+      for name, K in pairs(lib.kinds) do K.kind = lib.kind end
+      for _, more in ipairs(lib.more or NONE) do
+        local kinds = {}
+        for name, K in pairs(lib.kinds) do
+          local cells = more.cells[name]
+          kinds[name] = cells and {tall = K.tall, solid = K.solid, cells = cells, kind = more.kind} or K
+        end
+        lib.sets[#lib.sets + 1] = {art = more.art, kind = more.kind, kinds = kinds, gates = more.gates}
+      end
+    end
   end
   local lib = F.found
   -- (options.fenceArt = true: a test or a bench says the planet has the atlas)
@@ -8916,7 +8952,12 @@ function BLD.fenceLib(options, block)
   local name = lib.blocks[block or ''] or lib.other
   if not lib.regions[name] then return nil end
   return {lib = lib, name = name, region = lib.regions[name], gates = lib.gateRegions[name] or NONE, own = lib.own[name] or NONE,
-    left = F.most, kind = lib.kind}
+    left = F.most, options = options}
+end
+
+-- The volume of a fence, a gate or a garage's door that stands at (x, y)
+function BLD.fenceVolume(L, x, y)
+  return BLD.VOL.pick(L.lib.sets, x, y, L.options, L.options.fenceArt == true) or L.lib.sets[1]
 end
 
 -- The same for the tile being built, by the look's block (the world tour: a stop's): made once a
@@ -8961,9 +9002,10 @@ function BLD.fenceRank(t, kind, rank)
   return rank
 end
 
--- The library's kind for a fence: {tall, solid, cells | strip} and its name, or nil where the
--- library has no word for what OSM says of it (the strip of BLD.fenceKind then).
-function BLD.fenceLook(L, tags, h, use, palette)
+-- The library's kind for a fence: {tall, solid, cells, kind | strip} and its name, or nil where the
+-- library has no word for what OSM says of it (the strip of BLD.fenceKind then). x, y: where it
+-- begins, for the volume.
+function BLD.fenceLook(L, tags, h, use, palette, x, y)
   local lib, ft, wall = L.lib, tags.fence_type, tags.wall
   local name
   if ft then name = L.own[ft] or lib.tags.fence_type[ft] end
@@ -8984,6 +9026,7 @@ function BLD.fenceLook(L, tags, h, use, palette)
   end
   local K = name and lib.kinds[name]
   if not K then return nil end
+  if x and not K.strip then K = BLD.fenceVolume(L, x, y).kinds[name] end
   return K, name
 end
 
@@ -9049,7 +9092,8 @@ function BLD.fenceGate(scene, L, opening, use, h, ground)
   local F = BLD.FENCE
   if opening.width < F.gateLeast or L.left < 2 then return false end
   local list = L.gates[use == 'works' and 'works' or 'yard']
-  local cells = list and #list > 0 and L.lib.gates[list[h % #list + 1]]
+  local V = BLD.fenceVolume(L, opening.x, opening.y)
+  local cells = list and #list > 0 and V.gates[list[h % #list + 1]]
   if not cells then return false end
   local cell = cells[math.floor(h / 7) % #cells + 1]
   local w = opening.width
@@ -9065,7 +9109,7 @@ function BLD.fenceGate(scene, L, opening, use, h, ground)
     local ex, ey = hx + (lx * c - ly * s * leaf) * w / 2, hy + (ly * c + lx * s * leaf) * w / 2
     local zh, ze = ground(hx, hy) - .05, ground(ex, ey) - .05
     local uh = leaf < 0 and cell[1] or cell[3]
-    scene.polygon(L.kind, {{hx, hy, zh, uh, cell[2]}, {ex, ey, ze, um, cell[2]}, {ex, ey, ze + tall, um, cell[4]}, {hx, hy, zh + tall, uh, cell[4]}}, false)
+    scene.polygon(V.kind, {{hx, hy, zh, uh, cell[2]}, {ex, ey, ze, um, cell[2]}, {ex, ey, ze + tall, um, cell[4]}, {hx, hy, zh + tall, uh, cell[4]}}, false)
   end
   L.left = L.left - 2
   return true
@@ -9076,13 +9120,14 @@ end
 -- The door keeps its picture's proportions as far as the slot lets it. Returns true when drawn.
 function BLD.fenceDoor(scene, L, x0, y0, x1, y1, z0, z1, pick, use)
   local list = L.gates[use or 'garage']
-  local cells = list and #list > 0 and L.lib.gates[list[pick % #list + 1]]
+  local V = BLD.fenceVolume(L, x0, y0)
+  local cells = list and #list > 0 and V.gates[list[pick % #list + 1]]
   if not cells then return false end
   local cell = cells[math.floor(pick / 11) % #cells + 1]
   local w = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
   local D = BLD.FENCE.door
   local tall = math.max((z1 - z0) * D[1], math.min((z1 - z0) * D[2], w * cell[6] / cell[5]))
-  scene.polygon(L.kind, {{x0, y0, z0, cell[1], cell[2]}, {x1, y1, z0, cell[3], cell[2]}, {x1, y1, z0 + tall, cell[3], cell[4]},
+  scene.polygon(V.kind, {{x0, y0, z0, cell[1], cell[2]}, {x1, y1, z0, cell[3], cell[2]}, {x1, y1, z0 + tall, cell[3], cell[4]},
     {x0, y0, z0 + tall, cell[1], cell[4]}}, false)
   return true
 end
@@ -11344,8 +11389,7 @@ ROADS.MARKS = {step = 11, most = 150, count = 0, east = 1.5, over = .5,
   stop = {'oil', 'oil_drips', 'tyre', 'oil'}, stopShare = .4,
   lot = {'oil', 'oil', 'oil_drips', 'tyre', 'puddle_dry', 'crack_branch', 'oil'}, areaStep = 7, areaShare = .3, areaMost = 60}
 -- A mark's cell {size = {across, along} m, uv} by its name and a number, or nil. A wall's marks
--- (damp, rain_streak, rust_run, soot) are read the same way by whoever draws a facade: the atlas is
--- lib.markKind, the cell's v runs down the wall.
+-- (damp, rust_run, moss_patch: BLD.wallMarks) are read the same way, their v runs up the wall.
 function ROADS.MARKS.cell(lib, name, r)
   local set = lib and lib.marks and lib.marks[name]
   return set and set[1 + r % #set] or nil
@@ -11712,6 +11756,108 @@ function ROADS.covers(strips, rect, lift, decor, pause, patches, worn, bits)
   end
 end
 
+-- The knobbed yellow slabs before a crossing (paving_art pave_tactile): .6 m deep along the kerb, as
+-- wide as the zebra, on the pavements it joins. The lands that lay them yellow; elsewhere they are
+-- of the pavement's own colour and nothing is drawn. add: a chord of a pavement as it is paved
+-- (ROADS.walkBits' quad); lay: a painted zebra's ends (DETAIL.paint). And the cast grates round the
+-- trees mapped in a pavement (the library's covers, `tree`): grates, by the land's share.
+ROADS.TACTILE = {deep = .6, bin = 20, near = .8, over = .004, grate = {any = .25, western = .85, central = .8, british = .7, nordic = .8,
+    mediterranean = .85, ['north-america'] = .8, oceania = .8, ['east-asia'] = .7, postsoviet = .3, latin = .4},
+  blocks = {postsoviet = true, ['north-america'] = true, ['east-asia'] = true, ['southeast-asia'] = true, latin = true, oceania = true}}
+function ROADS.TACTILE.open(block)
+  local Y, T = ROADS.YARD, ROADS.TACTILE
+  block = tostring(block or '')
+  T.on = Y.pave and Y.lib and Y.lib.metres.pave_tactile and T.blocks[block] or false
+  T.lids = ROADS.bitsNow and (ROADS.bitsNow.covers or NONE).tree or nil
+  T.share = (T.grate[block] or T.grate.any) * 1000
+  T.bins = (T.on or T.lids) and {} or nil
+end
+-- A point of a chord's pavement: s metres along it, c metres across from the kerb
+function ROADS.TACTILE.at(chord, s, c, u, v)
+  local p1, p2, p3, p4 = chord.paved[1], chord.paved[2], chord.paved[3], chord.paved[4]
+  local t, e = s / chord.long, c / chord.wide
+  local ax, ay, az = p1[1] + (p4[1] - p1[1]) * t, p1[2] + (p4[2] - p1[2]) * t, (p1[3] or 0) + ((p4[3] or 0) - (p1[3] or 0)) * t
+  local bx, by, bz = p2[1] + (p3[1] - p2[1]) * t, p2[2] + (p3[2] - p2[2]) * t, (p2[3] or 0) + ((p3[3] or 0) - (p2[3] or 0)) * t
+  return {ax + (bx - ax) * e, ay + (by - ay) * e, az + (bz - az) * e + ROADS.CURB.height + ROADS.BITS.walkLift + ROADS.TACTILE.over, u, v}
+end
+-- The grates round the mapped trees of a tile: square to the kerb in a pavement, to the compass on a
+-- pedestrian square. put: tune.drapeSheet; squares: its areas; within(rings, x, y)
+function ROADS.TACTILE.grates(decor, points, rect, put, squares, within)
+  local T, count = ROADS.TACTILE, 0
+  if not T.lids then return 0 end
+  for _, point in ipairs(points or NONE) do
+    local p = point.kind == 'tree' and point.pos
+    if p and p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
+      local h = hash(tostring(point.id))
+      if h % 1000 < T.share then
+        local g, done = T.lids[1 + floor(h / 1000) % #T.lids], false
+        local hw, hl = g.size[1] / 2, g.size[2] / 2
+        for dx = -1, 1 do
+          for dy = -1, 1 do
+            for _, chord in ipairs(not done and T.bins[(floor(p[1] / T.bin) + dx + 32768) * 65536 + floor(p[2] / T.bin) + dy + 32768] or NONE) do
+              local a, b, e = chord.paved[1], chord.paved[4], chord.paved[2]
+              local ux, uy = (b[1] - a[1]) / chord.long, (b[2] - a[2]) / chord.long
+              local vx, vy = (e[1] - a[1]) / chord.wide, (e[2] - a[2]) / chord.wide
+              local s, c = (p[1] - a[1]) * ux + (p[2] - a[2]) * uy, (p[1] - a[1]) * vx + (p[2] - a[2]) * vy
+              if not done and s > hl and s < chord.long - hl and c > hw and c < chord.wide - hw then
+                done = true
+                decor.polygon(ROADS.bitsNow.coverKind, {T.at(chord, s - hl, c - hw, g.uv[1], g.uv[2]), T.at(chord, s - hl, c + hw, g.uv[3], g.uv[2]),
+                  T.at(chord, s + hl, c + hw, g.uv[3], g.uv[4]), T.at(chord, s + hl, c - hw, g.uv[1], g.uv[4])}, 'flat')
+              end
+            end
+          end
+        end
+        for _, area in ipairs(not done and squares or NONE) do
+          local tags = area.tags or NONE
+          if not done and area.kind == 'paved' and (tags.highway == 'pedestrian' or tags.place == 'square') and area.rings and area.rings[1]
+              and within(area.rings, p[1], p[2]) then
+            done = true
+            put(ROADS.bitsNow.coverKind, p[1], p[2], 1, 0, g.size[2], g.size[1], g.uv[1], g.uv[2], g.uv[3], g.uv[4], ROADS.BITS.groundLift + T.over)
+          end
+        end
+        if done then count = count + 1 end
+      end
+    end
+  end
+  return count
+end
+function ROADS.TACTILE.add(paved, wide, long)
+  local T = ROADS.TACTILE
+  if wide < T.deep or long < .3 then return end
+  local a, b = paved[1], paved[4]
+  local chord, n, last = {paved = paved, wide = wide, long = long}, math.max(1, math.ceil(long / T.bin * 2)), nil
+  for i = 0, n do
+    local x, y = a[1] + (b[1] - a[1]) * i / n, a[2] + (b[2] - a[2]) * i / n
+    local id = (floor(x / T.bin) + 32768) * 65536 + floor(y / T.bin) + 32768
+    if id ~= last then
+      local list = T.bins[id] or {}
+      T.bins[id], list[#list + 1], last = list, chord, id
+    end
+  end
+end
+function ROADS.TACTILE.lay(decor, c, tx, ty, lo, hi, zebra)
+  local T, done = ROADS.TACTILE, {}
+  local m = ROADS.YARD.lib.metres.pave_tactile
+  for _, o in ipairs({lo, hi}) do
+    local x, y = c[1] - ty * o, c[2] + tx * o
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        for _, chord in ipairs(T.bins[(floor(x / T.bin) + dx + 32768) * 65536 + floor(y / T.bin) + dy + 32768] or NONE) do
+          local p1, p4 = chord.paved[1], chord.paved[4]
+          local ux, uy = (p4[1] - p1[1]) / chord.long, (p4[2] - p1[2]) / chord.long
+          local s = (x - p1[1]) * ux + (y - p1[2]) * uy
+          local off = math.abs((x - p1[1]) * uy - (y - p1[2]) * ux)
+          local s0, s1 = math.max(0, s - zebra / 2), math.min(chord.long, s + zebra / 2)
+          if not done[chord] and off < T.near and math.abs(ux * tx + uy * ty) > .9 and s1 - s0 > .15 then
+            done[chord] = true
+            local function at(d, k) return T.at(chord, d, k * T.deep, d / m, k * T.deep / m) end
+            decor.polygon('pave_tactile', {at(s0, 0), at(s0, 1), at(s1, 1), at(s1, 0)}, 'flat')
+          end
+        end
+      end
+    end
+  end
+end
 -- Sheets on one chord of a pavement: `paved` is its quad (inner edge at the first chord end, outer
 -- there, outer and inner at the next), `wide` m across and `long` m along. A slot as long as the
 -- sheet is wide, each with its own chance and look.
@@ -13435,8 +13581,9 @@ function BLD.libTrade(tags)
   return lib.shop[tags.shop or ''] or lib.amenity[tags.amenity or '']
 end
 
--- The fronts of the pack's part of the world, or nil where the planet has no atlas for it
-function BLD.libRegion()
+-- The fronts of the pack's part of the world, or nil where the planet has no atlas for it. x, y:
+-- where the shop stands, for the volume (volumes.lua); the first volume without them.
+function BLD.libRegion(x, y)
   local lib = BLD.shopLib()
   if not lib then return nil end
   local block = BLD.packBlock or ''
@@ -13444,11 +13591,15 @@ function BLD.libRegion()
   if found == nil then
     local name = lib.blocks[block] or lib.other
     if not lib.regions[name] then name = lib.borrow[name] or '' end
-    local R = lib.regions[name]
-    found = R and (not FS or FS:fileExists(R.art)) and {fronts = R.fronts, tall = R.tall, kind = 'shop_front_' .. name} or false
+    found = {}
+    for _, volume in ipairs(lib.volumes and lib.volumes[name] or {name}) do
+      local R = lib.regions[volume]
+      if R then found[#found + 1] = {art = R.art, fronts = R.fronts, tall = R.tall, kind = 'shop_front_' .. volume} end
+    end
+    if #found == 0 then found = false end
     BLD.libRegions[block] = found
   end
-  return found or nil
+  return found and BLD.VOL.pick(found, x, y, BLD.volumeOptions, not FS) or nil
 end
 
 -- A shop point's front from the library on its wall, near t of the wall's length: the front whole,
@@ -13456,7 +13607,8 @@ end
 -- plain shop's mark) on the front's own fascia. Returns true and the middle and width of what it
 -- took of the wall; true alone where other shops left no room (the shop goes without a sign);
 -- false where the library has no front for it or the wall is too short or low for any.
--- Wall-mounted shop fittings share the occupied stretch of the front. Nothing new on the footpath.
+-- Wall-mounted shop fittings share the occupied stretch of the front; nothing stands out on the
+-- footpath, a city-light at a bus stop in a town alone.
 BLD.SIGN = {}
 function BLD.SIGN.forTile(options)
   local S = BLD.SIGN
@@ -13476,17 +13628,104 @@ function BLD.SIGN.picture(scene, kind, a, b, len, left, right, low, high, out, u
     wallPoint(a,b,len,right,out,high,uv[3],uv[4]), wallPoint(a,b,len,left,out,high,uv[1],uv[4])}, false)
 end
 
+-- The volume (volumes.lua) of an atlas at a place; what: body, display or mural
+function BLD.SIGN.at(what, x, y)
+  local lib = BLD.signNow
+  if not lib then return nil end
+  local sets = lib.sets or {}
+  lib.sets = sets
+  if not sets[what] then
+    local list = {lib[what]}
+    for _, more in ipairs(lib.more or NONE) do list[#list + 1] = more[what] end
+    sets[what] = list
+  end
+  return BLD.VOL.pick(sets[what], x, y, BLD.volumeOptions, not FS) or lib[what]
+end
+
+-- A cell of a subject for the wall at s: the volume it is of, the cell
+function BLD.SIGN.cell(name, a, b, len, s, seed)
+  local p = wallPoint(a, b, len, s, 0, 0)
+  local B = BLD.SIGN.at('body', p[1], p[2])
+  local list = B and B[name]
+  if not list or #list == 0 then return nil end
+  return B, list[seed % #list + 1], list.tall
+end
+
+-- The upright posters of a subject (nil: of any)
+function BLD.SIGN.sheet(what, seed)
+  local all = BLD.signNow.poster.tall
+  if not what then return all[seed % #all + 1] end
+  local lib = BLD.signNow
+  lib.sheets = lib.sheets or {}
+  local list = lib.sheets[what]
+  if not list then
+    list = {}
+    for _, p in ipairs(all) do if p.what == what then list[#list + 1] = p end end
+    lib.sheets[what] = list
+  end
+  return list[seed % math.max(1, #list) + 1]
+end
+
+-- What a poster beside a shop of a trade shows (sign_art.POSTERS_TALL)
+BLD.SIGN.shows = {cafe = 'coffee', bakery = 'coffee', restaurant = 'food', grocery = 'food', supermarket = 'food',
+  clothes = 'fashion', shoes = 'fashion', hairdresser = 'fashion', jewellery = 'fashion', electronics = 'phone', books = 'travel'}
+
+-- A poster on the blank face of a cut object standing at left..right, low..high of a wall
+function BLD.SIGN.onFace(scene, a, b, len, cell, left, right, low, high, out, sheet, kind)
+  local F, w, h = cell.face, right - left, high - low
+  if not F or not sheet then return end
+  BLD.SIGN.picture(scene, kind or 'sign_poster', a, b, len, left + F[1] * w, left + F[3] * w, low + F[2] * h, low + F[4] * h, out, sheet)
+end
+
+-- A board of the library over s0..s1 of a wall, z0..z1: its two ends at their own proportions and
+-- its middle repeated between them, every other one turned over, so a long board's grain is not
+-- drawn out.
+function BLD.SIGN.board(scene, kind, cell, a, b, len, s0, s1, z0, z1, out)
+  local put, uv, h = BLD.SIGN.picture, cell.uv, z1 - z0
+  local cap = math.min(.3 * h, (s1 - s0) * .25)
+  local du = (uv[3] - uv[1]) / (cell.aspect * h)
+  local u0, u1 = uv[1] + cap * du, uv[3] - cap * du
+  put(scene, kind, a, b, len, s0, s0 + cap, z0, z1, out, {uv[1], uv[2], u0, uv[4]})
+  put(scene, kind, a, b, len, s1 - cap, s1, z0, z1, out, {u1, uv[2], uv[3], uv[4]})
+  local long = s1 - s0 - 2 * cap
+  local n = math.max(1, floor(long / ((u1 - u0) / du) + .5))
+  for k = 1, n do
+    local l, r = u0, u1
+    if k % 2 == 0 then l, r = u1, u0 end
+    put(scene, kind, a, b, len, s0 + cap + long * (k - 1) / n, s0 + cap + long * k / n, z0, z1, out, {l, uv[2], r, uv[4]})
+  end
+end
+
+-- The board behind a plain shop's name on a front drawn of bays: timber on a British street, a
+-- weathered plate among the former Soviet ones, a stretched banner where it is short. One shop in
+-- four keeps its class's plain colour. Returns the cell (its face, pale or not) or nil.
+BLD.SIGN.boards = {{'lightbox_long', 'composite', 'lightbox', 'board_wood', 'lightbox'},
+  postsoviet = {'lightbox', 'composite', 'board_old', 'lightbox_long', 'banner', 'composite', 'board_wood'},
+  british = {'board_wood', 'board_wood', 'lightbox_long', 'board_wood', 'composite'}}
+function BLD.SIGN.fascia(scene, a, b, len, s0, s1, z0, z1, out, seed)
+  if not BLD.signNow or seed % 4 == 0 then return nil end
+  local names = BLD.SIGN.boards[BLD.wallBlock or ''] or BLD.SIGN.boards[1]
+  local name = names[floor(seed / 4) % #names + 1]
+  if name == 'banner' and s1 - s0 > (z1 - z0) * 5 then name = 'composite' end
+  local B, cell = BLD.SIGN.cell(name, a, b, len, (s0 + s1) / 2, floor(seed / 28))
+  if not cell or not cell.face then return nil end
+  BLD.SIGN.board(scene, B.kind, cell, a, b, len, s0, s1, z0, z1, out)
+  return cell
+end
+
+BLD.SIGN.shades = {{'awning', 'awning_plain', 'canopy_dutch'}, postsoviet = {'awning_plain', 'awning'}}
 function BLD.SIGN.fitting(scene, a, b, len, mid, width, foot, top, trade, seed)
   local lib = BLD.signNow
   if not lib or width < 2 or top - foot < 2.65 then return end
   local cafe = trade == 'cafe' or trade == 'bakery' or trade == 'restaurant' or trade == 'flowers'
   local shade = cafe and seed % 3 ~= 0
-  local name = trade == 'pharmacy' and 'cross' or shade and (seed % 2 == 0 and 'awning' or 'awning_plain')
+  local shades = BLD.SIGN.shades[BLD.wallBlock or ''] or BLD.SIGN.shades[1]
+  local name = trade == 'pharmacy' and 'cross' or shade and shades[floor(seed / 3) % #shades + 1]
     or (seed % 2 == 0 and 'blade' or 'blade_round')
-  local list = lib.body[name]
-  if not list or #list == 0 then return end
-  local cell = list[floor(seed / 7) % #list + 1]
-  local h = math.min(list.tall, top - foot - 2.2, width * .96 / cell.aspect)
+  if cafe or lib.poster and BLD.SIGN.shows[trade or ''] then BLD.SIGN.lean(scene, a, b, len, mid, width, foot, trade, seed) end
+  local B, cell, tall = BLD.SIGN.cell(name, a, b, len, mid, floor(seed / 7))
+  if not cell then return end
+  local h = math.min(tall, top - foot - 2.2, width * .96 / cell.aspect)
   if h < .32 then return end
   local w, uv = h * cell.aspect, cell.uv
   if shade then
@@ -13495,18 +13734,95 @@ function BLD.SIGN.fitting(scene, a, b, len, mid, width, foot, top, trade, seed)
     h = math.min(h, z - foot - 2.2)
     if h < .25 then return end
     local x, y = mid - w / 2, mid + w / 2
-    scene.polygon('sign_body', {wallPoint(a,b,len,x,.82,z-h,uv[1],uv[2]),wallPoint(a,b,len,y,.82,z-h,uv[3],uv[2]),
+    scene.polygon(B.kind, {wallPoint(a,b,len,x,.82,z-h,uv[1],uv[2]),wallPoint(a,b,len,y,.82,z-h,uv[3],uv[2]),
       wallPoint(a,b,len,y,.08,z,uv[3],uv[4]),wallPoint(a,b,len,x,.08,z,uv[1],uv[4])}, false)
   else
     local x = mid + width * .41
-    scene.polygon('sign_body', {wallPoint(a,b,len,x,.06,top-h,uv[1],uv[2]),wallPoint(a,b,len,x,.06+w,top-h,uv[3],uv[2]),
+    scene.polygon(B.kind, {wallPoint(a,b,len,x,.06,top-h,uv[1],uv[2]),wallPoint(a,b,len,x,.06+w,top-h,uv[3],uv[2]),
       wallPoint(a,b,len,x,.06+w,top,uv[3],uv[4]),wallPoint(a,b,len,x,.06,top,uv[1],uv[4])}, false)
   end
 end
 
-function BLD.SIGN.display(scene, a, b, len, mid, width, foot, top, trade, seed)
+-- A board on its legs leaned on the wall at the end of a shop's front (one shop in three): a cafe's
+-- slate, an A-frame folded flat with the trade's poster on it. Within .3 m of the wall: the
+-- footpath stays clear, a car that touches it is at the wall already.
+function BLD.SIGN.lean(scene, a, b, len, mid, width, foot, trade, seed)
+  if floor(seed / 5) % 3 ~= 0 then return end
+  local slate = (trade == 'cafe' or trade == 'bakery' or trade == 'restaurant') and floor(seed / 15) % 2 == 0
+  local B, cell, h = BLD.SIGN.cell(slate and 'chalk' or 'aframe', a, b, len, mid, floor(seed / 30))
+  if not cell then return end
+  local w, uv = h * cell.aspect, cell.uv
+  local s = mid + (seed % 2 == 0 and -1 or 1) * (width / 2 - w / 2 - .1)
+  local function card(kind, l, r, z0, z1, u, off)
+    local function out(z) return .32 - .22 * z / h + off end
+    scene.polygon(kind, {wallPoint(a, b, len, s + l, out(z0), foot + z0, u[1], u[2]), wallPoint(a, b, len, s + r, out(z0), foot + z0, u[3], u[2]),
+      wallPoint(a, b, len, s + r, out(z1), foot + z1, u[3], u[4]), wallPoint(a, b, len, s + l, out(z1), foot + z1, u[1], u[4])}, false)
+  end
+  card(B.kind, -w / 2, w / 2, 0, h, uv, 0)
+  local sheet = not slate and BLD.SIGN.sheet(BLD.SIGN.shows[trade] or 'coffee', floor(seed / 30))
+  if sheet then
+    local pw = w * .8
+    local ph = pw / BLD.signNow.poster.tallAspect
+    card('sign_poster', -pw / 2, pw / 2, h * .57 - ph / 2, h * .57 + ph / 2, sheet, .012)
+  end
+end
+
+-- Beside a shop's front, where its wall is free: a bank's cash machine, a lit case with a poster of
+-- what the shop sells (one shop in four), or nothing. After every shop of the building has its
+-- place, so none is moved by it.
+function BLD.SIGN.beside(scene, wall, mid, width, foot, trade, seed)
   local lib = BLD.signNow
-  local d = lib and lib.display
+  local bank = trade == 'bank'
+  local what = BLD.SIGN.shows[trade or '']
+  if not lib or not bank and (not what or floor(seed / 11) % 4 ~= 0) then return end
+  local a, b, len = wall.a, wall.b, wall.length
+  local B, cell, h = BLD.SIGN.cell(bank and 'atm' or 'poster_case', a, b, len, mid, floor(seed / 44))
+  if not cell then return end
+  local w = h * cell.aspect
+  for k = 0, 1 do
+    local side = (seed + k) % 2 == 0 and 1 or -1
+    local s = mid + side * (width / 2 + w / 2 + .5)
+    local free = s - w / 2 > .3 and s + w / 2 < len - .3
+    for _, u in ipairs(wall.used or NONE) do
+      if s + w / 2 + .1 > u[1] and s - w / 2 - .1 < u[2] and not (mid > u[1] and mid < u[2]) then free = false end
+    end
+    if free then
+      local low = foot + (bank and .45 or .85)
+      wall.used[#wall.used + 1] = {s - w / 2 - .2, s + w / 2 + .2}
+      BLD.shopStretch(a, b, len, s - w / 2, s + w / 2)
+      BLD.SIGN.picture(scene, B.kind, a, b, len, s - w / 2, s + w / 2, low, low + h, .07, cell.uv)
+      if not bank then
+        BLD.SIGN.onFace(scene, a, b, len, cell, s - w / 2, s + w / 2, low, low + h, .078, BLD.SIGN.sheet(what, floor(seed / 44)))
+      end
+      return true
+    end
+  end
+end
+
+-- A city-light at (x, y) on the ground z: a lit case on its foot with a poster on both faces,
+-- square to the road, whose way is (ux, uy).
+function BLD.SIGN.citylight(scene, x, y, z, ux, uy, seed)
+  local B = BLD.SIGN.at('body', x, y)
+  local list = B and B.citylight
+  if not list or #list == 0 then return false end
+  local cell = list[seed % #list + 1]
+  local h, F = list.tall, cell.face
+  local w = h * cell.aspect
+  local nx, ny = -uy, ux
+  for side = -1, 1, 2 do
+    -- (wallPoint's `out` is to the right of a -> b: each face looks along the road its own way)
+    local a = {x - nx * w / 2 * side, y - ny * w / 2 * side}
+    local b = {x + nx * w / 2 * side, y + ny * w / 2 * side}
+    if side == 1 then BLD.box(scene, 'pipe', a, b, w, .02, w - .02, -.07, .07, z + h * .2, z + h - .02, true, true, true) end
+    BLD.SIGN.picture(scene, B.kind, a, b, w, 0, w, z, z + h, .085, cell.uv)
+    BLD.SIGN.onFace(scene, a, b, w, cell, 0, w, z, z + h, .092, BLD.SIGN.sheet(nil, floor(seed / 7) + side))
+  end
+  return true
+end
+
+function BLD.SIGN.display(scene, a, b, len, mid, width, foot, top, trade, seed)
+  local p = wallPoint(a, b, len, mid, 0, 0)
+  local d = BLD.SIGN.at('display', p[1], p[2])
   local cells = d and d.trades[trade or '']
   if not cells or #cells == 0 or width < 4 then return end
   local cell = cells[seed % #cells + 1]
@@ -13514,23 +13830,38 @@ function BLD.SIGN.display(scene, a, b, len, mid, width, foot, top, trade, seed)
   local h = math.min(top - foot - .7, width * .31 / d.aspect, 1.65)
   if h < .7 then return end
   local s = mid + (seed % 2 == 0 and 1 or -1) * width * .30
-  BLD.SIGN.picture(scene, 'sign_display', a,b,len, s-h*d.aspect/2, s+h*d.aspect/2, foot+.5, foot+.5+h, .074,
+  BLD.SIGN.picture(scene, d.kind, a,b,len, s-h*d.aspect/2, s+h*d.aspect/2, foot+.5, foot+.5+h, .074,
     {(x+.01)/d.cols, 1-(y+.99)/d.rows, (x+.99)/d.cols, 1-(y+.01)/d.rows})
 end
 
 function BLD.SIGN.mural(scene, plan, a, b, len, base, top)
   local lib = BLD.signNow
-  if not lib or len < 6 or top - base < 9 or plan.h % 9 ~= 0 or plan.painted then return end
-  local p = lib.mural[floor(plan.h / 9) % #lib.mural + 1]
+  if not lib or len < 6 or plan.painted then return end
+  if plan.h % 9 == 4 and top - base > 6.8 and top - base < 24 then return BLD.SIGN.hoarding(scene, plan, a, b, len, base, top) end
+  if top - base < 9 or plan.h % 9 ~= 0 then return end
+  local M = BLD.SIGN.at('mural', a[1], a[2])
+  local p = M[floor(plan.h / 9) % #M + 1]
   if lib.only[p.subject] and BLD.wallBlock ~= 'postsoviet' then return end
   local h = math.min(top - base - 5, (len - 1) / p.aspect, 16)
   local w = h * p.aspect
-  BLD.SIGN.picture(scene, 'sign_mural', a,b,len, (len-w)/2, (len+w)/2, base+4,base+4+h,.055,p.uv)
+  BLD.SIGN.picture(scene, M.kind, a,b,len, (len-w)/2, (len+w)/2, base+4,base+4+h,.055,p.uv)
+  plan.painted = true
+end
+
+-- A blind end wall's lit hoarding with a wide poster, over the reach of a hand
+function BLD.SIGN.hoarding(scene, plan, a, b, len, base, top)
+  local B, cell, h = BLD.SIGN.cell('billboard', a, b, len, len / 2, floor(plan.h / 9))
+  if not cell then return end
+  h = math.min(h, (len - 1.6) / cell.aspect, top - base - 3.6)
+  if h < 1.8 then return end
+  local w, low, wide = h * cell.aspect, base + 3, BLD.signNow.poster.wide
+  BLD.SIGN.picture(scene, B.kind, a, b, len, (len - w) / 2, (len + w) / 2, low, low + h, .12, cell.uv)
+  BLD.SIGN.onFace(scene, a, b, len, cell, (len - w) / 2, (len + w) / 2, low, low + h, .13, wide[floor(plan.h / 27) % #wide + 1])
   plan.painted = true
 end
 
 function BLD.libShop(scene, wall, t, poi, base, top, z1, ground)
-  local R = poi.trade and BLD.libRegion()
+  local R = poi.trade and BLD.libRegion(poi.pos[1], poi.pos[2])
   local list = R and R.fronts[poi.trade]
   if not list then return false end
   local L = BLD.LIB
@@ -14074,6 +14405,7 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
       end
     end
   end
+  local besides = {}
   for _, poi in ipairs(parts) do
     local x, y = poi.pos[1], poi.pos[2]
     local best, bestScore, bestT
@@ -14093,9 +14425,14 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
     -- a whole front of the picture library where the planet has one for the shop's trade
     local lib, libS, libW = false, nil, nil
     -- Give a share of shops a view through the glass instead of a whole photographed front.
-    local displays = BLD.signNow and BLD.signNow.display.trades[poi.trade or '']
+    local shown = BLD.SIGN.at('display', x, y)
+    local displays = shown and shown.trades[poi.trade or '']
     if best and not (displays and #displays > 0 and hash(tostring(poi.name or '') .. floor(x)) % 3 == 0) then
       lib, libS, libW = BLD.libShop(scene, best, bestT, poi, base, top, z1, ground)
+      if libS and BLD.signNow then
+        besides[#besides + 1] = {best, libS, libW, BLD.frontFloor(best.a, best.b, best.length, libS, base, ground), poi.trade,
+          hash(tostring(poi.name or '') .. floor(x))}
+      end
     end
     if libS and style.pylon == 'arches' then
       BLD.shopPoleSign(scene, wallPoint(best.a, best.b, best.length, libS - libW / 2, 0, 0),
@@ -14131,7 +14468,9 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
       end
       local under = z0
       -- a nameless shop keeps the wall over its front: the front's own blank fascia is its sign
-      if chars or not poi.plain then
+      local board = chars and BLD.SIGN.fascia(scene, a, b, length, s - span / 2, s + span / 2, z0, z1, .07,
+        hash('board:' .. tostring(poi.name) .. floor(x)))
+      if not board and (chars or not poi.plain) then
         BLD.shopBand(scene, a, b, length, s - span / 2, s + span / 2, z0, z1, .07, BLD.shopFlat(poi.cell, 2))
       end
       if style.accent and BLD.shopBranded(poi.cell) then
@@ -14147,10 +14486,15 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
         local seed = hash(tostring(poi.name or '') .. floor(x))
         BLD.SIGN.display(scene,a,b,length,s,span,floorAt,under,poi.trade,seed)
         BLD.SIGN.fitting(scene,a,b,length,s,span,floorAt,z1,poi.trade,seed)
+        besides[#besides + 1] = {best, s, span, floorAt, poi.trade, seed}
       end
       local m = (z0 + z1) / 2
       if chars then
-        BLD.signLetters(scene, a, b, length, s, chars, size, m - size / 2, .09)
+        if board then
+          local F = board.face
+          m, size = z0 + (z1 - z0) * (F[2] + F[4]) / 2, math.min(size, (z1 - z0) * (F[4] - F[2]) * .8)
+        end
+        BLD.signLetters(scene, a, b, length, s, chars, size, m - size / 2, .09, board and board.pale and 'dark' or nil)
       elseif not poi.plain then
         BLD.shopSign(scene, a, b, length, s, h * aspect, m - h / 2, m + h / 2, uv)
       end
@@ -14162,6 +14506,7 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
       end
     end
   end
+  for _, e in ipairs(besides) do BLD.SIGN.beside(scene, e[1], e[2], e[3], e[4], e[5], e[6]) end
 end
 
 -- A place from a register (earthng/venues.py, docs/VENUES.md): the point's building keeps its own
@@ -16047,17 +16392,21 @@ function VEG.PLANTS.lib(options)
 end
 -- The plants of a place: the family's atlas by the block of countries and the climate's group
 -- (biome.lua), and its rules by the climate: {kind, plants, places = {place = {{plant, weight},
--- ..., total = }}}. nil where the planet has no atlas for the family.
-function VEG.PLANTS.set(lib, block, group)
+-- ..., total = }}}. nil where the planet has no atlas for the family. x, y: a place of the tile,
+-- for the volume of the family's atlas (volumes.lua); the first volume without them.
+function VEG.PLANTS.set(lib, block, group, x, y, options)
   local P = VEG.PLANTS
-  local key = (block or '') .. '/' .. (group or '')
+  local name = lib.blocks[block or ''] or lib.other
+  if lib.byClimate[block or ''] and group and lib.dry[group] then name = 'south' end
+  local volumes = lib.volumes and lib.volumes[name] or {name}
+  local n = BLD.VOL.at(x, y, #volumes, options)
+  local key = (block or '') .. '/' .. (group or '') .. '/' .. n
   local set = P.sets[key]
   if set == nil then
-    local name = lib.blocks[block or ''] or lib.other
-    if lib.byClimate[block or ''] and group and lib.dry[group] then name = 'south' end
-    local F = lib.families[name]
+    local F = lib.families[volumes[n]]
+    if F and not BLD.VOL.there(F.art) then F = lib.families[volumes[1]] end
     set = false
-    if F and FS and FS:fileExists(F.art) then
+    if F and BLD.VOL.there(F.art) then
       local zone = (group and lib.zones[group]) or 'else'
       local rules = lib.rules[name] or NONE
       local base, own = rules['else'] or NONE, rules[zone] or NONE
@@ -16409,7 +16758,7 @@ function VEG.PLANTS.build(c)
   if most <= 0 then return nil end
   local bio = c.bio
   local climate = bio.on and bio.at((rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2) or nil
-  local set = P.set(lib, c.block, climate and climate.group or nil)
+  local set = P.set(lib, c.block, climate and climate.group or nil, (rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2, options)
   if not set then return nil end
   local mesh = collector(rect, c.key .. '_plants', 'scene', c.pause)
   mesh.hooks.quiet = true
@@ -19042,7 +19391,12 @@ function BLD.pin(mesh, cat, x, y, z, a, seed, cell, tags, hand)
     local atm = cat == 'atm'
     local w, d, h = atm and .38 or .28, atm and .33 or .22, atm and 1.75 or 1.65
     box(atm and c.concrete or c.orange, -w, -d, 0, w, d, h)
-    if art then
+    local B = atm and seed % 3 ~= 0 and BLD.SIGN.at('body', x, y)
+    local face = B and B.atm and B.atm[floor(seed / 3) % #B.atm + 1]
+    if face then
+      local uv, tall = face.uv, 2 * w / face.aspect
+      BLD.pinQuad(mesh, B.kind, T, -w, -d - .005, w, -d - .005, h - tall - .03, h - .03, uv[1], uv[4], uv[3], uv[2])
+    elseif art then
       BLD.pinFront(mesh, T, atm and 'atm' or 'terminal', -w, w, -d - .005, 0, h)
     else
       -- the screen and, on an ATM, the shelf of its keypad
@@ -19132,6 +19486,15 @@ function BLD.pin(mesh, cat, x, y, z, a, seed, cell, tags, hand)
     end
   elseif cat == 'parcel_locker' then
     -- a wall of compartment doors under a thin canopy (a network retail.py knows has its own)
+    local B = seed % 3 ~= 0 and BLD.SIGN.at('body', x, y)
+    local doors = B and B.parcel_locker and B.parcel_locker[floor(seed / 3) % #B.parcel_locker + 1]
+    if doors then
+      local w, uv = doors.aspect, doors.uv
+      box(c.metal, -w, -.3, 0, w, .3, 2.0)
+      box(c.dark, -w - .06, -.5, 2.0, w + .06, .34, 2.08)
+      BLD.pinQuad(mesh, B.kind, T, -w, -.305, w, -.305, 0, 2.0, uv[1], uv[4], uv[3], uv[2])
+      return
+    end
     box(c.metal, -1.3, -.3, 0, 1.3, .3, 2.0)
     box(c.dark, -1.36, -.5, 2.0, 1.36, .34, 2.08)
     if art then
@@ -23593,6 +23956,44 @@ function BLD.kitFor(building, tags, rings, height, footprint, h, block, options,
     rect = rect, ring = BLD.orient(rings[1], rings), rings = building.rings, ground = ground, shop = BLD.kitShop,
     street = function(x, y) return BLD.street(bins, x, y, 18) end})
 end
+-- What the weather leaves on a wall (the library's marks, ROADS.MARKS): a band of damp along its foot,
+-- moss low on it, a run of rust down a blank one. By the land's own share (a wet or a poor one more),
+-- at most `most` a tile; none on a wall with a door, a shop or a slope at its foot. options.wallMarks
+-- = false (E2R_WALL_MARKS = false): none.
+BLD.MARKS = {most = 400, out = .06, any = .16, wet = {british = true, nordic = true, western = true, ['north-america'] = true, oceania = true},
+  share = {postsoviet = .34, ['south-asia'] = .42, ['southeast-asia'] = .42, africa = .34, latin = .34, british = .26, ['east-asia'] = .24,
+    ['north-america'] = .12, nordic = .12, ['middle-east'] = .07}}
+function BLD.wallMarks(scene, a, b, len, base, top, seed, blank, ground, options)
+  local lib, M = ROADS.marksNow, BLD.MARKS
+  if not lib or len < 2.4 or top - base < 2.2 or options.wallMarks == false or rawget(_G, 'E2R_WALL_MARKS') == false then return end
+  local block = tostring(BLD.wallBlock or '')
+  local r = ihash(floor(seed), floor(a[1] * 4), floor(a[2] * 4), 181)
+  local share = (M.share[block] or M.any) * (blank and 1.6 or 1)
+  local function lay(name, k, s, low)
+    local c = ROADS.MARKS.cell(lib, name, k)
+    if not c or c.size[1] > len - .3 or (scene.wallMarked or 0) >= M.most then return end
+    s = math.max(c.size[1] / 2 + .1, math.min(len - c.size[1] / 2 - .1, s))
+    if not low then                                   -- on the ground at the wall's foot, where that is level
+      local p, q = wallPoint(a, b, len, s - c.size[1] / 2, .3, 0), wallPoint(a, b, len, s + c.size[1] / 2, .3, 0)
+      local g0, g1 = ground(p[1], p[2]), ground(q[1], q[2])
+      if math.abs(g0 - g1) > .16 or math.min(g0, g1) > base + 1.2 then return end
+      low = math.max(g0, g1) - .02
+    end
+    if low + c.size[2] > top - .1 then return end
+    local u0, u1 = c.uv[1], c.uv[3]
+    if k % 2 == 1 then u0, u1 = u1, u0 end
+    BLD.SIGN.picture(scene, lib.markKind, a, b, len, s - c.size[1] / 2, s + c.size[1] / 2, low, low + c.size[2], M.out, {u0, c.uv[2], u1, c.uv[4]})
+    scene.wallMarked = (scene.wallMarked or 0) + 1
+  end
+  if r % 1000 < share * 1000 then
+    local count = math.min(3, math.ceil(len / 9))
+    for k = 1, count do lay('damp', floor(r / 1000) + k * 5, len * (k - .5) / count + (floor(r / 64) % 21 - 10) / 10) end
+  end
+  if blank and M.wet[block] and floor(r / 7) % 1000 < share * 1000 then lay('moss_patch', floor(r / 4000), len * (floor(r / 128) % 100) / 100) end
+  if blank and top - base > 4 and floor(r / 11) % 1000 < share * 700 then
+    lay('rust_run', floor(r / 5000), len * (floor(r / 256) % 100) / 100, base + (top - base) * (.45 + (floor(r / 512) % 30) / 100))
+  end
+end
 function BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, bins, court)
   local plan = BLD.kitPlan
   if not plan then return false end
@@ -23962,7 +24363,9 @@ local function build(cells, i, j, options)
   if BLD.tour then look = BLD.TOUR.look(look, BLD) end
   BLD.packBlock = BLD.blockOf(options.country)
   BLD.FENCE.tile = {}                -- the library's fences for this tile (BLD.fenceOf)
+  BLD.volumeOptions = options        -- (BLD.libRegion)
   BLD.wallNow = BLD.kit and BLD.kit.libOn and BLD.kit.libOn(options) and BLD.kit.wallLib or nil
+  BLD.wallTakes(BLD.wallNow and BLD.wallNow.takes, (rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2, options)
   BLD.wallBlock = look.block or BLD.packBlock
   if BLD.hs then BLD.hs.libNow = BLD.wallNow ~= nil end
   if not distant and options.realStyle ~= false and options.night ~= false and options.facade ~= false
@@ -24097,7 +24500,10 @@ local function build(cells, i, j, options)
   ROADS.marksNow = ROADS.bitsNow and ROADS.bitsNow.marksOn and options.streetMarks ~= false
     and rawget(_G, 'E2R_STREET_MARKS') ~= false and ROADS.bitsNow or nil
   -- and so is a region's own paving (ROADS.YARD.paving)
-  if tune.seat ~= 0 then ROADS.YARD.region(postsoviet and 'postsoviet' or look.block or BLD.packBlock, options.country, options)
+  ROADS.TACTILE.bins, ROADS.TACTILE.on, ROADS.TACTILE.lids = nil, nil, nil
+  if tune.seat ~= 0 then
+    ROADS.YARD.region(postsoviet and 'postsoviet' or look.block or BLD.packBlock, options.country, options)
+    ROADS.TACTILE.open(postsoviet and 'postsoviet' or look.block or BLD.packBlock)
   else ROADS.YARD.pave, ROADS.YARD.ground = nil, nil end
   local lift, step = tune.roadLift, tune.terrainStep
   options.usedStep = step     -- (the ground lattice this build took, for the benches and tests)
@@ -26770,6 +27176,9 @@ local function build(cells, i, j, options)
                 local whole = subtract(paved, near, true)
                 ROADS.curbSlab(roads.polygon, paving, whole, paved, {[4] = curb <= 0}, nil, lists.onAsphalt)
                 -- what lies on the pavement (ROADS.BITS), where the chord's slab is whole
+                if ROADS.TACTILE.bins and not distant and #whole == 1 and #whole[1] == 4 then
+                  ROADS.TACTILE.add(paved, walk - curb, strip.dist[k + 1] - strip.dist[k])
+                end
                 if ROADS.bitsNow and not distant and #whole == 1 and #whole[1] == 4 then
                   ROADS.walkBits(ROADS.bitsNow, roadDecor, rect, paved, walk - curb, strip.dist[k + 1] - strip.dist[k],
                     hash(tostring(strip.road and strip.road.id or 0)) + k * 131 + sign)
@@ -27365,6 +27774,7 @@ local function build(cells, i, j, options)
   if visualRoads and markKind and not distant then
     DETAIL.paint({roads = lists.roads, points = lists.points, stars = stars, cutsOf = cutsOf, rect = rect,
       kinds = DETAIL.kinds, z = lift + DECAL.markLift, zebraMouth = tune.zebraMouth,
+      tactile = ROADS.TACTILE.on and function(...) ROADS.TACTILE.lay(roadDecor, ...) end or nil,
       emit = function(poly) roadDecor.polygon(markKind, tune.lean(poly), 'flat') end, pause = pause,
       -- ERI: a zebra's stripe (paintQuad's corners) in pieces of at most .75 m along it, each
       -- corner and each piece's centre markLift over the top asphalt there (zebraTop)
@@ -27475,6 +27885,7 @@ local function build(cells, i, j, options)
     end
     pause()
   end
+  if ROADS.TACTILE.lids then ROADS.TACTILE.grates(roadDecor, lists.points, rect, tune.drapeSheet, lists.areas, inside) end
   mark('drapes')
   -- each bank in its own material: sand, shingle, rock, the wet earth of a grown bank, a quay
   -- (WATER.banks; after the mapped covers, whose whole triangles it may take over)
@@ -28415,6 +28826,7 @@ local function build(cells, i, j, options)
             if type(options.detailReport) == 'table' then BLD.note('hidden_wall', a, b, length, 0, hide) end
           elseif BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, segmentBins, raw ~= rings[1]) then
             -- drawn by the kit
+            if detailed and not BLD.kitPlan.openWall then BLD.wallMarks(scene, a, b, length, base, top, h, BLD.kitPlan.blankWall and not BLD.kitPlan.painted, ground, options) end
           else
           local seam = plinth and math.min(top, math.max(bottom, base + BLD.plinth)) or bottom
           if seam > bottom then
@@ -28455,6 +28867,9 @@ local function build(cells, i, j, options)
             {b[1], b[2], top, (along + length) / scale, height / scale},
             {a[1], a[2], top, along / scale, height / scale}}, false)
           if BLD.plane then BLD.skillionWall(scene, wallKind, a, b, top, along, length, base, scale) end
+          if detailed and not door and not spans and (doorWall == 0 or length ^ 2 < doorWall - .01) and not (BLD.smallWall and BLD.smallWall > 0 and length ^ 2 >= BLD.smallWall - .01) then
+            BLD.wallMarks(scene, a, b, length, base, top, h, false, ground, options)
+          end
           if door and length > EPS then
             -- one door a bay, 2 cm out from the cement: a row of doors between piers, not one
             -- shutter along the whole row (bld-garages-03)
@@ -28609,7 +29024,8 @@ local function build(cells, i, j, options)
       if l > EPS then
         L.use = BLD.fenceUse(tags, coverAt, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, -dy / l, dx / l, built)
         K = BLD.fenceLook(L, tags, line.of and hash(tostring(line.of)) or h, L.use,
-          type(look.palette) == 'table' and type(look.palette.fences) == 'string' and BLD.region(look).fences or nil)
+          type(look.palette) == 'table' and type(look.palette.fences) == 'string' and BLD.region(look).fences or nil,
+          raw[1][1], raw[1][2])
         if K and K.strip then kind, concrete, scale, K = K.strip, false, 2, nil end
         if type(options.fenceReport) == 'table' then
           local report = options.fenceReport
@@ -28676,7 +29092,7 @@ local function build(cells, i, j, options)
       end
       local wasQuiet = hooks.quiet
       hooks.quiet = true
-      local drawn = BLD.fencePanels(scene, L.kind, K, pts, along, tall, line.of and hash(tostring(line.of)) or h, function(k)
+      local drawn = BLD.fencePanels(scene, K.kind, K, pts, along, tall, line.of and hash(tostring(line.of)) or h, function(k)
         return not BOX.segment(rect, pts[k], pts[k + 1], half * 2 + .5) or overRoad(k)
       end, K.solid and normals or nil)
       hooks.quiet = wasQuiet
@@ -29036,6 +29452,13 @@ local function build(cells, i, j, options)
       -- the plate's front is the right of its line: for side 1 the road is to the right of +u
       local lx, ly = side == 1 and ux or -ux, side == 1 and uy or -uy
       BLD.stopSign(scene, sx, sy, ground(sx, sy), lx, ly, (point.tags or NONE).name)
+    end
+    -- in a town, at every other stop, a city-light at the shelter's other end
+    local seed = hash('citylight:' .. tostring(point.id))
+    if BLD.signNow and seed % 2 == 0 and builtAt(x, y) > .14 then
+      local ux, uy = hit.dx / hit.len, hit.dy / hit.len
+      local cx, cy = x - ux * 3.5, y - uy * 3.5
+      BLD.SIGN.citylight(scene, cx, cy, z + ground(cx, cy) - ground(x, y), ux, uy, floor(seed / 2))
     end
   end
   -- OSM maps many lamps (and some trees) as nodes of the street itself or on its carriageway: from

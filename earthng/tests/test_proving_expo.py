@@ -114,8 +114,13 @@ class ExpoTests(unittest.TestCase):
                             'x_downpipe_old': 'downpipe old', 'hw_l_plaster_white': 'plaster white'}.items():
             self.assertEqual(self.E.label(kind), words)
 
+    @staticmethod
+    def firsts(table):
+        """The first volume of each atlas: the others hang in the gallery alone."""
+        return {k: v for k, v in table.items() if not re.search(r'_\d+$', k)}
+
     def test_every_facade_take_stands_once(self):
-        for look, atlas in self.libs['facade_lib']['atlases'].items():
+        for look, atlas in self.firsts(self.libs['facade_lib']['atlases']).items():
             alias = atlas.get('alias') or {}
             count = 0
             for name, cell in atlas['cells'].items():
@@ -126,7 +131,10 @@ class ExpoTests(unittest.TestCase):
         self.assertGreater(sum(1 for x in self.items if x[0] in kinds), 900)
 
     def test_every_shop_front_fence_gate_and_sign(self):
-        for look, region in self.libs['shop_lib']['regions'].items():
+        for look, region in self.firsts(self.libs['shop_lib']['regions']).items():
+            if self.E.NO_STREET[look]:
+                self.once({'shop_front_' + look}, 0)
+                continue
             self.once({'shop_front_' + look}, sum(len(v) for v in region['fronts'].values()))
         F = self.libs['fence_lib']
         self.once({'fence_lib'}, sum(len(K.get('cells') or []) for K in F['kinds'].values()) + sum(len(v) for v in F['gates'].values()))
@@ -144,7 +152,7 @@ class ExpoTests(unittest.TestCase):
             self.assertIn(roof, seen)
         for paving in self.libs['paving_lib']['metres']:
             self.once({paving}, 1)
-        for family in self.libs['plant_lib']['families'].values():
+        for family in self.firsts(self.libs['plant_lib']['families']).values():
             self.once({family['kind']}, sum(sum(isinstance(k, int) for k in p) for p in family['plants'].values()))
         B = self.libs['bits_lib']
         self.once({B['markKind']}, sum(len(v) for v in B['marks'].values()))

@@ -1,0 +1,162 @@
+"""The picture library in the game (library2d.py): every subject is drawn or has a reason, the volumes of
+the atlases, and what the library adds to a street: tactile slabs, tree grates, weather on the walls."""
+import sys
+import unittest
+from pathlib import Path
+
+from lupa.luajit21 import LuaRuntime
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import library2d  # noqa: E402
+import library_census  # noqa: E402
+import test_road_seat  # noqa: E402
+from test_road_seat import blocks  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+LUA = ROOT / 'mod' / 'lua' / 'ge' / 'extensions' / 'e2r'
+MARKS, COVERS, TACTILE = 'e2rf_street_marks', 'e2rf_street_covers', 'e2rf_pave_tactile'
+
+
+class Census(unittest.TestCase):
+    def test_every_subject_is_drawn_or_has_a_reason_and_not_both(self):
+        found = library_census.census()
+        self.assertEqual(library_census.forgotten(found), ([], []))
+        self.assertEqual(len(found), 19)
+
+    def test_most_of_the_library_is_in_the_game(self):
+        rows = [r for subjects in library_census.census().values() for r in subjects.values()]
+        self.assertGreater(sum(r['used'] for r in rows), 6500)
+        # a region's windows, doors, plants and shop fronts (many British fronts show their street in the glass)
+        for cls in ('window', 'front', 'door', 'plant'):
+            by = {}
+            for r in library_census.census()[cls].values():
+                have, used = by.get(r['region'], (0, 0))
+                by[r['region']] = (have + r['have'], used + r['used'])
+            for region, (have, used) in by.items():
+                self.assertGreaterEqual(used / have, .25 if cls == 'front' else .4, (cls, region))
+
+    def test_a_reason_names_a_subject_of_the_library(self):
+        found = library_census.census()
+        known = {f'{cls}-{key}' for cls, subjects in found.items() for key in subjects}
+        self.assertEqual(sorted(set(library2d.UNUSED) - known), [])
+
+
+class Volumes(unittest.TestCase):
+    def setUp(self):
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.V = self.lua.execute((LUA / 'volumes.lua').read_text(encoding='utf8'))
+
+    def test_a_place_has_one_volume_and_its_neighbours_others(self):
+        for n in (2, 3, 4, 5):
+            seen = set()
+            for i in range(-6, 7):
+                for j in range(-6, 7):
+                    here = self.V.at(i * 500 + 3, j * 500 + 3, n)
+                    seen.add(here)
+                    self.assertEqual(here, self.V.at(i * 500 + 497, j * 500 + 480, n))
+                    self.assertNotEqual(here, self.V.at(i * 500 + 503, j * 500 + 3, n), (n, i, j))
+                    if n > 3:
+                        self.assertNotEqual(here, self.V.at(i * 500 + 3, j * 500 + 503, n), (n, i, j))
+            self.assertEqual(seen, set(range(1, n + 1)))
+
+    def test_a_low_detail_or_the_switch_keeps_the_first(self):
+        table = self.lua.table_from
+        for options in ({'detail': 25}, {'volumes': 1}):
+            self.assertEqual({self.V.at(k * 500 + 1, 0, 5, table(options)) for k in range(9)}, {1})
+        self.assertEqual({self.V.at(k * 500 + 1, 0, 5, table({'volumes': 2, 'detail': 65})) for k in range(9)}, {1, 2})
+
+    def test_a_planet_without_the_other_volumes_draws_the_first(self):
+        rows = self.lua.table_from([self.lua.table_from({'art': f'/a{k}.dds'}) for k in range(3)])
+        self.lua.execute("FS = {fileExists = function(_, art) return art == '/a0.dds' end}")
+        self.assertEqual({self.V.pick(rows, k * 500 + 1, 0).art for k in range(6)}, {'/a0.dds'})
+        self.assertEqual({self.V.pick(rows, k * 500 + 1, 0, None, True).art for k in range(6)}, {'/a0.dds', '/a1.dds', '/a2.dds'})
+
+
+class Street(test_road_seat.RoadSeatTests):
+    """Runs none of the seat's own tests: only its helpers are used."""
+
+    def setUp(self):
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        for name in ('bits_lib', 'paving_lib'):
+            self.lua.execute(f"package.loaded['ge/extensions/e2r/{name}'] = (function() "
+                             + (LUA / f'{name}.lua').read_text(encoding='utf8') + ' end)()')
+        self.generator = self.lua.execute(test_road_seat.SOURCE.read_text(encoding='utf8'))
+
+    def town(self, country='ukraine', points=(), areas=(), part=0, **options):
+        """A tile's roads (part 0) or its buildings (1)."""
+        street = {'id': 's', 'width': 7, 'points': [[-400, 264, 20], [250, 264, 20], [900, 264, 20]], 'tags': {'highway': 'residential', 'sidewalk': 'both'}}
+        return self.build([self.cell(street, buildings=blocks(y0=(190, 300)), points=list(points), areas=list(areas))],
+                          country=country, **options)[part]
+
+    def test_yellow_slabs_lie_at_both_kerbs_of_a_zebra(self):
+        zebra = {'id': 'z', 'kind': 'crossing', 'pos': [250, 264.05, 20], 'tags': {'highway': 'crossing', 'crossing': 'zebra'}}
+        paint = {'tune': {'lanes': 1}}
+        self.assertFalse(self.triangles(self.town(**paint), (TACTILE,)))
+        slabs = self.triangles(self.town(points=[zebra], **paint), (TACTILE,))
+        for low, high in ((267.4, 268.4), (259.6, 260.6)):              # the street's kerbs stand at 267.5 and 260.5
+            side = [t for t in slabs if all(low <= p[1] <= high for p in t)]
+            self.assertGreaterEqual(len(side), 2, (low, high, slabs[:4]))
+            xs = [p[0] for t in side for p in t]
+            self.assertTrue(246 < min(xs) and max(xs) < 254 and max(xs) - min(xs) > 2.4, (min(xs), max(xs)))
+        # by the way a land lays them: a German street has them in the pavement's own colour
+        self.assertFalse(self.triangles(self.town('germany', points=[zebra], **paint), (TACTILE,)))
+
+    def test_a_tree_in_a_pavement_or_a_square_stands_in_a_grate(self):
+        cells = [c['uv'] for c in self.covers('tree')]
+
+        def grates(road):
+            out = []
+            for tri, uvs in self.with_uv(road, COVERS):
+                if any(all(u0 - 1e-3 <= u <= u1 + 1e-3 and v0 - 1e-3 <= v <= v1 + 1e-3 for u, v in uvs) for u0, v0, u1, v1 in cells):
+                    out.append(tri)
+            return out
+        square = {'id': 'sq', 'kind': 'paved', 'tags': {'highway': 'pedestrian'}, 'rings': [[[40, 40], [140, 40], [140, 110], [40, 110]]]}
+        walk = [{'id': f'w{k}', 'kind': 'tree', 'pos': [20 + 11 * k, 268.5, 20]} for k in range(40)]
+        plaza = [{'id': f'p{k}', 'kind': 'tree', 'pos': [50 + 2 * k, 75, 20]} for k in range(40)]
+        lawn = [{'id': f'l{k}', 'kind': 'tree', 'pos': [200 + 5 * k, 120, 20]} for k in range(40)]
+        found = grates(self.town('germany', points=walk + plaza + lawn, areas=[square]))
+        on_walk = {t[0][0] // 11 for t in found if 267.5 < t[0][1] < 269.6}
+        on_square = [t for t in found if 73 < t[0][1] < 77]
+        self.assertGreater(len(on_walk), 20)
+        self.assertGreater(len(on_square), 40)
+        self.assertEqual(len(found), len([t for t in found if t[0][1] > 267.5]) + len(on_square))       # none on the grass
+        # under the tree: the grate's middle is its trunk
+        middle = sum(p[1] for t in on_square for p in t) / (3 * len(on_square))
+        self.assertAlmostEqual(middle, 75, delta=.1)
+        self.assertFalse(grates(self.town('germany', points=walk, streetBits=False)))
+
+    def test_damp_and_moss_lie_on_the_walls_of_a_town(self):
+        city = {'look': {'block': 'postsoviet'}, 'experimentalDetail': True, 'detail': 65}
+        marks = self.triangles(self.town(part=1, **city), (MARKS,))
+        self.assertGreater(len(marks), 20)
+        for tri in marks:
+            x, y, z = (sum(p[k] for p in tri) / 3 for k in range(3))
+            self.assertLess(abs(z - 21), 27)
+            self.assertGreater(max(p[2] for p in tri) - min(p[2] for p in tri), .15)
+            near = min(abs(y - edge) for edge in (190, 205, 300, 315))
+            side = min(abs((x + 100) % 70 - edge) for edge in (0, 60, 70))
+            self.assertLess(min(near, side), .3, (x, y))                # on a wall of a block
+        self.assertFalse(self.triangles(self.town(part=1, wallMarks=False, **city), (MARKS,)))
+
+    # --- helpers
+    def covers(self, name):
+        lib = self.lua.eval("package.loaded['ge/extensions/e2r/bits_lib']")
+        return [{'uv': list(c.uv.values())} for c in lib.covers[name].values()]
+
+    def with_uv(self, manifest, material):
+        for item in (manifest['items'] or self.lua.table()).values():
+            for mesh in (item['meshes'] or self.lua.table()).values():
+                if mesh.material == material:
+                    faces = [mesh.faces[k] for k in range(1, len(mesh.faces) + 1)]
+                    for k in range(0, len(faces), 3):
+                        tri = faces[k:k + 3]
+                        yield ([(mesh.verts[f.v + 1].x + item.pos[1], mesh.verts[f.v + 1].y + item.pos[2], mesh.verts[f.v + 1].z + item.pos[3]) for f in tri],
+                               [(mesh.uvs[f.u + 1].u, mesh.uvs[f.u + 1].v) for f in tri])
+
+
+for name in [n for n in dir(test_road_seat.RoadSeatTests) if n.startswith('test_')]:
+    if name not in Street.__dict__:
+        setattr(Street, name, None)
+
+if __name__ == '__main__':
+    unittest.main()

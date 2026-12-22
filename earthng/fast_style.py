@@ -360,13 +360,13 @@ for _kind in SHOP_FRONTS:
 # (sign_art.py, generator.lua BLD.SIGN): the cut objects an atlas with its outlines, the rest whole
 # pictures. Only where the library is there.
 import sign_art as _sign  # noqa: E402
-SIGN_KINDS = _sign.KINDS if _sign.ready() else ()
+SIGN_KINDS = _sign.kinds()
 for _kind in SIGN_KINDS:
     TEXTURES[_kind] = {'baseColorMap': f'{ART}/real/{_kind}.color.png', 'roughnessFactor': .7}
     KINDS[_kind] = (_kind, [1, 1, 1, 1], 'METAL', 1.0, 'wall')
-if SIGN_KINDS:
-    TEXTURES['sign_body']['opacityMap'] = f'{ART}/real/sign_body_o.data.png'
-    EXTRA['sign_body'] = {'alphaTest': True, 'alphaRef': _sign.REF, 'castShadows': False, 'doubleSided': True}
+    if _kind.startswith('sign_body'):
+        TEXTURES[_kind]['opacityMap'] = f'{ART}/real/{_kind}_o.data.png'
+        EXTRA[_kind] = {'alphaTest': True, 'alphaRef': _sign.REF, 'castShadows': False, 'doubleSided': True}
 import type_art as _type
 TYPE_REF = 110
 TYPE_KINDS = {}
@@ -1483,7 +1483,7 @@ if _street.ready():
 # generator.lua BLD.FENCE): one atlas for every region, cut by its opacity, a panel seen from both
 # sides. Only where the library is.
 import fence_art as _fence
-FENCE_LIB = (_fence.KIND,) if _fence.ready() else ()
+FENCE_LIB = _fence.kinds() if _fence.ready() else ()
 for _k in FENCE_LIB:
     TEXTURES[_k] = {'baseColorMap': f'{ART}/real/{_k}.color.png', 'opacityMap': f'{ART}/real/{_k}_o.data.png', 'roughnessFactor': .85}
     KINDS[_k] = (_k, [.5, .48, .45, 1], 'METAL', 1.0, 'wall')

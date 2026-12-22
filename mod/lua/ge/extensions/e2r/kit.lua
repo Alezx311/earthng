@@ -184,11 +184,22 @@ M.proud = {m_shut_green = true, m_shut_turq = true, w_shutters = true, m_balc_ra
 -- the look's own subjects (M.BY), and a few fittings are hung by rule (a downpipe, a lamp and an
 -- intercom at an entrance, a dish, a flower box, a gas pipe). Where the planet has no such atlas
 -- the kit's own cells are drawn, as before. options.facade says so for a test or a bench;
--- E2R_FACADE = false in the console is the way back.
+-- E2R_FACADE = false in the console is the way back. A look's atlas comes in volumes, each with
+-- other takes of the same cells: the building's quarter of the world says which (volumes.lua).
+local okVolumes, VOL = pcall(require, 'ge/extensions/e2r/volumes')
+if not okVolumes then VOL = {at = function() return 1 end, pick = function(list) return list[1] end, there = function() return false end} end
 local okFacade, FLIB = pcall(require, 'ge/extensions/e2r/facade_lib')
 if not okFacade or type(FLIB) ~= 'table' or type(FLIB.atlases) ~= 'table' then FLIB = nil end
 M.facade = FLIB
 if FLIB then
+  -- a look's volumes as records (a table of one volume an atlas: a library made before them)
+  FLIB.sets = {}
+  for look, A in pairs(FLIB.atlases) do FLIB.sets[look] = {A} end
+  for look, names in pairs(FLIB.volumes or NONE) do
+    local set = {}
+    for _, name in ipairs(names) do set[#set + 1] = FLIB.atlases[name] end
+    if #set > 0 then FLIB.sets[look] = set end
+  end
   -- a kit cell with no subject of its own shares another's takes
   for _, A in pairs(FLIB.atlases) do
     for name, from in pairs(A.alias or NONE) do
@@ -199,10 +210,15 @@ end
 M.HOME = {panel = 'eeu', brick = 'eeu', stalin = 'eeu', oldtown = 'eeu', british = 'brit', american = 'usa', euro = 'ceu', med = 'med'}
 -- style -> look -> the lists that replace the style's own where the look's atlas is there ('*':
 -- every look without a row). W D T K S F ground: windows as in the style; doors; cards: whole
--- photographed balconies for a light balcony's front; and the chances of 100 of the fittings.
+-- photographed balconies for a light balcony's front; glass: what the flats glaze a balcony with
+-- over its parapet; fronts: fronts of a glazed balcony a storey tall, parapet and glazing in one
+-- (`front` of 100 glazed ones have such), open: of an open one (`openFront` of 100); fire: of 100
+-- buildings with a fire escape on the street; and the chances of 100 of the fittings.
 M.BY = {
-  panel = {eeu = {dish = 5, pipe = 60}},
-  brick = {eeu = {dish = 5, pipe = 70}},
+  panel = {eeu = {dish = 5, pipe = 60, glass = words('g_sov_wood 4 g_loggia 4 g_wood_brown 1 g_wood_green 1'),
+    fronts = words('b_sov_pvc 3 b_sov_glazed 2'), front = 45, open = words('b_sov_clutter 1'), openFront = 22}},
+  brick = {eeu = {dish = 5, pipe = 70, glass = words('g_sov_wood 5 g_loggia 3 g_wood_brown 1 g_wood_green 1'),
+    fronts = words('b_sov_pvc 2 b_sov_glazed 3'), front = 45, open = words('b_sov_open 2 b_sov_clutter 1'), openFront = 40}},
   stalin = {eeu = {doors = {'d_flats_old', 'd_old_double', 'd_flats_old'}, cards = {'b_stalin'}, pipe = 80, lamp = 60}},
   oldtown = {eeu = {cards = {'b_prewar_iron'}, pipe = 80, lamp = 70}},
   modern = {['*'] = {W = words('w_dark 4 w_square_fixed 1 w_modern3 2 w_office 1 w_pvc_blinds 1'), ground = {'w_dark', 'w_full', 'w_office'},
@@ -226,7 +242,7 @@ M.BY = {
   british = {brit = {T = words('w_sash66 3 w_sash22 4 w_brit_georgian 2 w_upvc 1 w_brit_council 1'), S = {'w_sash22'},
     ground = {'w_sash22', 'w_sash66', 'w_brit_bay'}, doors = {'d_uk_red', 'd_uk_red', 'd_brit_upvc', 'd_brit_cottage'}, pipe = 90, dish = 6, lamp = 50}},
   american = {usa = {T = words('w_hung 3 w_usa_tenement 4 w_usa_ac 1 w_sash22 1'), S = {'w_usa_tenement'},
-    ground = {'w_usa_tenement', 'w_hung'}, doors = {'d_brownstone', 'd_brownstone', 'd_us_white'}, pipe = 50, lamp = 60}},
+    ground = {'w_usa_tenement', 'w_hung'}, doors = {'d_brownstone', 'd_brownstone', 'd_us_white'}, pipe = 50, lamp = 60, fire = 45}},
   euro = {
     ceu = {T = words('w_paris 3 w_shutters 3 w_german 2 w_ceu_kasten 3 w_ceu_cross 2 w_ceu_dutch 1 w_ceu_flowerbox 1'), S = {'w_german'},
       ground = {'w_german', 'w_paris', 'w_ceu_kasten'}, doors = {'d_french', 'd_ceu_town', 'd_ceu_dutch', 'd_modern'},
@@ -237,14 +253,15 @@ M.BY = {
   med = {
     med = {T = words('m_shut_green 3 m_shut_brown 2 m_blind 2 w_med_stone 2 w_med_rejas 1 w_med_slider 1'), S = {'m_small'},
       ground = {'m_shut_brown', 'm_blind', 'w_med_rejas'}, doors = {'md_brown', 'md_blue', 'md_portal', 'md_metal'},
-      cards = {'b_med_iron', 'b_prewar_iron'}, pipe = 50, dish = 6, lamp = 60},
+      cards = words('b_med_iron 3 b_prewar_iron 2 b_med_awning 2'), pipe = 50, dish = 6, lamp = 60},
     swahili = {T = words('w_swahili_carved 3 w_swahili_shutter 3 w_swahili_louvre 2 m_shut_brown 1'), S = {'w_swahili_louvre'},
       ground = {'w_swahili_louvre', 'w_swahili_carved'}, doors = {'d_swahili_carved', 'd_swahili_plain'}, cards = {'b_swahili'}, lamp = 40},
   },
 }
 -- The atlas of a building of style `name` in a block of countries and its look, or nil: no
--- library, switched off, or the planet has no such atlas.
-function M.facadeOf(options, name, block)
+-- library, switched off, or the planet has no such atlas. x, y: where the building stands (its
+-- ring's first point), for the volume; the first volume without them.
+function M.facadeOf(options, name, block, x, y)
   if not FLIB then return nil end
   options = options or NONE
   if options.realStyle == false or options.facade == false then return nil end
@@ -252,12 +269,10 @@ function M.facadeOf(options, name, block)
   local look = FLIB.blocks[block or ''] or FLIB.other
   local home = M.HOME[name or '']
   if home and FLIB.looks[look] ~= home then look = home end
-  local A = FLIB.atlases[FLIB.looks[look] or '']
+  local set = FLIB.sets[FLIB.looks[look] or '']
+  if not set then return nil end
+  local A = VOL.pick(set, x, y, options, options.facade == true)
   if not A then return nil end
-  if options.facade ~= true then
-    if A.found == nil then A.found = (FS and FS:fileExists(A.art)) and true or false end
-    if not A.found then return nil end
-  end
   return A, look
 end
 -- F: what the blocks below ask of a plan's atlas (one upvalue for all of them).
@@ -585,7 +600,8 @@ function M.plan(ctx)
     -- reveals and sills as far up as they read from the street; above, a window is one quad
     deep = detail >= 90 and 8 or detail >= 65 and 5 or 3, lean = detail < 65,
     tris = 0, parts = {}}
-  local atlas, look = M.facadeOf(options, name, ctx.block)
+  local at = ctx.ring and ctx.ring[1] or NONE
+  local atlas, look = M.facadeOf(options, name, ctx.block, at[1], at[2])
   if atlas then
     local by = M.BY[name]
     plan.lib, plan.by = atlas, by and (by[look] or by['*'])
@@ -690,6 +706,16 @@ function F.card(W, name, s, z, o, w, top)
   quad(W, A.kind, pt(W, s - w / 2, o, z, c[1], c[4]), pt(W, s + w / 2, o, z, c[3], c[4]),
     pt(W, s + w / 2, o, z + hgt, c[3], c[2]), pt(W, s - w / 2, o, z + hgt, c[1], c[2]), 0, 1, 0)
   return hgt
+end
+
+-- The library's front of a flat's balcony a storey tall, or nil: of a glazed one or of an open
+-- one, by the flat's hash and the style's shares (M.BY).
+function F.front(plan, glazed, seed)
+  local by = plan.by
+  local list = by and (glazed and by.fronts or not glazed and by.open)
+  if not list or floor(seed / 11) % 100 >= (glazed and by.front or by.openFront) then return nil end
+  local name = pick(list, floor(seed / 1100))
+  return plan.lib.cells[name] and name or nil
 end
 
 -- A trim band: its whole height on a face, repeating along it. `flat` bands are plain surfaces:
@@ -839,11 +865,30 @@ function M.balcony(W, sa, sb, zf, k, last)
     local m = wallMetres(plan.parapet, 1.5)
     local top = zf + W.fh - slab
     local glazed = seed / HMOD < plan.glazed
+    -- the library's front a storey tall, where this flat has one (F.front): the parapet and what
+    -- stands on it in one picture, its edges round the corners as the sides
+    local whole = F.front(plan, glazed, seed)
+    if whole then
+      W.seed = seed
+      cellQuad(W, whole, s0, s1, z0, top, d)
+      if glazed and not plan.lean then
+        local part = min(.3, d / (s1 - s0))
+        cellSide(W, whole, s0, 0, d, z0, top, -1, 0, part)
+        cellSide(W, whole, s1, 0, d, z0, top, 1, 1 - part, 1)
+      else
+        wallSide(W, kind, m, s0, 0, d, z0, top, -1)
+        wallSide(W, kind, m, s1, 0, d, z0, top, 1)
+      end
+      W.seed = nil
+      if last then bandBox(W, 'zinc', s0 - .05, s1 + .05, 0, d + .08, top, top + .06, 'lrtb') end
+      count(W, 'balcony', before)
+      return
+    end
     wallQuad(W, kind, m, s0, s1, z0, z1, d)
     wallSide(W, kind, m, s0, 0, d, z0, glazed and plan.lean and top or z1, -1)
     wallSide(W, kind, m, s1, 0, d, z0, glazed and plan.lean and top or z1, 1)
     if glazed then
-      local cell = pick(B.glass, seed)
+      local cell = pick(plan.by and plan.by.glass or B.glass, seed)
       cellQuad(W, cell, s0, s1, z1, top, d)
       if not plan.lean then
         local part = min(1, d / (s1 - s0))
@@ -911,6 +956,37 @@ function M.entrance(W, sa, sb, kind, m, zFloor)
   return s0, s1, z0, z1
 end
 
+-- A fire escape down a street's wall (a North American walk-up): a landing at every floor's
+-- windows from the first up to the last, sa..sb wide, and a flight between two of them, one
+-- picture a floor (its lower landing at FIRE.lo of its height, its upper one at FIRE.hi), turned
+-- the other way floor by floor. The landings have depth: a grating, and rails at the ends.
+M.FIRE = {out = .95, lo = .12, hi = .77}
+function M.fireEscape(W, mid, zf, floors, fh)
+  local before = W.plan.tris
+  local C, takes = M.FIRE, W.plan.lib.cells.b_usa_fire
+  local c = takes[ih(W.plan.h, 611) % #takes + 1]
+  local hgt = fh / (C.hi - C.lo)
+  local w = min(hgt * c[5] / c[6], W.room)
+  local s0, s1 = mid - w / 2, mid + w / 2
+  for k = 1, floors - 1 do
+    local z = zf + k * fh
+    if k < floors - 1 then
+      local u0, u1 = c[1], c[3]
+      if k % 2 == 0 then u0, u1 = u1, u0 end
+      local z0, z1 = z - C.lo * hgt, z + (1 - C.lo) * hgt
+      quad(W, W.plan.lib.kind, pt(W, s0, C.out, z0, u0, c[4]), pt(W, s1, C.out, z0, u1, c[4]),
+        pt(W, s1, C.out, z1, u1, c[2]), pt(W, s0, C.out, z1, u0, c[2]), 0, 1, 0)
+    end
+    bandBox(W, 'dark', s0 + .08, s1 - .08, 0, C.out, z - .05, z, 'lrtb')
+    for s = 0, 1 do
+      local at = s == 0 and s0 + .08 or s1 - .08
+      bandSide(W, 'dark', at, 0, C.out, z + .92, z + .97, s == 0 and -1 or 1)
+      bandSide(W, 'dark', at, 0, C.out, z + .45, z + .49, s == 0 and -1 or 1)
+    end
+  end
+  count(W, 'fire', before)
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- One wall piece a -> b (outside on the right), `along` metres round the ring before it.
 -- info: full (the whole wall's length), road (a street in front), blank (no openings).
@@ -972,6 +1048,8 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   -- a wall of blank bays alone is a block's end: a town may paint it (generator.lua BLD.SIGN.mural)
   plan.blankWall = nb > 0 and not entry
   for i = 1, nb do if cols[i] ~= '-' then plan.blankWall = false break end end
+  -- (a wall with doors or shops in it: nothing is laid at its foot, generator.lua BLD.wallMarks)
+  plan.openWall = entry or (plan.shop and info.road) and true or false
   local topw = min(top, base + plan.plinth + n * fh)          -- the top floor's ceiling; the attic above
   -- the wall and its texture: metres, or the wall's own panels (two bays by two floors a sheet)
   local kind, m = kw(plan.wall), plan.wallM
@@ -1165,6 +1243,14 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
         if c == 'B' then M.balcony(W, sa, sa + bw, z0 + k * fh, k, k == n - 1 or select(6, opening(i, k + 1)) ~= 'B') end
       end
     end
+  end
+
+  -- a fire escape on the street's front (M.BY `fire`), between two bays of windows
+  local fire = plan.by and plan.by.fire
+  if fire and info.road and nb >= 3 and n >= 3 and ih(plan.h, 601) % 100 < fire and plan.lib.cells.b_usa_fire then
+    local at = 1 + ih(plan.h, 607) % (nb - 1)
+    W.room = 2 * bw - .3
+    M.fireEscape(W, margin + at * bw, z0, n, fh)
   end
 
   -- string courses over the floors a style names (negative: counted from the top)
