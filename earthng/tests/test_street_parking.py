@@ -24,6 +24,23 @@ class StreetParkingTests(unittest.TestCase):
         self.assertEqual(self.bays({'parking:both': 'no'}), [])
         self.assertEqual(self.bays({'parking:both': 'separate'}), [])
 
+    def test_parked_cars_off_leaves_no_model_in_the_bays(self):
+        # (issue #83: the setting took away the game's cars, the models in 70 % of the bays stayed)
+        road = {'id': 'street', 'nodes': ['a', 'b'], 'width': 12, 'tags': {'highway': 'residential', 'parking:both': 'lane'},
+                'points': [[0, 250, 10], [500, 250, 10]]}
+        lot = {'id': 'lot', 'kind': 'parking', 'tags': {'amenity': 'parking'}, 'rings': [[[100, 300], [200, 300], [200, 380], [100, 380]]]}
+
+        def cars(n):
+            shapes = self.h.lua.table('art/shapes/e2r/a_parked_car.dae')
+            scene = self.h.build([{'roads': [road], 'areas': [lot], 'points': []}], 0, 0, terrainStep=100, maxTrees=0, maxGrass=0,
+                                 propSpacing=0, parkedCars=n, experimentalDetail=True, parkedShapes=shapes)[1]
+            return sum(1 for item in scene['items'].values() if '_pk_' in str(item['name'])), len(scene['parking'] or {})
+        models, bays = cars(8)
+        self.assertGreater(models, 60)
+        off, free = cars(0)
+        self.assertEqual(off, 0)
+        self.assertGreaterEqual(free, bays)
+
     def test_a_parking_lane_on_the_right_edge_facing_the_traffic(self):
         bays = self.bays({'parking:right': 'lane'})
         self.assertGreater(len(bays), 60)
