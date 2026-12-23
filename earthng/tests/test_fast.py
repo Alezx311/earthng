@@ -1,6 +1,8 @@
 """Geometry/streaming invariants independent of a BeamNG installation."""
+import hashlib
 import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -48,6 +50,26 @@ class SourceTests(unittest.TestCase):
         self.assertTrue(sources.oneway({'highway': 'motorway'}))
         self.assertFalse(sources.oneway({'highway': 'motorway', 'oneway': 'no'}))
         self.assertFalse(sources.oneway({'highway': 'primary'}))
+
+    def test_a_bus_loop_is_read_and_a_closed_road_is_not(self):
+        # Szydlowiecka loop, Skarzysko-Kamienna (OSM way 211630071): paved, access=no, bus=yes
+        from osmium.osm.mutable import Node, Way
+        import osmium
+        loop = {'highway': 'service', 'access': 'no', 'bus': 'yes', 'oneway': 'yes', 'surface': 'paving_stones'}
+        ways = {10: {'highway': 'service', 'access': 'no'}, 11: loop,
+                12: {'highway': 'primary', 'access': 'no', 'psv': 'designated'},
+                13: {'highway': 'service', 'access': 'no', 'emergency': 'yes', 'bus': 'no'},
+                14: {'highway': 'residential', 'access': 'private'}}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'tile.osm.pbf'
+            with osmium.SimpleWriter(str(path)) as writer:
+                writer.add_node(Node(id=1, location=(20.88407, 51.12388)))
+                writer.add_node(Node(id=2, location=(20.88507, 51.12388)))
+                for ident, tags in ways.items():
+                    writer.add_way(Way(id=ident, nodes=[1, 2], tags=tags))
+            roads = sources.read_roads(path, hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(sorted(roads), [11, 12, 14])
+        self.assertEqual(roads[11][0], loop, 'its access=no goes on: that is what keeps it out of the routes')
 
     def test_dem_missing_is_error(self):
         with tempfile.TemporaryDirectory() as d:

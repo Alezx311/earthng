@@ -71,6 +71,8 @@ class FormatTests(unittest.TestCase):
     def test_round_trip_keeps_topology_names_and_one_way_direction(self):
         roads = grid() + [road(900, 1, 2, [(0, 0), (5, 0)], highway='service'),            # not in the navgraph
                           road(901, 3, 4, [(0, 0), (5, 0)], access='private'),
+                          road(903, 5, 6, [(0, 0), (5, 0)], access='no', bus='yes'),       # drawn, only a bus drives it
+                          road(904, 7, 8, [(0, 0), (5, 0)], access='no', psv='designated', highway='primary'),
                           road(902, 1005, 1011, [(500, 0), (500, 100)], oneway='-1', name='Back')]
         g = rf.graph(roads + grid())                   # the same features again, as in a neighbour cell
         decoded = rf.decode(rf.encode(g))
@@ -187,6 +189,21 @@ class RouterTests(unittest.TestCase):
           g3 = routing.graph({base}, nil, hidden)''')
         self.assertEqual(lua.eval("string.format('%.0f', g3.id[routing.nearest(g3, 0, 0)])"), '3',
                          'the hidden road has no way out any more: the nearest road is the other street')
+
+    def test_a_road_the_player_drew_for_buses_is_no_way_through(self):
+        # a shortcut from 1 to 3 past 2: taken when anyone may drive it, not when only a bus may
+        roads = [road(1, 1, 2, [(0, 0), (0, 300)]), road(2, 2, 3, [(0, 300), (100, 0)])]
+        lua = self.load(rf.encode(rf.graph(roads)))
+        for access, want in (('', ['1', '3']), ("access = 'no', bus = 'yes'", ['1', '2', '3']),
+                             ("access = 'private'", ['1', '2', '3'])):
+            lua.execute("""
+              local base = graph.regions[1]
+              local overlay, hidden = routing.overlay({roads = {{nodes = {'1', '3'}, points = {{0, 0}, {100, 0}},
+                tags = {highway = 'residential', %s}}}}, {base})
+              local g = routing.graph(overlay.n > 0 and {base, overlay} or {base}, nil, hidden)
+              route = routing.route(g, routing.nearest(g, 0, 0), routing.nearest(g, 100, 0), 'en')""" % access)
+            ids = lua.eval('route.ids')
+            self.assertEqual([ids[k] for k in range(1, len(ids) + 1)], want, access)
 
     def test_unreachable_target_gives_no_route(self):
         roads = [road(1, 1, 2, [(0, 0), (100, 0)]), road(2, 3, 4, [(500, 0), (600, 0)])]

@@ -54,6 +54,13 @@ fn get<'a>(tags: &'a [(String, String)], key: &str) -> Option<&'a str> {
     tags.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
+/// fast_sources.closed: access=no, and not even a bus drives there. A bus loop, lane or terminal is
+/// kept, and its access=no keeps it out of the routes (pack/src/routing.rs edge_of).
+fn closed(tags: &[(String, String)]) -> bool {
+    let open = |key| matches!(get(tags, key), Some("yes" | "designated"));
+    get(tags, "access") == Some("no") && !open("bus") && !open("psv")
+}
+
 fn none_or_no(v: Option<&str>) -> bool {
     matches!(v, None | Some("no"))
 }
@@ -177,7 +184,7 @@ pub fn read(pbf: &Path, rules: &Rules) -> Result<Vec<Way>> {
             SIDE => (&mut side_ids, &mut sides),
             _ => (&mut foot_ids, &mut feet),
         };
-        if ids.contains(&c.id) || get(&c.tags, "area") == Some("yes") || get(&c.tags, "access") == Some("no") {
+        if ids.contains(&c.id) || get(&c.tags, "area") == Some("yes") || closed(&c.tags) {
             continue;
         }
         let nodes: Vec<(i64, i32, i32)> = c.refs.iter().filter_map(|r| at(r).map(|(x, y)| (*r, x, y))).collect();
@@ -238,4 +245,49 @@ pub fn write(tiles: &[Vec<Way>], out: &Path) -> Result<usize> {
     serde_json::to_writer(&mut b, &tags)?;
     std::fs::write(out, b).with_context(|| format!("write {}", out.display()))?;
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pbfwrite::{NodeOut, PbfWriter, Tags, WayOut};
+
+    fn tags(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn access_no_is_closed_unless_a_bus_drives_there() {
+        assert!(closed(&tags(&[("access", "no")])));
+        assert!(closed(&tags(&[("access", "no"), ("bus", "no"), ("psv", "private")])));
+        assert!(closed(&tags(&[("access", "no"), ("emergency", "yes"), ("taxi", "yes")])));
+        for (key, value) in [("bus", "yes"), ("bus", "designated"), ("psv", "yes"), ("psv", "designated")] {
+            assert!(!closed(&tags(&[("access", "no"), (key, value)])), "{key}={value}");
+        }
+        assert!(!closed(&tags(&[("access", "private")])));
+        assert!(!closed(&tags(&[("highway", "service")])));
+    }
+
+    #[test]
+    fn a_bus_loop_is_read_and_a_closed_road_is_not() {
+        let raw = |pairs: &[(&str, &str)]| -> Tags {
+            pairs.iter().map(|(k, v)| (k.as_bytes().into(), v.as_bytes().into())).collect()
+        };
+        let none = raw(&[]);
+        let shut = raw(&[("highway", "service"), ("access", "no")]);
+        let bus = raw(&[("highway", "service"), ("access", "no"), ("bus", "yes")]);
+        let mut w = PbfWriter::new("test");
+        w.nodes(&[NodeOut { id: 1, x: 208_840_000, y: 511_238_000, tags: &none },
+                  NodeOut { id: 2, x: 208_850_000, y: 511_238_000, tags: &none }]);
+        w.ways(&[WayOut { id: 10, refs: &[1, 2], tags: &shut }, WayOut { id: 11, refs: &[1, 2], tags: &bus }]);
+        let path = std::env::temp_dir().join(format!("earthng-ways-test-{}.osm.pbf", std::process::id()));
+        std::fs::write(&path, w.finish()).unwrap();
+        let rules = Rules { drivable: vec!["service".into()], foot: Vec::new(), sides: true };
+        let got = read(&path, &rules);
+        std::fs::remove_file(&path).unwrap();
+        let got = got.unwrap();
+        assert_eq!(got.iter().map(|w| (w.kind, w.id)).collect::<Vec<_>>(), vec![(ROAD, 11)]);
+        // its tags go on whole: access=no is what keeps it out of the routes
+        assert_eq!(get(&got[0].tags, "access"), Some("no"));
+    }
 }

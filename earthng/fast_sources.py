@@ -24,7 +24,7 @@ import shapely
 from shapely.geometry import LineString, MultiPoint, Point
 from shapely.ops import transform
 
-VERSION = 'fast-35'         # source index cache: main streets' widths read off their sidewalks (infer_widths)
+VERSION = 'fast-36'         # source index cache: roads closed to all but buses are drawn (closed)
 GEOMETRY = 'fast-33'         # mesh/material semantics; bump to reject tiles built by older code
 TILE = 500.0
 ROAD_LIFT = 0.12            # road surface over its profile (the ground mesh sits 0.25 under the DEM)
@@ -581,6 +581,13 @@ class Terrain:
         return z + LIFT
 
 
+def closed(tags):
+    """access=no, and not even a bus drives there: the way is left out. A bus loop, lane or terminal
+    (access=no with bus or psv) is paved like any street and is drawn; its access=no keeps it out
+    of the routes and the traffic (routing_format.edge_of, generator.lua navSegment)."""
+    return tags.get('access') == 'no' and not any(tags.get(k) in ('yes', 'designated') for k in ('bus', 'psv'))
+
+
 def foot_bridge(tags):
     """A foot or cycle way on a bridge of its own. Indoor ones are a building's corridors."""
     return (tags.get('highway') in FOOT_WIDTH and tags.get('bridge') not in (None, 'no') and tags.get('area') != 'yes'
@@ -620,7 +627,7 @@ def read_ways(path, sha256):
             h = w.tags.get('highway', '')
             drivable = h in DRIVABLE or h.endswith('_link')
             if not drivable and not foot_bridge(w.tags):
-                if (side_way(w.tags) and w.id not in sides_seen and w.tags.get('access') != 'no'):
+                if (side_way(w.tags) and w.id not in sides_seen and not closed(w.tags)):
                     nodes = [(n.lon, n.lat) for n in w.nodes if n.location.valid()]
                     if len(nodes) != len(w.nodes):
                         raise ValueError(f'incomplete OSM way {w.id}')
@@ -630,7 +637,7 @@ def read_ways(path, sha256):
                         side_lon.extend(q[0] for q in nodes); side_lat.extend(q[1] for q in nodes)
                 return
             found = roads if drivable else feet
-            if w.id in found or w.tags.get('area') == 'yes' or w.tags.get('access') == 'no':
+            if w.id in found or w.tags.get('area') == 'yes' or closed(w.tags):
                 return
             nodes = [(n.ref, n.lon, n.lat) for n in w.nodes if n.location.valid()]
             if len(nodes) != len(w.nodes):

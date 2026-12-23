@@ -175,10 +175,15 @@ def _shape_tags_problem(t):
     return None
 
 
+def closed(tags):
+    """osmrules.lua closed: access=no, and not even a bus drives there."""
+    return tags.get('access') == 'no' and not any(tags.get(k) in ('yes', 'designated') for k in ('bus', 'psv'))
+
+
 def drivable(tags):
     """osmrules.lua drivable: what the game lays as a road."""
     h = tags.get('highway')
-    if not isinstance(h, str) or tags.get('area') == 'yes' or tags.get('access') == 'no':
+    if not isinstance(h, str) or tags.get('area') == 'yes' or closed(tags):
         return False
     return h in DRIVABLE or (h.endswith('_link') and h[:-5] in DRIVABLE)
 

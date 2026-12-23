@@ -740,17 +740,17 @@ def build_scene(store, entry, out):
 
 
 # ways_fingerprint() of the read_ways osm/src/ways.rs follows; a change in Python turns it off
-WAYS = 'cdc955a522728616'
+WAYS = '24afc83591461621'
 
 
 def ways_fingerprint():
-    """sha256 of fast_sources.read_ways and foot_bridge, or None where their source is not here."""
+    """sha256 of fast_sources.read_ways and its rules, or None where their source is not here."""
     import hashlib
     import inspect
     import fast_sources
     digest = hashlib.sha256()
     try:
-        for f in (fast_sources.read_ways, fast_sources.foot_bridge, fast_sources.side_way):
+        for f in (fast_sources.read_ways, fast_sources.closed, fast_sources.foot_bridge, fast_sources.side_way):
             digest.update(inspect.getsource(f).encode('utf-8'))
     except (OSError, TypeError):
         return None
