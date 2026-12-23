@@ -570,6 +570,11 @@ class NativeIndexTests(unittest.TestCase):
         ways.append(Way(id=12, nodes=[a, d], tags={'highway': 'footway', 'bridge': 'yes'}))           # a foot bridge
         ways.append(Way(id=13, nodes=[a, b], tags={'highway': 'footway'}))                           # not a bridge
         ways.append(Way(id=14, nodes=[b, c], tags={'highway': 'service', 'access': 'no'}))
+        ways.append(Way(id=21, nodes=[b, c], tags={'highway': 'service', 'access': 'no', 'bus': 'yes'}))      # a bus loop
+        ways.append(Way(id=22, nodes=[c, a], tags={'highway': 'primary', 'psv': 'designated', 'access': 'no'}))
+        ways.append(Way(id=23, nodes=[c, a], tags={'highway': 'service', 'access': 'no', 'bus': 'no', 'taxi': 'yes'}))
+        ways.append(Way(id=24, nodes=[a, c], tags={'highway': 'footway', 'access': 'no'}))
+        ways.append(Way(id=25, nodes=[a, c], tags={'highway': 'pedestrian', 'access': 'no', 'bus': 'yes'}))
         ways.append(Way(id=15, nodes=[a, b, c, d, a], tags={'man_made': 'bridge', 'highway': 'pedestrian', 'area': 'yes'}))
         ways.append(Way(id=16, nodes=[a, b, a], tags={'man_made': 'bridge'}))                         # too short a ring
         ways.append(Way(id=17, nodes=[a], tags={'highway': 'tertiary'}))                              # one node
@@ -595,11 +600,11 @@ class NativeIndexTests(unittest.TestCase):
                 # the foot ways on the ground (fast_sources.side_way), as arrays
                 for got, want in zip(part[3], python[3]):
                     self.assertEqual(got.tolist(), want.tolist())
-            self.assertEqual(sorted(python[0]), [10, 11, 19])
+            self.assertEqual(sorted(python[0]), [10, 11, 19, 21, 22])
             self.assertEqual(list(python[1]), [12])
             self.assertEqual(list(python[2]), [15])
-            self.assertEqual(python[3][0].tolist(), [13])
-            self.assertEqual(python[3][1].tolist(), [2])
+            self.assertEqual(python[3][0].tolist(), [13, 25])
+            self.assertEqual(python[3][1].tolist(), [2, 2])
             # a way with a node the tile lacks is Python's error: the native read leaves it
             ways.append(Way(id=20, nodes=[a, 999], tags={'highway': 'residential'}))
             with osmium.SimpleWriter(str(path), overwrite=True) as writer:

@@ -197,7 +197,8 @@ function M.overlay(spec, regions)
   end
   for _, road in ipairs(spec.roads or {}) do
     local tags, pts = road.tags or {}, road.points
-    if pts and #pts >= 2 and road.nodes then
+    -- (closed to cars: drawn, but no way through, as routing_format.edge_of leaves it out)
+    if pts and #pts >= 2 and road.nodes and tags.access ~= 'no' and tags.access ~= 'private' then
       local flags = classOf(tags)
       if tostring(tags.highway or ''):match('_link$') then flags = flags + LINK end
       if tags.oneway == 'yes' or tags.oneway == '1' or tags.junction == 'roundabout' then flags = flags + ONEWAY end

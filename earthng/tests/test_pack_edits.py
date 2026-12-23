@@ -95,6 +95,9 @@ CASES = [(op, edit(op), True) for op in ('hide', 'tag', 'shape', 'add', 'zone', 
     ('a road being built', road(tags={'highway': 'construction'}), False),
     ('a race track', road(tags={'highway': 'raceway'}), True),
     ('a road that is closed', road(tags={'highway': 'service', 'access': 'no'}), False),
+    ('a bus loop closed to cars', road(tags={'highway': 'service', 'access': 'no', 'bus': 'yes'}), True),
+    ('a bus lane closed to cars', road(tags={'highway': 'primary', 'access': 'no', 'psv': 'designated'}), True),
+    ('a fire road closed to cars', road(tags={'highway': 'service', 'access': 'no', 'emergency': 'yes', 'bus': 'no'}), False),
     ('a road that is a square', road(tags={'highway': 'residential', 'area': 'yes'}), False),
     ('a link road', road(tags={'highway': 'motorway_link'}), True),
     ('ends on a building', edit('add', ends={'a': '11'}), False),
@@ -191,6 +194,24 @@ class PackEditsTests(unittest.TestCase):
             with self.subTest(what):
                 self.assertEqual(game(doc) is None, good)
                 self.assertEqual(self.refusal(doc) is None, good)
+
+    def test_what_is_closed_is_one_rule_in_the_builder_the_editor_and_the_game(self):
+        import fast_sources
+        try:
+            from lupa.luajit21 import LuaRuntime
+        except ImportError:
+            self.skipTest('lupa (LuaJIT) is not installed')
+        lua = LuaRuntime()
+        source = Path(__file__).resolve().parents[2] / 'mod/lua/ge/extensions/e2r/osmrules.lua'
+        game = lua.execute(source.read_text(encoding='utf-8')).closed
+        values = (None, 'yes', 'designated', 'no', 'private', 'official')
+        for access in (None, 'yes', 'no', 'private'):
+            for bus in values:
+                for psv in values:
+                    tags = {k: v for k, v in (('access', access), ('bus', bus), ('psv', psv), ('taxi', 'yes')) if v}
+                    want = access == 'no' and not {bus, psv} & {'yes', 'designated'}
+                    self.assertEqual((fast_sources.closed(tags), pack_edits.closed(tags), game(lua.table_from(tags))),
+                                     (want,) * 3, tags)
 
     def test_a_layer_is_sifted_as_the_game_sifts_it(self):
         """What a layer loads as (edits.lua M.sift): the edits the game takes, in order, the others left out."""

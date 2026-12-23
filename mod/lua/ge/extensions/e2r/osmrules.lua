@@ -77,9 +77,18 @@ local function roadWidth(tags)
   return math.min(35, math.max(2.5, number(tags.width, fallback)))
 end
 
+-- access=no, and not even a bus drives there: no road of the map. A bus loop, lane or terminal
+-- (access=no with bus or psv) is drawn; its access=no keeps it out of the routes and the traffic
+-- (generator.lua navSegment, routing.lua overlay). fast_sources.closed.
+local function closed(tags)
+  if tags.access ~= 'no' then return false end
+  local bus, psv = tags.bus, tags.psv
+  return not (bus == 'yes' or bus == 'designated' or psv == 'yes' or psv == 'designated')
+end
+
 local function drivable(tags)
   local h = tags.highway
-  if type(h) ~= 'string' or tags.area == 'yes' or tags.access == 'no' then return false end
+  if type(h) ~= 'string' or tags.area == 'yes' or closed(tags) then return false end
   if DRIVABLE[h] then return true end
   local base = h:gsub('_link$', '')
   return base ~= h and DRIVABLE[base] == true
@@ -157,6 +166,7 @@ M.PARKS = PARKS
 M.number = number
 M.oneway = oneway
 M.roadWidth = roadWidth
+M.closed = closed
 M.drivable = drivable
 M.lineKind = lineKind
 M.pointKind = pointKind

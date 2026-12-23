@@ -321,6 +321,20 @@ mod tests {
     }
 
     #[test]
+    fn a_road_open_only_to_buses_is_no_way_through() {
+        let road = |pairs: &[(&str, &str)]| DecodedRoad {
+            id: "1".into(),
+            width: 7.0,
+            tags: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            nodes: vec!["1".into(), "2".into()],
+            points: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]],
+        };
+        assert!(edge_of(&road(&[("highway", "tertiary")])).is_some());
+        assert!(edge_of(&road(&[("highway", "tertiary"), ("access", "no")])).is_none());
+        assert!(edge_of(&road(&[("highway", "tertiary"), ("access", "no"), ("bus", "yes"), ("psv", "yes")])).is_none());
+    }
+
+    #[test]
     fn rdp_keeps_the_bend() {
         let xy = [(0.0, 0.0), (10.0, 0.1), (20.0, 0.0), (20.0, 20.0)];
         assert_eq!(simplify(&xy, 5.0), vec![(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)]);

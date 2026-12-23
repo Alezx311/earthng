@@ -1942,6 +1942,18 @@ class GeneratorTests(unittest.TestCase):
         nav = self.build([{'roads': roads}])[3]
         self.assertEqual(sorted(nav.dead.values()), ['cul', 'near'])
 
+    def test_a_bus_loop_closed_to_cars_is_drawn_but_nothing_drives_it(self):
+        def built(**tags):
+            road = {'id': 'loop', 'nodes': ['a', 'b'], 'width': 7, 'points': [[0, 250, 10], [500, 250, 10]],
+                    'tags': {'highway': 'tertiary', 'surface': 'paving_stones', **tags}}
+            manifest, _, _, nav = self.build([{'roads': [road]}])
+            return manifest, nav
+        open_road, open_nav = built()
+        loop, nav = built(access='no', bus='yes')
+        self.assertEqual(loop.triangles, open_road.triangles, 'the same road on the ground')
+        self.assertEqual((len(open_nav.segments), len(nav.segments)), (1, 0), 'no edge for the routes and the traffic')
+        self.assertEqual((len(nav.dead), len(nav.walks or [])), (0, 0))
+
     def test_navigation_reverses_negative_oneway_and_converts_mph(self):
         road = {'id': 'way', 'nodes': ['first', 'last'], 'width': 7,
                 'points': [[0, 250, 5], [500, 250, 15]],
