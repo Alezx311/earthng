@@ -7403,7 +7403,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause, real)
     if length < 2 then return end
     local shape = model or SIGNS.models[kind]
     out[#out + 1] = {kind = kind, model = shape and (SIGNS.dir .. shape .. '.dae') or nil, road = road, dist = dist,
-      s = math.max(.5, math.min(length - .5, s)), dir = dir, key = key, value = value, real = real}
+      s = math.max(.5, math.min(length - .5, s)), wanted = s, dir = dir, key = key, value = value, real = real}
   end
   -- a limit: the game's model has this number, or it is drawn
   local function addLimit(road, s, dir, key, limit, mph)
@@ -7840,7 +7840,8 @@ end
 function SIGNS.place(requests, env, pause)
   local placed, counts = {}, {}
   -- What stands at a level crossing (SIGNS.railClear): off the road by what it is, clear of every rail,
-  -- so farther back where the track crosses aslant, and back past whatever is in its place
+  -- so farther back where the track crosses aslant, and back past whatever is in its place. A road is
+  -- often cut in two ways at the track: past its end the search goes straight on, SIGNS.railClear.past m
   local function atRails(r)
     local E, road, tags, gear = SIGNS.railClear, r.road, r.road.tags or NONE, r.value or NONE
     local kerb = (ROADS.leftHand and -1 or 1) * (r.left and -1 or 1)
@@ -7848,9 +7849,11 @@ function SIGNS.place(requests, env, pause)
     local left, right = ROADS.shoulder(tags)
     local shoulder = side == 1 and left or right
     for step = 0, E.back do
-      local s = r.s - r.dir * step
-      if step > 0 and (s < .5 or s > length - .5) then return end
-      local c, tx, ty = alongLine(road.points, r.dist, s)
+      local s = r.wanted - r.dir * step
+      local on = math.max(0, math.min(length, s))
+      if math.abs(s - on) > E.past then return end
+      local c, tx, ty = alongLine(road.points, r.dist, on)
+      c = {c[1] + tx * (s - on), c[2] + ty * (s - on)}
       local sx, sy = tx * r.dir, ty * r.dir
       local rx, ry = sy * kerb, -sx * kerb
       local need = gear.light and E.light or E.sign
@@ -18604,7 +18607,7 @@ SIGNS.railGates = {lamp = 2.7, apart = .38, r = .15, board = .305, hood = .28, b
   far = 7.7, high = 5.55, lane = 3.5}
 -- Off a kerb and off the edge of a road without one (its shoulder counts), m from the middle of the post;
 -- from the middle of the nearest track (3 m from its rail); how far back a free place is looked for
-SIGNS.railClear = {sign = {kerb = .9, edge = 2.1}, light = {kerb = 1.32, edge = 2.57}, rail = 3.75, back = 30}
+SIGNS.railClear = {sign = {kerb = .9, edge = 2.1}, light = {kerb = 1.32, edge = 2.57}, rail = 3.75, back = 30, past = 15}
 SIGNS.railCross = {z = {red_edge = 2.5, white = 2.74}, arm = .61, width = {red_edge = .1, white = .114}, edge = .05, strip = .05, plate = {.345, .2}, tab = {.1, .21}}
 -- the pair of lamps round (cx, cz) of the frame, to the driver
 function SIGNS.railLamps(mesh, T, cx, cz)

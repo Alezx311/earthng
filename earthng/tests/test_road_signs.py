@@ -483,6 +483,18 @@ class RoadSignTests(unittest.TestCase):
         self.assertFalse(over(width(8)))
         self.assertTrue(over(width(16)))
 
+    def test_a_road_cut_in_two_at_the_track_has_both_its_posts(self):
+        self.h.generator.setSignStyles(self.h.lua.execute(STYLES.read_text(encoding='utf8')))
+        half = lambda name, a, b: {'id': name, 'nodes': [name + '0', name + '1'], 'width': 8, 'tags': {'highway': 'residential'},
+                                   'points': [[a, 250, 10], [b, 250, 10]]}
+        line = {'id': 't', 'kind': 'rail', 'tags': {'railway': 'rail'}, 'points': [[250, 150, 10], [250, 350, 10]]}
+        report = self.h.lua.table()
+        self.h.build([{'roads': [half('p', 100, 250), half('q', 250, 480)], 'lines': [line], 'points': [
+            {'id': 'x', 'kind': 'level_crossing', 'tags': {}, 'pos': [250, 250, 10]}]}], 0, 0, terrainStep=100, maxTrees=0, maxGrass=0,
+            propSpacing=0, detailReport=report, experimentalDetail=True, signCountry='canada')
+        self.assertEqual(sorted((round(q.x), round(q.y)) for q in report.values() if getattr(q, 'kind', None) == 'sign_rail'),
+                         [(244, 244), (256, 256)])
+
     def test_what_stands_at_a_crossing_keeps_off_a_slanting_track_and_goes_back_for_it(self):
         def gap(slant):
             line = {'id': 't', 'kind': 'rail', 'tags': {'railway': 'rail'}, 'points': [[250 - 100 * slant, 150, 10], [250, 250, 10], [250 + 100 * slant, 350, 10]]}
