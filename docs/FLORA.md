@@ -12,7 +12,7 @@ inside its bounds. Elsewhere the generator plants the sets of the climate, as be
 | Step | Rule |
 | --- | --- |
 | Zone | Polissia, forest-steppe, steppe, the Carpathians by height (oak and hornbeam foothills, beech from about 520 m, spruce from about 1080 m) and the Crimean mountains. The zone borders wander by a few kilometres of noise. |
-| Stand | A wood is stands of 100 to 300 m. The map's `leaf_type` decides conifer or broadleaf where it is set; where it is not, the zone's share does (64 % conifer in the Polissia, 14 % in the forest-steppe). Each stand has a leading species and an age. |
+| Stand | A wood is stands of 100 to 300 m. The map's `leaf_type` decides conifer or broadleaf where it is set; where it is not, the zone's share does (64 % conifer in the Polissia, 14 % in the forest-steppe). Outside the zones written for a region it is the share measured from space round the place (`earthng/build_woods.py`, the planet's `woods` grid). Each stand has a leading species and an age. |
 | Tree | 62 % of a stand's trees are its leader, the rest come from the zone's list. A tree is asked for by height; the model nearest to it is scaled to it. |
 | Water | Within about 24 m of a water body or a wetland the stand is alder and willow. A swamp is wooded, a bog has stunted pine and birch, a marsh almost no trees. |
 | Streets and yards | A mapped tree row is one species along its whole length (linden, poplar, chestnut...). Parks, towns and village yards have their own planted lists; a yard is mostly fruit trees and a walnut. |
