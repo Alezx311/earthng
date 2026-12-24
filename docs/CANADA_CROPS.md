@@ -15,6 +15,6 @@ year. Without it, ground nobody mapped is drawn as wooded hills, and that is mos
   lentils as cut, not in bloom.
 - Outlines come from 30 m pixels, with their corners cut. A patch under 1 ha belongs to what surrounds it.
 - Beside a road or a railway a field ends where people draw its edge in OSM: 12 m from the middle of a
-  country lane, 22 m on a main road, 30 m on a motorway (`BESIDE`).
+  country lane, 22 m on a main road, 30 m on a motorway (`BESIDE`). The strip between is grass, as a ditch is.
 - About 1 MB is downloaded for each 30 x 30 km and kept in `out/world/cache/canada/crops`.
 - Packs built with it carry the credit the licence asks for.

@@ -7,7 +7,8 @@ every year. enrich() makes a copy of the source tiles in which
 - farmland, pasture, grassland, orchards and vineyards stand where OSM has no area of its own;
 - a field OSM has without a crop gets the one that covers at least half of it;
 - a field ends beside a road where people draw its edge. The inventory's roads are one to three pixels of
-  "developed" land: what no house stands by goes to the land beside it, and the road's own strip is cut out.
+  "developed" land: what no house stands by goes to the land beside it, and the road's own strip is grass, as
+  the ditch is. Left to nobody it would be the region's wild plants: sagebrush and junipers on the prairie.
 
 What OSM already says always wins; nothing goes back to OSM. A field is as square as 30 m pixels let it be, and
 its crop is that of YEAR: crops change place every year, fields hardly do.
@@ -44,6 +45,8 @@ LEAST, NARROW = 5000.0, 6.0      # m2 and m (area over half the outline) of a pi
 COVERED = .5                     # share of an OSM field a crop must cover to name it
 TRIES = 4
 DEVELOPED = 34
+DITCH = {'landuse': 'grass'}
+VERGE = 300.0                     # m2 of a ditch worth an area
 STREET, HOME = 45.0, 45.0        # m from a road its pixels lie, and from a house the ground is its yard
 # m from the middle of a road or a track to the field: the median of the fields drawn by hand in OSM's Nova Scotia
 # and Saskatchewan (5,700 of them, 73,000 places). A dual carriageway is two lines, so its median strip goes as well
@@ -214,6 +217,7 @@ def _polygons(shape):
 
 def plan(tiles, codes, west, north):
     """({(kind, id): {'crop': ...}}, new areas [(polygon in degrees, tags)], counts)."""
+    import fast_style
     import shapely
     from pyproj import Transformer
     to = Transformer.from_crs(4326, 3979, always_xy=True)
@@ -240,24 +244,30 @@ def plan(tiles, codes, west, north):
                     share[crop] = share.get(crop, 0) + shapely.intersection(shapes[k], polygon).area / polygon.area
             if share and max(share.values()) >= COVERED:
                 lent[key] = {'crop': max(share, key=share.get)}
-    if len(lines):
-        others += list(shapely.buffer(shapely.simplify(lines, 2.0), away, quad_segs=2))
-    new, taken = [], shapely.STRtree(others)
+    strips = shapely.buffer(shapely.simplify(lines, 2.0), away, quad_segs=2) if len(lines) else []
+    new, ditches, taken, beside = [], 0, shapely.STRtree(others), shapely.STRtree(strips)
     box = shapely.box(*index['package_box'])
     for shape, code in zip(shapes, kinds):
         near = taken.query(shape, predicate='intersects')
         if len(near):
             shape = shapely.difference(shape, shapely.union_all([others[k] for k in near]))
-        for part in _polygons(shape):
-            if part.area < LEAST or part.area < NARROW * part.length / 2:
+        parts = [(part, LAND[code]) for part in _polygons(shape)]
+        near = beside.query(shape, predicate='intersects') if 'meadow' != fast_style.ground_kind(LAND[code]) else ()
+        if len(near):               # (a pasture is grass up to the road as it is)
+            strip = shapely.union_all([strips[k] for k in near])
+            parts = [(part, LAND[code]) for part in _polygons(shapely.difference(shape, strip))]
+            parts += [(part, DITCH) for part in _polygons(shapely.intersection(shape, strip))]
+        for part, land in parts:
+            if part.area < VERGE if land is DITCH else part.area < LEAST or part.area < NARROW * part.length / 2:
                 continue
             for piece in _polygons(shapely.intersection(shapely.transform(part, lambda p: np.c_[to.transform(*p.T, direction='INVERSE')]), box)):
                 w, s, e, n = piece.bounds
-                tags = {**LAND[code], 'source': 'AAFC'}
+                tags = {**land, 'source': 'AAFC'}
                 if 'crop' in tags:      # its rows, the same way in every cell that has a part of it (generator.lua FIELD)
                     tags['e2r:rows'] = 'y' if n - s > (e - w) * np.cos(np.radians((s + n) / 2)) else 'x'
+                ditches += land is DITCH
                 new.append((piece, tags))
-    return lent, new, {'known': len(mapped), 'crops': len(lent), 'added': len(new)}
+    return lent, new, {'known': len(mapped), 'crops': len(lent), 'added': len(new) - ditches}
 
 
 def _write_tile(src, dst, updates, areas):
