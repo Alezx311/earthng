@@ -141,11 +141,16 @@ class FieldTests(unittest.TestCase):
         flat = lambda p: shapely.transform(p, lambda q: np.c_[self.to.transform(*q.T)])
         middle, yard = (shapely.LineString([(self.west + c * 30, self.north - r * 30) for r, c in ends]) for ends in
                         (((15, 50), (55, 50)), ((61.5, 51.5), (61.5, 53))))
-        found = {tags['crop']: flat(p) for p, tags in new}
+        found = {tags['crop']: flat(p) for p, tags in new if 'crop' in tags}
         self.assertEqual(sorted(found), ['canola', 'wheat'])
         for shape in found.values():
             self.assertAlmostEqual(shape.distance(middle), crops.BESIDE['unclassified'], delta=1)
         self.assertGreater(found['canola'].distance(yard), 5, 'the yard is no field')
+        # what lies between is the ditch's grass, up to the road, and not under a second area
+        ditches = [flat(p) for p, tags in new if tags['landuse'] == 'grass']
+        self.assertLess(shapely.union_all(ditches).distance(middle), 1)
+        self.assertGreater(shapely.union_all(ditches).intersection(middle.buffer(10)).area, .9 * middle.buffer(10).area)
+        self.assertLess(max(shapely.union_all(ditches).intersection(p).area for p in found.values()), 1)
         # the pixels of a street nobody drew stay what they are
         self.assertTrue((crops.roadless(codes, self.west, self.north, [], []) == codes).all())
 
