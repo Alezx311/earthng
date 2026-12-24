@@ -175,7 +175,7 @@ class RoadSignTests(unittest.TestCase):
         report = self.h.lua.table()
         self.h.build([{'roads': roads, 'points': list(points)}], 0, 0, terrainStep=100, maxTrees=0, maxGrass=0,
                      propSpacing=0, detailReport=report, experimentalDetail=True, **opts)
-        return dict(report.signs.items())
+        return dict(report.signs.items()) if report.signs else {}
 
     def t_junction(self, minor='residential', **extra):
         return [arm('w', [0, 250, 10], 'primary'), arm('e', [500, 250, 10], 'primary'),
