@@ -660,10 +660,10 @@ def road_widths(files):
 
 def _read(path, to):
     """(buildings {('w'|'r', id): (tags, polygon)}, woods and waters [polygon], mapped trees [(x, y)],
-    roads {id: (its line, whether it is a bridge)}) in EPSG:3979."""
+    roads {id: (its line, whether it is a bridge)}, the waters alone [polygon]) in EPSG:3979."""
     from osmium_compat import osmium
     import shapely
-    found, cover, trees, roads = {}, [], [], {}
+    found, cover, trees, roads, waters = {}, [], [], {}, []
 
     def polygon(area):
         rings = []
@@ -704,9 +704,11 @@ def _read(path, to):
                 found[('w' if a.from_way() else 'r', a.orig_id())] = (dict(tags), max(parts, key=lambda p: p.area))
             elif wood:
                 cover.extend(parts)
+                if tags.get('natural') == 'water' or tags.get('landuse') == 'reservoir' or 'waterway' in tags:
+                    waters.extend(parts)
 
     Reader().apply_file(str(path), locations=True)
-    return found, cover, trees, roads
+    return found, cover, trees, roads, waters
 
 
 def _houses(mosaic, group):
@@ -769,7 +771,7 @@ def plan(tiles, mosaic, emit=print, trees=True, jobs=1):
     for tile in index['tiles'].values():
         if wanted is not None and wanted.isdisjoint(under(tile['coverage'])):
             continue
-        a, b, c, d = _read(Path(tiles) / tile['file'], to)
+        a, b, c, d, _ = _read(Path(tiles) / tile['file'], to)
         files.append((Path(tiles) / tile['file'], tile['sha256']))
         roads.update(d)
         buildings.update(a)

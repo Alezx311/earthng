@@ -6,6 +6,8 @@ import tempfile
 import time
 import unittest
 
+import numpy as np
+
 import canada_buildings as national
 
 try:
@@ -69,7 +71,7 @@ class TileTests(unittest.TestCase):
                     writer.add_node(mutable.Node(id=i * 10 + k + 1, location=p, version=1))
             for i, (points, tags) in enumerate(ways):
                 refs = [i * 10 + k + 1 for k in range(len(points))]
-                if 'building' in tags:
+                if 'highway' not in tags:
                     refs[-1] = refs[0]
                 writer.add_way(mutable.Way(id=i + 1, nodes=refs, tags=tags, version=1))
             writer.close()
@@ -89,6 +91,27 @@ class TileTests(unittest.TestCase):
         # with the scan at hand the heights are its business
         lent, new, _ = national.plan(tiles, [self.outline(2, 1, 9, 10), self.outline(40, 0, 10, 12)], heights=False)
         self.assertEqual((lent, new[0][1]), ({}, {'building': 'yes', 'source': 'NRCan'}))
+
+    def test_nothing_is_added_in_a_pond(self):
+        tiles = self.tiles([(self.box(0, 0, 40, 30), {'natural': 'water'}), (self.box(100, 0, 8, 8), {'building': 'yes'})])
+        _, new, counts = national.plan(tiles, [
+            self.outline(10, 10, 12, 10), self.outline(-4, 0, 10, 10), self.outline(-7, 15, 10, 10), self.outline(60, 0, 10, 10)])
+        self.assertEqual((len(new), counts['wet']), (2, 2), 'one with its feet wet stands, one mostly in the water does not')
+
+    def test_a_house_with_a_notch_gets_the_rectangle_a_roof_needs(self):
+        at = lambda *corners: (shapely.Polygon([self.back.transform(self.cx + x, self.cy + y) for x, y in corners]), 6.0)
+        notch = ((0, 0), (12, 0), (12, 5), (8, 5), (8, 10), (0, 10))                # 100 of 120 m2
+        tiles = self.tiles([(self.box(60, 0, 8, 8), {'building': 'yes'})])
+        flat = lambda ring: shapely.transform(shapely.Polygon(ring), lambda p: np.c_[self.to.transform(*p.T)])
+        _, new, _ = national.plan(tiles, [at(*notch)])
+        self.assertEqual(len(new[0][0]), 4)
+        self.assertAlmostEqual(flat(new[0][0]).area, 100, delta=.5)
+        self.assertGreater(flat(new[0][0]).intersection(shapely.Polygon([(self.cx + x, self.cy + y) for x, y in notch])).area, 80)
+        # an L stays one, and so does one whose rectangle would reach into a neighbour
+        _, new, _ = national.plan(tiles, [at((0, 0), (12, 0), (12, 4), (4, 4), (4, 12), (0, 12))])
+        self.assertEqual(len(new[0][0]), 6)
+        _, new, _ = national.plan(tiles, [at((54, 0), (59.5, 0), (59.5, 8.5), (64, 8.5), (64, 14), (54, 14))])
+        self.assertEqual(len(new[0][0]), 6)
 
     def test_what_osm_says_of_a_height_stays(self):
         tiles = self.tiles([(self.box(0, 0, 10, 10), {'building': 'yes', 'building:levels': '3'}),

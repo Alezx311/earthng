@@ -48,7 +48,9 @@ Packs built with it carry the credit the licence asks for.
 
 `--canada-buildings` adds the buildings OSM does not have from NRCan's national outlines (12.7 million,
 most of them measured from LiDAR), and gives a height to those OSM knows only by outline. An outline
-that touches a building of OSM's, or a road, is left out, and nothing under 20 m² is added. It reads only
+that touches a building of OSM's, or a road, is left out, and so is one
+more than half in OSM's water. Nothing under 20 m² is added. A house whose outline is nearly a rectangle
+becomes one, because only those get a pitched roof. It reads only
 the area's own part of the national file, so it also suits places the scan does not reach.
 
 ```powershell

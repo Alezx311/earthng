@@ -3,7 +3,9 @@
 OSM knows about 9 million buildings in Canada, the national file 12.7 million, most of them taken from
 LiDAR and all with a height. enrich() makes a copy of the source tiles in which
 
-- a building that touches none of OSM's, and no road, is added as building=yes with its height;
+- a building that touches none of OSM's, and no road, is added as building=yes with its height; not one that
+  stands more than half in OSM's water (a scan's echo off a pond, or a cottage where OSM's shore is rough);
+- an outline that is nearly a rectangle is made one, as people draw them: the generator pitches no roof else;
 - a building OSM has without a height or levels gets the height of the outline that covers it.
 
 What OSM already says always wins; nothing goes back to OSM. A building is as old as its survey: one
@@ -26,7 +28,7 @@ import numpy as np
 
 import canada_lidar as lidar
 
-VERSION = 'canada-buildings-1'
+VERSION = 'canada-buildings-2'
 FILE = ('https://ftp.maps.canada.ca/pub/nrcan_rncan/extraction/auto_building/auto_building_opti_2/'
         'auto_building_opti_2.parquet')
 CREDIT = {'source': 'Natural Resources Canada', 'data': 'Automatically Extracted Buildings',
@@ -36,6 +38,8 @@ SYNTHETIC = 7_000_000_000_000    # ids of what is added: over OSM's own, under c
 LEAST = 20.0                     # m2: anything smaller is a garden shed or a scanned van
 SMALL = 260.0                    # m2: a house, whose roof the generator pitches
 COVERED = .5                     # share of an OSM building an outline must cover to lend its height
+WET = .5                         # share of an outline in OSM's water from which it is left out
+SQUARE = (.7, .85)               # share of its least rectangle a small outline must fill to become one
 TRIES = 4
 
 
@@ -95,6 +99,19 @@ def height_tags(top, area):
     return {'height': f'{max(2.2, top - rise):.1f}', 'roof:height': f'{rise:.1f}'}
 
 
+def squared(shape):
+    """A house's outline (metres) as a rectangle of the same area where a notch or two is all it lacks, else None."""
+    import shapely
+    if len(shape.interiors) or shape.area >= SMALL:
+        return None
+    least = shape.minimum_rotated_rectangle
+    share = shape.area / least.area if least.area else 0
+    if not SQUARE[0] <= share < SQUARE[1]:
+        return None
+    middle, by = shapely.get_coordinates(least.centroid)[0], share ** .5
+    return shapely.transform(least, lambda p: middle + (p - middle) * by)
+
+
 def plan(tiles, outlines, heights=True):
     """(tag updates {(kind, id): tags}, new buildings [([(lon, lat), ...], tags)], counts)."""
     import shapely
@@ -104,10 +121,13 @@ def plan(tiles, outlines, heights=True):
     flat = shapely.transform([g for g, _ in outlines], lambda p: np.c_[to.transform(*p.T)]) if outlines else np.array([])
     tree, area = shapely.STRtree(flat), shapely.area(flat)
     taken, lent, seen = area < LEAST, {}, set()
-    small = int(taken.sum())
+    small, walls, lines, waters = int(taken.sum()), [], [], []
     for tile in index['tiles'].values():
-        buildings, _, _, roads = lidar._read(Path(tiles) / tile['file'], to)
+        buildings, _, _, roads, water = lidar._read(Path(tiles) / tile['file'], to)
         seen.update(buildings)
+        walls += [polygon for _, polygon in buildings.values()]
+        lines += [line for line, _ in roads.values()]
+        waters += water
         for (key, (tags, polygon)) in buildings.items():
             near = tree.query(polygon, predicate='intersects')
             taken[near] = True
@@ -122,7 +142,15 @@ def plan(tiles, outlines, heights=True):
                     lent[key] = {k: v for k, v in found.items() if k not in tags}
         if roads:                                      # no house on the asphalt: a covered bridge, a lorry, an old plot
             taken[np.unique(tree.query([line for line, _ in roads.values()], predicate='dwithin', distance=1.0)[1])] = True
-    new = []
+    dry = shapely.STRtree(waters)
+
+    def wet(k):
+        # (the whole of the water at once: a pond on a seam is in both tiles)
+        near = [waters[j] for j in dry.query(flat[k], predicate='intersects')]
+        return bool(near) and shapely.area(shapely.intersection(flat[k], shapely.union_all(near))) > WET * area[k]
+
+    built, paved = shapely.STRtree(walls), shapely.STRtree(lines)
+    new, drowned = [], 0
     left, bottom, right, top = index['package_box']
     order = np.argsort(-area, kind='stable')
     stands = np.zeros(len(flat), bool)
@@ -137,10 +165,16 @@ def plan(tiles, outlines, heights=True):
         middle = shape.centroid
         if not (left <= middle.x <= right and bottom <= middle.y <= top):
             continue
+        if wet(k):
+            drowned += 1
+            continue
         stands[k] = True
+        plain = squared(flat[k])
+        if plain is not None and not len(built.query(plain, predicate='intersects')) and not len(paved.query(plain, predicate='dwithin', distance=1.0)):
+            shape = shapely.transform(plain, lambda p: np.c_[to.transform(*p.T, direction='INVERSE')])
         new.append((list(shape.exterior.coords)[:-1],
                     {'building': 'yes', 'source': 'NRCan', **(height_tags(height, area[k]) if heights else {})}))
-    return lent, new, {'outlines': len(outlines), 'known': len(seen), 'added': len(new), 'heights': len(lent), 'tiny': small}
+    return lent, new, {'outlines': len(outlines), 'known': len(seen), 'added': len(new), 'heights': len(lent), 'tiny': small, 'wet': drowned}
 
 
 def enrich(tiles, cache, emit=print, heights=True, source=FILE):
