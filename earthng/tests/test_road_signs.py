@@ -70,6 +70,78 @@ class CountrySignTests(unittest.TestCase):
         self.assertEqual(style.family('somewhere', self.h.table({'block': 'north-america'}))[0].warn, 'diamond')
         self.assertEqual(style.family('ukraine')[0].warn, 'triangle')
 
+    # name, lat, lon: city centres; the pairs face each other over a river, a street or a bay
+    CANADA = [('halifax', 44.65, -63.58), ('montreal', 45.50, -73.57), ('toronto', 43.65, -79.38),
+              ('quebec city', 46.81, -71.21), ('vancouver', 49.28, -123.12), ('victoria', 48.43, -123.37),
+              ('ottawa', 45.42, -75.70), ('winnipeg', 49.90, -97.14), ('fredericton', 45.96, -66.64),
+              ('whitehorse', 60.72, -135.05), ('prince rupert', 54.315, -130.32)]
+    AMERICA = [('boston', 42.36, -71.06), ('seattle', 47.61, -122.33), ('buffalo', 42.886, -78.878),
+               ('rochester', 43.157, -77.61), ('burlington', 44.476, -73.212), ('bellingham', 48.75, -122.48),
+               ('duluth', 46.787, -92.10), ('juneau', 58.30, -134.42), ('ketchikan', 55.342, -131.646),
+               ('anchorage', 61.218, -149.90), ('point roberts', 48.985, -123.078), ('angle inlet', 49.345, -95.07)]
+    PAIRS = [('windsor', 42.317, -83.040, 'detroit', 42.331, -83.046),
+             ('niagara falls, on', 43.091, -79.075, 'niagara falls, ny', 43.0945, -79.050),
+             ('sault ste. marie, on', 46.512, -84.334, 'sault ste. marie, mi', 46.495, -84.345),
+             ('st. stephen', 45.193, -67.277, 'calais', 45.187, -67.279),
+             ('edmundston', 47.364, -68.325, 'madawaska', 47.355, -68.332),
+             ('fort frances', 48.611, -93.396, 'international falls', 48.600, -93.408),
+             ('white rock', 49.021, -122.802, 'blaine', 48.994, -122.747),
+             ('sarnia', 42.974, -82.406, 'port huron', 42.971, -82.425),
+             ('campobello', 44.886, -66.957, 'lubec', 44.861, -66.984),
+             ('stewart', 55.936, -129.990, 'hyder', 55.912, -130.025)]
+
+    def test_canada_and_the_us_part_at_their_boundary(self):
+        # the US boxes hold southern Canada too: a pack whose id says nothing read as American there
+        america = self.h.table({'block': 'north-america'})
+        rows = [(n, lat, lon, 'CA') for n, lat, lon in self.CANADA] + [(n, lat, lon, 'US') for n, lat, lon in self.AMERICA]
+        for ca, a, b, us, c, d in self.PAIRS:
+            rows += [(ca, a, b, 'CA'), (us, c, d, 'US')]
+        for name, lat, lon, iso in rows:
+            for ident in ('spot-001', 'live', '', None):       # none of them names a country
+                with self.subTest(place=name, id=ident):
+                    family, found = self.style.family(ident, america, lat, lon)
+                    self.assertEqual((found, family.limit), (iso, iso.lower()))
+
+    def test_a_pack_that_names_its_country_is_not_asked_where_it_is(self):
+        country = self.style.country
+        for ident, iso in (('ontario', 'CA'), ('nova-scotia', 'CA'), ('canada', 'CA'), ('canada-quebec', 'CA'),
+                           ('spot-quebec', 'CA'), ('us-new-york', 'US'), ('us-washington', 'US'), ('california', 'US')):
+            for lat, lon in ((43.65, -79.38), (42.36, -71.06), (None, None)):
+                self.assertEqual(country(ident, lat, lon), iso, (ident, lat, lon))
+        # nothing said and no place: the look's own family, no country
+        family, iso = self.style.family('spot-001', self.h.table({'block': 'north-america'}))
+        self.assertEqual((family.limit, iso), ('us', None))
+
+    def test_the_boundary_only_parts_canada_from_the_us(self):
+        # a point's answer is its first box's, as before; the line turns some of the US into Canada
+        boxes = [list(b.values()) for b in self.style.BOXES.values()]
+        turned = 0
+        for lat in range(-60, 84, 3):
+            for lon in range(-179, 180, 3):
+                first = next((b[0] for b in boxes if b[1] <= lon <= b[3] and b[2] <= lat <= b[4]), None)
+                found = self.style.country('spot-001', lat, lon)
+                if first == 'US' and found == 'CA':
+                    turned += 1
+                else:
+                    self.assertEqual(found, first, (lat, lon))
+        self.assertGreater(turned, 10)
+        self.assertEqual(self.style.country('spot-001', 32.5, -117.0), 'US')     # Tijuana's box, as it was
+
+    def test_a_tile_says_maximum_in_toronto_and_speed_limit_in_buffalo(self):
+        def letters(country, lat, lon):
+            # geo: x0, y0, lon0, lat0 and the degrees of a metre east and north (BLD.lonlat)
+            geo = [0, 0, lon, lat, 1 / 80000, 0, 0, 1 / 111320]
+            _, scene, _ = self.build(*self.limit_road('50'), country=country, geo=geo,
+                                     look={'block': 'north-america'})
+            return len(self.tris(scene, 'glyphs_dark')) // 2
+        toronto, buffalo = (43.65, -79.38), (42.886, -78.878)
+        maximum, speed_limit = len('MAXIMUM' '50'), len('SPEED' 'LIMIT' '50')
+        self.assertEqual(letters('spot-001', *toronto), maximum)
+        self.assertEqual(letters('spot-001', *buffalo), speed_limit)
+        self.assertEqual(letters('live', *toronto), maximum)
+        self.assertEqual(letters('us-new-york', *toronto), speed_limit, 'the pack has the word')
+        self.assertEqual(letters('ontario', *buffalo), maximum)
+
     def test_a_bend_in_america_is_a_yellow_diamond(self):
         report, scene, models = self.build([self.bend()], country='us-nevada')
         self.assertFalse([m for m in models if m.startswith('warn_')], 'no Italian triangle')
