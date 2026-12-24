@@ -6,6 +6,7 @@ Writes into <data>/housekit/<VERSION> (data/ is not in git; build_mod.py takes t
 planet as levels/e2r_world/art/houses, and a planet built without it has the drawn houses only):
 
   <name>.cdae            a house, its three levels of detail in one shape
+  <name>_v2.cdae         the same in its second look (looks.py): other paint over the same mesh
   hk_open.color.dds ...  the two sheets of the kit
   houses.materials.json  the materials; walls, roofs and paving point at the planet's own maps
 
@@ -58,11 +59,12 @@ def tangents(P, N, T):
     return np.concatenate([along, hand[:, None]], 1).astype(np.float32)
 
 
-def level(data, k, words, upright):
-    """One level of a house as cdae.write takes it."""
+def level(data, k, words, upright, stretch):
+    """One level of a house as cdae.write takes it; `stretch`: by word, its map's repeats to the
+    ones the mesh was made with."""
     P, N, T, C, M = (data[f'{c}{k}'] for c in 'pntcm')
-    T = T.copy()
     corner = np.repeat(M, 3)
+    T = (T * stretch[corner][:, None]).astype(np.float32)
     flip = ~np.isin(corner, upright)                 # (a wall's map lies upside down: its v runs up)
     T[flip, 1] = 1 - T[flip, 1]
     G = tangents(P, N, T)
@@ -103,16 +105,23 @@ def body(data, words):
 
 
 def cook(job):
-    path, out = job
+    path, out, change, metres = job
     data = np.load(path)
     words = [str(w) for w in data['words']]
     upright = [i for i, w in enumerate(words) if w.startswith('w:')]
-    levels = [level(data, k, words, upright) for k in range(3)]
-    size = len(cdae.write(out / f'{path.stem}.cdae', [levels[0]], SIZES[0], lower=[(SIZES[1], [levels[1]]), (SIZES[2], [levels[2]])]))
+    size, worn = 0, []
+    for end, new in (('', {}), ('_v2', change)):
+        if end and not new:
+            continue
+        look = [new.get(w, w) for w in words]
+        stretch = np.array([metres[a] / metres[b] if a != b else 1. for a, b in zip(words, look)])
+        levels = [level(data, k, look, upright, stretch) for k in range(3)]
+        size += len(cdae.write(out / f'{path.stem}{end}.cdae', [levels[0]], SIZES[0], lower=[(SIZES[1], [levels[1]]), (SIZES[2], [levels[2]])]))
+        worn += look
     top = float(data['p0'][:, 2].max())
     low = data['p0'][(data['p0'][:, 2] > -.1) & (data['p0'][:, 2] < 1.6)]
     out_ = [round(float(v), 2) for v in (*low[:, :2].min(0), *low[:, :2].max(0))]
-    return path.stem, {'h': round(top, 2), 'body': body(data, words), 'out': out_, 'bytes': size, 'words': words, 'anchors': json.loads(str(data['anchors'])),
+    return path.stem, {'h': round(top, 2), 'body': body(data, words), 'out': out_, 'bytes': size, 'words': worn, 'looks': 2 if change else None, 'anchors': json.loads(str(data['anchors'])),
                        'triangles': [len(data[f'm{k}']) for k in range(3)], 'vertices': len(levels[0]['positions']) // 3}
 
 
@@ -155,7 +164,7 @@ def lua(regions):
            '-- n name, l and w metres along and across (its street is at -y), h height, f floors, flat its roof,',
            '-- b what a car meets: the walls\' x0, y0, x1, y1, the eaves\' height, the roof\'s crown x0, y0, x1, y1, z,',
            '-- o all it has on the ground, its porch, terrace and drive too: x0, y0, x1, y1,',
-           '-- car where one stands on its drive: x, y, yaw', f"return {{version = '{VERSION}', dir = '/levels/e2r_world/{FOLDER}/', regions = {{"]
+           '-- car where one stands on its drive: x, y, yaw, v how many looks it has (n_v2 is the second)', f"return {{version = '{VERSION}', dir = '/levels/e2r_world/{FOLDER}/', regions = {{"]
     for region, rows in regions.items():
         out.append(f'  {region} = {{')
         out += ['    {' + ', '.join(f'{k} = {word(v)}' for k, v in row.items()) + '},' for row in rows]
@@ -164,7 +173,7 @@ def lua(regions):
 
 
 def main():
-    from housekit import styles
+    from housekit import looks, prep, styles
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--out', type=Path, default=OUT)
     args = p.parse_args()
@@ -178,8 +187,12 @@ def main():
     missing = sorted(set(rows) - {f.stem for f in files})
     if missing:
         print(f'{len(missing)} houses are not exported: {" ".join(missing[:8])}')
+    second = looks.second(list(rows.values()))
+    for word in {w for change in second.values() for w in change.values()} - set(cells['kinds']):
+        cells['kinds'][word] = prep.material(word)
+    metres = {w: row['metres'] for w, row in cells['kinds'].items()}
     with ProcessPoolExecutor(6) as pool:
-        cooked = dict(pool.map(cook, [(f, target) for f in files], chunksize=8))
+        cooked = dict(pool.map(cook, [(f, target, second.get(f.stem, {}), metres) for f in files], chunksize=8))
     for sheet in ('hk_open.color', 'hk_open_r.data', 'hk_trim.color', 'hk_trim_r.data', 'hk_trim_m.data'):
         fast_dds.save(Image.open(args.out / 'art' / f'{sheet}.png'), target / f'{sheet}.dds')
     mats = materials({w for c in cooked.values() for w in c['words']}, cells)
@@ -194,11 +207,12 @@ def main():
         row = {'n': name[len(block) + 1:], 'l': L, 'w': W, 'h': c['h'], 'f': floors, 'flat': plan == 'cube' or None, 'b': c['body'], 'o': c['out']}
         if car:
             row['car'] = [round(car['x'], 2), round(car['y'], 2), round(car['yaw'], 3)]
+        row['v'] = c['looks']
         regions.setdefault(block, []).append({k: v for k, v in row.items() if v is not None})
     LIB.write_text(lua(regions), encoding='utf8', newline='\n')
     total = sum(f.stat().st_size for f in target.iterdir())
     tri = sorted(c['triangles'][0] for c in cooked.values())
-    print(f'{target}: {len(cooked)} houses, {len(mats)} materials, {total / 1e6:.0f} MB; triangles near {tri[0]}..{tri[len(tri) // 2]}..{tri[-1]}')
+    print(f'{target}: {len(cooked)} houses, {len(second)} in two looks, {len(mats)} materials, {total / 1e6:.0f} MB; triangles near {tri[0]}..{tri[len(tri) // 2]}..{tri[-1]}')
 
 
 def level_files(level_name):

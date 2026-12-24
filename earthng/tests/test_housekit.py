@@ -11,7 +11,7 @@ sys.path.insert(0, str(HERE))
 
 import cdae  # noqa: E402
 import test_homes  # noqa: E402
-from housekit import cook, plans, styles  # noqa: E402
+from housekit import cook, looks, plans, styles  # noqa: E402
 from housekit.geo import Mesh  # noqa: E402
 
 ROOT = HERE.parent
@@ -131,8 +131,24 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(self.why, 'size')
 
     def test_neighbours_differ(self):
-        shapes = {self.choose(12, 10, h * 7717).shape for h in range(80)}
-        self.assertGreaterEqual(len(shapes), 5)
+        shapes = [self.choose(12, 10, h * 7717).shape for h in range(200)]
+        self.assertGreaterEqual(len(set(shapes)), 10)
+        self.assertLess(sum(a == b for a, b in zip(shapes, shapes[1:])) / 199, .2)
+        self.assertTrue(.3 < sum(s.endswith('_v2.cdae') for s in shapes) / 200 < .7)
+
+    def test_a_second_look_is_another_house_to_the_eye(self):
+        rows = styles.models()
+        second = looks.second(rows)
+        self.assertGreater(len(second), .95 * len(rows))
+        worn = {}
+        for name, plan, size, style, options, _, block in rows:
+            change, before = second.get(name, {}), (style['wall'], style['look']['roof'])
+            after = tuple(change.get(w, w) for w in before)
+            self.assertTrue(set(change) <= set(before), name)
+            self.assertFalse(set(change.values()) & (set(styles.words(style)) | set(styles.words(options))), name)
+            if change:
+                self.assertNotIn(after, worn.get((block, plan, size), {before}), name)
+                worn.setdefault((block, plan, size), set()).add(after)
 
     def test_a_place_goes_by_country_then_block_and_climate(self):
         def region(**where):

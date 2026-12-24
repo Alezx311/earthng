@@ -110,6 +110,11 @@ local function fit(l, w, du, dv)
   return s, math.max(math.abs(math.log(s * l / du)), math.abs(math.log(s * w / dv)))
 end
 
+-- The file of a house of the catalogue; look 2 is the same shape in other paint (housekit/looks.py).
+local function file(region, row, look)
+  return lib.dir .. region .. '_' .. row.n .. (look == 2 and '_v2' or '') .. '.cdae'
+end
+
 -- The house for a footprint, or nil where the kit has none that fits it.
 -- c: h (the building's number), frame (generator.lua footprintFrame: ax, ay, bx, by, u0..v1, area),
 --    x, y (the footprint's middle), tags, block, country, zone (houses.lua M.zone),
@@ -177,7 +182,7 @@ function M.choose(c)
         ox, oy = -oy, ox
         if c.clear and not c.clear(ox, oy) then ox, oy = -ox, -oy end
       end
-      return {row = one[1], region = region, shape = lib.dir .. region .. '_' .. one[1].n .. '.cdae', x = c.x, y = c.y,
+      return {row = one[1], region = region, shape = file(region, one[1], one[1].v and deal(c.h, 37, one[1].v) + 1), x = c.x, y = c.y,
         yaw = math.atan2(ox, -oy), scale = one[2], turned = one[4] == 1}
     end
   end
@@ -231,7 +236,9 @@ function M.shapes(block, country)
     for _, item in ipairs(words(list)) do
       if not seen[item[1]] then
         seen[item[1]] = true
-        for _, row in ipairs(lib.regions[item[1]]) do out[#out + 1] = lib.dir .. item[1] .. '_' .. row.n .. '.cdae' end
+        for _, row in ipairs(lib.regions[item[1]]) do
+          for look = 1, row.v or 1 do out[#out + 1] = file(item[1], row, look) end
+        end
       end
     end
   end
