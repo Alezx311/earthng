@@ -171,10 +171,10 @@ class RoadSignTests(unittest.TestCase):
                 out.append((item.shape.split('italy_traf_sign_')[1][:-4], item.pos[1], item.pos[2], yaw))
         return sorted(out)
 
-    def counts(self, roads, points=()):
+    def counts(self, roads, points=(), **opts):
         report = self.h.lua.table()
         self.h.build([{'roads': roads, 'points': list(points)}], 0, 0, terrainStep=100, maxTrees=0, maxGrass=0,
-                     propSpacing=0, detailReport=report, experimentalDetail=True)
+                     propSpacing=0, detailReport=report, experimentalDetail=True, **opts)
         return dict(report.signs.items())
 
     def t_junction(self, minor='residential', **extra):
@@ -412,6 +412,15 @@ class RoadSignTests(unittest.TestCase):
         # a raised arm keeps off the lanes (the road is 246..254)
         self.assertFalse([p for p in gated['yard'] if 246.5 < p[1] < 253.5 and 200 < p[0] < 300])
         self.assertNotIn('lens_dark', self.railway((250, {'crossing:barrier': 'no', 'crossing:light': 'no'}))[2])
+
+    def test_a_crossing_in_a_bend_the_road_is_rounded_at_has_its_signs(self):
+        def signs(at, **opts):
+            road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'residential'},
+                    'points': [[100, 250, 10], [250, 250, 10], [350, 350, 10], [350, 450, 10]]}
+            return self.counts([road], [{'id': 'x', 'kind': 'level_crossing', 'tags': {}, 'pos': [*at, 10]}], **opts).get('rail', 0)
+        self.assertEqual(signs((250, 250)), 2)
+        self.assertEqual(signs((250, 250), realStyle=False), 0, 'as it was')
+        self.assertEqual(signs((250, 258)), 0, 'a path beside the road')
 
     def test_two_tracks_are_one_crossing(self):
         counts, places, _ = self.railway((250, {}), (254, {'crossing:barrier': 'yes'}))

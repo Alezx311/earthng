@@ -7187,7 +7187,7 @@ end
 -- driver's side of travel along `road` in direction `dir` (+1 the point order) at arc length s.
 local SIGNS = {dir = GDC .. 'italy_traf_sign_', near = .5, mouth = 1.2, priority = 5, speedAt = 8,
   oneway = 3, noentry = 1, crossing = 2, minor = 2, top = 3, lights = 30,
-  lead = 45, pair = 30, cluster = 45, slots = 3, reach = 15, rail = 6, tracks = 25,
+  lead = 45, pair = 30, cluster = 45, slots = 3, reach = 15, rail = 6, tracks = 25, eased = 4,
   speeds = {[30] = true, [50] = true, [60] = true, [80] = true, [90] = true, [100] = true}}
 SIGNS.models = {give_way = 'give_way', stop_sign = 'stop', priority = 'priorityroad', crossing = 'zebra',
   oneway = 'one_way', noentry = 'noentry', roundabout = 'roundabout', dead_end = 'dead_end',
@@ -7495,9 +7495,11 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause, real)
       end
     end
     -- a sign mapped beside the road: for the road it stands by, and the side says who it faces
-    local beside
-    if not found and (point.kind == 'traffic_sign' or point.kind == 'speed_camera') then
-      local best = SIGNS.reach ^ 2
+    local beside, along
+    -- (and a level crossing in a bend, which the road's rounding left up to SIGNS.eased beside it)
+    local crossing = real and point.kind == 'level_crossing'
+    if not found and (crossing or point.kind == 'traffic_sign' or point.kind == 'speed_camera') then
+      local best = (crossing and SIGNS.eased or SIGNS.reach) ^ 2
       for _, road in ipairs(roads) do
         local pts = road.points or NONE
         for k = 1, #pts - 1 do
@@ -7509,6 +7511,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause, real)
           if d < best then
             best = d
             found, beside = {road, t < .5 and k or k + 1, d}, ((p[1] - a[1]) * dy - (p[2] - a[2]) * dx) > 0
+            along = {k, t}
           end
         end
       end
@@ -7555,6 +7558,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause, real)
           railways[road] = {}
           railways[#railways + 1] = road
         end
+        if along then s = dist[along[1]] + along[2] * (dist[along[1] + 1] - dist[along[1]]) end
         table.insert(railways[road], {s = s, tags = tags, id = point.id})
       elseif point.kind == 'level_crossing' then
         if fwd then add('rail', road, s - SIGNS.rail, 1, point.id .. ':f') end
