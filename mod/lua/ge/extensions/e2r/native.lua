@@ -3145,6 +3145,14 @@ M.block = function()
   local look, id = r.data and r.data.look, r.country and r.country.id
   return type(look) == 'table' and look.block or generator.blockOf and generator.blockOf(id) or nil, id
 end
+-- the kit houses (housekit.lua) of the place landed in, as the Forest's kinds (world.lua warms them)
+M.houseShapes = function()
+  local block, id = M.block()
+  if not block and not id or not realStyle or not M.houseKitWanted() then return {} end
+  local out = require('ge/extensions/e2r/housekit').shapes(block, id)
+  for k, shape in ipairs(out) do out[k] = shape .. '#still' end
+  return out
+end
 M.land = land
 M.update = update
 M.pose = pose

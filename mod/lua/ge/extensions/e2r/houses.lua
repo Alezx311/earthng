@@ -94,6 +94,13 @@ S.ua_cottage = {
   shapes = 'gabled 4 hipped 4 half-hipped 2', pitch = {28, 42}, gable = 'wall',
   win = 'mo_anthr3 2 mo_arch 2 mo_oak 3 mo_roller 2 w_pvc_blinds 2 mo_pano 1 ua_lam 2', door = 'mo_door_forged 3 mo_door_anthr 2 ua_door_steel 2',
   plinth = 'plinth 3 =hw_h_veneer 1 =hw_stone 1', chimney = .6, two = .6}
+-- built since 2010: white and grey render, clinker and boards, graphite roofs and windows
+S.ua_new = {
+  walls = 'h_koroid_white 5 h_koroid_grey 4 h_koroid_beige 2 render_white 2 h_face_brown 1 h_batten_grey 1 h_batten_black 1',
+  roofs = 'h_seam_black 4 h_seam_grey 2 h_shingle_black 2 mtile_brown 3 h_seam_brown 2 concrete 1', shapes = 'gabled 5 hipped 4 flat 2',
+  pitch = {24, 40}, eave = .4, gable = 'wall', win = 'mo_anthr3 4 mo_pano 2 mo_full 2 mo_oak 1 mo_roller 1',
+  door = 'mo_door_anthr 4 mo_door_forged 1 d_modern 1', plinth = 'plinth 2 =hw_h_veneer 1 none 1', chimney = .4, cornice = false, two = .6,
+  flat = 'h_flat_grey', rim = {.2, .35}}
 S.ua_unfinished = {
   walls = 'h_aerated 4 shell 2 h_hollow 1 block 1 h_cement 2 silicate 1', roofs = 'mtile_brown 3 mtile_red 2 prof_grey 2 sheet 2 o_ond_brown 1',
   shapes = 'gabled 6 hipped 4', pitch = {28, 40}, gable = 'wall', win = 'mo_roller 2 w_pvc_blinds 3 mo_oak 1', door = 'ua_door_steel 3 mo_door_forged 1',
@@ -453,6 +460,8 @@ M.regions = {
 -- A country of its own inside its block (a pack's id, or its first word): its lists in place of
 -- the block's. A zone the country does not name falls to its `any`.
 M.countries = {
+  -- (the user, 24.12: the villages looked thirty years old; most houses there are new or done up)
+  ukraine = {any = 'ua_new 6 ua_cottage 5 ua_brick 3 ua_khata 1 ua_wood 1 ua_unfinished 1'},
   estonia = {any = 'bal_wood 5 ua_brick 3 ua_cottage 3 nd_wood 1'},
   georgia = {any = 'cau_stone 5 ua_brick 2 ua_cottage 2 bk_unfinished 2'},
   uzbekistan = {any = 'ca_mud 6 ua_brick 2 ua_cottage 1 me_brick 1'},

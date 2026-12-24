@@ -158,7 +158,7 @@ class HouseStyleTests(unittest.TestCase):
     def test_a_country_has_its_own_lists(self):
         same = self.lua.eval('function(a, b) return a == b end')
         self.assertTrue(same(self.houses.region('east-asia', 'japan'), self.houses.countries.japan))
-        self.assertTrue(same(self.houses.region('postsoviet', 'ukraine'), self.houses.regions.postsoviet))
+        self.assertTrue(same(self.houses.region('postsoviet', 'belarus'), self.houses.regions.postsoviet))
         self.assertTrue(same(self.houses.region('western', 'germany-berlin'), self.houses.countries.germany))
         self.assertIsNone(self.houses.region('general', 'atlantis'))
 
