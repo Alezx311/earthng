@@ -659,7 +659,8 @@ local function available(list)
 end
 
 -- The stand at a point. q: {zone, lon, e (metres above the sea), needle (true, false or nil for
--- the map's leaf type: conifer, broadleaf, unknown), mixed (the map says mixed), wet}. Returns
+-- the map's leaf type: conifer, broadleaf, unknown), mixed (the map says mixed), wet, share (the
+-- conifers measured in the woods round it, biome.lua conifers, instead of the zone's own)}. Returns
 -- {conifer = bool, list = the stand's species, leader = its leading species, age = 0..1}.
 M.STAND = {type = 280, leader = 130, age = 190, purity = .62, mixed = 70}
 function M.stand(q, x, y)
@@ -681,7 +682,7 @@ function M.stand(q, x, y)
     conifer = q.needle
     if conifer == nil then
       -- the map does not say: stands of the zone's share, small ones where it says 'mixed'
-      local share = q.mixed and .5 or zone.conifer
+      local share = q.mixed and .5 or q.share or zone.conifer
       conifer = M.field(x, y, q.mixed and T.mixed or T.type, 601) < share
     end
     -- (a zone without conifers of its own: the map's needle-leaved wood is its broadleaf one)
