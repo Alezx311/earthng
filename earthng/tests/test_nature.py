@@ -161,8 +161,8 @@ class Runtime(unittest.TestCase):
                     self.assertTrue(crops or list(self.g.triangles(manifest, 'e2rf_' + kind)), names)
 
     def test_a_field_shows_the_crop_it_is_tagged_with(self):
-        def looks(crop, ident, box=(0, 0, 500, 500)):
-            field = dict(patch('farmland', box, tags={'landuse': 'farmland', **({'crop': crop} if crop else {})}), id=ident)
+        def looks(crop, ident, box=(0, 0, 500, 500), **more):
+            field = dict(patch('farmland', box, tags={'landuse': 'farmland', **({'crop': crop} if crop else {}), **more}), id=ident)
             names = {mesh.material for _, mesh in self.g.meshes(self.g.build([{'terrain': terrain(), 'areas': [field]}])[0])}
             return {n for n in names if n.startswith('e2rf_farmland')}
         ids = [f'way/{n}:0' for n in range(6)]
@@ -172,6 +172,8 @@ class Runtime(unittest.TestCase):
             with self.subTest(crop=crop):      # whatever the id: its cells and cut pieces have their own
                 self.assertEqual([looks(crop, i) for i in ids], [{look}] * len(ids))
         self.assertEqual(looks('barley', ids[0], (0, 0, 200, 500)), {'e2rf_farmland_wheat_y'})
+        self.assertEqual(looks('barley', ids[0], **{'e2r:rows': 'y'}), {'e2rf_farmland_wheat_y'})
+        self.assertEqual(looks('barley', ids[0], (0, 0, 200, 500), **{'e2r:rows': 'x'}), {'e2rf_farmland_wheat'})
         # a crop nothing is known of, and none: the id's own, as before
         self.assertEqual([looks('field_cropland', i) for i in ids], [looks(None, i) for i in ids])
         self.assertGreater(len({frozenset(looks(None, i)) for i in ids}), 1)

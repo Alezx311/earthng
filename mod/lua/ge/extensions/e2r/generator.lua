@@ -3490,8 +3490,9 @@ function FIELD.of(area, kind)
   local crop = area.fieldKind
   if not crop then
     crop = FIELD.tagged[FIELD.crop(area)] or FIELD.crops[hash(tostring(area.id or '')) % #FIELD.crops + 1]
-    local b = ringBounds(area.rings or NONE)
-    if b and b[4] - b[2] > b[3] - b[1] then crop = crop .. '_y' end
+    -- (a cell has only its own part of a big field: e2r:rows says how the whole one lies)
+    local b, rows = ringBounds(area.rings or NONE), (area.tags or NONE)['e2r:rows']
+    if rows == 'y' or (not rows and b and b[4] - b[2] > b[3] - b[1]) then crop = crop .. '_y' end
     area.fieldKind = crop
   end
   return crop
