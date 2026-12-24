@@ -17,8 +17,8 @@ E = M / .7026                          # and of longitude, here
 GATES, LIGHTS, SIGNS = (rails.GEAR[k] for k in ('Active - FLBG', 'Active - FLB', 'Passive'))
 
 
-def node(x, y, public=True, roads=('Main Street',), **tags):
-    return {'lon': LON + x * E, 'lat': LAT + y * M, 'public': public, 'roads': set(roads),
+def node(x, y, public=True, roads=('Main Street',), way=None, **tags):
+    return {'lon': LON + x * E, 'lat': LAT + y * M, 'public': public, 'roads': set(roads), 'way': way,
             'tags': {k.replace('__', ':'): v for k, v in tags.items()}}
 
 
@@ -47,6 +47,18 @@ class PairTests(unittest.TestCase):
         told = rails.plan(nodes, [place(2, 2, GATES)])
         self.assertEqual(sorted(told), [1, 2, 3])
         self.assertEqual(rails.plan({1: node(0, 0, roads=(1,)), 2: node(12, 0, roads=(2,))}, [place(1, 0, GATES)]).keys(), {1})
+
+    def test_the_far_carriageway_of_a_divided_highway_has_what_the_near_one_has(self):
+        near, east = node(0, 0, roads=(1, '7'), way=(1, 0)), (1, .1)
+        def told(x, y, **far):
+            return sorted(rails.plan({1: near, 2: node(x, y, **far)}, [place(3, 0, GATES)]))
+        self.assertEqual(told(0, 85, roads=(2, '7'), way=(-1, .1)), [1, 2])
+        self.assertEqual(told(0, 85, roads=(2, '7'), way=east), [1], 'the same way: another road')
+        self.assertEqual(told(0, 85, roads=(2, '14'), way=(-1, 0)), [1])
+        self.assertEqual(told(0, 85, roads=(2, '7')), [1], 'a two-way road')
+        self.assertEqual(told(0, 140, roads=(2, '7'), way=(-1, 0)), [1])
+        own = rails.plan({1: near, 2: node(0, 85, roads=(2, '7'), way=(-1, 0))}, [place(3, 0, GATES), place(2, 88, LIGHTS)])
+        self.assertEqual((own[1], own[2]), ({**GATES, 'railway': 'level_crossing'}, {**LIGHTS, 'railway': 'level_crossing'}))
 
     def test_a_drive_beside_the_street_does_not_take_the_streets_gates(self):
         nodes = {1: node(0, 0), 2: node(24, 0, public=False, roads=('Farm',))}
@@ -99,6 +111,23 @@ class TileTests(unittest.TestCase):
             writer.close()
         found = rails.crossings(folder, {'tiles': {n: {'file': f'{n}.osm.pbf'} for n in 'ab'}})
         self.assertEqual({k: (v['public'], v['roads']) for k, v in found.items()}, {1: (True, {ord('a')})})
+
+    def test_a_one_way_road_is_told_with_where_it_goes(self):
+        from osmium.osm import mutable
+        folder = self.root / 'ways'
+        folder.mkdir()
+        writer = osmium.SimpleWriter(str(folder / 'a.osm.pbf'))
+        for k in range(3):
+            for row in range(3):
+                writer.add_node(mutable.Node(id=10 * row + k + 1, location=(LON + (k - 1) * 50 * E, LAT + row * 40 * M), version=1))
+        writer.add_way(mutable.Way(id=1, nodes=[2, 12, 22], version=1, tags={'railway': 'rail'}))
+        for row, said in enumerate(('yes', '-1', 'no')):
+            writer.add_way(mutable.Way(id=2 + row, nodes=[10 * row + k for k in (1, 2, 3)], version=1,
+                                       tags={'highway': 'trunk', 'ref': '7', 'oneway': said}))
+        writer.close()
+        found = rails.crossings(folder, {'tiles': {'a': {'file': 'a.osm.pbf'}}})
+        way = {k: v['way'] and round(v['way'][0] / M) for k, v in found.items()}
+        self.assertEqual(way, {2: 100, 12: -100, 22: None})
 
     def inventory(self, protection='Active - FLBG'):
         rows = [f'{LAT + 305 * M:.5f},{LON:.5f},Public,{protection}'] + ['-,-,Private,Passive'] * 999

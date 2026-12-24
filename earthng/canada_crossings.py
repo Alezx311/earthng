@@ -7,7 +7,7 @@ tagged railway=level_crossing when the inventory lists one there. generator.lua 
 
 A listed place lies some 5 to 15 m from the crossing, so the two are paired: a crossing takes the nearest listed
 one within NEAR that has no nearer crossing on another road. The tracks of one crossing, and the two carriageways
-of one street, share theirs.
+of one street, share theirs; a highway's carriageways, farther apart, by its name or number (TWIN).
 
 Data: Transport Canada, Grade Crossings Inventory, Open Government Licence - Canada; a pack built with it credits it.
 """
@@ -17,13 +17,14 @@ import hashlib
 import http.client
 import io
 import json
+import math
 import os
 from pathlib import Path
 import shutil
 import time
 import urllib.request
 
-VERSION = 'canada-crossings-1'
+VERSION = 'canada-crossings-2'
 YEAR = 2023
 AGENT = 'EarthNG/0.1 (+https://github.com/Alezx311/earthng)'
 URL = ('https://open.canada.ca/data/dataset/d0f54727-6c0b-4e5a-aa04-ea1463cf9f4c/resource/'
@@ -37,6 +38,7 @@ GEAR = {'Passive': {'crossing:barrier': 'no', 'crossing:light': 'no'},
 NEAR = 50.0            # m from a crossing to its listed place
 OTHER = 20.0           # m a private crossing on a public road (or the other way) counts as farther
 APART = 40.0           # m between the tracks, or the carriageways, of one crossing
+TWIN = 110.0           # m between the carriageways of a divided highway: one listed place for both
 RAILS = ('rail', 'light_rail', 'narrow_gauge')
 PUBLIC = {k + end for k in ('motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
                             'living_street') for end in ('', '_link')}
@@ -97,9 +99,23 @@ def _on_ground(tags):
     return tags.get('bridge', 'no') == 'no' and tags.get('tunnel', 'no') == 'no'
 
 
+def _oneway(tags):
+    """1 or -1 where the way is for one direction, along it or against it, else 0."""
+    said = tags.get('oneway', '')
+    return -1 if said == '-1' else int(said in ('yes', 'true', '1') or (said == '' and tags['highway'] == 'motorway'))
+
+
+def _twins(a, b):
+    """Are two crossings on the two carriageways of one road: one name or number, and opposite ways?"""
+    if not a.get('way') or not b.get('way') or not {v for v in a['roads'] & b['roads'] if isinstance(v, str)}:
+        return False
+    (ax, ay), (bx, by) = a['way'], b['way']
+    return ax * bx + ay * by < -.7 * math.hypot(ax, ay) * math.hypot(bx, by)
+
+
 def crossings(tiles, index):
-    """{node id: {lon, lat, public, roads, tags}}: every node a drivable road and a railway share on the ground.
-    roads: what tells its road, the ways' ids and names. The road can be in one tile and the railway in the next."""
+    """{node id: {lon, lat, public, roads, tags, way}}: every node a drivable road and a railway share on the ground.
+    roads: what tells its road, the ways' ids and names. way: where a one-way road goes, {east, north} m, else None. The road can be in one tile and the railway in the next."""
     from osmium_compat import osmium
     import fast_sources
     paths, rails, found = [str(Path(tiles) / tile['file']) for tile in index['tiles'].values()], set(), {}
@@ -108,22 +124,33 @@ def crossings(tiles, index):
             if way.tags.get('railway') in RAILS and _on_ground(way.tags):
                 rails.update(n.ref for n in way.nodes)
     for path in paths if rails else ():
-        met = {}
+        met, sides = {}, {}
         for way in osmium.FileProcessor(path, osmium.osm.WAY).with_filter(osmium.filter.KeyFilter('highway')):
             shared = [n.ref for n in way.nodes if n.ref in rails]
             if not shared or not _on_ground(way.tags) or way.tags['highway'].removesuffix('_link') not in fast_sources.DRIVABLE:
                 continue
+            refs, one = [n.ref for n in way.nodes], _oneway(way.tags)
             for ref in shared:
+                if one:
+                    k = refs.index(ref)
+                    sides[ref] = (refs[max(0, k - 1)], refs[min(len(refs) - 1, k + 1)])[::one]
                 node = met.setdefault(ref, {'public': False, 'roads': set()})
                 node['public'] |= way.tags['highway'] in PUBLIC
                 node['roads'] |= {way.id} | {v for v in (way.tags.get('name'), way.tags.get('ref')) if v}
-        for node in osmium.FileProcessor(path, osmium.osm.NODE).with_filter(osmium.filter.IdFilter(met)):
+        spots = {}
+        for node in osmium.FileProcessor(path, osmium.osm.NODE).with_filter(osmium.filter.IdFilter(set(met).union(*sides.values()))):
+            spots[node.id] = node.location.lon, node.location.lat
+            if node.id not in met:
+                continue
             at = met[node.id]
             at.update(lon=node.location.lon, lat=node.location.lat, tags=dict(node.tags))
             if node.id in found:
                 at['roads'] |= found[node.id]['roads']
                 at['public'] |= found[node.id]['public']
             found[node.id] = at
+        for ref, at in met.items():
+            a, b = (spots.get(k) for k in sides.get(ref, (None, None)))
+            at['way'] = a and b and ((b[0] - a[0]) * math.cos(math.radians(a[1])), b[1] - a[1]) or None
     return found
 
 
@@ -144,11 +171,21 @@ def plan(nodes, places):
         cost = float(np.hypot(*(here[a] - there[b]))) + OTHER * (nodes[ids[a]]['public'] != places[b][2])
         best_place[a] = min(best_place.get(a, (cost, b)), (cost, b))
         best_node[b] = min(best_node.get(b, (cost, a)), (cost, a))
-    out = {}
+    pairs = {}
     for a, (_, b) in best_place.items():
         own = best_node[b][1]
-        if own != a and not (nodes[ids[a]]['roads'] & nodes[ids[own]]['roads'] and np.hypot(*(here[a] - here[own])) <= APART):
-            continue
+        if own == a or (nodes[ids[a]]['roads'] & nodes[ids[own]]['roads'] and np.hypot(*(here[a] - here[own])) <= APART):
+            pairs[a] = b
+    tree, own = shapely.STRtree(shapely.points(here)), dict(pairs)
+    for a, i in enumerate(ids):
+        if a not in own and nodes[i].get('way'):
+            twins = [(float(np.hypot(*(here[a] - here[k]))), k) for k in
+                     tree.query(shapely.Point(here[a]), predicate='dwithin', distance=TWIN).tolist()
+                     if k in own and _twins(nodes[i], nodes[ids[k]])]
+            if twins:
+                pairs[a] = own[min(twins)[1]]
+    out = {}
+    for a, b in pairs.items():
         tags = nodes[ids[a]]['tags']
         add = {k: v for k, v in places[b][3].items() if k not in tags}
         if 'railway' not in tags:
