@@ -70,6 +70,15 @@ TRIM = {
     'deck': ((128, 94, 70), .8, 0, 'boards'), 'soffit_wood': ((164, 112, 70), .65, 0, 'boards'), 'soffit_white': ((222, 222, 218), .5, 0, 'boards'), 'soffit_dark': ((70, 60, 54), .65, 0, 'boards'),
     'shut_white': ((220, 220, 215), .5, 0, 'louvre'), 'shut_green': ((48, 86, 66), .5, 0, 'louvre'), 'shut_blue': ((66, 104, 146), .5, 0, 'louvre'), 'shut_brown': ((92, 60, 44), .6, 0, 'louvre'),
     'shut_black': ((38, 40, 42), .5, 0, 'louvre'), 'shut_grey': ((132, 138, 140), .5, 0, 'louvre'), 'shut_red': ((128, 40, 36), .5, 0, 'louvre'), 'shut_wood': ((150, 102, 64), .7, 0, 'louvre'),
+    # the feet of blocks of flats (fronts.py): the boards and the awnings of shops, tiles, rubber
+    'sign_red': ((188, 40, 36), .4, 0, 'paint'), 'sign_orange': ((224, 122, 36), .4, 0, 'paint'), 'sign_yellow': ((232, 184, 48), .4, 0, 'paint'),
+    'sign_green': ((38, 124, 70), .4, 0, 'paint'), 'sign_blue': ((32, 84, 156), .4, 0, 'paint'), 'sign_teal': ((32, 120, 128), .4, 0, 'paint'),
+    'sign_plum': ((112, 46, 92), .4, 0, 'paint'), 'sign_navy': ((30, 42, 66), .45, 0, 'paint'), 'awn_red': ((158, 40, 38), .95, 0, 'grain'),
+    'awn_green': ((38, 92, 62), .95, 0, 'grain'), 'awn_navy': ((38, 52, 82), .95, 0, 'grain'), 'awn_beige': ((216, 200, 168), .95, 0, 'grain'),
+    'awn_grey': ((110, 114, 116), .95, 0, 'grain'), 'awn_orange': ((208, 116, 48), .95, 0, 'grain'), 'tile_white': ((214, 214, 208), .22, 0, 'tile'),
+    'tile_black': ((44, 46, 50), .2, 0, 'tile'), 'tile_green': ((52, 98, 78), .2, 0, 'tile'), 'tile_beige': ((196, 180, 152), .35, 0, 'tile'),
+    'rubber': ((52, 52, 52), .95, 0, 'grain'), 'lamp': ((250, 246, 232), .3, 0, 'paint'), 'wicker': ((172, 138, 96), .8, 0, 'weave'),
+    'plant': ((74, 104, 50), .95, 0, 'leaf'), 'soil': ((70, 54, 42), 1., 0, 'grain'), 'brass': ((186, 146, 72), .3, .8, 'paint'),
 }
 TRIM_CELL, TRIM_COLS = 128, 8
 
@@ -101,6 +110,20 @@ def trim_cell(name, spec, size=TRIM_CELL):
         for k in range(0, size, size // 8):
             shade[k:k + 2] *= .45
             shade[k + 2:k + size // 8] *= 1 + r.uniform(-.08, .08)
+    if pattern == 'tile':                                # glazed tiles in a running bond, their joints
+        row = np.arange(size) // (size // 8)
+        for k in range(0, size, size // 8):
+            shade[k:k + 2] *= .72
+        for k in range(8):
+            for x in range(0, size, size // 4):
+                shade[row == k, (x + (size // 8 if k % 2 else 0)) % size] *= .72
+        shade *= 1 + .05 * np.repeat(np.repeat(r.normal(0, 1, (8, 4)), size // 8, 0), size // 4, 1)
+    if pattern == 'weave':
+        a = np.arange(size) // 8
+        shade *= np.where((a[:, None] + a[None]) % 2 == 0, 1.08, .72)
+    if pattern == 'leaf':                                # clipped box: light tips over dark gaps
+        spots = smooth(r.normal(0, .5, (size, size)), 1.6)
+        shade *= np.clip(.95 + 1.1 * spots + .3 * smooth(r.normal(0, .5, (size, size)), 5), .35, 1.7)
     if pattern == 'louvre':
         n = 16
         y = (np.arange(size) % (size / n)) / (size / n)
@@ -306,12 +329,12 @@ def main():
     art = args.out / 'art'
     art.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(HERE.parent))
-    from housekit import styles
-    names = styles.kinds()
-    with ThreadPoolExecutor(2) as pool:
-        a, b = pool.submit(openings, art), pool.submit(trims, art)
+    from housekit import fronts, shopsheet, styles
+    names = styles.kinds() | fronts.kinds()
+    with ThreadPoolExecutor(3) as pool:
+        a, b, c = pool.submit(openings, art), pool.submit(trims, art), pool.submit(shopsheet.sheet, art, crop_leaf)
         table = kinds(names, art)
-        data = {'version': VERSION, 'open': a.result(), 'trim': b.result(), 'kinds': table}
+        data = {'version': VERSION, 'open': a.result(), 'trim': b.result(), 'shop': c.result(), 'kinds': table}
     (art / 'cells.json').write_text(json.dumps(data, indent=1), encoding='utf8')
     print(f"{art}: {len(data['open'])} openings, {len(data['trim'])} trims, {len(table)} walls and roofs")
     for kind, row in table.items():

@@ -1083,6 +1083,19 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   -- a shop's ground floor is the generator's: its fascia, sign and fronts want a plain wall
   local shopFloor = plan.shop and info.road
 
+  -- the pieces of the front kit along this wall (blockkit.lua, the generator's BLD.feetWall): the
+  -- ground floor's windows and doors behind them are left out, the wall itself stays
+  local feet = nb > 0 and info.feet and info.feet({cols = cols, nb = nb, bw = bw, margin = margin, entry = entry, fh = fh, z0 = z0, floors = n,
+    limit = function(i)
+      if cols[i] == 'B' and S.balcony and plan.balconyFrom <= 1 and not (S.balcony.every and 1 % S.balcony.every ~= plan.balconyFrom % S.balcony.every) then return z0 + fh - .2 end
+      return min(top - .2, z0 + fh + S.sill * .9)
+    end}) or nil
+  if feet then
+    shopFloor = false
+    if #feet.list > 0 then plan.openWall = true end
+  end
+  local covered = feet and feet.covered or NONE
+
   -- entrances first: the plinth and the ground floor are cut for their doors
   local doors = {}
   if nb > 0 and not shopFloor then
@@ -1090,7 +1103,7 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
       local sa = margin + (i - 1) * bw
       -- a shop's front on the stair's bay (plan.shopAt, the generator's): the bay keeps its stair
       -- windows, the shop's own door is the way in
-      if cols[i] == 'S' and not (plan.shopAt and plan.shopAt(W.ax + dx * (sa + bw / 2), W.ay + dy * (sa + bw / 2))) then
+      if cols[i] == 'S' and (feet and feet.stairs[i] or not feet and entry) and not covered[i] and not (plan.shopAt and plan.shopAt(W.ax + dx * (sa + bw / 2), W.ay + dy * (sa + bw / 2))) then
         doors[i] = {M.entrance(W, sa, sa + bw, gk, gm, z0)}
       end
     end
@@ -1124,7 +1137,7 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
     if c == '-' then return nil end
     local sa = margin + (i - 1) * bw
     local zf = z0 + k * fh
-    if k == 0 and shopFloor then return nil end
+    if k == 0 and (shopFloor or covered[i]) then return nil end
     if c == 'S' and k == 0 then
       -- the door's top stands in the ground floor's wall
       local d = doors[i]
@@ -1266,7 +1279,7 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
             count(W, 'patch', before)
           end
         end
-        if c == 'B' then M.balcony(W, sa, sa + bw, z0 + k * fh, k, k == n - 1 or select(6, opening(i, k + 1)) ~= 'B') end
+        if c == 'B' and not (info.hang and info.hang(sa, bw, z0 + k * fh, k, i)) then M.balcony(W, sa, sa + bw, z0 + k * fh, k, k == n - 1 or select(6, opening(i, k + 1)) ~= 'B') end
       end
     end
   end

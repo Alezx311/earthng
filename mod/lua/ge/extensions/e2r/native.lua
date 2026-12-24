@@ -1003,6 +1003,16 @@ function M.houseKitWanted()
   end
   return houseKitFound
 end
+-- The doors, shops and balconies of the blocks of flats (blockkit.lua, earthng/housekit/fronts.py),
+-- where this planet has them; M.frontKit = false or E2R_FRONT_KIT = false in the console: kit.lua's own
+local frontKitFound
+function M.frontKitWanted()
+  if M.frontKit == false or rawget(_G, 'E2R_FRONT_KIT') == false then return false end
+  if frontKitFound == nil then
+    frontKitFound = FS:fileExists('/levels/e2r_world/art/fronts/fronts.materials.json') and true or false
+  end
+  return frontKitFound
+end
 local unload
 
 -- whether the land is drawn in the real pack's style (the other packs keep their own colours)
@@ -2083,6 +2093,7 @@ local function buildTile(key, wanted)
       groundSpacing = density('groundSpacing'),
       groundTrees = tune.groundTrees, parkedCars = tune.parkedCars, propSpacing = density('propSpacing'),
       houseKit = realStyle ~= false and M.houseKitWanted() or nil,
+      frontKit = realStyle ~= false and M.frontKitWanted() or nil,
       parkedShapes = realStyle ~= false and knob.parkedStatic ~= false and parkedShapesOf() or nil,
       detail = houseDetail, roadReady = roadReady or nil, sceneReady = sceneReady or nil,
       -- the land for the engine's block after the road (generator.lua VEG.groundGrid; a worker has its own)
@@ -3145,11 +3156,14 @@ M.block = function()
   local look, id = r.data and r.data.look, r.country and r.country.id
   return type(look) == 'table' and look.block or generator.blockOf and generator.blockOf(id) or nil, id
 end
--- the kit houses (housekit.lua) of the place landed in, as the Forest's kinds (world.lua warms them)
+-- the kit houses and fronts (housekit.lua, blockkit.lua) of the place landed in, as the Forest's kinds (world.lua warms them)
 M.houseShapes = function()
   local block, id = M.block()
-  if not block and not id or not realStyle or not M.houseKitWanted() then return {} end
-  local out = require('ge/extensions/e2r/housekit').shapes(block, id)
+  if not block and not id or not realStyle then return {} end
+  local out = M.houseKitWanted() and require('ge/extensions/e2r/housekit').shapes(block, id) or {}
+  if M.frontKitWanted() then
+    for _, shape in ipairs(require('ge/extensions/e2r/blockkit').shapes(block)) do out[#out + 1] = shape end
+  end
   for k, shape in ipairs(out) do out[k] = shape .. '#still' end
   return out
 end

@@ -7,6 +7,7 @@ of each (ambient occlusion, into the colours of the vertices), portraits and an 
   --look     a portrait of each house, <out>/look/<name>.png (Cycles, the sun of a June morning)
   --row      one picture of several houses side by side, <out>/row_<name>.png
   --export   <out>/mesh/<name>.npz for cook.py
+  --set fronts   the feet and balconies of blocks of flats (fronts.py) in place of the houses
 """
 import argparse
 import json
@@ -25,13 +26,19 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 ROOT = HERE.parents[1]
 
-from housekit import plans, styles  # noqa: E402
+from housekit import fronts, plans, styles  # noqa: E402
 from housekit.geo import Mesh, area, newell, sub, unit  # noqa: E402
 
 RAYS, REACH = 28, 3.2
 
 
+SHEETS = ('open', 'trim', 'shop')
+SETS = {'houses': styles, 'fronts': fronts}
+
+
 def build(row, detail, waves):
+    if len(row) == 6 and row[4] in fronts.PLANS:
+        return fronts.build(row, detail)
     name, plan, (L, W), style, options, seed, _ = row
     m = Mesh(detail)
     # the relief runs with the picture's own waves where it shows them plainly
@@ -56,8 +63,9 @@ def hemisphere(n):
 DIRS = hemisphere(RAYS)
 
 
-def occlusion(m, ground=True):
-    """For each polygon the share of the open sky and surroundings its corners see, 0..1."""
+def occlusion(m, ground=True, wall=False):
+    """For each polygon the share of the open sky and surroundings its corners see, 0..1. wall: the
+    piece hangs on one, at y = 0, that is not in its mesh."""
     verts, faces = [], []
     for k, (_, pts, _, _) in enumerate(m.polys):
         if k in m.soft:
@@ -67,6 +75,10 @@ def occlusion(m, ground=True):
     if ground:
         k = len(verts)
         verts += [(-60, -60, -.02), (60, -60, -.02), (60, 60, -.02), (-60, 60, -.02)]
+        faces.append([k, k + 1, k + 2, k + 3])
+    if wall:
+        k = len(verts)
+        verts += [(-60, .01, -30), (60, .01, -30), (60, .01, 30), (-60, .01, 30)]
         faces.append([k, k + 1, k + 2, k + 3])
     tree = BVHTree.FromPolygons(verts, faces, epsilon=0.)
     seen, out = {}, []
@@ -87,7 +99,7 @@ def occlusion(m, ground=True):
                 far = math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2) or 1
                 # (a roof's faces run from eave to ridge: their corners hide under the caps and porches)
                 k = min(.8 if mat[:2] == 'r:' else .06, far * .3) / far
-                o = Vector((p[0] + d[0] * k + n[0] * .012, p[1] + d[1] * k + n[1] * .012, max(p[2] + d[2] * k + n[2] * .012, .02)))
+                o = Vector((p[0] + d[0] * k + n[0] * .012, p[1] + d[1] * k + n[1] * .012, max(p[2] + d[2] * k + n[2] * .012, .02) if ground else p[2] + d[2] * k + n[2] * .012))
                 lost, behind = 0., 0
                 for r in rays:
                     _, face, _, hit = tree.ray_cast(o, r, REACH)
@@ -129,7 +141,7 @@ class Kit:
     def uv(self, mat, uvs):
         """The kit's own UV as Blender's (v up), for one polygon."""
         where, _, cell = mat.partition(':')
-        if where in ('open', 'trim'):
+        if where in SHEETS:
             x0, y0, x1, y1 = self.cells[where][cell]
             if where == 'trim':
                 su, sv = max(1., max(u[0] for u in uvs)), max(.12, max(u[1] for u in uvs))
@@ -144,7 +156,7 @@ class Kit:
     def word(mat):
         """The engine's material of a polygon: a whole sheet is one material."""
         where = mat.partition(':')[0]
-        return where if where in ('open', 'trim') else mat
+        return where if where in SHEETS else mat
 
     def material(self, word):
         if word in self.done:
@@ -169,7 +181,7 @@ class Kit:
             mix.inputs[6].default_value = (.55, .68, .68, 1)
             shader.inputs['Alpha'].default_value = .22
             shader.inputs['Roughness'].default_value = .05
-        elif word in ('open', 'trim'):
+        elif word in SHEETS:
             link(tex('hk_' + word + '.color').outputs[0], mix.inputs[6])
             link(tex(f'hk_{word}_r.data', True).outputs[0], shader.inputs['Roughness'])
             if word == 'trim':
@@ -285,6 +297,20 @@ def stage(size, samples):
     return cam
 
 
+def backdrop(x0, x1, height):
+    """The wall the pieces of fronts.py hang on, for their portraits, a footpath before it."""
+    for name, pts, colour in (('wall', [(x0, .005, -1), (x1, .005, -1), (x1, .005, height), (x0, .005, height)], (.42, .36, .28, 1)),
+                              ('path', [(x0, -7, 0.), (x1, -7, 0.), (x1, .005, 0.), (x0, .005, 0.)], (.2, .195, .185, 1))):
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(pts, [], [[0, 1, 2, 3]])
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = colour
+        mat.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .95
+        me.materials.append(mat)
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, me))
+
+
 def aim(cam, box, turn=-34, height=3.4, lens=35, fill=1.0):
     """Stands the camera where the whole box fits, at `turn` degrees off the house's front."""
     x0, y0, _, x1, y1, z1 = box
@@ -335,6 +361,7 @@ def export(kit, path, levels, anchors):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--only', default='')
+    p.add_argument('--set', default='houses', choices=sorted(SETS))
     p.add_argument('--part', default='0/1')
     p.add_argument('--out', type=Path, default=ROOT / 'out' / 'housekit')
     p.add_argument('--look', action='store_true')
@@ -348,10 +375,12 @@ def main():
     p.add_argument('--samples', type=int, default=48)
     p.add_argument('--gap', type=float, default=5)
     p.add_argument('--height', type=float, default=3.4)
+    p.add_argument('--lift', type=float, default=1.2)
+    p.add_argument('--wall', type=float, default=5.5)
     args = p.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
     for ob in list(bpy.data.objects):
         bpy.data.objects.remove(ob)
-    rows = styles.models()
+    rows = SETS[args.set].models()
     if args.only:
         want = args.only.split(',')
         rows = [r for r in rows if any(r[0] == w or (w.endswith('*') and r[0].startswith(w[:-1])) for w in want)]
@@ -364,15 +393,19 @@ def main():
     show = args.look or args.row
     cam = stage(tuple(map(int, args.size.split('x'))), args.samples) if show else None
     x, boxes = 0., []
+    feet = args.set == 'fronts'
+    if show and feet and args.look:
+        backdrop(-40, 40, 9)
     for row in rows:
         t0 = time.time()
         name = row[0]
         levels = []
         for d in ((0, 1, 2) if args.export else (args.detail,)):
             m = build(row, d, waves)
-            levels.append((m, occlusion(m)))
+            hung = feet and row[2] == 'bal'
+            levels.append((m, occlusion(m, ground=not hung, wall=feet)))
         if args.export:
-            export(kit, args.out / 'mesh' / f'{name}.npz', levels, levels[0][0].anchors)
+            export(kit, args.out / ('mesh_fronts' if feet else 'mesh') / f'{name}.npz', levels, levels[0][0].anchors)
         text = ' / '.join(str(m.triangles()) for m, _ in levels)
         if show or args.blend:
             ob = kit.thing(name, *levels[0])
@@ -384,10 +417,14 @@ def main():
                 ob.hide_render = True
             else:
                 ob.location.x = x - box[0]
+                if hung:
+                    ob.location.z = args.lift
                 boxes.append((x, box[1], 0, x + box[3] - box[0], box[4], box[5]))
                 x += box[3] - box[0] + args.gap
         print(f'HK {name}: {text} triangles, {time.time() - t0:.1f} s', flush=True)
     if args.row and boxes:
+        if feet:
+            backdrop(-30, x + 30, args.wall)
         whole = [min(b[k] for b in boxes) for k in range(3)] + [max(b[k] for b in boxes) for k in range(3, 6)]
         aim(cam, whole, turn=args.turn, height=args.height, lens=35)
         bpy.context.scene.render.filepath = str(args.out / f'row_{args.row}.png')

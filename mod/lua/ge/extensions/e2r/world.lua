@@ -1167,7 +1167,9 @@ local function forestCommit()
   table.sort(ready, function(a, b)
     local qa, qb = queues[a], queues[b]
     -- (a house before any plant: until its copy is in, its place is a bare yard)
-    local ha, hb = a:find('/art/houses/', 1, true) ~= nil, b:find('/art/houses/', 1, true) ~= nil
+    -- (and the doors, shops and balconies of the blocks: a wall without them is a bare one)
+    local ha = (a:find('/art/houses/', 1, true) or a:find('/art/fronts/', 1, true)) ~= nil
+    local hb = (b:find('/art/houses/', 1, true) or b:find('/art/fronts/', 1, true)) ~= nil
     if ha ~= hb then return ha end
     if qa.since ~= qb.since then return qa.since < qb.since end
     return a < b
