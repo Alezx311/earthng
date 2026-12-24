@@ -16,7 +16,7 @@ end
 M.lib = lib
 
 M.RULE = {
-  area = {42, 300},      -- m2 of footprint
+  area = {42, 470},      -- m2 of footprint
   fill = .62,            -- of its frame a footprint covers: under it an L or a T no house here has
   scale = {.88, 1.1},    -- of a copy
   off = 1.2,             -- the most one side may differ from the footprint's, as a ratio
@@ -59,6 +59,10 @@ M.countries = {
   ['south-korea'] = {any = 'japan 1 china 1'},
   ['south-africa'] = {any = 'oceania 1 mediterranean 1 africa 1'},
 }
+-- (France comes in regions too)
+for id in ('alsace aquitaine auvergne basse-normandie bourgogne bretagne centre champagne-ardenne corse franche-comte haute-normandie '
+    .. 'ile-de-france languedoc-roussillon limousin lorraine midi-pyrenees nord-pas-de-calais pays-de-la-loire picardie poitou-charentes '
+    .. 'provence-alpes-cote-d-azur rhone-alpes'):gmatch('%S+') do M.countries[id] = M.countries.france end
 for id, like in pairs({latvia = 'estonia', lithuania = 'estonia', bulgaria = 'romania', moldova = 'romania', serbia = 'croatia',
     ['bosnia-herzegovina'] = 'croatia', montenegro = 'croatia', macedonia = 'croatia', kosovo = 'croatia', albania = 'croatia',
     slovenia = 'croatia', armenia = 'georgia', azerbaijan = 'georgia', turkmenistan = 'uzbekistan', tajikistan = 'uzbekistan',
@@ -108,19 +112,21 @@ end
 --    x, y (the footprint's middle), tags, block, country, zone (houses.lua M.zone),
 --    street ({x, y} towards it, or nil), sunY (the sun's side where there is no street: -1 or 1),
 --    clear(dx, dy): whether the side that looks that way has room before it (a house turned aside)
--- Returns {row, region, shape, x, y, yaw, scale}: yaw turns the model's axes into the map's.
+-- Returns {row, region, shape, x, y, yaw, scale}: yaw turns the model's axes into the map's; or nil
+-- and why not: small, large, outline, place, size (with the size asked for).
 function M.choose(c)
   local R, f, tags = M.RULE, c.frame, c.tags or {}
-  if f.area < R.area[1] or f.area > R.area[2] then return nil end
   local du, dv = f.u1 - f.u0, f.v1 - f.v0
+  if f.area < R.area[1] then return nil, 'small' end
+  if f.area > R.area[2] then return nil, 'large', du, dv end
   local fill = f.area / (du * dv)
-  if fill < R.fill then return nil end
+  if fill < R.fill then return nil, 'outline' end
   -- a footprint with a corner missing takes a house of its own area, not of its frame's
   if fill < .93 then local k = math.sqrt(fill / .93); du, dv = du * k, dv * k end
   local spec = M.region(c.block, c.country)
-  if not spec then return nil end
+  if not spec then return nil, 'place' end
   local lists = words(c.zone and spec[c.zone] or spec.any)
-  if lists.total == 0 then return nil end
+  if lists.total == 0 then return nil, 'place' end
   local levels = tonumber(tags['building:levels'])
   local height = tonumber(tags.height)
   local shape = tags['roof:shape']
@@ -171,7 +177,7 @@ function M.choose(c)
         yaw = math.atan2(ox, -oy), scale = one[2], turned = one[4] == 1}
     end
   end
-  return nil
+  return nil, 'size', du, dv
 end
 
 -- A point of the model on the map.

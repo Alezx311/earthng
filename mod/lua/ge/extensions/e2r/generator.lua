@@ -23846,18 +23846,27 @@ BLD.KITNO = {'building:colour', 'building:color', 'building:material', 'building
 function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, ground, bins, cover, step)
   local K = BLD.hk
   if not K or not options.houseKit or options.realStyle == false or #rings ~= 1 or span.lifted or not K.homes[tags.building or ''] then return false end
-  for _, key in ipairs(BLD.KITNO) do if tags[key] ~= nil then return false end end
+  local report = type(options.homeReport) == 'table' and options.homeReport or nil
+  local function no(why)
+    if report then
+      report.kitNo = report.kitNo or {}
+      report.kitNo[why] = (report.kitNo[why] or 0) + 1
+    end
+    return false
+  end
+  for _, key in ipairs(BLD.KITNO) do if tags[key] ~= nil then return no('tags') end end
   local ring = BLD.orient(rings[1], rings)
-  if #ring < 4 or span.footprint < K.RULE.area[1] or span.footprint > K.RULE.area[2] or span.base - span.low > K.RULE.drop then return false end
+  if #ring < 4 then return no('outline') end
+  if span.base - span.low > K.RULE.drop then return no('slope') end
   local sx, sy, twice = 0, 0, 0
   for k, a in ipairs(ring) do
     local b = ring[k % #ring + 1]
     local length = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
-    if cover and length > .5 and BLD.hidden(cover, building, a, b, length, span.bottom) then return false end
+    if cover and length > .5 and BLD.hidden(cover, building, a, b, length, span.bottom) then return no('neighbour') end
     local cross = (a[1] - ring[1][1]) * (b[2] - ring[1][2]) - (b[1] - ring[1][1]) * (a[2] - ring[1][2])
     twice, sx, sy = twice + cross, sx + (a[1] + b[1] - 2 * ring[1][1]) * cross, sy + (a[2] + b[2] - 2 * ring[1][2]) * cross
   end
-  if math.abs(twice) < 1 then return false end
+  if math.abs(twice) < 1 then return no('outline') end
   local x, y = ring[1][1] + sx / (3 * twice), ring[1][2] + sy / (3 * twice)
   local frame, stop, scope = footprintFrame(ring), BLD.tourNow, BLD.hsNow
   local geo = scope and scope.geo
@@ -23867,7 +23876,7 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
     x, y = u * frame.ax + v * frame.bx, u * frame.ay + v * frame.by
   end
   local street = BLD.homeStreet(bins, frame)
-  local p = K.choose({h = span.h, frame = frame, x = x, y = y, tags = tags, street = street,
+  local p, why, du, dv = K.choose({h = span.h, frame = frame, x = x, y = y, tags = tags, street = street,
     block = stop and stop.block or look.block or BLD.packBlock,
     country = scope and scope.country or stop and stop.country or options.country,
     zone = BLD.hs and BLD.hs.zone(BLD.housePlace(x, y)) or nil, sunY = geo and tonumber(geo[4]) and tonumber(geo[4]) < 0 and 1 or -1,
@@ -23875,7 +23884,13 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
       local half = math.abs(dx * frame.ax + dy * frame.ay) > .7 and (frame.u1 - frame.u0) / 2 or (frame.v1 - frame.v0) / 2
       return BLD.homeClear(cover, bins, x + dx * (half + .4), y + dy * (half + .4), x + dx * (half + 4), y + dy * (half + 4), .8, building)
     end})
-  if not p then return false end
+  if not p then
+    if report and du then
+      report.kitSizes = report.kitSizes or {}
+      report.kitSizes[#report.kitSizes + 1] = string.format('%.0fx%.0f', du, dv)
+    end
+    return no(why)
+  end
   local size = math.max(64, (step or 16) * 4)
   K.body(p, span.base, span.bottom, function(points, up)
     local mx, my = 0, 0
@@ -23901,8 +23916,7 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
       scene.plantHomes[#scene.plantHomes + 1] = {id = building.id, frame = frame, ring = ring, street = street, top = span.top, base = span.base}
     end
   end
-  if type(options.homeReport) == 'table' then
-    local report = options.homeReport
+  if report then
     report.kit = report.kit or {}
     report.kit[p.shape] = (report.kit[p.shape] or 0) + 1
   end

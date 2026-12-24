@@ -8,6 +8,7 @@ from .styles import DARKLEAF, MODERN, STEEL, UA, UA_BARN, UA_CUBE, put, pvc, roo
 
 C = 'classic'
 A, B, D, E, F, G, H_, I = (12.5, 10.5), (10.5, 7.0), (16.0, 13.5), (15.0, 8.5), (8.5, 8.0), (13.0, 6.0), (18.5, 11.5), (9.5, 6.0)
+K_, M_, N_ = (22.0, 18.0), (26.0, 15.5), (19.5, 6.4)       # a big suburban house, a long one, a village's long house
 
 
 def leaf(*cells, **more):
@@ -84,6 +85,8 @@ def central():
         ('stodola_b', 'barn', H_, put(UA_BARN, wall='w:plaster_smooth:lightgrey', accent='w:brick_clinker'), dict(entry=2, pitch=38, roofwindows=3), 25),
         ('bungalow_a', 'bungalow', D, put(CENTRAL, wall='w:plaster_scratch:white', win=pvc('trim:anthracite'), look=dict(roof='r:concrete_tile:umber', trim='trim:anthracite', soffit='trim:soffit_white')), dict(pitch=25), 4),
         ('bungalow_b', 'bungalow', H_, CENTRAL, dict(pitch=25, garage=4.2), 16),
+        ('long_a', C, N_, put(CENTRAL, wall='w:plaster_rough:warm', win=casement('trim:white', (1, 2)), door=leaf('door_wood_brown', frame='trim:brown')), dict(floors=1, pitch=42, eave=.4, verge=.3, entry=2, bays=6, porch='none', accent='none', atticwin='small', terrace=False, attictwo=False), 31),
+        ('long_b', C, N_, put(CENTRAL, wall='w:plaster_scratch:white', win=pvc('trim:anthracite'), look=dict(roof='r:beaver_tail:oldclay', profile=None, trim='trim:anthracite')), dict(floors=1, pitch=42, eave=.4, verge=.3, entry=3, bays=6, porch='gabled', accent='none', atticwin='small', terrace=False, attictwo=False, roofwindows=3), 34),
         ('modern_a', 'cube', A, put(UA_CUBE, accent='w:plaster_smooth:graphite'), dict(upper=.7), 28),
         ('small_a', C, I, put(CENTRAL, wall='w:plaster_scratch:sand', win=pvc('trim:white')), dict(pitch=40, eave=.4, verge=.35, entry=0, bays=2, porch='tambour', accent='none', atticwin='small', terrace=False, attictwo=False), 18),
     ]
@@ -235,6 +238,12 @@ def usa():
         ('small_a', C, I, put(US_PLAIN, wall='w:siding_vinyl:white'), dict(c, floors=1, pitch=30, entry=1, bays=3, porch='gabled', attictwo=False, atticwin='small', chimney=0), 39),
         ('trailer_a', C, G, put(US_PLAIN, wall='w:siding_vinyl:cream', plinth='w:siding_vinyl:lightgrey'), dict(c, floors=1, pitch=16, eave=.3, verge=.2, entry=1, bays=4, porch='gabled', attic=False, chimney=0), 42),
         ('modern_a', 'cube', D, put(UA_CUBE, wall='w:plaster_smooth:white', accent='w:boards_vertical:walnut'), dict(upper=.6, garage=5.0), 45),
+        # the big houses of the newer suburbs, a garage for two or three cars in front
+        ('estate_a', C, K_, put(US, wall='w:brick_us', corner=None, dormermat='w:siding_clapboard:white'), dict(c, floors=2, roof='hip', pitch=30, entry=1, bays=5, garage=6.2, garageroof='shed', garagepitch=16, garagemat='w:brick_us', porch='portico', attic=False, frontgable={'w': 5.0, 'at': .82, 'storeys': True, 'own': True, 'top': None}, front=('wide', 'std')), 48),
+        ('estate_b', C, K_, put(US_PLAIN, wall='w:siding_vinyl:beige', dormermat='w:siding_vinyl:beige'), dict(c, floors=2, pitch=32, entry=1, bays=4, garage=6.2, garageroof='shed', garagepitch=16, porch='gabled', attic=False, frontgable={'w': 4.6, 'at': .8, 'storeys': True, 'own': True, 'top': None, 'mat': 'w:rubble_stone'}, chimney=0, front=('wide', 'std')), 51),
+        ('estate_c', 'bungalow', K_, put(US_PLAIN, wall='w:siding_vinyl:cream', accent='w:rubble_stone'), dict(pitch=24, eave=.6, garage=6.2), 54),
+        ('estate_d', C, M_, US_FARM, dict(c, floors=1, pitch=36, knee=.7, entry=2, bays=5, garage=6.4, garageroof='shed', garagepitch=16, porch='veranda', dormers=3, chimney=0, atticwin='attic'), 57),
+        ('estate_e', 'bungalow', M_, put(US_PLAIN, wall='w:brick_us', accent='w:brick_us', corner=None), dict(pitch=24, eave=.6, garage=6.2), 60),
     ]
 
 
@@ -250,6 +259,10 @@ def southwest():
         ('small_a', C, B, put(SPANISH, wall='w:stucco_warm:peach', look=dict(roof='r:asphalt_shingle:umber', profile=None, ridge='r:asphalt_shingle:umber', trim='trim:white')), dict(b, floors=1, pitch=20, entry=1, bays=3, porch='gabled', porchpitch=22), 21),
         ('desert_a', 'cube', H_, put(UA_CUBE, wall='w:plaster_smooth:sand', accent='w:sandstone'), dict(floors=1, garage=5.4), 24),
         ('small_b', C, I, put(SPANISH, wall='w:stucco_warm:cream'), dict(b, floors=1, entry=0, bays=2, porch='gabled', porchpitch=20), 27),
+        ('villa_a', 'bungalow', K_, put(SPANISH, wall='w:stucco_warm:sand'), dict(pitch=18, garage=6.2), 30),
+        ('villa_b', C, K_, SPANISH, dict(b, floors=2, roof='hip', entry=1, bays=4, garage=6.2, garageroof='shed', porch='gabled', porchpitch=20, front=('wide', 'std')), 33),
+        ('villa_c', 'bungalow', M_, put(SPANISH, wall='w:stucco_warm:beige', look=dict(roof='r:concrete_tile:umber', ridge='r:concrete_tile:umber')), dict(pitch=18, garage=6.2), 36),
+        ('desert_b', 'cube', K_, put(UA_CUBE, wall='w:plaster_smooth:sand', accent='w:sandstone'), dict(floors=1, garage=6.2), 39),
     ]
 
 
@@ -413,6 +426,8 @@ def oceania():
         ('fibro_b', C, I, put(OZ, wall='w:siding_clapboard:sand'), dict(b, floors=1, pitch=22, eave=.45, verge=.35, entry=0, bays=2, porch='gabled'), 27),
         ('modern_a', 'cube', D, put(UA_CUBE, wall='w:plaster_smooth:white', accent='w:boards_vertical:silver'), dict(upper=.62, garage=5.2), 30),
         ('modern_b', 'barn', E, put(UA_BARN, wall='w:corrugated:graphite', accent='w:boards_vertical:oak'), dict(entry=2, pitch=26, knee=.3), 33),
+        ('estate_a', 'bungalow', K_, OZ_BRICK, dict(pitch=24, eave=.6, garage=5.8, chimney=0), 36),
+        ('estate_b', 'bungalow', M_, put(OZ_BRICK, wall='w:brick_silicate', look=dict(roof='r:membrane:graphite', profile='sheet', trim='trim:anthracite')), dict(pitch=22, eave=.5, garage=5.8, chimney=0), 39),
     ]
 
 

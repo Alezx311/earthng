@@ -70,9 +70,12 @@ class CatalogueTests(unittest.TestCase):
     def choose(self, l, w, h=1, street=(0, -1), turn=0., block='postsoviet', country='ukraine', zone=None, area=None, **tags):
         c, s = math.cos(turn), math.sin(turn)
         frame = self.lua.table_from({'ax': c, 'ay': s, 'bx': -s, 'by': c, 'u0': -l / 2, 'u1': l / 2, 'v0': -w / 2, 'v1': w / 2, 'area': area or l * w})
-        return self.kit.choose(self.lua.table_from({
+        found = self.kit.choose(self.lua.table_from({
             'h': h, 'frame': frame, 'x': 5., 'y': 7., 'tags': self.lua.table_from(tags), 'block': block, 'country': country, 'zone': zone,
             'street': street and self.lua.table_from(list(street))}))
+        # (nil and why not: kept for test_a_refusal_says_why)
+        self.why = found[1] if isinstance(found, tuple) else None
+        return None if isinstance(found, tuple) else found
 
     def test_the_front_looks_to_the_street(self):
         for turn in (0, .4, 1.9, -2.6):
@@ -107,6 +110,13 @@ class CatalogueTests(unittest.TestCase):
         self.assertIsNone(self.choose(5, 5), 'a shed')
         self.assertIsNone(self.choose(16, 14, area=110), 'an L')
 
+    def test_a_refusal_says_why(self):
+        for size, area, why in (((5, 5), None, 'small'), ((30, 25), None, 'large'), ((16, 14), 110, 'outline'), ((40, 9), None, 'size')):
+            self.assertIsNone(self.choose(*size, area=area))
+            self.assertEqual(self.why, why)
+        self.assertIsNone(self.choose(12, 10, block='nowhere', country='atlantis'))
+        self.assertEqual(self.why, 'place')
+
     def test_neighbours_differ(self):
         shapes = {self.choose(12, 10, h * 7717).shape for h in range(80)}
         self.assertGreaterEqual(len(shapes), 5)
@@ -117,6 +127,8 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(region(), {'ukraine'})
         self.assertEqual(region(block='western', country='germany-berlin'), {'dach'})
         self.assertEqual(region(block='western', country='netherlands'), {'lowlands'})
+        self.assertEqual(region(block='western', country='bretagne'), {'france'})
+        self.assertEqual(region(block='mediterranean', country='nord-est'), {'mediterranean'})
         self.assertEqual(region(block='north-america', country='us'), {'usa'})
         self.assertEqual(region(block='north-america', country='nevada', zone='arid'), {'southwest'})
         self.assertEqual(region(block='nowhere', country='atlantis'), set())
