@@ -87,6 +87,19 @@ class TileTests(unittest.TestCase):
         (folder / 'index.json').write_text(json.dumps({'package_box': box, 'tiles': {'a': {'file': 'a.osm.pbf', 'coverage': box}}}))
         return folder
 
+    def test_a_road_and_a_railway_from_two_tiles_meet(self):
+        from osmium.osm import mutable
+        folder = self.root / 'two'
+        folder.mkdir()
+        for name, tags in (('a', {'highway': 'primary'}), ('b', {'railway': 'rail'})):
+            writer = osmium.SimpleWriter(str(folder / f'{name}.osm.pbf'))
+            for k, place in ((1, (LON, LAT)), (2 + (name == 'b'), (LON + .01, LAT + .01 * (name == 'b')))):
+                writer.add_node(mutable.Node(id=k, location=place, version=1))
+            writer.add_way(mutable.Way(id=ord(name), nodes=[1, 2 + (name == 'b')], version=1, tags=tags))
+            writer.close()
+        found = rails.crossings(folder, {'tiles': {n: {'file': f'{n}.osm.pbf'} for n in 'ab'}})
+        self.assertEqual({k: (v['public'], v['roads']) for k, v in found.items()}, {1: (True, {ord('a')})})
+
     def inventory(self, protection='Active - FLBG'):
         rows = [f'{LAT + 305 * M:.5f},{LON:.5f},Public,{protection}'] + ['-,-,Private,Passive'] * 999
         return ('\ufeffLatitude,Longitude,Access,Protection\n' + '\n'.join(rows)).encode()

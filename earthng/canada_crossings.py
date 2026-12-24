@@ -99,17 +99,16 @@ def _on_ground(tags):
 
 def crossings(tiles, index):
     """{node id: {lon, lat, public, roads, tags}}: every node a drivable road and a railway share on the ground.
-    roads: what tells its road, the ways' ids and names."""
+    roads: what tells its road, the ways' ids and names. The road can be in one tile and the railway in the next."""
     from osmium_compat import osmium
     import fast_sources
-    found = {}
-    for tile in index['tiles'].values():
-        path, rails, met = str(Path(tiles) / tile['file']), set(), {}
+    paths, rails, found = [str(Path(tiles) / tile['file']) for tile in index['tiles'].values()], set(), {}
+    for path in paths:
         for way in osmium.FileProcessor(path, osmium.osm.WAY).with_filter(osmium.filter.KeyFilter('railway')):
             if way.tags.get('railway') in RAILS and _on_ground(way.tags):
                 rails.update(n.ref for n in way.nodes)
-        if not rails:
-            continue
+    for path in paths if rails else ():
+        met = {}
         for way in osmium.FileProcessor(path, osmium.osm.WAY).with_filter(osmium.filter.KeyFilter('highway')):
             shared = [n.ref for n in way.nodes if n.ref in rails]
             if not shared or not _on_ground(way.tags) or way.tags['highway'].removesuffix('_link') not in fast_sources.DRIVABLE:
