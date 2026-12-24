@@ -110,6 +110,18 @@ class TileTests(unittest.TestCase):
         self.assertEqual(rails.enrich(source, self.root / 'cache', said.append, opener), out)
         self.assertEqual(len(asked), 1)
 
+    def test_a_source_other_sources_were_joined_to_still_gives_a_region_id(self):
+        import build_country
+        source = self.tiles()
+        names = set()
+        for end in 'ab':
+            long = source.rename(self.root / ('newfoundland-and-labrador-user-cells-12345678' + '-lidar-12345678' * 3 + end))
+            out = rails.enrich(long, self.root / 'cache', lambda text: None, lambda url: self.inventory())
+            self.assertRegex(out.name, build_country.ID)
+            names.add(out.name)
+            source = long
+        self.assertEqual(len(names), 2)
+
     def test_a_page_instead_of_the_list_is_asked_for_again_then_said(self):
         waits = []
         with self.assertRaisesRegex(RuntimeError, 'did not answer'):

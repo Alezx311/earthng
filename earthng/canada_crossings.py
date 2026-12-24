@@ -40,6 +40,7 @@ APART = 40.0           # m between the tracks, or the carriageways, of one cross
 RAILS = ('rail', 'light_rail', 'narrow_gauge')
 PUBLIC = {k + end for k in ('motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
                             'living_street') for end in ('', '_link')}
+NAME = 70              # letters kept of the source's name: a region's id, made of it, has 96 (build_country.ID)
 TRIES = 4
 
 
@@ -179,8 +180,8 @@ def enrich(tiles, cache, emit=print, opener=_open):
     tiles = Path(tiles)
     index = json.loads((tiles / 'index.json').read_text(encoding='utf-8'))
     places = listed(fetch(cache, emit, opener), index['package_box'])
-    digest = hashlib.sha256((VERSION + json.dumps([YEAR, index['tiles'], places], sort_keys=True)).encode()).hexdigest()[:8]
-    out = tiles.with_name(f'{tiles.name}-crossings-{digest}')
+    digest = hashlib.sha256((VERSION + json.dumps([YEAR, tiles.name, index['tiles'], places], sort_keys=True)).encode()).hexdigest()[:8]
+    out = tiles.with_name(f'{tiles.name[:NAME]}-crossings-{digest}')       # the digest has the whole name
     if (out / 'index.json').is_file():
         emit(f'Canadian crossings: reusing {out.name}')
         return out
