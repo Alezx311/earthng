@@ -20,7 +20,7 @@ root: `.venv\Scripts\python.exe earthng/build_country.py ...`.
 | Program and its service | `app_service`, `app_web`, `native_tool`, `addons`, `published`, `hub_client`, `prepare_*` |
 | OSM to pack | `country_fetch`, `osm_*`, `fast_sources`, `fast_profile`, `build_country`, `country_format`, `build_map`, `build_routing`, `landcover`, `est_*`, `pack_*`, `sections`, `spot_pack` |
 | Rules and looks | `fast_style`, `looks`, `poi_types`, `retail`, `venues`, `palette` |
-| Planet and its art | `build_mod`, `fast_art` and the other `fast_*`, `*_art`, `flora_*`, `folimesh`, `cdae` |
+| Planet and its art | `build_mod`, `fast_art` and the other `fast_*`, `*_art`, `flora_*`, `folimesh`, `kyiv3d_*`, `cdae` |
 | Edits | `pack_edits`, `edit_layers`, `edit_lab`, `layer_catalog`, `review_*` |
 | Server and site | `cloud*`, `admin`, `area_*`, `release_area*`, `queue_web_requests`, `encyclopedia_week` |
 | Proving ground | `proving_*`, `expo_gallery`, `tour_names_art` |

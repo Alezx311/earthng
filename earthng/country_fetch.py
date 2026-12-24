@@ -1402,7 +1402,8 @@ def refresh_planet(mods, emit=print, cancel=None):
     replacements = {}
     mod = ROOT / 'mod'
     for src in mod.rglob('*'):
-        if src.is_file():
+        # (the street pavilions are art too: the planet has them cooked, kyiv3d_cook.py)
+        if src.is_file() and 'kyiv3d' not in src.parts:
             replacements[src.relative_to(mod).as_posix()] = src.read_bytes()
     # keep the language the planet was built with (build_mod.py --lang rewrites this line)
     world = 'lua/ge/extensions/e2r/world.lua'

@@ -181,6 +181,7 @@ def build(out, lang='en'):
     # Fail before writing a partial ZIP when building from a fresh source checkout.
     import fast_photo
     import fast_art
+    import kyiv3d_cook
     shared = HERE.parent / 'data/art-distributable' / fast_art.VERSION
     if not (shared / 'packs.json').is_file() and not (fast_photo.TEXTURES / 'panelka_panels/albedo.jpg').is_file():
         raise FileNotFoundError('Planet assets are missing. Extract earthng-developer-assets.zip from the release '
@@ -196,6 +197,8 @@ def build(out, lang='en'):
             if not src.is_file():
                 continue
             name = src.relative_to(MOD).as_posix()
+            if name.startswith(kyiv3d_cook.FOLDER + '/'):
+                continue                  # (as compiled shapes and textures, below)
             if name.startswith(('earthng/countries/', 'earthng/planet/maps/', 'earthng/planet/far/')) or name == 'earthng/planet/guide.json':
                 raise ValueError(f'Regional data belongs in country/section packs: {name}')
             if name == WORLD_LUA:
@@ -208,6 +211,9 @@ def build(out, lang='en'):
             else:
                 z.write(src, name)
         for name, data in level_files(lang).items():
+            z.writestr(name, data)
+        # the Kyiv street pavilions as the game would compile them at the first look, 0.6-1.9 s a model
+        for name, data in kyiv3d_cook.files(MOD / kyiv3d_cook.FOLDER).items():
             z.writestr(name, data)
         z.writestr('earthng/planet/manifest.json', json.dumps({
             'schemaVersion': 1, 'kind': 'earthng-planet', 'version': '1.4.2', 'natureVersion': 1,

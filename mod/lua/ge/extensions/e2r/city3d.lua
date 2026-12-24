@@ -28,9 +28,20 @@ local function exists(path)
   local ok, found = pcall(function() return FS and FS:fileExists(path) end)
   return ok and found == true
 end
+-- The planet carries the compiled shape alone (earthng/kyiv3d_cook.py): the game loads '<name>.cdae'
+-- for '<name>.dae'. From the Collada file it compiled 53-78 thousand triangles inside the call that
+-- makes the first object, a frame of 0.6-1.9 s on the way to the shops of Pryluzhna (24.12.2026).
+function M.cooked(asset)
+  return exists(M.root .. asset .. '/' .. asset .. '.cdae')
+end
 function M.available(asset)
   local folder = M.root .. asset .. '/'
-  return M.assets[asset] and exists(folder .. asset .. '.dae') and exists(folder .. 'main.materials.json')
+  return M.assets[asset] and (M.cooked(asset) or exists(folder .. asset .. '.dae')) and exists(folder .. 'main.materials.json')
+end
+-- What a car meets: the compiled shape has its own light mesh for it (2 400-10 500 triangles); a raw
+-- Collada file has none, and is met by all it draws. Every copy of it joins each collision rebuild.
+function M.solid(asset)
+  return M.cooked(asset) and 'Collision Mesh' or 'Visible Mesh'
 end
 local function distance2(x, y, a, b)
   local dx, dy = b[1] - a[1], b[2] - a[2]
@@ -113,7 +124,7 @@ function M.plan(ctx)
           local x, y = frame.x + frame.ux*along, frame.y + frame.uy*along
           if owned(ctx.rect, x, y) then
             plan.items[#plan.items + 1] = item(spec.asset, id .. '_' .. n, x, y, ctx.ground(x, y) -.03,
-              frame.yaw, {frame.width/count/source[1], frame.depth/source[2], 1}, 'Visible Mesh')
+              frame.yaw, {frame.width/count/source[1], frame.depth/source[2], 1}, M.solid(spec.asset))
             plan.report.pavilions = plan.report.pavilions + 1
             plan.report.assets[spec.asset] = (plan.report.assets[spec.asset] or 0) + 1
           end
@@ -217,7 +228,7 @@ function M.reserve(plan, lists, segments, scene, signs, existing, pause)
       accepted[#accepted + 1] = p
       plan.report.reservations = plan.report.reservations + 1
       if owned(plan.rect, x, y) then
-        scene.items[#scene.items + 1] = item(p.asset, p.id, x, y, plan.ground(x, y), p.yaw, 1, 'Visible Mesh')
+        scene.items[#scene.items + 1] = item(p.asset, p.id, x, y, plan.ground(x, y), p.yaw, 1, M.solid(p.asset))
         count(plan, p.asset, 'displays')
       end
     end
