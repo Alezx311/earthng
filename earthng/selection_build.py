@@ -8,7 +8,7 @@ import places
 
 
 def build(plan, by_id, mods, root, *, look=None, include=None, jobs=None, allow_pbf=False,
-          emit=print, cancel=None, progress=None, on_part=None, canada_lidar=False):
+          emit=print, cancel=None, progress=None, on_part=None, canada_lidar=False, canada_buildings=False):
     root, mods = Path(root), Path(mods)
     parts = plan['parts']
     if not parts:
@@ -24,7 +24,8 @@ def build(plan, by_id, mods, root, *, look=None, include=None, jobs=None, allow_
     code = hashlib.sha256()
     for filename in ('selection_build.py', 'build_country.py', 'fast_sources.py', 'fast_style.py', 'country_format.py'):
         code.update(Path(__file__).with_name(filename).read_bytes())
-    identity = json.dumps([str(mods.resolve()), sources, look, include, code.hexdigest()] + ['canada-lidar'] * canada_lidar, sort_keys=True)
+    identity = json.dumps([str(mods.resolve()), sources, look, include, code.hexdigest()] + ['canada-lidar'] * canada_lidar
+                          + ['canada-buildings'] * canada_buildings, sort_keys=True)
     digest = hashlib.sha256(identity.encode()).hexdigest()[:24]
     work = root / 'out' / 'world'
     receipt = work / f'selection-{digest}.json'
@@ -58,7 +59,8 @@ def build(plan, by_id, mods, root, *, look=None, include=None, jobs=None, allow_
                 path = country_fetch._build_place(place, mods, root=root, section=section, jobs=jobs,
                                                   by_id=by_id, look=look, include=include, emit=emit,
                                                   progress=progress, cancel=cancel, allow_pbf=allow_pbf,
-                                                  **({'canada_lidar': True} if canada_lidar else {}))
+                                                  **({'canada_lidar': True} if canada_lidar else {}),
+                                                  **({'canada_buildings': True} if canada_buildings else {}))
             except country_fetch.EmptySelection as exc:
                 emit(f'Skipping section without drivable coverage: {exc}')
                 continue

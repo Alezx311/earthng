@@ -1023,7 +1023,7 @@ def _lidar_rings(section):
 
 def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs=None,
                  landing=None, by_id=None, emit=print, cancel=None, progress=None, local_dem=False,
-                 road_register=False, section=None, allow_pbf=False, canada_lidar=False):
+                 road_register=False, section=None, allow_pbf=False, canada_lidar=False, canada_buildings=False):
     """Download sources if needed and write the country zip, then copy it into mods.
     allow_pbf: the user agreed to download the country's PBF (tile_source).
     local_dem: burn the Estonian Land Board's 10 m LiDAR terrain into the elevation tiles.
@@ -1031,6 +1031,7 @@ def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs
     rails) onto the source tiles.
     canada_lidar: Natural Resources Canada's 1 m LiDAR: the ground, the buildings' heights and
     roofs, the trees (canada_lidar.py; a city or a section, 8 MB a km2 of downloads).
+    canada_buildings: the national outlines of the buildings OSM lacks, and heights (canada_buildings.py).
     section: a sections.find() entry: build only that administrative area, as one region in its
     own zip (earthng_<country>_<section>.zip); the game joins the installed sections."""
     slug_id = places.slug(place['id'])
@@ -1083,6 +1084,11 @@ def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs
                 import est_roads
                 box_of = json.loads((tiles / 'index.json').read_text(encoding='utf-8'))['package_box']
                 tiles = est_roads.enrich(tiles, est_roads.fetch(box_of, Path(root) / 'data', emit), emit)
+        if canada_buildings:
+            with stage('Canadian buildings'):
+                import canada_buildings as national
+                # the scan measures roofs too: with it the heights are left to it
+                tiles = national.enrich(tiles, Path(root) / 'out' / 'world' / 'cache', emit=emit, heights=not canada_lidar)
         if canada_lidar:
             with stage('Canadian LiDAR'):
                 import canada_lidar as lidar
@@ -1204,6 +1210,10 @@ def _credits(index, dem, road_register):
     land = canada_lidar.credit(index, dem)
     if land:
         credits.append(land)
+    import canada_buildings
+    outlines = canada_buildings.credit(index)
+    if outlines:
+        credits.append(outlines)
     return credits
 
 
@@ -1483,6 +1493,8 @@ def main():
     parser.add_argument('--canada-lidar', action='store_true',
                         help='Canada: ground, building heights and roofs, and trees from the national 1 m LiDAR '
                         '(use it with --box or --section; needs scipy and rasterio)')
+    parser.add_argument('--canada-buildings', action='store_true',
+                        help='Canada: the buildings OSM lacks, and heights, from the national outlines (needs duckdb)')
     parser.add_argument('--section', help='build one administrative area (county, city) of the place '
                         'as its own zip; list them with the sections command')
     parser.add_argument('--road-register', action='store_true',
@@ -1518,6 +1530,12 @@ def main():
         import canada_lidar
         try:
             canada_lidar.require()
+        except RuntimeError as exc:
+            parser.error(str(exc))
+    if args.canada_buildings:
+        import canada_buildings
+        try:
+            canada_buildings.require()
         except RuntimeError as exc:
             parser.error(str(exc))
     index = places.by_id(places.load_index(ROOT, args.refresh_index))
@@ -1570,14 +1588,16 @@ def main():
     if plan:
         custom = args.block or any(getattr(args, slot) for slot in looks.SLOTS)
         paths = selection_build.build(plan, index, args.mods, ROOT, look=looks.canonical(base) if custom else None,
-                                      include=include, jobs=args.jobs or None, allow_pbf=True, canada_lidar=args.canada_lidar)
+                                      include=include, jobs=args.jobs or None, allow_pbf=True, canada_lidar=args.canada_lidar,
+                                      canada_buildings=args.canada_buildings)
         for path in paths:
             print(path)
         return
     built = build_place(place, args.mods, look=looks.canonical(base), include=include,
                         box=args.box, jobs=args.jobs or None, by_id=index,
                         landing=tuple(args.landing) if args.landing else None,
-                        local_dem=args.local_dem, road_register=args.road_register, section=section, canada_lidar=args.canada_lidar)
+                        local_dem=args.local_dem, road_register=args.road_register, section=section, canada_lidar=args.canada_lidar,
+                        canada_buildings=args.canada_buildings)
     print(built)
 
 

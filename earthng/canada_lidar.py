@@ -842,7 +842,8 @@ def rasterise(polygons, box):
 
 
 def _write_tile(src, dst, updates, trees, rings):
-    """src copied to dst with the updates, and the trees and woods after its own nodes and ways."""
+    """src copied to dst with the updates, and the trees and the rings after its own nodes and ways.
+    rings: [(id, [(node id, lon, lat), ...], tags), ...], a wood where no tags are given."""
     from osmium_compat import osmium
     from osmium.osm import mutable
     counts = {'nodes': 0, 'ways': 0, 'relations': 0}
@@ -855,15 +856,16 @@ def _write_tile(src, dst, updates, trees, rings):
     def flush(to):
         if phase[0] == 'n' and to in ('w', 'r'):
             points = [(i, lon, lat, tags) for i, lon, lat, tags in trees]
-            points += [(i, lon, lat, None) for _, nodes in rings for i, lon, lat in nodes]
+            points += [(i, lon, lat, None) for _, nodes, *_ in rings for i, lon, lat in nodes]
             for i, lon, lat, tags in sorted(points, key=lambda p: p[0]):
                 writer.add_node(mutable.Node(id=i, location=(lon, lat), version=1, tags=tags or {}))
                 counts['nodes'] += 1
             phase[0] = 'w'
         if phase[0] == 'w' and to == 'r':
-            for i, nodes in rings:
+            for i, nodes, *tags in rings:
                 refs = [p[0] for p in nodes]
-                writer.add_way(mutable.Way(id=i, nodes=refs + refs[:1], tags={'natural': 'wood', 'source': 'NRCan HRDEM'}, version=1))
+                writer.add_way(mutable.Way(id=i, nodes=refs + refs[:1], version=1,
+                                            tags=tags[0] if tags else {'natural': 'wood', 'source': 'NRCan HRDEM'}))
                 counts['ways'] += 1
             phase[0] = 'r'
 

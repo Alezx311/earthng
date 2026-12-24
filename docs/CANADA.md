@@ -43,3 +43,18 @@ with `OK` or with the limit that was passed (exit code 0 or 1; 2 where there is 
 
 `earthng/est_dem.py --cache out/world/cache --restore` puts the original elevation tiles back.
 Packs built with it carry the credit the licence asks for.
+
+## Missing buildings
+
+`--canada-buildings` adds the buildings OSM does not have from NRCan's national outlines (12.7 million,
+most of them measured from LiDAR), and gives a height to those OSM knows only by outline. An outline
+that touches a building of OSM's, or a road, is left out, and nothing under 20 m² is added. It reads only
+the area's own part of the national file, so it also suits places the scan does not reach.
+
+```powershell
+.venv\Scripts\python.exe -m pip install duckdb
+.venv\Scripts\python.exe earthng/country_fetch.py build --place new-brunswick --box -66.10 45.25 -66.02 45.30 --mods "<BeamNG user folder>" --canada-buildings
+```
+
+It goes together with `--canada-lidar`, which then measures the added buildings' roofs as well. The
+outlines are as old as their survey: a building pulled down since still stands.
