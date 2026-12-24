@@ -81,22 +81,26 @@ def occlusion(m, ground=True):
         for p in pts:
             key = (round(p[0], 2), round(p[1], 2), round(p[2], 2), round(n[0], 1), round(n[1], 1), round(n[2], 1))
             v = seen.get(key)
-            if v is None:
+            if v is None:                               # (a buried corner is -1)
                 rays = rays or [basis @ Vector(d) for d in DIRS]
                 d = sub(c, p)
                 far = math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2) or 1
                 # (a roof's faces run from eave to ridge: their corners hide under the caps and porches)
                 k = min(.8 if mat[:2] == 'r:' else .06, far * .3) / far
                 o = Vector((p[0] + d[0] * k + n[0] * .012, p[1] + d[1] * k + n[1] * .012, max(p[2] + d[2] * k + n[2] * .012, .02)))
-                lost = 0.
+                lost, behind = 0., 0
                 for r in rays:
-                    hit = tree.ray_cast(o, r, REACH)[3]
+                    _, face, _, hit = tree.ray_cast(o, r, REACH)
                     if hit is not None:
                         lost += 1 - (hit / REACH) ** .8
-                v = seen[key] = 1 - lost / RAYS
+                        behind += face.dot(r) > 0
+                v = seen[key] = -1. if behind > RAYS / 2 else 1 - lost / RAYS
             row.append(v)
-        # a corner that lies inside another body (a slope under a gable that stands on it) says
-        # nothing about the rest of its face
+        # a corner that lies inside another body (a wall's behind a lintel, a slope's under a gable
+        # that stands on it) meets the backs of its faces and says nothing about the rest of its own
+        open_ = [v for v in row if v >= 0]
+        if len(open_) < len(row):
+            row = [v if v >= 0 else sum(open_) / len(open_) if open_ else .5 for v in row]
         light = [v for v in row if v > .15]
         if len(light) < len(row) and light and max(light) > .5:
             row = [v if v > .15 else sum(light) / len(light) * .9 for v in row]

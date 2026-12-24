@@ -59,7 +59,7 @@ CHALET = put(UA, wall='w:plaster_rough:white', accent='w:plank:oak', upper='w:pl
 UK = put(UA, wall='w:brick_red_brit', accent='w:plaster_roughcast:white', plinth='w:brick_red_brit', plinth_h=.18, plinthcap=None, trim='trim:white', casing='trim:white', win=casement('trim:white', (1, 3), reveal=.09, sill='trim:limestone', lintel={'mat': 'trim:limestone', 'h': .16, 'd': .012}),
          door=leaf('door_brit_red', 'door_brit_blue', 'door_brit_green', 'door_brit_white', surround='trim:white', top=.32), garage={'leaf': ['gate_us_white']}, chimney='w:brick_red_brit', chimneyh=1.1, pots=2, pot='trim:clay', chimneyw=1.0,
          look=roof('r:slate:slate', 'trim:white', None, gutter='trim:black', ridge='trim:dark_stone', roundridge=True), pave='p:pave_flag', porch='trim:limestone')
-UK_TILE = put(UK, look=roof('r:clay_tile:clay', 'trim:white', 'tile', gutter='trim:black', roundridge=True))
+UK_TILE = put(UK, look=roof('r:clay_tile:oldclay', 'trim:white', 'tile', gutter='trim:black', roundridge=True))
 NORDIC = put(UA, wall='w:boards_vertical:falu', accent='w:boards_vertical:white', plinth='w:granite:stone', plinth_h=.5, trim='trim:white', corner='trim:white', plinthcap=None, dormermat='w:boards_vertical:falu',
              win=casement('trim:white', (1, 3), reveal=.05, casing={'mat': 'trim:white', 'w': .13, 'd': .035}, sill=None), door=leaf('door_nordic', 'door_wood_blue', casing={'mat': 'trim:white', 'w': .13}),
              garage={'mat': 'trim:white'}, postmat='trim:white', railmat='trim:white', porchguard='wood', porch='trim:deck', chimney='w:brick_red',
