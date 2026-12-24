@@ -63,6 +63,31 @@ function M.conifers(lon, lat)
   return v > 0 and (v - 1) / 20 or nil
 end
 
+-- A region's own grid of its woods (build_woods.py region_file, 100 m, in metres of its frame), or nil.
+function M.regionWoods(path)
+  local ok, data = pcall(function()
+    local f = io.open(path, 'rb')
+    if not f then return nil end
+    local d = f:read('*a')
+    f:close()
+    return d
+  end)
+  if not ok or type(data) ~= 'string' or #data < 18 or data:sub(1, 4) ~= 'EWG1' then return nil end
+  local function u16(k) return data:byte(k) + data:byte(k + 1) * 256 end
+  local function i32(k)
+    local v = u16(k) + u16(k + 2) * 65536
+    return v >= 2147483648 and v - 4294967296 or v
+  end
+  local g = {x = i32(5), y = i32(9), step = u16(13), w = u16(15), h = u16(17), data = data}
+  return g.step > 0 and #data == 18 + g.w * g.h and g or nil
+end
+function M.regionConifers(g, x, y)
+  local i, j = floor((x - g.x) / g.step), floor((y - g.y) / g.step)
+  if i < 0 or j < 0 or i >= g.w or j >= g.h then return nil end
+  local v = g.data:byte(19 + j * g.w + i)
+  return v > 0 and (v - 1) / 20 or nil
+end
+
 local HMOD = 2147483647
 local function hash(a, b, seed)
   local h = (seed * 1000003 + a) % HMOD

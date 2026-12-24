@@ -18,6 +18,10 @@ Source (downloaded once to data/woods/, 1 GB):
 https://doi.org/10.5281/zenodo.3939050 (the Forest-Type layer)
 Buchhorn, M. et al. Copernicus Global Land Service: Land Cover 100m: collection 3: epoch 2019: Globe
 (2020). CC BY 4.0.
+
+A country whose own survey knows its woods better puts them in its packs: save() leaves the shares beside the
+source tiles, region_file() cuts a region's from them (regions/<id>/woods.bin, metres of its frame), and
+biome.lua asks that before this grid. canada_crops.py does so.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -47,6 +51,7 @@ KNOWN[1:6] = True                   # 0: a wood of unknown type; 255: no wood
 ENOUGH = 12                         # pixels of wood (12 ha) a cell needs to speak for itself
 REACH = (1, 2, 5)                   # cells round a poorer one that are asked instead, nearest first
 MARGIN = max(REACH)
+STEP = 100                          # m: a square of a region's own grid
 
 
 def source(whole=True):
@@ -78,13 +83,13 @@ def _round(a, reach):
     return total[n:, n:] - total[:-n, n:] - total[n:, :-n] + total[:-n, :-n]
 
 
-def codes(halves, wood):
+def codes(halves, wood, pure=(BROAD, NEEDLE), enough=ENOUGH, reaches=REACH):
     """The bytes of a block (0, or 1 + STEPS x share) from its counts."""
     out, asked = np.zeros(wood.shape, np.uint8), np.zeros(wood.shape, bool)
-    for reach in (0, *REACH):
+    for reach in (0, *reaches):
         h, w = (_round(halves, reach), _round(wood, reach)) if reach else (halves, wood)
-        now = ~asked & (w >= ENOUGH)
-        out[now] = 1 + np.round(STEPS * (BROAD + (NEEDLE - BROAD) * h[now] / (2 * w[now]))).astype(np.uint8)
+        now = ~asked & (w >= enough)
+        out[now] = 1 + np.round(STEPS * (pure[0] + (pure[1] - pure[0]) * h[now] / (2 * w[now]))).astype(np.uint8)
         asked |= now
     return out
 
@@ -131,6 +136,34 @@ def build(force=False, blocks=None, out=None, jobs=4):
     shutil.rmtree(out, ignore_errors=True)
     tmp.replace(out)
     return out
+
+
+def save(path, found, west, north, pixel, epsg):
+    """The bytes of codes(), north up, whose corner and pixel are in metres of epsg."""
+    np.savez_compressed(path, found=found, corner=np.array([west, north, pixel], float), epsg=epsg)
+
+
+def region_file(path, frame, cells, cell):
+    """A region's own grid cut from save()'s, or None where it knows none of its woods: b'EWG1', i32 west, i32 south
+    (metres of the frame), u16 step, u16 width, u16 height, one byte per square from the south-west. cells: its (i, j)."""
+    from pyproj import Transformer
+    with np.load(path) as kept:
+        found, (west, north, pixel), epsg = kept['found'], kept['corner'], int(kept['epsg'])
+    i0, i1 = min(i for i, _ in cells), max(i for i, _ in cells) + 1
+    j0, j1 = min(j for _, j in cells), max(j for _, j in cells) + 1
+    step = STEP
+    while max(i1 - i0, j1 - j0) * cell / step > 8000:
+        step *= 2
+    w, h = int((i1 - i0) * cell // step), int((j1 - j0) * cell // step)
+    x, y = np.meshgrid(i0 * cell + (np.arange(w) + .5) * step, j0 * cell + (np.arange(h) + .5) * step)
+    x, y = Transformer.from_crs(4326, epsg, always_xy=True).transform(*frame.geographic(x.ravel(), y.ravel()))
+    col, row = np.floor((x - west) / pixel).astype(int), np.floor((north - y) / pixel).astype(int)
+    inside = (col >= 0) & (row >= 0) & (col < found.shape[1]) & (row < found.shape[0])
+    out = np.zeros(w * h, np.uint8)
+    out[inside] = found[row[inside], col[inside]]
+    if not out.any():
+        return None
+    return b'EWG1' + struct.pack('<iiHHH', int(i0 * cell), int(j0 * cell), step, w, h) + out.tobytes()
 
 
 def main():

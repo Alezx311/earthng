@@ -1002,6 +1002,17 @@ def _region_end(archive, ctx, emit, cover_meta=None, vegetation=None, look=None,
             manifest['include'] = include
         if experiments:
             manifest['experiments'] = experiments
+        kept = getattr(store, 'source_index', {}).get('woods')
+        if kept:
+            # the country's own survey of its woods (build_woods.py save): the trees of those OSM does not describe
+            import build_woods
+            grid = build_woods.region_file(Path(store.meta['source']) / kept, frame, sorted(present), CELL)
+            if grid:
+                manifest['woods'] = True
+                member = (f'{base}/woods.bin', *_deflate(grid))
+                _write_deflated(archive, *member)
+                if record is not None:
+                    record.append(member)
         path = f'{base}/manifest.json'
         _write_json(archive, path, manifest)
         if record is not None:

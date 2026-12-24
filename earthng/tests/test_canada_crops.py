@@ -18,7 +18,7 @@ try:
 except ImportError:            # an authoring-only requirement
     rasterio = None
 
-WHEAT, SPRING, CANOLA, PASTURE, WOOD, TOWN = 145, 146, 153, 122, 210, 34
+WHEAT, SPRING, CANOLA, PASTURE, SPRUCE, MAPLE, MIXED, TOWN = 145, 146, 153, 122, 210, 220, 230, 34
 
 
 class CreditTests(unittest.TestCase):
@@ -38,8 +38,8 @@ class FieldTests(unittest.TestCase):
         x, y = self.to.transform(-108.0, 51.55)
         self.west, self.north = round(x / 30) * 30, round(y / 30) * 30
 
-    def codes(self, *patches, size=100):
-        out = np.full((size, size), WOOD, np.uint8)
+    def codes(self, *patches, size=100, fill=TOWN):
+        out = np.full((size, size), fill, np.uint8)
         for r0, r1, c0, c1, code in patches:
             out[r0:r1, c0:c1] = code
         return out
@@ -130,7 +130,7 @@ class FieldTests(unittest.TestCase):
         self.assertEqual(lent, {('w', 2): {'crop': 'canola'}})
         self.assertEqual(sorted(tags.get('crop', tags['landuse']) for _, tags in new), ['canola', 'meadow'])
         self.assertAlmostEqual(sum(self.km2(p) for p, t in new if 'crop' in t), 50 * 10 * 900 / 1e6, delta=.03)
-        self.assertEqual(counts, {'known': 3, 'crops': 1, 'added': 2})
+        self.assertEqual(counts, {'known': 3, 'crops': 1, 'added': 2, 'woods': 0})
 
     def test_the_rows_lie_along_the_whole_field(self):
         codes = self.codes((10, 90, 10, 30, WHEAT), (40, 60, 35, 95, CANOLA))
@@ -157,6 +157,43 @@ class FieldTests(unittest.TestCase):
         asked = len(self.asked)
         self.assertEqual(crops.enrich(source, self.root / 'cache', said.append, self.service(codes)), out)
         self.assertEqual((asked > 0, self.asked), (True, []))                               # kept sheets are not asked for again
+
+    def test_woods_osm_lacks_stand_whole_and_osm_keeps_its_own(self):
+        codes = self.codes((10, 50, 10, 50, SPRUCE), (10, 50, 50, 90, MIXED), (50, 90, 10, 90, MAPLE))
+        lake = self.ring(20, 40, 20, 40), {'natural': 'water'}
+        _, new, counts = crops.plan(self.tiles([lake]), codes, self.west, self.north)
+        self.assertEqual([t for _, t in new], [{'natural': 'wood', 'source': 'AAFC'}])      # one wood, whatever grows where
+        self.assertAlmostEqual(self.km2(new[0][0]), (80 * 80 - 20 * 20) * 900 / 1e6, delta=.05)
+        self.assertEqual((counts['woods'], counts['added']), (1, 0))
+
+    def test_a_wood_of_many_kilometres_comes_in_pieces(self):
+        whole = shapely.box(1200, 700, 14000, 6000).difference(shapely.box(6000, 1000, 6500, 1500))
+        pieces = crops._cut(whole)
+        self.assertEqual(len(pieces), 6)
+        self.assertAlmostEqual(sum(p.area for p in pieces), whole.area)
+        self.assertTrue(all(max(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1]) <= crops.CUT for p in pieces))
+
+    def test_the_trees_reach_the_regions_own_grid(self):
+        import struct
+        import build_woods
+        import fast_sources
+        codes = self.codes((0, 100, 0, 50, SPRUCE), (0, 100, 50, 100, MAPLE), (40, 60, 40, 60, MIXED))
+        out = crops.enrich(self.tiles(), self.root / 'cache', lambda *_: None, self.service(codes))
+        index = json.loads((out / 'index.json').read_text())
+        self.assertEqual(crops.credit(index), crops.CREDIT)
+        lon, lat = self.to.transform(self.west + 1500, self.north - 1500, direction='INVERSE')
+        frame = fast_sources.Frame.at(lon, lat)
+        cells = [(i, j) for i in (-1, 0) for j in (-1, 0)]
+        data = build_woods.region_file(out / index['woods'], frame, cells, 1000)
+        magic, x, y, step, w, h = struct.unpack('<4siiHHH', data[:18])
+        self.assertEqual((magic, x, y, step, w, h, len(data)), (b'EWG1', -1000, -1000, 100, 20, 20, 18 + 400))
+
+        def share(px, py):
+            x, y = frame.local(*[[v] for v in self.to.transform(self.west + px * 30, self.north - py * 30, direction='INVERSE')])
+            return (data[18 + int((y[0] + 1000) // 100) * 20 + int((x[0] + 1000) // 100)] - 1) / 20
+        self.assertEqual((share(30, 30), share(70, 70)), (.95, .1))
+        self.assertAlmostEqual(share(50, 50), .5, delta=.06)
+        self.assertIsNone(build_woods.region_file(out / index['woods'], frame, [(500, 500)], 1000))
 
     def test_a_service_that_answers_with_words_is_asked_again_then_said(self):
         waits = []

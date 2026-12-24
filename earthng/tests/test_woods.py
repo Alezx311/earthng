@@ -100,6 +100,24 @@ class TileTests(BiomeTests):
         self.assertEqual(self.planted(1, realStyle=False), self.planted(None, realStyle=False))
 
 
+    def test_the_regions_own_survey_comes_before_the_worlds(self):
+        lua = self.generator()[0]
+        module = lua.eval('require')('ge/extensions/e2r/biome')
+        path = self.root / 'woods.bin'
+        squares = bytearray(20 * 10)
+        squares[3 * 20 + 7] = 1 + 13            # .65 at the eighth square east, the fourth north
+        path.write_bytes(b'EWG1' + struct.pack('<iiHHH', -1000, 200000, 100, 20, 10) + squares)
+        grid = module.regionWoods(path.as_posix())
+        self.assertAlmostEqual(module.regionConifers(grid, -250, 200350), .65)
+        self.assertIsNone(module.regionConifers(grid, -350, 200350))        # no wood known there
+        self.assertIsNone(module.regionConifers(grid, -1001, 200350))       # outside it
+        path.write_bytes(path.read_bytes()[:-1])
+        self.assertIsNone(module.regionWoods(path.as_posix()))
+        self.assertIsNone(module.regionWoods((self.root / 'none.bin').as_posix()))
+        # the world says broadleaves, the region's survey conifers
+        self.assertGreater(self.planted(0, woods=dict(x=-1000, y=-1000, step=100, w=30, h=30, data=b'\x15' * 900)), .9)
+
+
 for name in [n for n in dir(BiomeTests) if n.startswith('test_')]:       # its helpers, not its tests again
     setattr(TileTests, name, None)
 del BiomeTests

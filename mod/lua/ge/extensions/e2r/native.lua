@@ -212,6 +212,12 @@ local FORMATS = {['earthng-features-v1'] = 1, ['earthng-features-v2'] = 2}
 -- the climate under the vista's far plane (generator.lua loads the same module)
 local okBiome, biomeModule = pcall(require, 'ge/extensions/e2r/biome')
 local BIOME = okBiome and type(biomeModule) == 'table' and type(biomeModule.at) == 'function' and biomeModule or nil
+-- a region's own survey of its woods, beside its manifest (build_woods.py region_file), read once
+function M.woodsOf(r)
+  if not r.data.woods or not BIOME or not BIOME.regionWoods then return nil end
+  if r.woods == nil then r.woods = BIOME.regionWoods((r.descriptor.manifest:gsub('manifest%.json$', 'woods.bin'))) or false end
+  return r.woods or nil
+end
 local PLANE_GROUND = {desert = 'desert', steppe = 'steppe', mediterranean = 'dry_grass', savanna = 'dry_grass',
   tundra = 'tundra', ice = 'snow'}
 local NONE_LIST = {}
@@ -2039,6 +2045,7 @@ local function buildTile(key, wanted)
       farStep = 100, adaptiveFar = not wanted.horizon, horizonStep = wanted.step or 100,
       latitude = tourAt and tourAt.stop.lat or (r.data.geo and r.data.geo[4]),
       geo = tourAt and M.TOUR.geo(r.data.geo, tourAt.slice) or r.data.geo, nature = r.data.nature,
+      woods = not tourAt and M.woodsOf(r) or nil,
       look = lab and lab.lookOf(baseLook, labScope) or baseLook,
       country = tourAt and tourAt.stop.country or (r.country and r.country.id), realStyle = realStyle,
       tour = tourAt and tourAt.slice or nil,

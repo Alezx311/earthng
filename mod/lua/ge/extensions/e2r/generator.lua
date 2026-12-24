@@ -25235,7 +25235,9 @@ local function build(cells, i, j, options)
     local k = (bx + 32768) * 65536 + by + 32768
     local share = bio.shares[k]
     if share == nil then
-      share = VEG.biome.conifers(VEG.biome.lonlat(options.geo, (bx + .5) * 100, (by + .5) * 100)) or false
+      -- the region's own survey first (options.woods), where its country has one
+      share = type(options.woods) == 'table' and VEG.biome.regionConifers(options.woods, (bx + .5) * 100, (by + .5) * 100)
+        or VEG.biome.conifers(VEG.biome.lonlat(options.geo, (bx + .5) * 100, (by + .5) * 100)) or false
       bio.shares[k] = share
     end
     return share or nil

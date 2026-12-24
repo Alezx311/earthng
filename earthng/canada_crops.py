@@ -1,11 +1,14 @@
-"""Canada's Annual Crop Inventory (AAFC) for a pack: the fields OSM lacks, and the crop of those it has.
+"""Canada's Annual Crop Inventory (AAFC) for a pack: the fields and woods OSM lacks, the crops and the trees.
 
 OSM knows few fields in Canada (3,572 in all of Saskatchewan, 33 with their crop); ground nobody mapped is
 drawn as wooded hills. The inventory names the crop of every 30 m of farmland in the ten provinces and Yukon,
 every year. enrich() makes a copy of the source tiles in which
 
 - farmland, pasture, grassland, orchards and vineyards stand where OSM has no area of its own;
-- a field OSM has without a crop gets the one that covers at least half of it.
+- a field OSM has without a crop gets the one that covers at least half of it;
+- woods stand where OSM has no area of its own, and beside the tiles lies the share of conifers of every 90 m
+  of wood (build_woods.py save), by which the woods OSM does not describe are planted. The inventory tells
+  coniferous, broadleaf and mixed: within .04 of Nova Scotia's air-photo inventory at both ends.
 
 What OSM already says always wins; nothing goes back to OSM. A field is as square as 30 m pixels let it be, and
 its crop is that of YEAR: crops change place every year, fields hardly do.
@@ -27,7 +30,7 @@ import urllib.request
 
 import numpy as np
 
-VERSION = 'canada-crops-1'
+VERSION = 'canada-crops-2'
 YEAR = 2025
 SERVICE = f'https://agriculture.canada.ca/imagery-images/rest/services/annual_crop_inventory/{YEAR}/ImageServer/exportImage'
 AGENT = 'EarthNG/0.1 (+https://github.com/Alezx311/earthng)'
@@ -39,6 +42,7 @@ PIXEL, SHEET = 30, 1000          # m a pixel, pixels a sheet, in EPSG:3979
 SPECK = 11                       # pixels: a smaller patch (1 ha) belongs to what surrounds it
 SMOOTH = 60.0                    # m: the corners of the pixels a field's outline may cut
 LEAST, NARROW = 5000.0, 6.0      # m2 and m (area over half the outline) of a piece worth a field
+CUT = 5000.0                     # m: a larger piece is cut along lines this far apart (a forest can cross a whole territory)
 COVERED = .5                     # share of an OSM field a crop must cover to name it
 TRIES = 4
 FARM = {120: None, 121: None, 130: 'fallow', 131: 'fallow', 132: 'cereal', 133: 'barley', 134: 'grain', 135: 'millet',
@@ -49,7 +53,10 @@ FARM = {120: None, 121: None, 130: 'fallow', 131: 'fallow', 132: 'cereal', 133: 
         174: 'lentil', 175: 'vegetable', 176: 'tomato', 177: 'potato', 178: 'sugar_beet', 179: 'vegetable', 180: 'fruit',
         181: 'berry', 182: 'blueberry', 183: 'cranberry', 185: 'berry', 191: 'hop', 193: 'herb', 195: 'buckwheat',
         196: 'canary_seed', 197: 'hemp', 198: 'vetch', 199: None}
-LAND = {110: {'natural': 'grassland'}, 122: {'landuse': 'meadow'}, 188: {'landuse': 'orchard'}, 189: {'landuse': 'orchard'},
+WOODS = (200, 210, 220, 230)     # not known which, coniferous, broadleaf, mixed
+PURE = (.1, .95)                 # the conifers of a broadleaf and of a coniferous pixel, measured in Nova Scotia
+LAND = {**{code: {'natural': 'wood'} for code in WOODS},
+        110: {'natural': 'grassland'}, 122: {'landuse': 'meadow'}, 188: {'landuse': 'orchard'}, 189: {'landuse': 'orchard'},
         190: {'landuse': 'vineyard'}, 192: {'landuse': 'grass'},
         **{code: {'landuse': 'farmland', **({'crop': crop} if crop else {})} for code, crop in FARM.items()}}
 
@@ -140,6 +147,20 @@ def fields(codes, west, north):
     return shapely.make_valid(shapely.coverage_simplify(outlines, SMOOTH)), [int(code) for _, code in found]
 
 
+def trees(codes):
+    """The conifers of the inventory's woods by squares of 3 x 3 pixels (build_woods.py codes), the same corner."""
+    import build_woods
+    h, w = (n // 3 for n in codes.shape)
+    squares = codes[:h * 3, :w * 3]
+    halves, wood = np.zeros((h, w), np.int64), np.zeros((h, w), np.int64)
+    for a in range(3):
+        for b in range(3):
+            of = squares[a::3, b::3]
+            halves += (of == 210) * 2 + (of == 230)
+            wood += (of >= 210) & (of <= 230)
+    return build_woods.codes(halves, wood, PURE, enough=3)
+
+
 def _read(path, to):
     """([(('w'|'r', id), tags, polygon) of OSM's fields], [every other area that has a ground of its own]) in EPSG:3979."""
     from osmium_compat import osmium
@@ -172,6 +193,22 @@ def _polygons(shape):
     return [p for part in getattr(shape, 'geoms', ()) for p in _polygons(part)]
 
 
+def _cut(shape):
+    """shape in pieces of at most CUT x CUT metres, along the same lines everywhere."""
+    import shapely
+    w, s, e, n = shape.bounds
+    if max(e - w, n - s) <= CUT:
+        return [shape]
+    shapely.prepare(shape)
+    pieces = []
+    for i in range(int(w // CUT), int(e // CUT) + 1):
+        for j in range(int(s // CUT), int(n // CUT) + 1):
+            box = shapely.box(i * CUT, j * CUT, (i + 1) * CUT, (j + 1) * CUT)
+            if shape.intersects(box):
+                pieces.append(box if shape.contains(box) else shapely.intersection(shape, box))
+    return pieces
+
+
 def plan(tiles, codes, west, north):
     """({(kind, id): {'crop': ...}}, new areas [(polygon in degrees, tags)], counts)."""
     import shapely
@@ -196,7 +233,7 @@ def plan(tiles, codes, west, north):
                 lent[key] = {'crop': max(share, key=share.get)}
     new, taken = [], shapely.STRtree(others)
     box = shapely.box(*index['package_box'])
-    for shape, code in zip(shapes, kinds):
+    for shape, code in ((piece, code) for shape, code in zip(shapes, kinds) for piece in _cut(shape)):
         near = taken.query(shape, predicate='intersects')
         if len(near):
             shape = shapely.difference(shape, shapely.union_all([others[k] for k in near]))
@@ -209,7 +246,8 @@ def plan(tiles, codes, west, north):
                 if 'crop' in tags:      # its rows, the same way in every cell that has a part of it (generator.lua FIELD)
                     tags['e2r:rows'] = 'y' if n - s > (e - w) * np.cos(np.radians((s + n) / 2)) else 'x'
                 new.append((piece, tags))
-    return lent, new, {'known': len(mapped), 'crops': len(lent), 'added': len(new)}
+    woods = sum(tags.get('natural') == 'wood' for _, tags in new)
+    return lent, new, {'known': len(mapped), 'crops': len(lent), 'added': len(new) - woods, 'woods': woods}
 
 
 def _write_tile(src, dst, updates, areas):
@@ -274,7 +312,8 @@ def enrich(tiles, cache, emit=print, opener=_open):
         emit(f'Canadian crops: reusing {out.name}')
         return out
     updates, new, counts = plan(tiles, codes, west, north)
-    emit('Canadian crops: {added} fields and pastures added to the {known} fields OSM has, {crops} of those got their crop'.format(**counts))
+    emit('Canadian crops: {added} fields and pastures added to the {known} fields OSM has, {crops} of those got their crop; '
+         '{woods} woods added'.format(**counts))
     ident, areas = SYNTHETIC, []
     for piece, tags in new:
         rings = []
@@ -294,6 +333,11 @@ def enrich(tiles, cache, emit=print, opener=_open):
         inside = [areas[k] for k in sorted(bounds.query(shapely.box(*tile['coverage']), predicate='intersects').tolist())]
         tile.update(_write_tile(tiles / tile['file'], dst, updates, inside),
                     bytes=dst.stat().st_size, sha256=hashlib.sha256(dst.read_bytes()).hexdigest())
+    found = trees(codes)
+    if found.any():
+        import build_woods
+        build_woods.save(work / 'woods.npz', found, west, north, 3 * PIXEL, 3979)
+        index['woods'] = 'woods.npz'
     index['crop_inventory'] = {'version': VERSION, 'year': YEAR, **counts,
                                'attribution': f"{CREDIT['source']}, {CREDIT['data']} ({CREDIT['license']})"}
     (work / 'index.json').write_text(json.dumps(index, indent=1), encoding='utf-8')
@@ -307,7 +351,7 @@ def enrich(tiles, cache, emit=print, opener=_open):
 def credit(index):
     """CREDIT where the tiles hold the inventory's fields, else None."""
     found = index.get('crop_inventory') or {}
-    return CREDIT if found.get('added') or found.get('crops') else None
+    return CREDIT if any(found.get(k) for k in ('added', 'crops', 'woods')) else None
 
 
 def main():
