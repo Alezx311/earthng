@@ -30,8 +30,8 @@ M.RULE = {
   kerb = .35,          -- m from a piece to a road
   walk = 1.1,          -- m to pass between a cafe's tables and the road
   tables = 1.15,       -- m from the wall to where its tables begin: the way to the door
-  balconies = 2600,    -- copies a tile
-  props = 42,          -- % of the free bays that get something at their foot
+  balconies = 4200,    -- copies a tile
+  props = 52,          -- % of the free bays that get something at their foot
 }
 -- how many walls of a hundred on such a street hold shops the map says nothing of
 M.TRADE = {trunk = 70, primary = 88, secondary = 88, tertiary = 72, pedestrian = 95, unclassified = 48, residential = 36, road = 40}
@@ -98,7 +98,7 @@ M.words = {
     clothes = 'Kleding', shoes = 'Schoenen', electronics = 'Elektronica', hardware = 'IJzerwaren', alcohol = 'Wijn', optician = 'Opticien', pet = 'Dierenwinkel', books = 'Boekhandel',
     greengrocer = 'Groente en fruit', butcher = 'Slagerij', dentist = 'Tandarts', beauty = 'Nagelstudio', office = 'Notaris'},
   tr = {cafe = 'Kahve', restaurant = 'Lokanta', bakery = 'Fırın', grocery = 'Bakkal', pharmacy = 'Eczane', flowers = 'Çiçekçi', hairdresser = 'Kuaför', clothes = 'Giyim', shoes = 'Ayakkabı',
-    electronics = 'Elektronik', hardware = 'Hırdavat', optician = 'Optik', books = 'Kitabevi', greengrocer = 'Manav', butcher = 'Kasap', dentist = 'Diş Hekimi', beauty = 'Güzellik Salonu', office = 'Noter'},
+    electronics = 'Elektronik', hardware = 'Hırdavat', optician = 'Optik', pet = 'Petshop', books = 'Kitabevi', greengrocer = 'Manav', butcher = 'Kasap', dentist = 'Diş Hekimi', beauty = 'Güzellik Salonu', office = 'Noter'},
 }
 local LANG = {uk = 'ukraine kyiv', pl = 'poland', de = 'germany austria switzerland liechtenstein', es = 'spain mexico argentina chile colombia peru uruguay paraguay bolivia ecuador venezuela cuba guatemala honduras nicaragua panama',
   pt = 'portugal brazil', it = 'italy', ro = 'romania moldova', cs = 'czech czech-republic', hu = 'hungary', nl = 'netherlands', tr = 'turkey',
@@ -237,7 +237,7 @@ function M.wall(c)
     local by = M.STREET[c.region]
     local share = by and by[class] or M.TRADE[class] or 20
     if c.floors <= 2 then share = share * .55 end
-    if c.style == 'oldtown' or c.style == 'stalin' then share = share + 8 end
+    if c.style == 'oldtown' or c.style == 'stalin' then share = share + (class == 'residential' and 24 or 8) end
     if c.use == 'commercial' or c.use == 'retail' then share = 100 end
     if deal(c.h, 61, along % 7) % 100 < share then
       local fill, used = M.FILL[c.style] or 60, c.used or {}
@@ -296,7 +296,7 @@ function M.wall(c)
       or {'tubs', 'bikes', 'poster', 'fans', 'hedge', 'locker', 'grille', 'vending', 'tubs', 'atm', 'poster'}
     -- at the windows a thing stands under the sill; the taller ones go to a pier, the widest take a bay
     local LOW, BAY = {bench = true, bikes = true, hedge = true, tubs = true, grille = true}, {cellar = true, locker = true, vending = true}
-    local once = {cellar = 1, locker = 1, vending = 1, atm = 1, mail = 1, cabinets = 2}
+    local once = {cellar = 1, locker = 1, vending = 1, atm = 1, mail = 1, cabinets = 2, fans = 2}
     for i = 1, c.nb do
       if not out.covered[i] and rnd(71, i) % 100 < R.props then
         for k = 0, 2 do
@@ -329,7 +329,12 @@ function M.tables(c, out, put, rnd)
       local first = rnd(89, n)
       for k = 0, #rows - 1 do
         local row = rows[(first + k) % #rows + 1]
-        if row.w <= item.row.w + 1.2 and put(row, 'terrace', item.s, {off = M.RULE.tables, over = true, keep = true, low = true, level = M.RULE.level, pad = M.RULE.walk}) then break end
+        local s0, s1, room = item.s + row.x0, item.s + row.x1, row.w <= item.row.w + 1.2
+        for m, other in ipairs(out.list) do
+          if m ~= n and s0 < other.s + other.row.x1 + .3 and s1 > other.s + other.row.x0 - .3 then room = false end
+        end
+        for _, t in ipairs(c.taken or {}) do if s0 < t[2] and s1 > t[1] then room = false end end
+        if room and put(row, 'terrace', item.s, {off = M.RULE.tables, over = true, keep = true, low = true, level = M.RULE.level, pad = M.RULE.walk}) then break end
       end
     end
   end

@@ -18086,7 +18086,7 @@ local YARD = {cell = {red = 0, yellow = 1, blue = 2, green = 3, orange = 4, wood
   hedge = '/levels/italy/art/shapes/trees/trees_italy/cypress_hedge_3m.dae', hedgeLong = 2.38, hedgeScale = .7,
   -- parallel bays along a driveway: one every carStep m, the car's side carGap m off its edge
   carStep = 5.7, carGap = .95, carsMax = 360, lampStep = 34, railH = .75,
-  railings = {'railing_blue', 'railing_green', 'railing_dark'}, bench = BENCH[1],
+  railings = {'railing_dark', 'railing_green', 'railing_dark'}, bench = BENCH[1],
   lawnRail = {height = .55, off = .45, step = 2, least = 6, share = 55, gap = 26,
     ways = {footway = true, path = true, pedestrian = true}},
   driveways = {service = true, living_street = true}}
@@ -24435,7 +24435,7 @@ function BLD.feetPlace(scene, static)
   end
   scene.kitFeet = nil
 end
-function BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, bins, court)
+function BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, bins, court, from)
   local plan = BLD.kitPlan
   if not plan then return false end
   -- a street in front of this wall: there the kit sets its windows in reveals higher up
@@ -24445,9 +24445,9 @@ function BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, bins,
     road = BLD.street(bins, p[1], p[2], 22) and true or false
   end
   plan.blankWall = false
-  local drawn = BLD.kit.wall(plan, scene, a, b, length, along, bottom, base, top, {full = piece.full, road = road and not court,
-    feet = not court and BLD.feetWall(scene, a, b, length, along, base, road) or nil, hang = BLD.feetHang(scene, a, b, length, along)})
-  if plan.blankWall and not court then BLD.SIGN.mural(scene, plan, a, b, length, base, top) end
+  local drawn = BLD.kit.wall(plan, scene, a, b, length, along, bottom, base, top, {full = piece.full, road = road and not court, from = from,
+    feet = not court and not from and BLD.feetWall(scene, a, b, length, along, base, road) or nil, hang = BLD.feetHang(scene, a, b, length, along)})
+  if plan.blankWall and not court and not from then BLD.SIGN.mural(scene, plan, a, b, length, base, top) end
   return drawn
 end
 ROADS.trimLine, ROADS.simplify, ROADS.densifyWear = trimLine, simplify, densifyWear
@@ -29130,6 +29130,19 @@ local function build(cells, i, j, options)
         scene.hooks.quiet, scene.hooks.cap = true, math.max(64, (step or 16) * 4)
       end
       BLD.kitShop = nil
+      -- the building an e2r_part belongs to, where its outline is drawn as well
+      shops.holder = nil
+      if tags.e2r_of and not distant and not lifted and shops.cover and options.realStyle ~= false then
+        if not shops.byId then
+          shops.byId = {}
+          for _, other in ipairs(lists.buildings) do
+            if other.id and not (other.tags or NONE).e2r_part then shops.byId[(tostring(other.id):gsub(':%d+$', ''))] = other end
+          end
+        end
+        local other = shops.byId[(tostring(tags.e2r_of):gsub(':%d+$', ''))]
+        local held = other and not (other.tags or NONE).e2r_outline and BLD.spanOf(shops.cover, other) or nil
+        if held and not held.lifted then shops.holder = {other, held} end
+      end
       if not distant and not open and height >= 2.2 then
         local own, points, box = shops.own[building] or BLD.shopCell(nil, tags), {}, ringBounds(rings)
         for bx = math.floor(box[1] / 100), math.floor(box[3] / 100) do
@@ -29206,7 +29219,7 @@ local function build(cells, i, j, options)
       local doors = not distant and (use == 'garage' or use == 'garages') and (h % 3 == 0 and 'door_rust' or 'door_garage')
       -- the kit's facade instead of the photo wall and what is hung on it (canopies, AC, balconies)
       BLD.kitPlan = not dress and not open and not lifted and not shopWalls and not doors and not BLD.plane and not distant and not BLD.smallPlan
-        and BLD.kitFor(building, tags, rings, height, footprint, h, look.block or BLD.packBlock, options, rect, ground, segmentBins) or nil
+        and BLD.kitFor(building, shops.holder and shops.holder[1].tags or tags, rings, height, footprint, h, look.block or BLD.packBlock, options, rect, ground, segmentBins) or nil
       if BLD.kitPlan then BLD.kitPlan.low = tags['addr:housenumber'] and tags['addr:street'] and {} or nil end
       if BLD.kitPlan then BLD.kitPlan.shopAt = BLD.atShop end      -- no stair's entrance under a shop's front
       local detailed = options.experimentalDetail and BLD.city and not options.far
@@ -29231,6 +29244,16 @@ local function build(cells, i, j, options)
           if span.arches then runs = BLD.archRuns(span.arches, a, b, full, runs) end
           for _, piece in ipairs(BLD.pieces(a, b, full, runs)) do
             piece.full, piece.runs = full, runs
+            -- (24.12) a higher part of a building whose outline is drawn too: only what stands over the
+            -- outline's own top. Its wall lay on the outline's wall and shut every window of it (the
+            -- corner of vul. Borysa Hrinchenka 1, Kyiv).
+            if shops.holder and raw == rings[1] then
+              local x, y = (piece[1][1] + piece[2][1]) / 2, (piece[1][2] + piece[2][2]) / 2
+              local over = shops.holder[2].top
+              if (not piece[5] or piece[5] < over) and not piece[6] and (inside(shops.holder[1].rings, x, y) or nearEdge(shops.holder[1].rings, x, y, .3)) then
+                piece[5], piece.over = over, true
+              end
+            end
             walls[#walls + 1] = piece
           end
           if runs then
@@ -29266,9 +29289,12 @@ local function build(cells, i, j, options)
           local scale = BLD.facadeScale(wallKind)
           if hide then
             -- inside the neighbour up to its top; above a lower one, a blank fire wall
-            if hide < top - .05 then
+            if hide < top - .05 and BLD.kitPlan and not piece[6] and (piece.over and top - hide > 2 or BLD.kit.above(BLD.kitPlan, hide, base, top))
+              and BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, segmentBins, raw ~= rings[1], hide) then
+              -- the windows go on over a lower neighbour (kit.lua M.above)
+            elseif hide < top - .05 then
               -- (over an arch the wall goes on as it is, not blank)
-              local fire = BLD.kitPlan and BLD.kit.kindOf(BLD.kitPlan.wall) or (piece[6] and wallKind or BLD.fireWall(wallKind))
+              local fire = BLD.kitPlan and BLD.kit.kindOf(BLD.kitPlan.wall) or ((piece[6] or piece.over) and wallKind or BLD.fireWall(wallKind))
               local sc, z0 = BLD.kitPlan and BLD.kitPlan.wallM or BLD.facadeScale(fire), math.max(hide, bottom)
               scene.polygon(fire, {{a[1], a[2], z0, along / sc, (z0 - base) / sc},
                 {b[1], b[2], z0, (along + length) / sc, (z0 - base) / sc},
