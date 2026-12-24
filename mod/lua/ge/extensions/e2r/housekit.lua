@@ -22,6 +22,7 @@ M.RULE = {
   off = 1.2,             -- the most one side may differ from the footprint's, as a ratio
   near = .06,            -- houses this much worse than the best fit are as good as it
   drop = 2.2,            -- m from the highest ground along the walls to the lowest (the walls go down 2.5)
+  row = 22,              -- m: a building=terrace shorter than this is not a row the kit has
   every = 4,             -- m between the points of that ground
   floors = 3,
 }
@@ -73,7 +74,8 @@ for id, like in pairs({latvia = 'estonia', lithuania = 'estonia', bulgaria = 'ro
 end
 
 -- The kinds of building a single family lives in; a plain building=yes is one by its size.
-M.homes = {yes = true, house = true, detached = true, residential = true, bungalow = true, villa = true, farm = true, cabin = true}
+M.homes = {yes = true, house = true, detached = true, residential = true, bungalow = true, villa = true, farm = true, cabin = true,
+  cottage = true, semidetached_house = true, terrace = true}
 
 function M.region(block, country)
   local id = tostring(country or '')
@@ -120,6 +122,7 @@ function M.choose(c)
   local du, dv = f.u1 - f.u0, f.v1 - f.v0
   if f.area < R.area[1] then return nil, 'small' end
   if f.area > R.area[2] then return nil, 'large', du, dv end
+  if tags.building == 'terrace' and math.max(du, dv) < R.row then return nil, 'size', du, dv end
   local fill = f.area / (du * dv)
   if fill < R.fill then return nil, 'outline' end
   -- a footprint with a corner missing takes a house of its own area, not of its frame's

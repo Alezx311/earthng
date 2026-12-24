@@ -123,6 +123,13 @@ class CatalogueTests(unittest.TestCase):
         self.assertIsNone(self.choose(12, 10, block='nowhere', country='atlantis'))
         self.assertEqual(self.why, 'place')
 
+    def test_a_row_of_houses_is_a_row(self):
+        for h in range(40):
+            row = self.choose(28.5, 8.5, h * 977, block='british', country='great-britain', building='terrace')
+            self.assertRegex(str(row.shape), r'/british_(row|pair)_')
+        self.assertIsNone(self.choose(12, 8, block='british', country='great-britain', building='terrace'))
+        self.assertEqual(self.why, 'size')
+
     def test_neighbours_differ(self):
         shapes = {self.choose(12, 10, h * 7717).shape for h in range(80)}
         self.assertGreaterEqual(len(shapes), 5)

@@ -23845,7 +23845,7 @@ BLD.KITNO = {'building:colour', 'building:color', 'building:material', 'building
   'roof:material', 'e2r:style', 'min_height', 'building:min_level', 'amenity', 'shop', 'office', 'tourism', 'craft', 'historic', 'man_made'}
 function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, ground, bins, cover, step)
   local K = BLD.hk
-  if not K or not options.houseKit or options.realStyle == false or #rings ~= 1 or span.lifted or not K.homes[tags.building or ''] then return false end
+  if not K or not options.houseKit or options.realStyle == false or #rings ~= 1 or span.lifted then return false end
   local report = type(options.homeReport) == 'table' and options.homeReport or nil
   local function no(why)
     if report then
@@ -23854,6 +23854,7 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
     end
     return false
   end
+  if not K.homes[tags.building or ''] then return no('building ' .. tostring(tags.building)) end
   for _, key in ipairs(BLD.KITNO) do if tags[key] ~= nil then return no('tags') end end
   local ring = BLD.orient(rings[1], rings)
   if #ring < 4 then return no('outline') end
