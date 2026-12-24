@@ -272,6 +272,9 @@ def southwest():
         ('villa_b', C, K_, SPANISH, dict(b, floors=2, roof='hip', entry=1, bays=4, garage=6.2, garageroof='shed', porch='gabled', porchpitch=20, front=('wide', 'std')), 33),
         ('villa_c', 'bungalow', M_, put(SPANISH, wall='w:stucco_warm:beige', look=dict(roof='r:concrete_tile:umber', ridge='r:concrete_tile:umber')), dict(pitch=18, garage=6.2), 36),
         ('desert_b', 'cube', K_, put(UA_CUBE, wall='w:plaster_smooth:sand', accent='w:sandstone'), dict(floors=1, garage=6.2), 39),
+        ('villa_d', C, K_, put(SPANISH, wall='w:stucco_warm:beige', look=dict(roof='r:concrete_tile:umber', ridge='r:concrete_tile:umber')), dict(b, floors=2, roof='hip', entry=2, bays=4, garage=6.2, garageroof='shed', porch='gabled', porchpitch=20, front=('std', 'wide'), frontgable={'w': 4.8, 'at': .2, 'storeys': True, 'own': True, 'top': None, 'mat': 'w:sandstone'}), 42),
+        ('villa_e', 'bungalow', K_, put(SPANISH, wall='w:stucco_warm:peach', accent='w:sandstone', look=dict(roof='r:concrete_tile:slate', ridge='r:concrete_tile:slate')), dict(pitch=20, garage=6.2), 45),
+        ('villa_f', C, M_, put(SPANISH, wall='w:stucco_warm:cream', look=dict(roof='r:asphalt_shingle:umber', profile=None, ridge='r:asphalt_shingle:umber', trim='trim:white')), dict(b, floors=1, roof='hip', pitch=20, entry=2, bays=5, garage=6.4, garageroof='shed', garagepitch=9, porch='gabled', porchpitch=20, front=('wide', 'std')), 48),
     ]
 
 
