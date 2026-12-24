@@ -1020,7 +1020,7 @@ def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs
     local_dem: burn the Estonian Land Board's 10 m LiDAR terrain into the elevation tiles.
     road_register: join Transpordiamet's road register (state road widths, shoulders, guard
     rails) onto the source tiles.
-    canada_crops: the fields OSM lacks, with their crops, from the Annual Crop Inventory (canada_crops.py).
+    canada_crops: the fields and woods OSM lacks, their crops and trees, from the Annual Crop Inventory (canada_crops.py).
     section: a sections.find() entry: build only that administrative area, as one region in its
     own zip (earthng_<country>_<section>.zip); the game joins the installed sections."""
     slug_id = places.slug(place['id'])
@@ -1475,7 +1475,7 @@ def main():
     parser.add_argument('--local-dem', action='store_true',
                         help='Estonia: refine the elevation with the Land Board 10 m LiDAR terrain')
     parser.add_argument('--canada-crops', action='store_true',
-                        help='Canada: the fields OSM lacks, with their crops, from the Annual Crop Inventory (needs rasterio)')
+                        help='Canada: the fields and woods OSM lacks, with their crops and trees, from the Annual Crop Inventory (needs rasterio)')
     parser.add_argument('--section', help='build one administrative area (county, city) of the place '
                         'as its own zip; list them with the sections command')
     parser.add_argument('--road-register', action='store_true',

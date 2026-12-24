@@ -22,7 +22,7 @@ of the following data and assets:
   Development Board (Maa- ja Ruumiamet), under its open data licence:
   https://geoportaal.maaruum.ee/opendata-licence . State the extraction year
   when redistributing packs built with it.
-- Canadian fields and crops (`--canada-crops`): contains information licensed under the Open Government
+- Canadian fields, crops and woods (`--canada-crops`): contains information licensed under the Open Government
   Licence – Canada: Agriculture and Agri-Food Canada, Annual Crop Inventory.
   https://open.canada.ca/en/open-government-licence-canada . Packs built with it may be
   redistributed with this credit.

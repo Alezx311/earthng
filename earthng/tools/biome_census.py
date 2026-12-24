@@ -17,6 +17,7 @@ import json
 import math
 from pathlib import Path
 import sys
+import tempfile
 import time
 import zipfile
 
@@ -108,8 +109,10 @@ class Region:
                 break
         if hit is None:
             raise SystemExit(f'{path}: no region covers {lat}, {lon}')
-        self.region = json.loads(self.zip.read(hit['manifest'].lstrip('/')))
+        manifest = hit['manifest'].lstrip('/')
+        self.region = json.loads(self.zip.read(manifest))
         r = self.region
+        self.woods = self.zip.read(manifest.replace('manifest.json', 'woods.bin')) if r.get('woods') else None
         self.size, self.cell = r['tileSize'], r['cellSize']
         x, y = fast_sources.Frame.of(r).local([lon], [lat])
         self.x, self.y = float(x[0]), float(y[0])
@@ -175,6 +178,11 @@ def census(args):
         options['geo'] = lua.table_from(r['geo'])
     if r.get('nature'):
         options['nature'] = lua.table_from(r['nature'])
+    if region.woods and not args.no_biome:
+        with tempfile.TemporaryDirectory() as folder:       # the region's own survey of its woods
+            path = Path(folder) / 'woods.bin'
+            path.write_bytes(region.woods)
+            options['woods'] = lua.eval('require')('ge/extensions/e2r/biome').regionWoods(path.as_posix())
     if args.no_land:
         options['land'] = False
     # time per generator stage (generator.lua mark(name) starts the stage `name`)
