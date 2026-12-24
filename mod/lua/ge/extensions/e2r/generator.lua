@@ -7877,7 +7877,9 @@ function SIGNS.place(requests, env, pause)
           local one = ROADS.oneway(tags)
           r.over = r.across + (one and not r.pair and (road.width or 7) / 2 or 0) > SIGNS.railGates.far and not r.pair
             or tags.highway == 'motorway' or tags.expressway == 'yes'
-          return x, y, z, sx, sy
+          -- what the driver sees it along: from `sight` m before it, half way over to the road's middle
+          local seen = {x - sx * E.sight - rx * r.across / 2, y - sy * E.sight - ry * r.across / 2}
+          return x, y, z, sx, sy, seen
         end
       end
     end
@@ -7896,9 +7898,9 @@ function SIGNS.place(requests, env, pause)
       local s = r.s
       local rails = r.kind == 'rail' and r.real
       if rails then
-        local x, y, z, sx, sy = atRails(r)
+        local x, y, z, sx, sy, seen = atRails(r)
         if x then
-          placed[#placed + 1] = {x, y}
+          placed[#placed + 1] = {x, y, seen = seen}
           if x >= env.rect[1] and x < env.rect[3] and y >= env.rect[2] and y < env.rect[4] then
             env.put('sign_' .. tostring(r.key):gsub('[^%w_]', '_'), r.model, x, y, z, math.atan2(sx, sy), r.kind, r)
             counts[r.kind] = (counts[r.kind] or 0) + 1
@@ -7953,6 +7955,9 @@ ROADS.PARK = {parks = {lane = 'lane', street_side = 'side', shoulder = 'side', o
   -- carriageway's edge or a crossing, 30 m of a stop), of a drive's mouth `drive` m; a side road
   -- joins at a node in a way's middle as often as at its end (OSM runs a street through)
   mouth = 10, crossing = 10, stop = 30, drive = 5, side = 3, lane = 3, ends = 3, turns = 40,
+  -- and of a level crossing: 15 m (50 ft) from the nearest rail to a car's end, the usual rule of
+  -- North America; its point is the middle of the track, a bay's the middle of the car
+  rails = 15 + .75 + 2.2,
   -- what parked cars leave of a carriageway (19.12, the user: cars "must not block the way" of a
   -- yard): a car astride the kerb takes halfIn m of it; where the half sides would leave under
   -- `pass` m, they stand off it beside the asphalt
@@ -8024,7 +8029,9 @@ function ROADS.streetParking(roads, env)
   local P, bays = ROADS.PARK, {}
   local avoid = {}
   for _, point in ipairs(env.points) do
-    if point.pos and (point.kind == 'crossing' or point.kind == 'stop') then avoid[#avoid + 1] = point end
+    if point.pos and (point.kind == 'crossing' or point.kind == 'stop' or env.real and point.kind == 'level_crossing') then
+      avoid[#avoid + 1] = point
+    end
   end
   local rect = env.rect
   -- the nodes two roads share: a junction's mouth (a drive's, where all but one are service ways)
@@ -8112,7 +8119,7 @@ function ROADS.streetParking(roads, env)
             end
             for _, point in ipairs(avoid) do
               local q = point.pos
-              local r = point.kind == 'stop' and P.stop or P.crossing
+              local r = point.kind == 'stop' and P.stop or point.kind == 'level_crossing' and P.rails or P.crossing
               if free and (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < r * r then free = false end
             end
             for _, m in ipairs(free and mouths or NONE) do
@@ -16217,6 +16224,7 @@ function VEG.streetProps(strips, lines, buildings, segmentBins, rect, spacing, l
   end
   for _, p in ipairs(context.signs or NONE) do
     band(occupied, {p[1] - .001, p[2]}, {p[1] + .001, p[2]}, .6)
+    if p.seen then band(occupied, p, p.seen, SIGNS.railClear.pole) end
   end
   -- the doors, shops and tables of the front kit at the walls (BLD.feetPut)
   for _, p in ipairs(context.feet or NONE) do
@@ -18608,8 +18616,11 @@ SIGNS.railGates = {lamp = 2.7, apart = .38, r = .15, board = .305, hood = .28, b
   -- a wide road's lamps also hang over its lanes: the mast farther than `far` from their edge
   far = 7.7, high = 5.55, lane = 3.5}
 -- Off a kerb and off the edge of a road without one (its shoulder counts), m from the middle of the post;
--- from the middle of the nearest track (3 m from its rail); how far back a free place is looked for
-SIGNS.railClear = {sign = {kerb = .9, edge = 2.1}, light = {kerb = 1.32, edge = 2.57}, rail = 3.75, back = 30, past = 15, out = 1.2}
+-- from the middle of the nearest track (3 m from its rail); how far back a free place is looked for;
+-- no tree's trunk within `crown` m of the line along which it is seen from `sight` m before it, no
+-- lamp or street furniture within `pole` m
+SIGNS.railClear = {sign = {kerb = .9, edge = 2.1}, light = {kerb = 1.32, edge = 2.57}, rail = 3.75, back = 30, past = 15, out = 1.2,
+  sight = 15, crown = 3, pole = 1}
 SIGNS.railCross = {z = {red_edge = 2.5, white = 2.74}, arm = .61, width = {red_edge = .1, white = .114}, edge = .05, strip = .05, plate = {.345, .2}, tab = {.1, .21}}
 -- the pair of lamps round (cx, cz) of the frame, to the driver
 function SIGNS.railLamps(mesh, T, cx, cz)
@@ -30618,7 +30629,7 @@ local function build(cells, i, j, options)
         homes[#homes + 1] = {bounds = ringBounds(building.rings), rings = building.rings}
       end
     end
-    local bays = ROADS.streetParking(lists.roads, {rect = rect, cutsOf = cutsOf, points = lists.points,
+    local bays = ROADS.streetParking(lists.roads, {rect = rect, cutsOf = cutsOf, points = lists.points, real = options.realStyle ~= false,
       nearestOn = OFFROAD.nearestOn, walkAt = OFFROAD.walkAt, ground = ground, pause = pause, cross = tune.cross,
       builtAt = options.hyper and options.townParking ~= false and builtAt or nil,
       clear = function(x, y, yaw)
@@ -31052,6 +31063,20 @@ local function build(cells, i, j, options)
     scene.streetReservations = scene.streetReservations or {}
     for _, p in ipairs(OFFROAD.manual) do
       YARD.reserve(scene.streetReservations, {p.x - .001, p.y}, {p.x + .001, p.y}, p.radius + .4)
+    end
+  end
+  -- no tree in front of what stands at a level crossing
+  for _, p in ipairs(OFFROAD.signs) do
+    if p.seen then
+      scene.railSight = scene.railSight or {}
+      YARD.reserve(scene.railSight, p, p.seen, SIGNS.railClear.crown)
+    end
+  end
+  if scene.railSight then
+    -- (a mapped tree was placed before the signs; the list itself stays, the collector adds to it)
+    for k = #scene.items, 1, -1 do
+      local item = scene.items[k]
+      if item.streetKind == 'tree' and VEG.streetBlocked(scene.railSight, item.pos[1], item.pos[2]) then table.remove(scene.items, k) end
     end
   end
   -- The scene as the renderer takes it: everything collected so far, the parked cars and the
@@ -31991,7 +32016,8 @@ local function build(cells, i, j, options)
       -- A garden's small fruit-sized trees keep 3 m.
       if not (nz >= (bush and .64 or .72) and elevation < line + (bush and shrubLine or pocket)
           and (not sea or z > sea) and not blocked(x, y, settled and (kind == 'garden' and 3 or 4) or nil,
-            bush and 1.5 or (settled and (kind == 'garden' and 3 or 4.5) or WALL))) then return false end
+            bush and 1.5 or (settled and (kind == 'garden' and 3 or 4.5) or WALL))
+          and (bush or not scene.railSight or not VEG.streetBlocked(scene.railSight, x, y))) then return false end
       -- Open land's shrubs do not read from 3 km: a far tile leaves them out. It counts them as
       -- planted all the same, so its trees are the first the near tile plants. Left out of the
       -- candidates they changed which cells were a wood's edge, the order with it, and a far

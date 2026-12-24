@@ -519,6 +519,33 @@ class RoadSignTests(unittest.TestCase):
             posts.append([round(q.x) for q in report.values() if getattr(q, 'kind', None) == 'sign_rail'])
         self.assertEqual(posts, [[500], [512]])
 
+    def test_no_tree_or_lamp_hides_what_stands_at_a_level_crossing(self):
+        self.h.generator.setSignStyles(self.h.lua.execute(STYLES.read_text(encoding='utf8')))
+        road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'secondary', 'lit': 'yes'}, 'points': [[0, 250, 10], [500, 250, 10]]}
+        line = {'id': 't', 'kind': 'rail', 'tags': {'railway': 'rail'}, 'points': [[250, 150, 10], [250, 350, 10]]}
+        # mapped ones all along the road's right side, where the post stands at (244, 243)
+        trees = [{'id': f't{x}', 'kind': 'tree', 'tags': {}, 'pos': [x, 243.5, 10]} for x in range(180, 250, 2)]
+
+        def stand(crossing, kind):
+            points = trees * (kind == 'point_t') + [{'id': 'x', 'kind': 'level_crossing', 'tags': {}, 'pos': [250, 250, 10]}] * crossing
+            scene = self.h.build([{'roads': [road], 'lines': [line], 'points': points}], 0, 0, terrainStep=100, maxTrees=0, maxGrass=0,
+                                 maxRocks=0, propSpacing=6, experimentalDetail=True, signCountry='canada')[1]
+            return sorted(i['pos'][1] for i in scene['items'].values() if '_' + kind in str(i['name']) and i['pos'][2] < 250)
+        before, after = stand(False, 'point_t'), stand(True, 'point_t')
+        self.assertEqual(len(before), len(trees))
+        report = self.h.lua.table()                            # what is drawn after them is still there
+        house = {'id': 'h', 'kind': 'building', 'tags': {'building': 'yes'}, 'height': 6, 'rings': [[[100, 280], [120, 280], [120, 300], [100, 300]]]}
+        def meshes(points):
+            scene = self.h.build([{'roads': [road], 'lines': [line], 'buildings': [house], 'points': points}], 0, 0, terrainStep=100, maxTrees=0,
+                                 maxGrass=0, maxRocks=0, propSpacing=0, experimentalDetail=True, signCountry='canada', detailReport=report)[1]
+            return sum(1 for i in scene['items'].values() if i['kind'] == 'proc')
+        x = [{'id': 'x', 'kind': 'level_crossing', 'tags': {}, 'pos': [250, 250, 10]}]
+        self.assertGreater(meshes(x), 0)
+        self.assertEqual(meshes(x + trees), meshes(x))
+        self.assertEqual([x for x in after if 230 < x < 247], [])
+        self.assertEqual([x for x in after if x < 226], [x for x in before if x < 226])
+        self.assertEqual([x for x in stand(True, 'streetlamp') if 231 < x < 246], [])
+
     def test_a_footpath_along_the_road_does_not_take_the_posts_place(self):
         path = {'id': 'f', 'kind': 'path', 'tags': {'highway': 'footway'}, 'points': [[100, 244, 10], [480, 244, 10]]}
         places = self.railway((250, {}), country='canada', lines=[path])[1]
