@@ -993,6 +993,16 @@ local function parkedShapesOf()
   end
   return parkedShapes or nil
 end
+-- The houses of the kit (housekit.lua, earthng/housekit), where this planet has them; M.houseKit =
+-- false or E2R_HOUSE_KIT = false in the console keeps the generator's own houses (then land again)
+local houseKitFound
+function M.houseKitWanted()
+  if M.houseKit == false or rawget(_G, 'E2R_HOUSE_KIT') == false then return false end
+  if houseKitFound == nil then
+    houseKitFound = FS:fileExists('/levels/e2r_world/art/houses/houses.materials.json') and true or false
+  end
+  return houseKitFound
+end
 local unload
 
 -- whether the land is drawn in the real pack's style (the other packs keep their own colours)
@@ -2072,6 +2082,7 @@ local function buildTile(key, wanted)
       maxRocks = density('maxRocks'), forestSpacing = density('forestSpacing'),
       groundSpacing = density('groundSpacing'),
       groundTrees = tune.groundTrees, parkedCars = tune.parkedCars, propSpacing = density('propSpacing'),
+      houseKit = realStyle ~= false and M.houseKitWanted() or nil,
       parkedShapes = realStyle ~= false and knob.parkedStatic ~= false and parkedShapesOf() or nil,
       detail = houseDetail, roadReady = roadReady or nil, sceneReady = sceneReady or nil,
       -- the land for the engine's block after the road (generator.lua VEG.groundGrid; a worker has its own)

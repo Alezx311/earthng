@@ -1158,6 +1158,9 @@ local function forestCommit()
   if #ready == 0 then return end
   table.sort(ready, function(a, b)
     local qa, qb = queues[a], queues[b]
+    -- (a house before any plant: until its copy is in, its place is a bare yard)
+    local ha, hb = a:find('/art/houses/', 1, true) ~= nil, b:find('/art/houses/', 1, true) ~= nil
+    if ha ~= hb then return ha end
     if qa.since ~= qb.since then return qa.since < qb.since end
     return a < b
   end)

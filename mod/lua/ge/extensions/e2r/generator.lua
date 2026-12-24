@@ -9194,7 +9194,7 @@ function BLD.houseStyle(building, h)
   if pinned and scope.H.styles[pinned] then return scope.H.styles[pinned] end
   if scope.one then return scope.one end
   local p = building.rings and building.rings[1] and building.rings[1][1]
-  local x, y, place = p and p[1], p and p[2], nil
+  local x, y = p and p[1], p and p[2]
   -- on the world tour: the stop's own lists (the lab's country still wins), its place per 100 m
   local region, stop = scope.region, BLD.tourNow
   if stop and not scope.country then
@@ -9206,8 +9206,13 @@ function BLD.houseStyle(building, h)
     region = region or nil
   end
   if not region then return nil end
-  if scope.geo and x then
-    local size = stop and 100 or 500
+  return scope.H.pick(region, BLD.housePlace(x, y), h, x, y)
+end
+-- The climate's place (biome.lua) of a house, read once a 500 m square; nil without a scope.
+function BLD.housePlace(x, y)
+  local scope, place = BLD.hsNow, nil
+  if scope and scope.geo and x then
+    local size = BLD.tourNow and 100 or 500
     local k = (floor(x / size) + 32768) * 65536 + floor(y / size) + 32768
     place = scope.places[k]
     if place == nil then
@@ -9217,7 +9222,7 @@ function BLD.houseStyle(building, h)
       scope.places[k] = place
     end
   end
-  return scope.H.pick(region, place or nil, h, x, y)
+  return place or nil
 end
 
 -- A flat-roofed house of a style (dress.shape 'flat'): its roof's kind, or nil for any other
@@ -23826,6 +23831,100 @@ function BLD.home(scene, building, dress, span, kind, top, options, ground, bins
     report.entries[home.entry] = (report.entries[home.entry] or 0) + 1
   end
 end
+-- A whole house of the kit (housekit.lua) in place of the walls and the roof this generator
+-- draws: where options.houseKit says the planet has them, a detached house on a plain footprint
+-- of a size the kit builds. What OSM says of its look (a colour, a material) the kit cannot give:
+-- such a house, one with a neighbour's wall on it and one on a steep slope stay the generator's.
+-- True when the building is done: its copy among the tile's items (only in the tile its middle
+-- lies in), its walls and roof in the collision of every tile they cross.
+do
+  local ok, kit = pcall(require, 'ge/extensions/e2r/housekit')
+  BLD.hk = ok and type(kit) == 'table' and kit or nil
+end
+BLD.KITNO = {'building:colour', 'building:color', 'building:material', 'building:facade:material', 'roof:colour', 'roof:color',
+  'roof:material', 'e2r:style', 'min_height', 'building:min_level', 'amenity', 'shop', 'office', 'tourism', 'craft', 'historic', 'man_made'}
+function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, ground, bins, cover, step)
+  local K = BLD.hk
+  if not K or not options.houseKit or options.realStyle == false or #rings ~= 1 or span.lifted or not K.homes[tags.building or ''] then return false end
+  for _, key in ipairs(BLD.KITNO) do if tags[key] ~= nil then return false end end
+  local ring = BLD.orient(rings[1], rings)
+  if #ring < 4 or span.footprint < K.RULE.area[1] or span.footprint > K.RULE.area[2] or span.base - span.low > K.RULE.drop then return false end
+  local sx, sy, twice = 0, 0, 0
+  for k, a in ipairs(ring) do
+    local b = ring[k % #ring + 1]
+    local length = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+    if cover and length > .5 and BLD.hidden(cover, building, a, b, length, span.bottom) then return false end
+    local cross = (a[1] - ring[1][1]) * (b[2] - ring[1][2]) - (b[1] - ring[1][1]) * (a[2] - ring[1][2])
+    twice, sx, sy = twice + cross, sx + (a[1] + b[1] - 2 * ring[1][1]) * cross, sy + (a[2] + b[2] - 2 * ring[1][2]) * cross
+  end
+  if math.abs(twice) < 1 then return false end
+  local x, y = ring[1][1] + sx / (3 * twice), ring[1][2] + sy / (3 * twice)
+  local frame, stop, scope = footprintFrame(ring), BLD.tourNow, BLD.hsNow
+  local geo = scope and scope.geo
+  -- (a house that fills its frame stands in the middle of it, whatever steps its outline has)
+  if frame.area > .9 * (frame.u1 - frame.u0) * (frame.v1 - frame.v0) then
+    local u, v = (frame.u0 + frame.u1) / 2, (frame.v0 + frame.v1) / 2
+    x, y = u * frame.ax + v * frame.bx, u * frame.ay + v * frame.by
+  end
+  local street = BLD.homeStreet(bins, frame)
+  local p = K.choose({h = span.h, frame = frame, x = x, y = y, tags = tags, street = street,
+    block = stop and stop.block or look.block or BLD.packBlock,
+    country = scope and scope.country or stop and stop.country or options.country,
+    zone = BLD.hs and BLD.hs.zone(BLD.housePlace(x, y)) or nil, sunY = geo and tonumber(geo[4]) and tonumber(geo[4]) < 0 and 1 or -1,
+    clear = function(dx, dy)
+      local half = math.abs(dx * frame.ax + dy * frame.ay) > .7 and (frame.u1 - frame.u0) / 2 or (frame.v1 - frame.v0) / 2
+      return BLD.homeClear(cover, bins, x + dx * (half + .4), y + dy * (half + .4), x + dx * (half + 4), y + dy * (half + 4), .8, building)
+    end})
+  if not p then return false end
+  local size = math.max(64, (step or 16) * 4)
+  K.body(p, span.base, span.bottom, function(points, up)
+    local mx, my = 0, 0
+    for _, q in ipairs(points) do mx, my = mx + q[1] / #points, my + q[2] / #points end
+    scene.hooks.cell = {math.floor(mx / size), math.floor(my / size), size}
+    scene.polygon('col_bldg', points, up)
+    scene.hooks.cell = nil
+  end)
+  if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] then
+    scene.kitHouses = scene.kitHouses or {}
+    local house = {shape = p.shape, x, y, span.base, p.yaw, p.scale}
+    scene.kitHouses[#scene.kitHouses + 1] = house
+    -- a car on its drive, where that is not the road or a neighbour's
+    local car = p.row.car
+    if car and span.h % 100 < 46 then
+      local cx, cy = K.at(p, car[1], car[2])
+      local yaw = p.yaw + math.rad(car[3])
+      local dx, dy = math.cos(yaw) * 2.2, math.sin(yaw) * 2.2
+      if BLD.homeClear(cover, bins, cx - dx, cy - dy, cx + dx, cy + dy, 1, building) then house.car = {cx, cy, yaw, span.h} end
+    end
+    if options.realStyle ~= false and options.plants ~= false and (options.propSpacing or 0) > 0 then
+      scene.plantHomes = scene.plantHomes or {}
+      scene.plantHomes[#scene.plantHomes + 1] = {id = building.id, frame = frame, ring = ring, street = street, top = span.top, base = span.base}
+    end
+  end
+  if type(options.homeReport) == 'table' then
+    local report = options.homeReport
+    report.kit = report.kit or {}
+    report.kit[p.shape] = (report.kit[p.shape] or 0) + 1
+  end
+  return true
+end
+-- the houses of the kit and the cars on their drives among the tile's items
+function BLD.kitPlace(scene, static, parked, parking, ground)
+  for n, s in ipairs(scene.kitHouses or NONE) do
+    -- (an item's yaw turns the other way round from the frame's angle)
+    static('hk_' .. n, s.shape, s[1], s[2], s[3], -s[4], s[5])
+    local it = scene.items[#scene.items]
+    it.prop, it.still, it.house = true, true, true
+    local car = s.car
+    if car then
+      local z = ground(car[1], car[2])
+      if z and math.abs(z - s[3]) < .7 and not parked(car[1], car[2], z + .02, car[3], car[4], true) then
+        parking[#parking + 1] = {car[1], car[2], z, car[3]}
+      end
+    end
+  end
+  scene.kitHouses = nil
+end
 -- A house's built-on parts in the tile's tree mask, and the cars under its carports.
 -- What a driver does at a mapped place (services.lua): fill up, charge, repair.
 function BLD.serviceOf(tags)
@@ -28777,6 +28876,12 @@ local function build(cells, i, j, options)
       if dress then plinth = not distant and not lifted and dress.plinth end
       -- (the world tour's census, earthng/tools/tour_census.py: what each stop's buildings became)
       if BLD.tourLog and BLD.tourNow then BLD.tourLog(BLD.tourNow, kind, dress and dress.style, tags, height) end
+      -- a whole house of the kit (housekit.lua): nothing of it is drawn here
+      if dress and options.houseKit and not distant and not open and not shopWalls and not BLD.kitShop and not span.arches
+        and BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, ground, segmentBins, shops.cover, step) then
+        scene.hooks.quiet, scene.hooks.cap = nil, nil
+        goto housed
+      end
       -- Grammar v0, near tiles at Balanced and above: cornice, porch, one balcony, chimney.
       if dress and not options.far and BLD.mass(options.detail) then
         dress.mass = true
@@ -29043,6 +29148,7 @@ local function build(cells, i, j, options)
       end
       BLD.city, BLD.face, BLD.faces, BLD.kitPlan = nil, nil, nil, nil
       scene.hooks.quiet, scene.hooks.cap = nil, nil
+      ::housed::
     end
     pause()
   end
@@ -29307,6 +29413,7 @@ local function build(cells, i, j, options)
     scene.windowLights = nil
   end
   BLD.homeParked(scene, parking)
+  BLD.kitPlace(scene, static, tune.parkedStatic, parking, ground)
   if not distant then
     local occupied = {}
     for _, building in ipairs(lists.buildings) do

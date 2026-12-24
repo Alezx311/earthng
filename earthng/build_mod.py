@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw
 import flow_art  # noqa: E402 (earthng/ is on sys.path for every caller)
 import people_art  # noqa: E402
 import traffic_art  # noqa: E402
+from housekit import cook as housekit  # noqa: E402
 import pin_art  # noqa: E402
 import ped_body  # noqa: E402
 import worker_vehicle  # noqa: E402
@@ -161,6 +162,8 @@ def level_files(lang='uk'):
         **blood_art.level_files(LEVEL),
         # the fal models of the flow and the walkers, when they are cooked (data/traffic-art)
         **traffic_art.level_files(LEVEL),
+        # the houses of the kit, when they are cooked (data/housekit)
+        **housekit.level_files(LEVEL),
         # the monuments of map points, when they are cooked (data/pin-art)
         **pin_art.level_files(LEVEL),
         **ped_body.vehicle_files(),
