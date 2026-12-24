@@ -115,7 +115,8 @@ def _twins(a, b):
 
 def crossings(tiles, index):
     """{node id: {lon, lat, public, roads, tags, way}}: every node a drivable road and a railway share on the ground.
-    roads: what tells its road, the ways' ids and names. way: where a one-way road goes, {east, north} m, else None. The road can be in one tile and the railway in the next."""
+    roads: what tells its road, the ways' ids and names. way: where a one-way road goes,
+    (east, north), else None. The road can be in one tile and the railway in the next."""
     from osmium_compat import osmium
     import fast_sources
     paths, rails, found = [str(Path(tiles) / tile['file']) for tile in index['tiles'].values()], set(), {}

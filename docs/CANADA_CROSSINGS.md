@@ -12,6 +12,8 @@ what stands there.
   What OSM says itself stays.
 - A listed crossing whose node nobody tagged is tagged `railway=level_crossing`.
 - The tracks of one crossing, and the two carriageways of one street, share one listed place. The next street does not.
+- A divided highway is often listed once: its other carriageway, one way against it, with the same name or number and
+  up to 110 m away, gets the same unless it has a listed place of its own.
 - 4 MB are downloaded once and kept in `out/world/cache/canada`.
 - Packs built with it carry the credit the licence asks for.
 
