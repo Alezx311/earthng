@@ -66,6 +66,65 @@ class Planned(unittest.TestCase):
                                            {'id': 'b', 'kind': 'signal', 'tags': {}, 'pos': [230, 250, 10]}])
         self.assertEqual(report.signs.signal, 4, 'the arm has its light from the junction node')
 
+    def legs(self, split=False):
+        """A crossroads with a signalled crossing 12 m out on each leg; split: the ways end 8 m out."""
+        roads, points = [], []
+        for ident, dx, dy in (('w', -1, 0), ('e', 1, 0), ('s', 0, -1), ('n', 0, 1)):
+            at = lambda d: [250 + dx * d, 250 + dy * d, 10]
+            tags = {'highway': 'secondary'}
+            if split:
+                roads += [{'id': ident + '1', 'nodes': ['j', ident + 'm'], 'width': 8, 'tags': tags, 'points': [J, at(8)]},
+                          {'id': ident, 'nodes': [ident + 'm', ident], 'width': 8, 'tags': tags, 'points': [at(8), at(12), at(250)]}]
+            else:
+                roads.append({'id': ident, 'nodes': ['j', ident], 'width': 8, 'tags': tags, 'points': [J, at(12), at(250)]})
+            # (a mapped node a few centimetres off the road's own vertex, as packs have them)
+            p = at(12)
+            points.append({'id': 'x' + ident, 'kind': 'crossing', 'tags': {'crossing': 'traffic_signals'}, 'pos': [p[0] + .06, p[1] - .04, 10]})
+        return roads, points
+
+    def test_the_crossings_of_a_junction_stop_who_drives_at_it_not_who_leaves(self):
+        for split in (False, True):
+            report, scene = self.run_scene(*self.legs(split))
+            self.assertEqual(report.signs.signal, 4, f'split {split}')
+            for q in self.lights(scene):
+                self.assertGreater((250 - q.x) * q.dx + (250 - q.y) * q.dy, 9, 'towards the junction')
+
+    def test_a_crossing_by_a_street_without_lights_stops_both_ways(self):
+        roads, points = self.legs()
+        report, _ = self.run_scene(roads, points[:1])
+        self.assertEqual(report.signs.signal, 2)
+
+    def test_a_node_between_two_junctions_is_of_the_one_with_lights(self):
+        # 14 m short of the lit crossroads, 12 m past a side street without lights: both within reach
+        roads, points = self.legs()
+        west = roads.pop(0)
+        roads += [{**west, 'id': 'w1', 'nodes': ['j', 'side'], 'points': [J, [238, 250, 10], [236, 250, 10], [224, 250, 10]]},
+                  {**west, 'id': 'w2', 'nodes': ['side', 'w'], 'points': [[224, 250, 10], [0, 250, 10]]},
+                  {**west, 'id': 'side', 'nodes': ['side', 'far'], 'points': [[224, 250, 10], [224, 0, 10]], 'tags': {'highway': 'residential'}}]
+        points[0] = {'id': 'line', 'kind': 'signal', 'tags': {}, 'pos': [236, 250, 10]}
+        report, scene = self.run_scene(roads, points)
+        self.assertEqual(report.signs.signal, 4)
+        self.assertEqual([q.dx > .99 for q in self.lights(scene) if q.road == 'w1'], [True])
+
+    def test_a_lane_that_leaves_the_road_is_no_junction_behind_the_light(self):
+        one = {'highway': 'primary', 'oneway': 'yes'}
+        roads = [{'id': 'in', 'nodes': ['a', 'fork'], 'width': 8, 'tags': one, 'points': [[0, 250, 10], [200, 250, 10]]},
+                 {'id': 'on', 'nodes': ['fork', 'b'], 'width': 8, 'tags': one, 'points': [[200, 250, 10], [204, 250, 10], [500, 250, 10]]},
+                 {'id': 'lane', 'nodes': ['fork', 'c'], 'width': 5, 'tags': {'highway': 'primary_link', 'oneway': 'yes'},
+                  'points': [[200, 250, 10], [230, 230, 10], [240, 100, 10]]}]
+        report, scene = self.run_scene(roads, [{'id': 's', 'kind': 'signal', 'tags': {}, 'pos': [204, 250, 10]}])
+        self.assertEqual(report.signs.signal, 1)
+        self.assertEqual(self.lights(scene)[0].road, 'on')
+
+    def test_a_stop_line_and_its_crossing_on_two_pieces_of_a_way_are_one_light(self):
+        roads, points = self.legs(split=True)
+        # the stop line on the outer piece of the west leg, its crossing on the inner one
+        roads[0]['points'] = [J, [244, 250, 10], [242, 250, 10]]
+        points[0]['pos'] = [244, 250, 10]
+        points.append({'id': 'line', 'kind': 'signal', 'tags': {}, 'pos': [238, 250, 10]})
+        report, _ = self.run_scene(roads, points)
+        self.assertEqual(report.signs.signal, 4)
+
     def test_a_crossing_has_two_phases_and_the_opposite_ways_share_one(self):
         _, scene = self.run_scene(crossroads(), [{'id': 's', 'kind': 'signal', 'tags': {}, 'pos': J}])
         group = {q.road: q.group for q in self.lights(scene)}
