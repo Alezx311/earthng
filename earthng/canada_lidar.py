@@ -34,7 +34,7 @@ import urllib.request
 
 import numpy as np
 
-VERSION = 'canada-lidar-5'
+VERSION = 'canada-lidar-6'
 SHEET = 1000                     # metres of EPSG:3979 a sheet's side; one pixel a metre
 NODATA = -1000.0                 # the files' -32767, and anything as deep
 LAYERS = ('dtm', 'dsm')
@@ -454,7 +454,12 @@ def measure(polygon, mosaic):
     low, level = _level(z)
     flat = {'top': level, 'eave': level, 'shape': 'flat'}
     unsure = {'top': float(np.percentile(z[low], 90)), 'eave': float(np.percentile(z[low], 20)), 'shape': None}
-    if width > 22 or z.size < 16:
+    if z.size < 16:
+        # of a shed or a narrow house only the strip under the ridge is measured, as level as a flat roof:
+        # no roof is named, and the usual share of its height is the roof's
+        top = unsure['top']
+        return {'top': top, 'eave': min(unsure['eave'], top - min(2.0, .3 * top)), 'shape': None}
+    if width > 22:
         return flat if np.ptp(np.percentile(z[low], (10, 90))) < 1.5 else unsure
     if width < 5 or polygon.area / max(1e-9, length * width) < .75:
         return unsure

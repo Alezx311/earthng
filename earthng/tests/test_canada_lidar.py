@@ -89,6 +89,15 @@ class RoofTests(unittest.TestCase):
         tags = lidar.height_tags({'building': 'yes'}, found)
         self.assertGreater(float(tags['roof:height']), .5)
 
+    def test_a_narrow_house_is_not_called_flat(self):
+        # Truro: two storeys on some 40 m2 under a gable, of which the scan leaves a dozen pixels along the ridge
+        found = lidar.measure(shapely.box(-3.6, -2.8, 3.6, 2.8), Ground(lambda x, y: house(x, y, 7.2, 5.6, 4.6, 1.8)))
+        self.assertIsNone(found['shape'])
+        tags = lidar.height_tags({'building': 'yes'}, found)
+        self.assertNotIn('roof:shape', tags)
+        self.assertAlmostEqual(float(tags['height']) + float(tags['roof:height']), 6.4, delta=.5)      # the ridge
+        self.assertGreater(float(tags['roof:height']), 1.2)
+
     def test_an_empty_plot_says_nothing(self):
         self.assertIsNone(lidar.measure(self.plan, Ground(lambda x, y: 0 * x)))
 
