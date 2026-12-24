@@ -7842,29 +7842,31 @@ function SIGNS.place(requests, env, pause)
   -- What stands at a level crossing (SIGNS.railClear): off the road by what it is, clear of every rail,
   -- so farther back where the track crosses aslant, and back past whatever is in its place. A road is
   -- often cut in two ways at the track: past its end the search goes straight on, SIGNS.railClear.past m
+  -- at most. With no place at all (a footpath along the road) it is looked for farther out, twice `out` m
   local function atRails(r)
     local E, road, tags, gear = SIGNS.railClear, r.road, r.road.tags or NONE, r.value or NONE
     local kerb = (ROADS.leftHand and -1 or 1) * (r.left and -1 or 1)
     local side, length = -r.dir * kerb, r.dist[#r.dist]
     local left, right = ROADS.shoulder(tags)
     local shoulder = side == 1 and left or right
-    for step = 0, E.back do
+    for try = 0, 3 * E.back + 2 do
+      local step, out = try % (E.back + 1), floor(try / (E.back + 1)) * E.out
       local s = r.wanted - r.dir * step
       local on = math.max(0, math.min(length, s))
-      if math.abs(s - on) > E.past then return end
+      local gone = math.abs(s - on) > E.past
       local c, tx, ty = alongLine(road.points, r.dist, on)
       c = {c[1] + tx * (s - on), c[2] + ty * (s - on)}
       local sx, sy = tx * r.dir, ty * r.dir
       local rx, ry = sy * kerb, -sx * kerb
       local need = gear.light and E.light or E.sign
       local off = math.max(.5, math.min(80, road.width or 7)) / 2 +
-        (env.walkAt(road, c[1], c[2], side) > 0 and need.kerb or math.max(need.kerb, need.edge - shoulder))
+        (env.walkAt(road, c[1], c[2], side) > 0 and need.kerb or math.max(need.kerb, need.edge - shoulder)) + out
       local x, y = c[1] + rx * off, c[2] + ry * off
       for _ = 1, 16 do
         if not env.nearAsphalt(x, y, need.kerb - .4) then break end
         x, y = x + rx * .5, y + ry * .5
       end
-      if not env.nearAsphalt(x, y, need.kerb - .4) and not env.nearTrack(x, y, E.rail) then
+      if not gone and not env.nearAsphalt(x, y, need.kerb - .4) and not env.nearTrack(x, y, E.rail) then
         local z, free = env.ground(x, y), true
         if env.nearestOn(x, y, z, false, road) or env.nearestOn(x, y, z, true, road) or not env.clear(x, y) then free = false end
         for _, q in ipairs(placed) do
@@ -18607,7 +18609,7 @@ SIGNS.railGates = {lamp = 2.7, apart = .38, r = .15, board = .305, hood = .28, b
   far = 7.7, high = 5.55, lane = 3.5}
 -- Off a kerb and off the edge of a road without one (its shoulder counts), m from the middle of the post;
 -- from the middle of the nearest track (3 m from its rail); how far back a free place is looked for
-SIGNS.railClear = {sign = {kerb = .9, edge = 2.1}, light = {kerb = 1.32, edge = 2.57}, rail = 3.75, back = 30, past = 15}
+SIGNS.railClear = {sign = {kerb = .9, edge = 2.1}, light = {kerb = 1.32, edge = 2.57}, rail = 3.75, back = 30, past = 15, out = 1.2}
 SIGNS.railCross = {z = {red_edge = 2.5, white = 2.74}, arm = .61, width = {red_edge = .1, white = .114}, edge = .05, strip = .05, plate = {.345, .2}, tab = {.1, .21}}
 -- the pair of lamps round (cx, cz) of the frame, to the driver
 function SIGNS.railLamps(mesh, T, cx, cz)

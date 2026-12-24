@@ -519,6 +519,11 @@ class RoadSignTests(unittest.TestCase):
             posts.append([round(q.x) for q in report.values() if getattr(q, 'kind', None) == 'sign_rail'])
         self.assertEqual(posts, [[500], [512]])
 
+    def test_a_footpath_along_the_road_does_not_take_the_posts_place(self):
+        path = {'id': 'f', 'kind': 'path', 'tags': {'highway': 'footway'}, 'points': [[100, 244, 10], [480, 244, 10]]}
+        places = self.railway((250, {}), country='canada', lines=[path])[1]
+        self.assertEqual(places, [(244, 242), (256, 256)])
+
     def test_what_stands_at_a_crossing_keeps_off_a_slanting_track_and_goes_back_for_it(self):
         def gap(slant):
             line = {'id': 't', 'kind': 'rail', 'tags': {'railway': 'rail'}, 'points': [[250 - 100 * slant, 150, 10], [250, 250, 10], [250 + 100 * slant, 350, 10]]}
