@@ -381,6 +381,65 @@ class RoadSignTests(unittest.TestCase):
         counts = self.counts([road], [{'id': 'x', 'kind': 'level_crossing', 'tags': {}, 'pos': [250, 250, 10]}])
         self.assertEqual(counts['danger'], 2)
 
+    def railway(self, *crossings, country=None, highway='residential', **opts):
+        """A road east over a railway at each (x, tags), and what is drawn: report, {material: vertices}."""
+        self.h.generator.setSignStyles(self.h.lua.execute(STYLES.read_text(encoding='utf8')))
+        road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': highway, **opts.pop('tags', {})},
+                'points': [[100, 250, 10], *([x, 250, 10] for x, _ in crossings), [480, 250, 10]]}
+        points = [{'id': f'x{x}', 'kind': 'level_crossing', 'tags': tags, 'pos': [x, 250, 10]} for x, tags in crossings]
+        report = self.h.lua.table()
+        scene = self.h.build([{'roads': [road], 'points': points}], 0, 0, terrainStep=100, maxTrees=0, maxGrass=0, propSpacing=0,
+                             detailReport=report, experimentalDetail=True, signCountry=country, **opts)[1]
+        found = {}
+        for item in scene['items'].values():
+            for mesh in item.meshes.values() if item.kind == 'proc' and item.meshes else ():
+                found.setdefault(mesh.material.removeprefix('e2rf_'), []).extend(
+                    (v.x + item.pos[1], v.y + item.pos[2], v.z + item.pos[3]) for v in mesh.verts.values())
+        places = sorted((round(report[k].x), round(report[k].y)) for k in range(1, len(report) + 1) if report[k].kind == 'sign_rail')
+        return dict(report.signs.items()), places, found
+
+    def test_a_mapped_gate_and_its_lights_stand_open_beside_the_road(self):
+        _, places, plain = self.railway((250, {}))
+        self.assertEqual(places, [(244, 245), (256, 255)])
+        self.assertNotIn('lens_dark', plain)
+        _, _, lit = self.railway((250, {'crossing:light': 'yes'}))
+        self.assertTrue(lit['lens_dark'])
+        top = max(z for _, _, z in lit['yard'])
+        self.assertLess(top, 14)
+        _, _, gated = self.railway((250, {'crossing:barrier': 'half'}))
+        self.assertTrue(gated['lens_dark'], 'a gate has its lights')
+        self.assertGreater(max(z for _, _, z in gated['yard']), top)
+        # a raised arm keeps off the lanes (the road is 246..254)
+        self.assertFalse([p for p in gated['yard'] if 246.5 < p[1] < 253.5 and 200 < p[0] < 300])
+        self.assertNotIn('lens_dark', self.railway((250, {'crossing:barrier': 'no', 'crossing:light': 'no'}))[2])
+
+    def test_two_tracks_are_one_crossing(self):
+        counts, places, _ = self.railway((250, {}), (254, {'crossing:barrier': 'yes'}))
+        self.assertEqual((counts['rail'], places), (2, [(244, 245), (260, 255)]))
+        self.assertEqual(self.railway((250, {}), (300, {}))[0]['rail'], 4)
+        # the picture as it was before stays so
+        self.assertEqual(self.railway((250, {}), (254, {}), realStyle=False)[0]['rail'], 4)
+
+    def test_the_arm_reaches_the_middle_of_a_road_and_across_a_one_way_one(self):
+        def high(tags, **road):
+            return max(z for _, _, z in self.railway((250, tags), tags=road)[2]['yard'])
+        half = high({'crossing:barrier': 'half'})
+        self.assertGreater(high({'crossing:barrier': 'full'}), half + 3)
+        self.assertGreater(high({'crossing:barrier': 'half'}, oneway='yes'), half + 3)
+
+    def test_canada_and_the_us_have_their_own_cross_and_warning(self):
+        gear = {'crossing:light': 'yes'}
+        us, ca, de = (self.railway((250, gear), country=c, highway='secondary', tags={'maxspeed': '90'})
+                      for c in ('us', 'canada', 'germany'))
+        self.assertEqual([c[0].get('rail_ahead') for c in (us, ca, de)], [2, 2, None])
+        self.assertEqual(de[0]['danger'], 2)
+        self.assertNotIn('paint_red', us[2])
+        for found in (us[2], ca[2]):
+            self.assertTrue(found['sign_yellow'] and found['sign_black'] and found['sign_white'])
+        self.assertTrue(ca[2]['paint_red'])
+        self.assertIn('glyphs_dark', us[2])
+        self.assertNotIn('glyphs_dark', ca[2])
+
     def test_a_camera_stands_for_the_way_it_watches(self):
         road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'residential'},
                 'points': [[100, 250, 10], [250, 250, 10], [400, 250, 10]]}
