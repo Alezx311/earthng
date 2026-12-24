@@ -23899,6 +23899,9 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
     scene.polygon('col_bldg', points, up)
     scene.hooks.cell = nil
   end)
+  -- no tree in its porch or on its drive
+  scene.homeRings = scene.homeRings or {}
+  scene.homeRings[#scene.homeRings + 1] = K.ground(p)
   if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] then
     scene.kitHouses = scene.kitHouses or {}
     local house = {shape = p.shape, x, y, span.base, p.yaw, p.scale}

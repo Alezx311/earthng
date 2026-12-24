@@ -186,6 +186,16 @@ function M.at(p, x, y)
   return p.x + x * c - y * s, p.y + x * s + y * c
 end
 
+-- All the ground it takes, its porch, terrace and drive too: four corners on the map.
+function M.ground(p)
+  local o, out = p.row.o, {}
+  for k, q in ipairs({{o[1], o[2]}, {o[3], o[2]}, {o[3], o[4]}, {o[1], o[4]}}) do
+    local x, y = M.at(p, q[1], q[2])
+    out[k] = {x, y}
+  end
+  return out
+end
+
 -- What a car meets: `face(points)` for each side of the walls and of the roof over them, the
 -- corners counter-clockwise from outside. base: the ground's height at the house, bottom: how far
 -- down the walls go.

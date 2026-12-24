@@ -66,6 +66,9 @@ class CatalogueTests(unittest.TestCase):
                     self.assertTrue(b[0] - .01 <= b[5] <= b[7] <= b[2] + .01 and b[1] - .01 <= b[6] <= b[8] <= b[3] + .01)
                     self.assertLessEqual(b[4], b[9] + .11)
                     self.assertLessEqual(b[9], row.h + .01)
+                    o = list(row.o.values())
+                    self.assertTrue(o[0] <= b[0] + .01 and o[1] <= b[1] + .01 and o[2] >= b[2] - .01 and o[3] >= b[3] - .01)
+                    self.assertLess(max(-o[0] - row.l / 2, o[2] - row.l / 2, -o[1] - row.w / 2, o[3] - row.w / 2), 4.2)
 
     def choose(self, l, w, h=1, street=(0, -1), turn=0., block='postsoviet', country='ukraine', zone=None, area=None, **tags):
         c, s = math.cos(turn), math.sin(turn)

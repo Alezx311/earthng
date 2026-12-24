@@ -110,7 +110,9 @@ def cook(job):
     levels = [level(data, k, words, upright) for k in range(3)]
     size = len(cdae.write(out / f'{path.stem}.cdae', [levels[0]], SIZES[0], lower=[(SIZES[1], [levels[1]]), (SIZES[2], [levels[2]])]))
     top = float(data['p0'][:, 2].max())
-    return path.stem, {'h': round(top, 2), 'body': body(data, words), 'bytes': size, 'words': words, 'anchors': json.loads(str(data['anchors'])),
+    low = data['p0'][(data['p0'][:, 2] > -.1) & (data['p0'][:, 2] < 1.6)]
+    out_ = [round(float(v), 2) for v in (*low[:, :2].min(0), *low[:, :2].max(0))]
+    return path.stem, {'h': round(top, 2), 'body': body(data, words), 'out': out_, 'bytes': size, 'words': words, 'anchors': json.loads(str(data['anchors'])),
                        'triangles': [len(data[f'm{k}']) for k in range(3)], 'vertices': len(levels[0]['positions']) // 3}
 
 
@@ -152,6 +154,7 @@ def lua(regions):
     out = ['-- Made by earthng/housekit/cook.py: do not edit. The houses of the kit by region.',
            '-- n name, l and w metres along and across (its street is at -y), h height, f floors, flat its roof,',
            '-- b what a car meets: the walls\' x0, y0, x1, y1, the eaves\' height, the roof\'s crown x0, y0, x1, y1, z,',
+           '-- o all it has on the ground, its porch, terrace and drive too: x0, y0, x1, y1,',
            '-- car where one stands on its drive: x, y, yaw', f"return {{version = '{VERSION}', dir = '/levels/e2r_world/{FOLDER}/', regions = {{"]
     for region, rows in regions.items():
         out.append(f'  {region} = {{')
@@ -188,7 +191,7 @@ def main():
         c = cooked[name]
         floors = options.get('floors', 2 if plan == 'cube' else 1)
         car = next((a for a in c['anchors'] if a['kind'] == 'car'), None)
-        row = {'n': name[len(block) + 1:], 'l': L, 'w': W, 'h': c['h'], 'f': floors, 'flat': plan == 'cube' or None, 'b': c['body']}
+        row = {'n': name[len(block) + 1:], 'l': L, 'w': W, 'h': c['h'], 'f': floors, 'flat': plan == 'cube' or None, 'b': c['body'], 'o': c['out']}
         if car:
             row['car'] = [round(car['x'], 2), round(car['y'], 2), round(car['yaw'], 3)]
         regions.setdefault(block, []).append({k: v for k, v in row.items() if v is not None})
