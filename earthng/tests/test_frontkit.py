@@ -10,7 +10,7 @@ import test_generator
 
 ROOT = Path(__file__).resolve().parents[2]
 LUA = ROOT / 'mod/lua/ge/extensions/e2r'
-MODULES = ('kit_cells', 'house_lib', 'kit', 'houses', 'home_deco', 'homes', 'shop_lib', 'frontkit_lib', 'blockkit')
+MODULES = ('kit_cells', 'house_lib', 'kit', 'houses', 'home_deco', 'homes', 'shop_lib', 'frontkit_lib', 'blockkit', 'pin_lib')
 
 
 def load():
@@ -246,6 +246,18 @@ class FrontKitTests(unittest.TestCase):
         self.assertTrue(got)
         for _, y in got:
             self.assertLess(abs(y - 75), .2)
+
+    def test_a_yard_wall_keeps_its_plinth_between_the_doorways(self):
+        scene = self.build([flats('b', 100, 75)])
+        doors = [x for x, y in self.doors(scene) if abs(y - 87) < .2]
+        spots = set()
+        for item, mesh in self.h.meshes(scene):
+            if 'pin_front' in str(mesh['material']):
+                spots |= {round(v.x + item['pos'][1], 1) for v in mesh['verts'].values() if abs(v.y + item['pos'][2] - 87) < .2}
+        self.assertTrue(spots, 'a bare foot of the wall')
+        self.assertTrue(doors)
+        for d in doors:
+            self.assertFalse([x for x in spots if abs(x - d) < 1], d)
 
     def heights(self, scene, x0, x1, y, front):
         """z of the corners of what `front` (a material's name) draws on the wall at y between x0 and x1"""

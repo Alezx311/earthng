@@ -20401,7 +20401,7 @@ end
 -- The plinth along a yard wall's foot p -> q (19.12, the user: "framing and details at the bottom
 -- of the houses"): a strip of a plinth picture (BLD.pinLib.fronts.plinths: `cell`) `out` m in front
 -- of the wall from under the ground to a level top `top`, a concrete ledge over it, broken at
--- the doors (gaps: metres along the wall). ground(x, y): the land. Pieces of YARD.PLINTH.piece m
+-- the doors (gaps: metres along the wall, or {from, to}). ground(x, y): the land. Pieces of YARD.PLINTH.piece m
 -- (the picture: a strip `piece` m long); the wall's own picture behind it.
 YARD.PLINTH = {piece = 3, out = .07, ledge = .05, door = 1.75, height = {.75, 1.05}, steep = 1.4}
 function YARD.plinth(mesh, p, q, length, nx, ny, gaps, ground, cell, h)
@@ -20421,10 +20421,12 @@ function YARD.plinth(mesh, p, q, length, nx, ny, gaps, ground, cell, h)
   local function v(z) return (row + .004 + .992 * (top - z) / (top - bottom)) / F.rows end
   -- the spans between the doors
   local spans, from = {}, .15
-  table.sort(gaps)
-  for _, g in ipairs(gaps) do
-    if g - PL.door - from > .6 then spans[#spans + 1] = {from, g - PL.door} end
-    from = math.max(from, g + PL.door)
+  local shut = {}
+  for k, g in ipairs(gaps) do shut[k] = type(g) == 'table' and g or {g - PL.door, g + PL.door} end
+  table.sort(shut, function(a, b) return a[1] < b[1] end)
+  for _, g in ipairs(shut) do
+    if g[1] - from > .6 then spans[#spans + 1] = {from, g[1]} end
+    from = math.max(from, g[2])
   end
   if length - .15 - from > .6 then spans[#spans + 1] = {from, length - .15} end
   local o, e = PL.out, PL.ledge
@@ -20728,8 +20730,17 @@ function YARD.build(ctx)
               YARD.reserve(reserved, {x - ux * 1.5 + nx, y - uy * 1.5 + ny}, {x + ux * 1.5 + nx, y + uy * 1.5 + ny}, 1.3)
             end
             -- the plinth along the wall's foot, broken at the doors
-            if plinthsOf and not fed then
-              YARD.plinth(ctx.scene, p, q, length, nx, ny, gaps, ctx.ground, plinthsOf[math.floor(seed / 7) % #plinthsOf + 1], seed)
+            -- (a wall of the front kit: broken at its doorways, shops and stairs down)
+            if plinthsOf then
+              local open = fed and {} or gaps
+              for _, f in ipairs(fed and feetOf[e.building.id] or NONE) do
+                local dx, dy = f.x - p[1], f.y - p[2]
+                if math.abs(dx * nx + dy * ny) < .3 and f.group ~= 'terrace' and (f.group ~= 'foot' or f.o > .7) then
+                  local s, w = dx * ux + dy * uy, ux * f.ux + uy * f.uy > 0 and 1 or -1
+                  open[#open + 1] = {s + math.min(f.x0 * w, f.x1 * w) - .02, s + math.max(f.x0 * w, f.x1 * w) + .02}
+                end
+              end
+              YARD.plinth(ctx.scene, p, q, length, nx, ny, open, ctx.ground, plinthsOf[math.floor(seed / 7) % #plinthsOf + 1], seed)
             end
             -- how deep the garden can be here: up to 4.5 m, 60 cm short of a road, path or wall
             local depth = 4.5
