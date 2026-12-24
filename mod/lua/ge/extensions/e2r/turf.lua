@@ -212,7 +212,7 @@ M.DEFS = {
   -- the common lawn: short grass, long grass over it
   {source = 'hirochi', src = 'small_grass_close', layer = 'e2rTurfGrass', share = 1.8},
   {source = 'hirochi', src = 'long_grass_distant', layer = 'e2rTurfGrass', share = 1.2, fields = M.LONG},
-  -- lush hollows and a field's green rows: mostly long grass
+  -- lush hollows: mostly long grass
   {source = 'hirochi', src = 'small_grass_close', name = 'small_grass_close_lush', layer = 'e2rTurfLush', share = 1.2},
   {source = 'hirochi', src = 'long_grass_distant', name = 'long_grass_distant_lush', layer = 'e2rTurfLush', share = 1.8, fields = M.LONG},
   -- dry ground: dry grass with some green in it; ripe wheat: the dry grass, dense
@@ -641,7 +641,9 @@ function M.layerOf(flags)
   if flags >= 2048 then return M.vergeLayer == false and 1 or 7 end
   -- a wood's floor: under conifers, under broadleaves (0: the planet has no such layers yet)
   if flags >= 512 then return M.woodLayers == false and 0 or (flags >= 1024 and 6 or 5) end
-  if flags >= 128 then return 2 end
+  -- a field's rows, closed over by late summer: the mown lawn's even green. In the lush hollow's
+  -- layer a field of soya or potatoes was a meadow, with buttercups and reed-mace in it
+  if flags >= 128 then return M.townLayers == false and 2 or 14 end
   if floor(flags / 64) % 2 == 1 then return 4 end
   if floor(flags / 32) % 2 == 1 then return 3 end
   if floor(flags / 16) % 2 == 1 then return 2 end

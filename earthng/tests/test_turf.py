@@ -121,7 +121,10 @@ class TurfTests(unittest.TestCase):
 
     def test_a_samples_flags_pick_its_layer(self):
         layer = self.turf.layerOf
-        self.assertEqual([layer(f) for f in (0, 16, 32, 64, 128, 128 + 256, 16 + 32)], [1, 2, 3, 4, 2, 2, 3])
+        self.assertEqual([layer(f) for f in (0, 16, 32, 64, 128, 128 + 256, 16 + 32)], [1, 2, 3, 4, 14, 14, 3])
+        self.assertEqual(self.turf.LAYERS[layer(128) + 1], 'e2rTurfTown', 'a field in rows is no flowering meadow')
+        self.turf.townLayers = False        # a planet without a town's lawn
+        self.assertEqual(layer(128), 2)
 
     def test_the_block_sits_on_the_lawns_lattice_round_the_car(self):
         x0, y0 = self.turf.originFor(1234.5, -987.0)
