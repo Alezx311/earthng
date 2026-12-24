@@ -7861,10 +7861,10 @@ function SIGNS.place(requests, env, pause)
         (env.walkAt(road, c[1], c[2], side) > 0 and need.kerb or math.max(need.kerb, need.edge - shoulder))
       local x, y = c[1] + rx * off, c[2] + ry * off
       for _ = 1, 16 do
-        if not env.nearAsphalt(x, y, .3) then break end
+        if not env.nearAsphalt(x, y, need.kerb - .4) then break end
         x, y = x + rx * .5, y + ry * .5
       end
-      if not env.nearAsphalt(x, y, .3) and not env.nearTrack(x, y, E.rail) then
+      if not env.nearAsphalt(x, y, need.kerb - .4) and not env.nearTrack(x, y, E.rail) then
         local z, free = env.ground(x, y), true
         if env.nearestOn(x, y, z, false, road) or env.nearestOn(x, y, z, true, road) or not env.clear(x, y) then free = false end
         for _, q in ipairs(placed) do

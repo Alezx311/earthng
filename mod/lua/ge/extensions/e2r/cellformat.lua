@@ -109,7 +109,7 @@ M.ROAD_MARGIN, M.MARGIN = 120, 5
 -- into the tile from up to this far outside it
 M.DETAIL_MARGIN = 30
 M.DETAILS = {crossing = true, give_way = true, stop_sign = true, mini_roundabout = true, turning_circle = true,
-  passing_place = true, signal = true, traffic_sign = true}
+  passing_place = true, signal = true, traffic_sign = true, level_crossing = true}
 
 -- The features of a cell after its grid, into cell[kind]: u reads the next unsigned number, s the
 -- next signed one; ocx, ocy: the cell's corner in centimetres. Each format has its own u and its

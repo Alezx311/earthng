@@ -495,6 +495,30 @@ class RoadSignTests(unittest.TestCase):
         self.assertEqual(sorted((round(q.x), round(q.y)) for q in report.values() if getattr(q, 'kind', None) == 'sign_rail'),
                          [(244, 244), (256, 256)])
 
+    def test_a_crossing_by_a_seam_has_both_its_posts_each_drawn_by_one_tile(self):
+        # Onslow Road near Truro: 7.5 m past a tile's edge, and the post before it on the edge's other side
+        import country_format as binary
+        lua, h = self.h.lua, self.h
+        h.generator.setSignStyles(lua.execute(STYLES.read_text(encoding='utf8')))
+        road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'residential'}, 'points': [[300, 250, 10], [505.8, 250, 10], [800, 250, 10]]}
+        rail = {'id': 't', 'kind': 'rail', 'tags': {'railway': 'rail'}, 'points': [[505.8, 150, 10], [505.8, 350, 10]]}
+        cell = {'roads': [road], 'junctions': [], 'buildings': [], 'areas': [], 'lines': [rail],
+                'points': [{'id': 'x', 'kind': 'level_crossing', 'tags': {}, 'pos': [505.8, 250, 10]}],
+                'terrain': {'rect': [0, 0, 1000, 1000], 'nx': 2, 'ny': 2, 'heights': [10, 10, 10, 10]}}
+        data, _ = binary.encode_block({binary.slot(0, 0): binary.encode_cell(cell, (0, 0))}, False)
+        cells = lua.eval('''function(cellformat, data, keep)
+          local r = cellformat.block(data)[0]
+          return {cellformat.cell(data, r[1], r[2], 0, 0, {0, 0, 1000, 1000}, nil, keep)}
+        end''')
+        cellformat = lua.execute((STYLES.parent / 'cellformat.lua').read_text(encoding='utf8'))
+        posts = []
+        for i in (0, 1):
+            report = lua.table()
+            h.generator.build(cells(cellformat, data, h.table([i * 500, 0, (i + 1) * 500, 500])), i, 0, h.table({
+                'maxTrees': 0, 'maxGrass': 0, 'propSpacing': 0, 'detailReport': report, 'experimentalDetail': True, 'signCountry': 'canada'}))
+            posts.append([round(q.x) for q in report.values() if getattr(q, 'kind', None) == 'sign_rail'])
+        self.assertEqual(posts, [[500], [512]])
+
     def test_what_stands_at_a_crossing_keeps_off_a_slanting_track_and_goes_back_for_it(self):
         def gap(slant):
             line = {'id': 't', 'kind': 'rail', 'tags': {'railway': 'rail'}, 'points': [[250 - 100 * slant, 150, 10], [250, 250, 10], [250 + 100 * slant, 350, 10]]}
