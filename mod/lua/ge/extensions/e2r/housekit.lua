@@ -21,7 +21,8 @@ M.RULE = {
   scale = {.88, 1.1},    -- of a copy
   off = 1.2,             -- the most one side may differ from the footprint's, as a ratio
   near = .06,            -- houses this much worse than the best fit are as good as it
-  drop = 2.2,            -- m from the ground at the house to its lowest corner (the walls go down 2.5)
+  drop = 2.2,            -- m from the highest ground along the walls to the lowest (the walls go down 2.5)
+  every = 4,             -- m between the points of that ground
   floors = 3,
 }
 

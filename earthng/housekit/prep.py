@@ -265,6 +265,8 @@ def material(word):
     want = lin(paint) if paint else mean
     gain = [t / m for t, m in zip(toned(want, cls), mean)]
     rough, metal = wall_art.ROUGH[spec['cls']]
+    if cls == 'roof':                               # painted steel is paint: half a mirror turned dark roofs white against the sun
+        rough, metal = max(rough, .72), 0
     out = {'texture': wall_art.TEXTURE[cls] + name, 'cls': cls, 'metres': METRES.get(name, row['metres']), 'rough': rough, 'metal': metal, 'gain': gain,
            'paint': list(paint) if paint else None}
     if cls == 'roof':

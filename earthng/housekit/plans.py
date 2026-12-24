@@ -452,7 +452,7 @@ def classic(m, L, W, s, seed, o):
                 M.wall(m, f, tri, acc or gm)
             M.shed_roof(m, look, g0, g1, gr[0][1], gr[2][1], gz, gz + slope, 'left', over=.3)
         slabmat = s.get('pave', 'p:pave_square')
-        m.box(slabmat, Frame(), g0 - .1, g1 + .1, gr[0][1] - 3.2, gr[0][1], -.3, .05, skip='d')
+        m.box(slabmat, Frame(), g0 - .1, g1 + .1, gr[0][1] - 3.2, gr[0][1], -1.2, .05, skip='d')
         m.anchors.append({'kind': 'car', 'x': (g0 + g1) / 2, 'y': gr[0][1] - 2.9, 'z': .05, 'yaw': -90})
     # what stands on the roof
     ch = o.get('chimney', 1)
@@ -585,7 +585,7 @@ def barn(m, L, W, s, seed, o):
                 p = f3.at(a, q, 0)
                 M.post(m, look['trim'], p[0], p[1], 0, z, .14)
         m.box(look['trim'], f3, ln / 2 - w / 2, ln / 2 + w / 2, 0, 3.3, z, z + .22, skip='b', mats={'d': 'trim:soffit_wood', 't': 'r:membrane'})
-        m.box(s.get('pave', 'p:pave_square'), f3, ln / 2 - w / 2, ln / 2 + w / 2, 0, 3.4, -.3, .05, skip='bd')
+        m.box(s.get('pave', 'p:pave_square'), f3, ln / 2 - w / 2, ln / 2 + w / 2, 0, 3.4, -1.2, .05, skip='bd')
         p = f3.at(ln / 2, 1.7, .05)
         m.anchors.append({'kind': 'car', 'x': p[0], 'y': p[1], 'z': .05, 'yaw': 90})
     M.flue(m, x0 + A * .35, y1 - D * .32, roof.z_at(x0 + A * .35, y1 - D * .32) - .1, roof.ridge + .7, r=.12, mat='trim:black')
@@ -619,7 +619,7 @@ def cube(m, L, W, s, seed, o):
     if gw:
         ops['front'].append(B.garage(gw / 2 + .15, .08, gw - .7, 2.3))
         m.anchors.append({'kind': 'car', 'x': x0 + gw / 2 + .15, 'y': y0 - hang - 3.0, 'z': .05, 'yaw': -90})
-        m.box(s.get('pave', 'p:pave_square'), Frame(), x0, x0 + gw + .3, y0 - 3.4, y0, -.3, .05, skip='d')
+        m.box(s.get('pave', 'p:pave_square'), Frame(), x0, x0 + gw + .3, y0 - 3.4, y0, -1.2, .05, skip='d')
     room = A - rest0
     ue = rest0 + (1.35 if room > 5 else room * .3)
     ops['front'].append(B.door(ue, zp))
@@ -715,7 +715,7 @@ def bungalow(m, L, W, s, seed, o):
     if gw:
         ops[0].append(B.garage(gw / 2 + .2, .1, gw - .8, 2.25))
         m.anchors.append({'kind': 'car', 'x': x0 + gw / 2 + .2, 'y': y0 - 3.0, 'z': .05, 'yaw': -90})
-        m.box(s.get('pave', 'p:pave_square'), Frame(), x0 + .1, x0 + gw + .3, y0 - 3.4, y0, -.3, .05, skip='d')
+        m.box(s.get('pave', 'p:pave_square'), Frame(), x0 + .1, x0 + gw + .3, y0 - 3.4, y0, -1.2, .05, skip='d')
     free = F - gw
     n = max(1, round(free / 2.9))
     entry = 0 if o.get('entry') is None else o['entry'] % n

@@ -18,6 +18,9 @@ ROOT = HERE.parent
 LUA = ROOT / 'mod/lua/ge/extensions/e2r'
 
 
+GROUND = .04    # the land is drawn this much over its grid of heights (test_generator.py)
+
+
 def load():
     h, lua = test_homes.load()
     for name in ('housekit_lib', 'housekit'):
@@ -167,10 +170,34 @@ class TileTests(unittest.TestCase):
         for item in copies:
             self.assertTrue(item['still'] and item['prop'])
             self.assertTrue(str(item['shape']).startswith('/levels/e2r_world/art/houses/ukraine_'))
-            self.assertAlmostEqual(item['pos'][3], 20, places=3)
+            self.assertAlmostEqual(item['pos'][3], 20 + GROUND, places=3)
         walls = {k for k in self.kinds(scene) if 'hw_' in k or 'mtile' in k}
         self.assertEqual(walls, set(), 'the generator drew a wall of a house of the kit')
         self.assertTrue(any('col_bldg' in k for k in self.kinds(scene)), 'nothing to meet')
+
+    def test_a_house_stands_on_the_ground_that_is_drawn(self):
+        opts = dict(houseArt=True, ownArt=True, homes=True, homeDeco=True, kit=False, country='ukraine', detail=75, houseKit=True,
+                    maxTrees=0, maxGrass=0, propSpacing=0)
+        # the pack's own height of the plot is off the land by up to two metres, both ways
+        for off in (-1.8, 0, 1.8):
+            homes = test_homes.village(10)
+            for home in homes:
+                home['rings'] = [[[p[0], p[1], 20 + off] for p in ring] for ring in home['rings']]
+            copies = self.kit(self.build(homes))
+            self.assertEqual(len(copies), 10, off)
+            for item in copies:
+                self.assertAlmostEqual(item['pos'][3], 20 + GROUND, places=3)
+        # on a slope along x: no wall below the land, none more than the walls' depth over it
+        def slope(rise):
+            cells = [{'buildings': test_homes.village(10), 'roads': [], 'terrain': {'rect': [0, 0, 1000, 500], 'nx': 2, 'ny': 2, 'heights': [20, 20 + rise] * 2}}]
+            return self.kit(self.h.build(cells, 0, 0, **opts)[1])
+        copies = slope(100)
+        self.assertGreater(len(copies), 5)
+        for item in copies:
+            over = item['pos'][3] - (20 + item['pos'][1] * .1)
+            self.assertGreater(over, .3)
+            self.assertLess(over, 1.1)
+        self.assertEqual(slope(400), [], 'a slope no house of the kit has walls for')
 
     def test_the_fronts_of_the_first_row_look_at_the_road(self):
         for item in self.kit(self.build(test_homes.village(15))):

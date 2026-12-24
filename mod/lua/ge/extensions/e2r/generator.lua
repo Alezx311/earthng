@@ -23857,7 +23857,19 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
   for _, key in ipairs(BLD.KITNO) do if tags[key] ~= nil then return no('tags') end end
   local ring = BLD.orient(rings[1], rings)
   if #ring < 4 then return no('outline') end
-  if span.base - span.low > K.RULE.drop then return no('slope') end
+  -- It stands on the ground as drawn, at its highest along the walls: the pack's own height (span.base)
+  -- is the mean of the plot, and left doors half under a slope and paving half a metre over a road's side.
+  local base, low = -math.huge, math.huge
+  for k, a in ipairs(ring) do
+    local b = ring[k % #ring + 1]
+    local n = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / K.RULE.every))
+    for j = 0, n - 1 do
+      local z = ground(a[1] + (b[1] - a[1]) * j / n, a[2] + (b[2] - a[2]) * j / n)
+      if z then base, low = math.max(base, z), math.min(low, z) end
+    end
+  end
+  if base < low then base, low = span.base, span.low end
+  if base - low > K.RULE.drop then return no('slope') end
   local sx, sy, twice = 0, 0, 0
   for k, a in ipairs(ring) do
     local b = ring[k % #ring + 1]
@@ -23892,7 +23904,7 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
     return no(why)
   end
   local size = math.max(64, (step or 16) * 4)
-  K.body(p, span.base, span.bottom, function(points, up)
+  K.body(p, base, low - .3, function(points, up)
     local mx, my = 0, 0
     for _, q in ipairs(points) do mx, my = mx + q[1] / #points, my + q[2] / #points end
     scene.hooks.cell = {math.floor(mx / size), math.floor(my / size), size}
@@ -23904,7 +23916,7 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
   scene.homeRings[#scene.homeRings + 1] = K.ground(p)
   if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] then
     scene.kitHouses = scene.kitHouses or {}
-    local house = {shape = p.shape, x, y, span.base, p.yaw, p.scale}
+    local house = {shape = p.shape, x, y, base, p.yaw, p.scale}
     scene.kitHouses[#scene.kitHouses + 1] = house
     -- a car on its drive, where that is not the road or a neighbour's
     local car = p.row.car
@@ -23916,7 +23928,7 @@ function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, g
     end
     if options.realStyle ~= false and options.plants ~= false and (options.propSpacing or 0) > 0 then
       scene.plantHomes = scene.plantHomes or {}
-      scene.plantHomes[#scene.plantHomes + 1] = {id = building.id, frame = frame, ring = ring, street = street, top = span.top, base = span.base}
+      scene.plantHomes[#scene.plantHomes + 1] = {id = building.id, frame = frame, ring = ring, street = street, top = base + p.row.h * p.scale, base = base}
     end
   end
   if report then

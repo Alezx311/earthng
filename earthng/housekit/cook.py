@@ -124,8 +124,8 @@ def materials(words, cells):
     for word in sorted(words):
         name = PREFIX + word.replace(':', '_')
         stage = {'vertColor': True}
-        if word == 'guard':                         # frosted glass: a solid sheet that mirrors the sky
-            stage.update(baseColorFactor=[.60, .68, .70, 1], roughnessFactor=.08, metallicFactor=0)
+        if word == 'guard':                         # smoked glass: a solid sheet, dark, or it reads as a painted board
+            stage.update(baseColorFactor=[.30, .36, .38, 1], roughnessFactor=.12, metallicFactor=0)
         elif word == 'open':
             stage.update(baseColorMap=root + 'hk_open.color.dds', roughnessMap=root + 'hk_open_r.data.dds', roughnessFactor=1, metallicFactor=0)
         elif word == 'trim':
