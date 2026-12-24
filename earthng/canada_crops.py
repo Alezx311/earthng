@@ -9,6 +9,8 @@ every year. enrich() makes a copy of the source tiles in which
 - woods stand where OSM has no area of its own, and beside the tiles lies the share of conifers of every 90 m
   of wood (build_woods.py save), by which the woods OSM does not describe are planted. The inventory tells
   coniferous, broadleaf and mixed: within .04 of Nova Scotia's air-photo inventory at both ends.
+- a field ends beside a road where people draw its edge. The inventory's roads are one to three pixels of
+  "developed" land: what no house stands by goes to the land beside it, and the road's own strip is cut out.
 
 What OSM already says always wins; nothing goes back to OSM. A field is as square as 30 m pixels let it be, and
 its crop is that of YEAR: crops change place every year, fields hardly do.
@@ -30,7 +32,7 @@ import urllib.request
 
 import numpy as np
 
-VERSION = 'canada-crops-2'
+VERSION = 'canada-crops-4'
 YEAR = 2025
 SERVICE = f'https://agriculture.canada.ca/imagery-images/rest/services/annual_crop_inventory/{YEAR}/ImageServer/exportImage'
 AGENT = 'EarthNG/0.1 (+https://github.com/Alezx311/earthng)'
@@ -45,6 +47,12 @@ LEAST, NARROW = 5000.0, 6.0      # m2 and m (area over half the outline) of a pi
 CUT = 5000.0                     # m: a larger piece is cut along lines this far apart (a forest can cross a whole territory)
 COVERED = .5                     # share of an OSM field a crop must cover to name it
 TRIES = 4
+DEVELOPED = 34
+STREET, HOME = 45.0, 45.0        # m from a road its pixels lie, and from a house the ground is its yard
+# m from the middle of a road or a track to the field: the median of the fields drawn by hand in OSM's Nova Scotia
+# and Saskatchewan (5,700 of them, 73,000 places). A dual carriageway is two lines, so its median strip goes as well
+BESIDE = {'motorway': 30, 'trunk': 30, 'primary': 22, 'secondary': 17, 'tertiary': 15, 'unclassified': 12, 'residential': 14,
+          'motorway_link': 15, 'trunk_link': 15, 'primary_link': 15, 'secondary_link': 15, 'tertiary_link': 15, 'rail': 20}
 FARM = {120: None, 121: None, 130: 'fallow', 131: 'fallow', 132: 'cereal', 133: 'barley', 134: 'grain', 135: 'millet',
         136: 'oat', 137: 'rye', 138: 'spelt', 139: 'triticale', 140: 'wheat', 141: 'switchgrass', 142: 'sorghum',
         143: 'quinoa', 145: 'wheat', 146: 'wheat', 147: 'maize', 148: 'tobacco', 149: 'ginseng', 150: 'oilseed',
@@ -161,14 +169,44 @@ def trees(codes):
     return build_woods.codes(halves, wood, PURE, enough=3)
 
 
+def roadless(codes, west, north, roads, homes):
+    """The codes with a road's own pixels given to the land beside it, but where a home stands by."""
+    from affine import Affine
+    from rasterio.features import rasterize
+    import shapely
+    if not len(roads) or not (codes == DEVELOPED).any():
+        return codes
+    near = lambda shapes, by: rasterize(shapely.buffer(shapes, by, quad_segs=2), codes.shape, transform=Affine(PIXEL, 0, west, 0, -PIXEL, north)) > 0
+    open_ = (codes == DEVELOPED) & near(roads, STREET)
+    if len(homes):
+        open_ &= ~near(homes, HOME)
+    codes, open_ = np.pad(codes, 1), np.pad(open_, 1)
+    for _ in range(3):                                  # from both sides in, a pixel at a time
+        found, still = codes.copy(), open_.copy()
+        for axis, by in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            take = still & ~np.roll(open_, by, axis)
+            found[take] = np.roll(codes, by, axis)[take]
+            still &= ~take
+        codes, open_ = found, still
+    return codes[1:-1, 1:-1]
+
+
 def _read(path, to):
-    """([(('w'|'r', id), tags, polygon) of OSM's fields], [every other area that has a ground of its own]) in EPSG:3979."""
+    """([(('w'|'r', id), tags, polygon) of OSM's fields], [every other area that has a ground of its own],
+    {id: (line, metres to the field)} of its roads, [a corner of each building]) in EPSG:3979."""
     from osmium_compat import osmium
     import fast_style
     import shapely
-    factory, farms, others = osmium.geom.WKBFactory(), [], []
+    factory, farms, others, roads, homes = osmium.geom.WKBFactory(), [], [], {}, []
 
     class Reader(osmium.SimpleHandler):
+        def way(self, w):
+            if 'building' in w.tags:
+                homes.append((w.nodes[0].location.lon, w.nodes[0].location.lat))
+            by = BESIDE.get(w.tags.get('highway') or w.tags.get('railway'))
+            if by and all(w.tags.get(k, 'no') == 'no' for k in ('bridge', 'tunnel')) and len(w.nodes) > 1:
+                roads[w.id] = [(n.location.lon, n.location.lat) for n in w.nodes], by
+
         def area(self, a):
             tags = dict(a.tags)
             kind = fast_style.ground_kind(tags) or ('water' if tags.get('natural') == 'water' or tags.get('waterway') == 'riverbank' else None)
@@ -184,7 +222,9 @@ def _read(path, to):
                 farms.append((('w' if a.from_way() else 'r', a.orig_id()), tags, shape))
 
     Reader().apply_file(str(path), locations=True)
-    return farms, others
+    metres = lambda p: np.c_[to.transform(*p.T)]
+    return (farms, others, {i: (shapely.transform(shapely.LineString(line), metres), by) for i, (line, by) in roads.items()},
+            metres(np.array(homes)) if homes else np.zeros((0, 2)))
 
 
 def _polygons(shape):
@@ -215,11 +255,17 @@ def plan(tiles, codes, west, north):
     from pyproj import Transformer
     to = Transformer.from_crs(4326, 3979, always_xy=True)
     index = json.loads((Path(tiles) / 'index.json').read_text(encoding='utf-8'))
-    shapes, kinds = fields(codes, west, north)
-    tree, lent, mapped, others = shapely.STRtree(shapes), {}, set(), []
+    lent, mapped, known, others, roads, homes = {}, set(), [], [], {}, []
     for tile in index['tiles'].values():
-        farms, areas = _read(Path(tiles) / tile['file'], to)
+        farms, areas, lines, corners = _read(Path(tiles) / tile['file'], to)
+        known.append(farms)
         others += areas
+        roads.update(lines)
+        homes.append(corners)
+    lines, away = np.array([line for line, _ in roads.values()], object), np.array([by for _, by in roads.values()], float)
+    shapes, kinds = fields(roadless(codes, west, north, lines, shapely.points(np.concatenate(homes)) if homes else []), west, north)
+    tree = shapely.STRtree(shapes)
+    for farms in known:
         for key, tags, polygon in farms:
             mapped.add(key)
             if 'crop' in tags or key in lent or not polygon.area:
@@ -231,6 +277,8 @@ def plan(tiles, codes, west, north):
                     share[crop] = share.get(crop, 0) + shapely.intersection(shapes[k], polygon).area / polygon.area
             if share and max(share.values()) >= COVERED:
                 lent[key] = {'crop': max(share, key=share.get)}
+    if len(lines):
+        others += list(shapely.buffer(shapely.simplify(lines, 2.0), away, quad_segs=2))
     new, taken = [], shapely.STRtree(others)
     box = shapely.box(*index['package_box'])
     for shape, code in ((piece, code) for shape, code in zip(shapes, kinds) for piece in _cut(shape)):

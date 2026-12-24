@@ -50,7 +50,7 @@ class FieldTests(unittest.TestCase):
         return [self.to.transform(*p, direction='INVERSE') for p in at]
 
     def tiles(self, areas=(), size=100, split=False):
-        """areas: [(corners, tags)], as closed ways. split: the same data as two tiles, west and east."""
+        """areas: [(corners, tags)], as closed ways, a road's not. split: the same data as two tiles, west and east."""
         from osmium.osm import mutable
         folder = self.root / 'tiles'
         folder.mkdir()
@@ -64,7 +64,7 @@ class FieldTests(unittest.TestCase):
                     writer.add_node(mutable.Node(id=i * 10 + k + 1, location=p, version=1))
             for i, (points, tags) in enumerate(areas):
                 refs = [i * 10 + k + 1 for k in range(len(points))]
-                writer.add_way(mutable.Way(id=i + 1, nodes=refs + refs[:1], version=1, tags=tags))
+                writer.add_way(mutable.Way(id=i + 1, nodes=refs if 'highway' in tags else refs + refs[:1], version=1, tags=tags))
             writer.close()
         (folder / 'index.json').write_text(json.dumps({'package_box': [w, s, e, n], 'tiles': {
             name: {'file': f'{name}.osm.pbf', 'coverage': cover} for name, cover in covers.items()}}))
@@ -131,6 +131,23 @@ class FieldTests(unittest.TestCase):
         self.assertEqual(sorted(tags.get('crop', tags['landuse']) for _, tags in new), ['canola', 'meadow'])
         self.assertAlmostEqual(sum(self.km2(p) for p, t in new if 'crop' in t), 50 * 10 * 900 / 1e6, delta=.03)
         self.assertEqual(counts, {'known': 3, 'crops': 1, 'added': 2, 'woods': 0})
+
+    def test_a_field_ends_beside_the_road_not_at_its_pixels(self):
+        codes = self.codes((10, 90, 10, 49, WHEAT), (10, 90, 49, 51, TOWN), (10, 90, 51, 90, CANOLA))
+        codes[60:64, 45:55] = TOWN                          # a farm with its yard, across the road
+        road = self.ring(10, 90, 50, 50)[:3:2], {'highway': 'unclassified'}
+        home = self.ring(61, 62, 52, 52.4), {'building': 'house'}
+        _, new, _ = crops.plan(self.tiles([road, home]), codes, self.west, self.north)
+        flat = lambda p: shapely.transform(p, lambda q: np.c_[self.to.transform(*q.T)])
+        middle, yard = (shapely.LineString([(self.west + c * 30, self.north - r * 30) for r, c in ends]) for ends in
+                        (((15, 50), (55, 50)), ((61.5, 51.5), (61.5, 53))))
+        found = {tags['crop']: flat(p) for p, tags in new}
+        self.assertEqual(sorted(found), ['canola', 'wheat'])
+        for shape in found.values():
+            self.assertAlmostEqual(shape.distance(middle), crops.BESIDE['unclassified'], delta=1)
+        self.assertGreater(found['canola'].distance(yard), 5, 'the yard is no field')
+        # the pixels of a street nobody drew stay what they are
+        self.assertTrue((crops.roadless(codes, self.west, self.north, [], []) == codes).all())
 
     def test_the_rows_lie_along_the_whole_field(self):
         codes = self.codes((10, 90, 10, 30, WHEAT), (40, 60, 35, 95, CANOLA))
