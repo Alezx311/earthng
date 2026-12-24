@@ -9599,7 +9599,7 @@ end
 
 -- Brick shaft on the ridge. Ten triangles, one mesh per tile, no collision (collision.lua).
 function BLD.chimney(scene, ring, top, dress, h, tags)
-  local frame = footprintFrame(cleanRing(ring))
+  local frame = dress.wingFrame or footprintFrame(cleanRing(ring))    -- (of a house with wings, its body's)
   local length, width = frame.u1 - frame.u0, frame.v1 - frame.v0
   if width < 3 or length < 4 then return end
   local pitch = dress.pitch or 32
@@ -12561,6 +12561,21 @@ function BLD.gableWin(scene, frame, top, rise, dress)
     p(mid + hw, z1, cell[3], cell[2]), p(mid - hw, z1, cell[1], cell[2])}, false)
 end
 
+-- The attic windows of a house with wings: one in a free gable of its body and one in each wing's.
+function BLD.wingWindows(scene, info, dress)
+  if info.inset > 0 then return end
+  local function gable(r, shut)
+    local f = r.frame
+    if not r.ends[1] and not shut[1] then return BLD.gableWin(scene, f, r.top, r.rise, dress) end
+    if not r.ends[0] and not shut[0] then
+      BLD.gableWin(scene, {ax = -f.ax, ay = -f.ay, bx = -f.bx, by = -f.by, u0 = -f.u1, v0 = -f.v1, u1 = -f.u0, v1 = -f.v0},
+        r.top, r.rise, dress)
+    end
+  end
+  gable(info, info.shut)
+  for _, r in ipairs(info.wings) do gable(r, NONE) end
+end
+
 -- guess: a house's dress (BLD.dress) for its roof shape, pitch and gables where OSM has none
 -- Domes and onions: a surface of revolution over the ring's middle, `rise` tall by roof:height or
 -- by the radius (BLD.domes: rise per radius, and the profile's radius at each step up).
@@ -13145,6 +13160,261 @@ function BLD.brokenRoof(scene, c)
   return true
 end
 
+-- The roof of a house that is not one rectangle: an L, a T, a U, a house with a wing. The outline
+-- is taken apart into rectangles along its longest wall, the largest first, and each has its own
+-- roof at the house's pitch from the same eaves. Where one stands against another, its ridge runs
+-- on into that slope as far as the slopes meet, so the line between them is a valley. (One roof
+-- over the outline's box would hang over the yard in its corner: such a house had a flat one.)
+BLD.WINGS = {
+  fill = .94,              -- an outline that fills this much of its box has the one roof
+  most = 6,                -- rectangles a house
+  body = 3,                -- m the largest is wide at least (pitchedRoof's own least width)
+  width = 1.8, out = .8,   -- m a wing is wide and stands out at least; less stays under the flat
+  snap = .5,               -- m between corners that are one line: a jog the eaves cover
+  lines = 14,              -- such lines each way at most
+  slant = .1,              -- of the outline may run askew of its longest wall (a round house is no L)
+  skew = .04,              -- of the footprint may lie between a slanting wall and the eaves of a straight one
+  left = .05,              -- of the footprint may lie outside every rectangle
+}
+local function wingLines(values, snap)
+  table.sort(values)
+  local out, first, last = {}, values[1], values[1]
+  for k = 2, #values + 1 do
+    local v = values[k]
+    if not v or v - first > snap then
+      out[#out + 1] = #out == 0 and first or not v and last or (first + last) / 2
+      first = v
+    end
+    last = v
+  end
+  return out
+end
+-- The rectangles of a ring in its frame ({u0, v0, u1, v1} with the numbers of their lines i0, j0,
+-- i1, j1), or nil where rectangles do not make it. left: m2 of it under none of them.
+function BLD.wings(ring, frame)
+  local W, us, vs, askew, slant, around = BLD.WINGS, {}, {}, 0, 0, 0
+  for k, p in ipairs(ring) do
+    local q = ring[k % #ring + 1]
+    local dx, dy = q[1] - p[1], q[2] - p[2]
+    local du, dv = math.abs(dx * frame.ax + dy * frame.ay), math.abs(dx * frame.bx + dy * frame.by)
+    slant, around = slant + math.min(du, dv), around + du + dv
+    askew = askew + math.max(0, math.min(du, dv) - W.snap) * math.max(du, dv) / 2
+    us[k], vs[k] = p[1] * frame.ax + p[2] * frame.ay, p[1] * frame.bx + p[2] * frame.by
+  end
+  if slant > W.slant * around or askew > W.skew * frame.area then return nil end
+  us, vs = wingLines(us, W.snap), wingLines(vs, W.snap)
+  local nu, nv = #us - 1, #vs - 1
+  if nu < 1 or nv < 1 or nu * nv < 3 or nu >= W.lines or nv >= W.lines then return nil end
+  -- the cells between the lines: nil outside the ring, else the m2 no rectangle has yet
+  local rings, cells, open = {ring}, {}, 0
+  for j = 1, nv do
+    for i = 1, nu do
+      local u, v = (us[i] + us[i + 1]) / 2, (vs[j] + vs[j + 1]) / 2
+      if inside(rings, u * frame.ax + v * frame.bx, u * frame.ay + v * frame.by) then
+        cells[(j - 1) * nu + i] = (us[i + 1] - us[i]) * (vs[j + 1] - vs[j])
+        open = open + cells[(j - 1) * nu + i]
+      end
+    end
+  end
+  if math.abs(open - frame.area) > .06 * frame.area then return nil end
+  local out, sum = {}, {}
+  while #out < W.most and open > EPS do
+    local short, long = #out == 0 and W.body or W.out, #out == 0 and W.body or W.width
+    local best, bestNew, bestArea
+    for j0 = 1, nv do
+      for i0 = 1, nu do
+        local reach = nu
+        for i = i0, nu do sum[i] = 0 end
+        for j1 = j0, nv do
+          local row = 0
+          for i1 = i0, reach do
+            local cell = cells[(j1 - 1) * nu + i1]
+            if not cell then reach = i1 - 1; break end
+            row = row + cell
+            sum[i1] = sum[i1] + row
+            local du, dv = us[i1 + 1] - us[i0], vs[j1 + 1] - vs[j0]
+            -- the most ground no other has, and of two as good the smaller: a wing begins at the wall
+            if math.min(du, dv) >= short and math.max(du, dv) >= long and (not best or sum[i1] > bestNew + 1e-6
+                or sum[i1] > bestNew - 1e-6 and du * dv < bestArea - 1e-6) then
+              best, bestNew, bestArea = {us[i0], vs[j0], us[i1 + 1], vs[j1 + 1], i0 = i0, j0 = j0, i1 = i1 + 1, j1 = j1 + 1}, sum[i1], du * dv
+            end
+          end
+          if reach < i0 then break end
+        end
+      end
+    end
+    if not best or bestNew < 1 then break end
+    out[#out + 1], open = best, open - bestNew
+    for j = best.j0, best.j1 - 1 do
+      for i = best.i0, best.i1 - 1 do cells[(j - 1) * nu + i] = 0 end
+    end
+  end
+  if open > W.left * frame.area then return nil end
+  -- a rectangle that runs on under a broader one ends at its wall (the bar of an H)
+  local again
+  local function trim(r, o, a0, a1, c0, c1, n0, n1)
+    if r[c0] < o[c0] or r[c1] > o[c1] then return end
+    if r[a0] < o[a0] and r[a1] > o[a0] and r[a1] <= o[a1] then r[a1], r[n1], again = o[a0], o[n0], true end
+    if r[a1] > o[a1] and r[a0] < o[a1] and r[a0] >= o[a0] then r[a0], r[n0], again = o[a1], o[n1], true end
+  end
+  repeat
+    again = false
+    for n, r in ipairs(out) do
+      for m, o in ipairs(out) do
+        if n ~= m then
+          trim(r, o, 'i0', 'i1', 'j0', 'j1', 1, 3)
+          trim(r, o, 'j0', 'j1', 'i0', 'i1', 2, 4)
+        end
+      end
+    end
+  until not again
+  table.sort(out, function(a, b)
+    local p, q = (a[3] - a[1]) * (a[4] - a[2]), (b[3] - b[1]) * (b[4] - b[2])
+    if math.abs(p - q) > 1e-6 then return p > q end
+    return a.i0 < b.i0 or a.i0 == b.i0 and a.j0 < b.j0
+  end)
+  if #out < 2 or math.min(out[1][3] - out[1][1], out[1][4] - out[1][2]) < W.body then return nil end
+  out.left = open + askew
+  return out
+end
+-- Each rectangle as a roof: its frame with u along the ridge, half its width, and what its two ends
+-- (0 at u0, 1 at u1) are: nil free, or the rectangle it runs into. A wing's ridge runs away from the
+-- wall it stands against, any other's along its longer side.
+local function wingMeets(k, j, along)
+  local a0, a1, c0, c1 = 'i0', 'i1', 'j0', 'j1'
+  if along == 'v' then a0, a1, c0, c1 = c0, c1, a0, a1 end
+  if k[c0] < j[c0] or k[c1] > j[c1] then return nil end
+  return k[a0] == j[a1] and 0 or k[a1] == j[a0] and 1 or nil
+end
+function BLD.wingPlan(rects, frame)
+  for n, r in ipairs(rects) do
+    r.along = r[3] - r[1] >= r[4] - r[2] and 'u' or 'v'
+    for m = 1, n - 1 do
+      if wingMeets(r, rects[m], 'u') then r.along = 'u'; break end
+      if wingMeets(r, rects[m], 'v') then r.along = 'v'; break end
+    end
+  end
+  for n, r in ipairs(rects) do
+    r.ends = {}
+    for m, other in ipairs(rects) do
+      local at = m ~= n and wingMeets(r, other, r.along)
+      if at and not r.ends[at] then
+        -- (two of one width end to end are one roof, not a wing and a wall)
+        if other.along == r.along and wingMeets(other, r, r.along) then return nil end
+        r.ends[at] = other
+      end
+    end
+    local f = frame
+    if r.along == 'u' then
+      r.frame = {ax = f.ax, ay = f.ay, bx = f.bx, by = f.by, u0 = r[1], v0 = r[2], u1 = r[3], v1 = r[4]}
+    else
+      r.frame = {ax = f.bx, ay = f.by, bx = -f.ax, by = -f.ay, u0 = r[2], v0 = -r[3], u1 = r[4], v1 = -r[1]}
+    end
+    r.frame.area = (r[3] - r[1]) * (r[4] - r[2])
+    r.half = (r.frame.v1 - r.frame.v0) / 2
+  end
+  return rects
+end
+-- c: rects (BLD.wingPlan), ring, top, base, rise and eave of the first, shape, material, gable, guess.
+function BLD.wingRoof(scene, c)
+  local rects, top, eave, material, gable = c.rects, c.top, c.eave, c.material, c.gable
+  local hipped = c.shape == 'hipped' or c.shape == 'half-hipped' or c.shape == 'pyramidal'
+  local pitch = c.rise / rects[1].half
+  for _, r in ipairs(rects) do r.rise = r.half * pitch end
+  -- no ridge above the one it runs into
+  for _ = 1, #rects do
+    for _, r in ipairs(rects) do
+      for at = 0, 1 do if r.ends[at] then r.rise = math.min(r.rise, r.ends[at].rise) end end
+    end
+  end
+  local scale, wall = BLD.repeats[material] or 2, facadeScale(gable)
+  for _, r in ipairs(rects) do
+    local f, slope = r.frame, r.rise / r.half
+    local mid, low, ridge = (f.v0 + f.v1) / 2, top - eave * slope, top + r.rise
+    local stretch = math.sqrt(1 + slope * slope)
+    local function at(u, v, z, along, down)
+      return {u * f.ax + v * f.bx, u * f.ay + v * f.by, z, along / scale, down * stretch / scale}
+    end
+    -- where the eaves and the ridge end on either slope (1: down to v0, 2: down to v1)
+    local edge, peak, inset = {}, {}, {}
+    for n = 0, 1 do
+      local out, wallU, other = n == 0 and -1 or 1, n == 0 and f.u0 or f.u1, r.ends[n]
+      local e, p = {eave, eave}, {eave, eave}
+      if other and (other.along ~= r.along or hipped) then
+        -- a valley: up the slope it meets as high as its own ridge, down it as low as its eaves
+        local meets = other.rise / other.half
+        e = {-eave * slope / meets, -eave * slope / meets}
+        p = {r.rise / meets, r.rise / meets}
+      elseif other then
+        -- under the other's gable; on the side where their slopes are one, from the end of its eaves
+        local a, b = r.along == 'u' and 'j0' or 'i1', r.along == 'u' and 'j1' or 'i0'
+        e = {r[a] == other[a] and -eave or 0, r[b] == other[b] and -eave or 0}
+        p = {e[1], e[2]}
+      elseif hipped then
+        inset[n] = r.half
+        p = {-r.half, -r.half}
+      end
+      edge[n] = {wallU + out * e[1], wallU + out * e[2]}
+      peak[n] = {wallU + out * p[1], wallU + out * p[2]}
+    end
+    if hipped and peak[1][1] < peak[0][1] then
+      -- too short for its hips: they meet in a point
+      local meet = (peak[0][1] + peak[1][1]) / 2
+      if r.ends[0] then meet = peak[0][1] elseif r.ends[1] then meet = peak[1][1] end
+      peak[0], peak[1] = {meet, meet}, {meet, meet}
+    end
+    for side = 1, 2 do
+      local v, a, b = side == 1 and f.v0 - eave or f.v1 + eave, side == 1 and 0 or 1, side == 1 and 1 or 0
+      scene.polygon(material, {at(edge[a][side], v, low, edge[a][side] - f.u0, r.half + eave),
+        at(edge[b][side], v, low, edge[b][side] - f.u0, r.half + eave),
+        at(peak[b][side], mid, ridge, peak[b][side] - f.u0, 0), at(peak[a][side], mid, ridge, peak[a][side] - f.u0, 0)}, true)
+    end
+    for n = 0, 1 do
+      if not r.ends[n] then
+        local wallU, v0, v1 = n == 0 and f.u0 or f.u1, f.v0, f.v1
+        if n == 0 then v0, v1 = v1, v0 end                  -- the outside on the right of the run
+        if hipped then
+          local o = n == 0 and -eave or eave
+          local down = math.abs(wallU + o - peak[n][1])
+          local grow = n == 0 and -eave or eave
+          scene.polygon(material, {at(wallU + o, v0 - grow, low, 0, down), at(wallU + o, v1 + grow, low, 2 * (r.half + eave), down),
+            at(peak[n][1], mid, ridge, r.half + eave, 0)}, true)
+        else
+          local width = 2 * r.half
+          local a, b, p = at(wallU, v0, top, 0, 0), at(wallU, v1, top, 0, 0), at(wallU, mid, ridge, 0, 0)
+          a[4], a[5], b[4], b[5] = 0, (top - c.base) / wall, width / wall, (top - c.base) / wall
+          p[4], p[5] = r.half / wall, (ridge - c.base) / wall
+          scene.polygon(gable, {a, b, p}, false)
+        end
+      end
+    end
+    r.info = {frame = f, shape = c.shape, rise = r.rise, eave = eave, slope = slope, mid = mid, low = low,
+      inset = (inset[0] or inset[1]) and r.half or 0, top = top, base = c.base, material = material, width = 2 * r.half,
+      length = f.u1 - f.u0, capped = BLD.ridged(material), edge = edge, peak = peak, ends = r.ends}
+  end
+  -- what no rectangle covers lies under a flat at the walls' top
+  if rects.left > .2 then
+    for _, tri in ipairs(triangulate({c.ring})) do
+      for _, p in ipairs(tri) do p[3], p[4], p[5] = top, p[1] / scale, p[2] / scale end
+      scene.polygon(material, tri, true)
+    end
+  end
+  -- the first rectangle's roof is the house's (homes.lua); what stands against it, in its frame
+  local info, f = rects[1].info, rects[1].frame
+  info.wings, info.taken, info.shut = {}, {}, {}
+  for n = 2, #rects do
+    local r = rects[n]
+    info.wings[n - 1] = r.info
+    local u0, v0, u1, v1 = r[1], r[2], r[3], r[4]
+    if rects[1].along == 'v' then u0, v0, u1, v1 = v0, -u1, v1, -u0 end
+    if v0 < f.v0 - .1 then info.taken[#info.taken + 1] = {-1, u0 - .2, u1 + .2} end
+    if v1 > f.v1 + .1 then info.taken[#info.taken + 1] = {1, u0 - .2, u1 + .2} end
+    if u0 < f.u0 - .1 then info.shut[0] = true end
+    if u1 > f.u1 + .1 then info.shut[1] = true end
+  end
+  return info
+end
+
 local function pitchedRoof(scene, rings, tags, top, base, kind, height, material, guess)
   if #rings ~= 1 then return false end -- Courtyards always keep their open flat-roof footprint.
   local ring = cleanRing(rings[1])
@@ -13159,11 +13429,17 @@ local function pitchedRoof(scene, rings, tags, top, base, kind, height, material
   if explicit and explicit ~= 'gabled' and explicit ~= 'hipped' and explicit ~= 'pyramidal' and explicit ~= 'half-hipped'
       and not BLD.BROKEN[explicit] then return false end
   if not explicit and not (house or (height < 8 and frame.area < 260)) then return false end
-  if width < 3 or length < 3 or frame.area / math.max(EPS, length * width) < .82 then return false end
-  if not explicit and width > 18 then return false end
+  local fill = frame.area / math.max(EPS, length * width)
+  if width < 3 or length < 3 or fill < .82 and not BLD.wingsOn then return false end
   guess = guess or NONE
   if not explicit and guess.shape == 'flat' then return false end       -- a style's flat roof (houses.lua)
   local shape = explicit or guess.shape
+  -- a house with wings: a roof a wing (BLD.wingRoof)
+  local rects = BLD.wingsOn and fill < BLD.WINGS.fill and not BLD.BROKEN[shape] and BLD.wings(ring, frame)
+  rects = rects and BLD.wingPlan(rects, frame) or nil
+  if fill < .82 and not rects then return false end
+  if rects then width = 2 * rects[1].half end
+  if not explicit and width > 18 then return false end
   local pitch = guess.pitch or (house and 35 or 28)
   local rise = math.max(.5, math.min(10, number(tags['roof:height'], math.min(6, width / 2 * math.tan(math.rad(pitch))))))
   material = material or 'roof_tile'
@@ -13171,6 +13447,14 @@ local function pitchedRoof(scene, rings, tags, top, base, kind, height, material
   -- drops by the pitch; the material is double sided, so the overhang shows from below.
   local slope = rise / math.max(EPS, width / 2)
   local eave = guess.eave and math.min(guess.eave, width / 6) or (width < 5 and .25 or .5)
+  if rects then
+    local info = BLD.wingRoof(scene, {rects = rects, ring = ring, top = top, base = base, rise = rise, eave = eave, shape = shape,
+      material = material, gable = guess.gable or (kind:find('wall_', 1, true) == 1 and 'gable' or kind)})
+    if guess.mass then BLD.wingWindows(scene, info, guess) end
+    if guess ~= NONE then guess.wingFrame = info.frame end
+    if guess.home then guess.roofInfo = info end
+    return true
+  end
   local mid = (frame.v0 + frame.v1) / 2
   local u0, u1, v0, v1 = frame.u0 - eave, frame.u1 + eave, frame.v0 - eave, frame.v1 + eave
   local low = top - eave * slope
@@ -23775,7 +24059,7 @@ function BLD.home(scene, building, dress, span, kind, top, options, ground, bins
   local ring = BLD.orient(building.rings[1], building.rings)
   if #ring < 3 then return end
   local roof = dress.roofInfo
-  local frame = roof and roof.frame or footprintFrame(ring)
+  local frame = roof and not roof.wings and roof.frame or footprintFrame(ring)
   local geo = BLD.hsNow and BLD.hsNow.geo
   local c = {home = home, dress = dress, style = dress.style, kind = kind, base = span.base, top = top, bottom = span.bottom,
     height = span.height, ring = ring, rings = building.rings, hidden = span.hiddenWalls, door = dress.doorAt, roof = roof, frame = frame,
@@ -24419,6 +24703,7 @@ local function build(cells, i, j, options)
     scene.windowLights.hooks.quiet = true
   end
   BLD.hsNow = BLD.houseScope(options, look)
+  BLD.wingsOn = options.realStyle ~= false and options.wingRoofs ~= false     -- (pitchedRoof)
   BLD.flatsLevels = BLD.flatsMedian(lists.buildings)
   BLD.neutral = BLD.neutralSigns(lists, options.country)
   BLD.PIN.info.off = options.poiInfo == false
@@ -31641,7 +31926,7 @@ function M.resumeBuild(co)
   if ctx then
     ROADS.leftHand, ROADS.waters = ctx.leftHand, ctx.waters
     BLD.packBlock, BLD.city, BLD.face, BLD.faces = ctx.packBlock, ctx.city, ctx.face, ctx.faces
-    BLD.hsNow, BLD.flatsLevels = ctx.hsNow, ctx.flatsLevels
+    BLD.hsNow, BLD.flatsLevels, BLD.wingsOn = ctx.hsNow, ctx.flatsLevels, ctx.wingsOn
     BLD.plane, BLD.bare, BLD.report = ctx.plane, ctx.bare, ctx.report
     BLD.probe, BLD.onroad = ctx.probe, ctx.onroad
     BLD.smallPlan, BLD.frameOf, BLD.smallWall, BLD.smallRoof = ctx.smallPlan, ctx.frameOf, ctx.smallWall, ctx.smallRoof
@@ -31653,7 +31938,7 @@ function M.resumeBuild(co)
     ctx = ctx or {}
     ctx.leftHand, ctx.waters = ROADS.leftHand, ROADS.waters
     ctx.packBlock, ctx.city, ctx.face, ctx.faces = BLD.packBlock, BLD.city, BLD.face, BLD.faces
-    ctx.hsNow, ctx.flatsLevels = BLD.hsNow, BLD.flatsLevels
+    ctx.hsNow, ctx.flatsLevels, ctx.wingsOn = BLD.hsNow, BLD.flatsLevels, BLD.wingsOn
     ctx.plane, ctx.bare, ctx.report = BLD.plane, BLD.bare, BLD.report
     ctx.probe, ctx.onroad = BLD.probe, BLD.onroad
     ctx.smallPlan, ctx.frameOf, ctx.smallWall, ctx.smallRoof = BLD.smallPlan, BLD.frameOf, BLD.smallWall, BLD.smallRoof
@@ -31740,6 +32025,12 @@ M.roadEdges, M.roadside, M.verge = VEG.roadEdges, VEG.roadside, VEG.verge
 M.card, M.cardClass, M.CARD = VEG.card, VEG.cardClass, VEG.CARD
 M.curbSlab = ROADS.curbSlab
 M.triangulate = triangulate
+M.houseWings = function(ring)
+  ring = cleanRing(ring)
+  local frame = footprintFrame(ring)
+  local rects = BLD.wings(ring, frame)
+  return rects and BLD.wingPlan(rects, frame), frame
+end
 M.clip = clip
 -- the defaults of options.tune, for the lab's sliders (lab.lua bind)
 M.TUNE = TUNE
