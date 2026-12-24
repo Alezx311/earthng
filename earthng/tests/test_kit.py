@@ -196,10 +196,10 @@ class KitTests(unittest.TestCase):
           kit.wall(plan, scene, ring[1], ring[2], 40, 0, 19.7, 20, 47, {full = 40, road = true})
           local low = math.huge
           for _, z in ipairs(lowest) do low = math.min(low, z) end
-          return plan.name, low, quads.kit_cells or 0
+          return plan.name, low, quads.kit_cells or 0, plan.fh
         """)
         self.assertEqual(out[0], 'panel')
-        self.assertGreater(out[1], 20 + 1.0 + 2.8)        # nothing of the atlas on the ground floor
+        self.assertGreaterEqual(out[1], 20 + 1.0 + out[3] - 1e-6)        # nothing of the atlas on the ground floor
         self.assertGreater(out[2], 50)
 
     def test_every_style_builds_in_every_region(self):

@@ -40,7 +40,9 @@ M.STREET = {brit = {residential = 12, unclassified = 25}, usa = {residential = 1
 -- ... and by the building's build: the share of such a wall its shops take
 M.FILL = {panel = 52, brick = 55, stalin = 82, oldtown = 86, modern = 74, low = 50, british = 80, american = 80, euro = 80, med = 82}
 -- houses that keep no shops of their own unless the map has them
-M.PLAIN = {school = true, kindergarten = true, hospital = true, university = true, college = true, public = true, civic = true, government = true, dormitory = true}
+M.PLAIN = {school = true, kindergarten = true, hospital = true, university = true, college = true, public = true, civic = true, government = true, dormitory = true,
+  convent = true, monastery = true, presbytery = true, theatre = true, philharmonic = true, museum = true, library = true,
+  barracks = true, military = true, townhall = true}
 -- trades no street gets by guess: a bank, a post office and a hall of a supermarket are places people look for
 M.MAPPED = {bank = true, post = true, supermarket = true, furniture = true, jewellery = true, toys = true, dentist = false}
 M.TABLES = {cafe = 100, restaurant = 90, bakery = 45}
@@ -140,11 +142,12 @@ end
 --   mapped: {s, ...} doors the map has on this wall; known: it has some of this building's
 --   taken: {{s0, s1}, ...} stretches already given (the map's shops)
 --   ground(s, out): the height there; clear(s0, s1, out): no road and no wall that near
---   limit(i): how high the wall is free over bay i; used: {trade = true} not to be told again
+--   limit(i): how high the wall is free over bay i; over(i): how high a doorway may go there, the window
+--   over it left out (`high` of the result); used: {trade = true} not to be told again
 -- Returns {list = {{row, group, s, out, z, trade, no}, ...}, covered = {[bay] = true}, doors = {s, ...},
 -- stairs = {[bay] = true}: where a way in belongs, for kit.lua's own door where no piece had room}.
 function M.wall(c)
-  local R, out = M.RULE, {list = {}, covered = {}, doors = {}, stairs = {}}
+  local R, out = M.RULE, {list = {}, covered = {}, high = {}, doors = {}, stairs = {}}
   local taken = {}
   for _, t in ipairs(c.taken or {}) do taken[#taken + 1] = {t[1] - .1, t[2] + .1} end
   local along = floor((c.along or 0) * 2 + .5)
@@ -180,15 +183,18 @@ function M.wall(c)
     local s0, s1, off = s + row.x0, s + row.x1, o.off or 0
     if s - row.w / 2 < .05 or s + row.w / 2 > c.length - .05 or s0 < -.6 or s1 > c.length + .6 then return nil end
     if not o.over and not free(s0 + .04, s1 - .04) then return nil end
-    local z = stand(row, s, off, o.level)
+    local z, tall = stand(row, s, off, o.level), nil
     if not z then return nil end
     if not o.low then
       local h = z + top(row)
-      for i = bay(s - row.w / 2 + .1), bay(s + row.w / 2 - .1) do
-        if h > c.limit(i) then return nil end
+      local i0, i1 = bay(s - row.w / 2 + .1), bay(s + row.w / 2 - .1)
+      for i = i0, i1 do
+        if h > c.limit(i) and not (o.tall and c.over and h <= c.over(i)) then return nil end
       end
+      if o.tall then tall = {i0, i1, h} end
     end
     if not c.clear(max(0, s0), min(c.length, s1), off + row.o + (o.pad or R.kerb)) then return nil end
+    for i = tall and tall[1] or 1, tall and tall[2] or 0 do out.high[i] = tall[3] end
     local item = {row = row, group = group, s = s, out = off, z = z, trade = o.trade, no = o.no}
     out.list[#out.list + 1] = item
     if not o.over then taken[#taken + 1] = {s0 - R.gap / 2, s1 + R.gap / 2} end
@@ -212,22 +218,32 @@ function M.wall(c)
   end
   if #list == 0 then for _, row in ipairs(rowsOf('ent', c.region)) do local t = row.flat and flats or list; t[#t + 1] = row end end
   local first, count = deal(c.h, 41, c.region == 'eeu' and 7 or 3), 0
+  -- a wide entrance in the first or the last bay stands a step in from the wall's end
+  local function inside(row, s)
+    local half = row.w / 2 + .06
+    return c.length > half * 2 and max(half, min(c.length - half, s)) or s
+  end
   for i = 1, c.nb do
     if stairs[i] then
       count = count + 1
       local s, done = middle(i), nil
       -- one build of door for all the stairs of a house: the next one only where it has no room
-      for k = 0, #list - 1 do
-        done = put(list[(first + k) % #list + 1], 'ent', s, {no = count})
-        if done then break end
-      end
-      if not done then
-        for k = 0, #flats - 1 do
-          done = put(flats[(first + k) % #flats + 1], 'ent', s, {no = count, pad = .1})
+      -- (tall: where the house stands in a slope, or its floors are low, a doorway may take the place of
+      -- the window over it rather than not be there)
+      for round = 1, 2 do
+        local tall = round == 2
+        for k = 0, done and -1 or #list - 1 do
+          local row = list[(first + k) % #list + 1]
+          done = put(row, 'ent', inside(row, s), {no = count, tall = tall})
+          if done then break end
+        end
+        for k = 0, done and -1 or #flats - 1 do
+          local row = flats[(first + k) % #flats + 1]
+          done = put(row, 'ent', inside(row, s), {no = count, pad = .1, tall = tall})
           if done then break end
         end
       end
-      if done then out.doors[#out.doors + 1] = s end
+      if done then out.doors[#out.doors + 1] = done.s end
     end
   end
 

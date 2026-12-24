@@ -73,7 +73,8 @@ class FrontKitTests(unittest.TestCase):
 
     # the choice along one wall
 
-    def wall(self, ground='function() return 20 end', clear='function() return true end', cols='WKSKWWKSKWWKSKW', **over):
+    def wall(self, ground='function() return 20 end', clear='function() return true end', cols='WKSKWWKSKWWKSKW',
+             limit='function() return 24.5 end', tallest=None, **over):
         c = {'h': 7, 'along': 0, 'style': 'panel', 'use': 'apartments', 'region': 'eeu', 'floors': 9, 'fh': 2.8, 'base': 20, 'z0': 21,
              'nb': len(cols), 'bw': 3.2, 'margin': .15, 'entry': True, 'props': True, **over}
         c['length'] = c['nb'] * c['bw'] + .3
@@ -84,7 +85,8 @@ class FrontKitTests(unittest.TestCase):
         t.taken = self.lua.table_from([self.lua.table_from(x) for x in lists.get('taken', [])])
         t.used = self.lua.table()
         t.ground, t.clear = self.lua.eval(ground), self.lua.eval(clear)
-        t.limit = self.lua.eval('function() return 24.5 end')
+        t.limit = self.lua.eval(limit)
+        t.over = self.lua.eval(tallest) if tallest else None
         return self.kit.wall(t), c['length'], t
 
     def test_every_stair_gets_a_door_of_one_kind(self):
@@ -137,6 +139,15 @@ class FrontKitTests(unittest.TestCase):
         # another wall of a building whose doors are known has none
         out, _, _ = self.wall(known=True)
         self.assertFalse([i for i in out.list.values() if i.group == 'ent'])
+
+    def test_a_doorway_takes_the_window_over_it_rather_than_not_be_there(self):
+        low = 'function() return 22 end'
+        out, _, _ = self.wall(limit=low)
+        self.assertFalse([i for i in out.list.values() if i.group == 'ent'])
+        out, _, _ = self.wall(limit=low, tallest='function() return 25.5 end')
+        self.assertEqual(len([i for i in out.list.values() if i.group == 'ent']), 3)
+        self.assertGreater(out.high[3], 22)
+        self.assertEqual(len(self.wall(tallest='function() return 25.5 end')[0].high), 0)
 
     def test_a_shop_of_the_map_keeps_its_stretch(self):
         for h in range(60):
@@ -213,6 +224,28 @@ class FrontKitTests(unittest.TestCase):
             # BeamNG turns local x to (cos, -sin): local -y is the way out
             yaw = 2 * math.atan2(i['rot'][3], i['rot'][4])
             self.assertAlmostEqual(-math.cos(yaw), side, places=5)
+
+    def doors(self, scene):
+        return [(round(i['pos'][1], 1), round(i['pos'][2], 1)) for i in self.pieces(scene) if '_ent_' in str(i['shape'])]
+
+    def test_a_door_that_is_a_vertex_of_the_outline_gets_its_entrance(self):
+        # OSM's doors are nodes of the building's own way: the straight wall comes in three pieces
+        block = flats('b', 100, 75)
+        block['rings'] = [[[100, 75, 20], [160, 75, 20], [160, 87, 20], [142, 87, 20], [118, 87, 20], [100, 87, 20]]]
+        points = [{'id': f'd{x}', 'kind': 'entrance', 'pos': [x, 87, 20], 'tags': {'entrance': 'staircase'}} for x in (142, 118)]
+        got = sorted(self.doors(self.build([block], points=points)))
+        self.assertEqual(len(got), 2, got)
+        for (x, y), door in zip(got, (118, 142)):
+            self.assertLess(abs(y - 87), .2)
+            self.assertLess(abs(x - door), 4)
+
+    def test_the_ways_in_are_on_a_wall_one_can_walk_to(self):
+        # the yard's wall stands against a taller neighbour: the house is entered from the street
+        behind = flats('n', 100, 87.1, height=30)
+        got = [p for p in self.doors(self.build([flats('b', 100, 75), behind], way='residential')) if p[1] < 88]
+        self.assertTrue(got)
+        for _, y in got:
+            self.assertLess(abs(y - 75), .2)
 
     def heights(self, scene, x0, x1, y, front):
         """z of the corners of what `front` (a material's name) draws on the wall at y between x0 and x1"""
