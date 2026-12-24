@@ -12,6 +12,7 @@ root: `.venv\Scripts\python.exe earthng/build_country.py ...`.
 | `probe/` | Lua run inside a test game (`probe.py`) |
 | `dev/` | the hot-reload session of one long game (`dev/dev.py`) |
 | `assetlab/` | the picture library on rented GPUs |
+| `housekit/` | whole houses built in Blender from modules, by region |
 | `flora/`, `flags/`, `fixtures/`, `commissions/` | data |
 
 | Group in `earthng/` | Modules |
