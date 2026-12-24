@@ -7374,10 +7374,10 @@ function SIGNS.stretch(road, dist, add)
   end
 end
 
--- What a level crossing has, by its tags: {arm = 'half' or 'full' (a gate), light = true}
+-- What a level crossing has, by its tags: {tracks, arm = 'half' or 'full' (a gate), light = true}
 SIGNS.arms = {yes = 'half', half = 'half', double_half = 'half', left = 'half', right = 'half', full = 'full'}
 function SIGNS.railGear(list)
-  local gear = {}
+  local gear = {tracks = #list}
   for _, tags in ipairs(list) do
     local arm, light = SIGNS.arms[tags['crossing:barrier'] or ''], tags['crossing:light']
     if arm and gear.arm ~= 'full' then gear.arm = arm end
@@ -7604,8 +7604,14 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause, real)
         local a, b, tags = list[first], list[k], {}
         for i = first, k do tags[#tags + 1] = list[i].tags end
         local gear = SIGNS.railGear(tags)
-        if fwd then add('rail', road, a.s - SIGNS.rail, 1, a.id .. ':f', nil, gear) end
-        if back then add('rail', road, b.s + SIGNS.rail, -1, b.id .. ':b', nil, gear) end
+        -- a one-way road of two lanes or more has them on both its sides
+        local pair = SIGNS.style.cross and fwd ~= back and ROADS.lanes(road.tags or NONE, road.width or 7).n >= 2
+        for _, left in ipairs(pair and {false, true} or {false}) do
+          local count, tail = #out, left and 'l' or ''
+          if fwd then add('rail', road, a.s - SIGNS.rail, 1, a.id .. ':f' .. tail, nil, gear) end
+          if back then add('rail', road, b.s + SIGNS.rail, -1, b.id .. ':b' .. tail, nil, gear) end
+          for i = count + 1, #out do out[i].left, out[i].pair = left, pair end
+        end
         local ahead = SIGNS.style.us and 'rail_ahead' or 'danger'
         warnAhead(ahead, road, a.s, a.id, fwd, false)
         warnAhead(ahead, road, b.s, b.id, false, back)
@@ -7806,8 +7812,71 @@ end
 -- junction's corner). Not on a deck or in a tunnel, nor where another street is. A sign within
 -- a metre of one already standing moves 1.5 m back against travel. The tile holding the final
 -- point (half-open) draws it. env: rect, nearAsphalt, nearestOn, walkAt, ground, put.
+-- The pieces of the tile's tracks, and does (x, y) lie within `near` m of the middle of one?
+function SIGNS.trackPieces(lines, rect)
+  local out, m = {}, 30
+  for _, line in ipairs(lines or NONE) do
+    local pts = line.kind == 'rail' and line.points or NONE
+    for k = 1, #pts - 1 do
+      local a, b = pts[k], pts[k + 1]
+      if math.max(a[1], b[1]) > rect[1] - m and math.min(a[1], b[1]) < rect[3] + m
+          and math.max(a[2], b[2]) > rect[2] - m and math.min(a[2], b[2]) < rect[4] + m then
+        out[#out + 1] = {a, b}
+      end
+    end
+  end
+  return out
+end
+function SIGNS.nearTrack(pieces, x, y, near)
+  for _, piece in ipairs(pieces) do
+    local a, b = piece[1], piece[2]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local len2 = dx * dx + dy * dy
+    local t = len2 > EPS and math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / len2)) or 0
+    if (a[1] + t * dx - x) ^ 2 + (a[2] + t * dy - y) ^ 2 < near * near then return true end
+  end
+  return false
+end
 function SIGNS.place(requests, env, pause)
   local placed, counts = {}, {}
+  -- What stands at a level crossing (SIGNS.railClear): off the road by what it is, clear of every rail,
+  -- so farther back where the track crosses aslant, and back past whatever is in its place
+  local function atRails(r)
+    local E, road, tags, gear = SIGNS.railClear, r.road, r.road.tags or NONE, r.value or NONE
+    local kerb = (ROADS.leftHand and -1 or 1) * (r.left and -1 or 1)
+    local side, length = -r.dir * kerb, r.dist[#r.dist]
+    local left, right = ROADS.shoulder(tags)
+    local shoulder = side == 1 and left or right
+    for step = 0, E.back do
+      local s = r.s - r.dir * step
+      if step > 0 and (s < .5 or s > length - .5) then return end
+      local c, tx, ty = alongLine(road.points, r.dist, s)
+      local sx, sy = tx * r.dir, ty * r.dir
+      local rx, ry = sy * kerb, -sx * kerb
+      local need = gear.light and E.light or E.sign
+      local off = math.max(.5, math.min(80, road.width or 7)) / 2 +
+        (env.walkAt(road, c[1], c[2], side) > 0 and need.kerb or math.max(need.kerb, need.edge - shoulder))
+      local x, y = c[1] + rx * off, c[2] + ry * off
+      for _ = 1, 16 do
+        if not env.nearAsphalt(x, y, .3) then break end
+        x, y = x + rx * .5, y + ry * .5
+      end
+      if not env.nearAsphalt(x, y, .3) and not env.nearTrack(x, y, E.rail) then
+        local z, free = env.ground(x, y), true
+        if env.nearestOn(x, y, z, false, road) or env.nearestOn(x, y, z, true, road) or not env.clear(x, y) then free = false end
+        for _, q in ipairs(placed) do
+          if (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < 1 then free = false; break end
+        end
+        if free then
+          r.across = math.sqrt((x - c[1]) ^ 2 + (y - c[2]) ^ 2)      -- to the middle of the road
+          local one = ROADS.oneway(tags)
+          r.over = r.across + (one and not r.pair and (road.width or 7) / 2 or 0) > SIGNS.railGates.far and not r.pair
+            or tags.highway == 'motorway' or tags.expressway == 'yes'
+          return x, y, z, sx, sy
+        end
+      end
+    end
+  end
   for index, r in ipairs(requests) do
     if index % 32 == 0 then pause() end
     local road, tags = r.road, r.road.tags or NONE
@@ -7820,7 +7889,18 @@ function SIGNS.place(requests, env, pause)
       local kerb = ROADS.leftHand and -1 or 1
       local side = -r.dir * kerb
       local s = r.s
-      for _ = 1, 3 do
+      local rails = r.kind == 'rail' and r.real
+      if rails then
+        local x, y, z, sx, sy = atRails(r)
+        if x then
+          placed[#placed + 1] = {x, y}
+          if x >= env.rect[1] and x < env.rect[3] and y >= env.rect[2] and y < env.rect[4] then
+            env.put('sign_' .. tostring(r.key):gsub('[^%w_]', '_'), r.model, x, y, z, math.atan2(sx, sy), r.kind, r)
+            counts[r.kind] = (counts[r.kind] or 0) + 1
+          end
+        end
+      end
+      for _ = 1, rails and 0 or 3 do
         local c, tx, ty = alongLine(road.points, r.dist, s)
         local sx, sy = tx * r.dir, ty * r.dir
         local rx, ry = sy * kerb, -sx * kerb
@@ -7840,7 +7920,6 @@ function SIGNS.place(requests, env, pause)
         end
         if not crowded then
           placed[#placed + 1] = {x, y}
-          r.across = math.sqrt((x - c[1]) ^ 2 + (y - c[2]) ^ 2)      -- to the middle of the road
           if x >= env.rect[1] and x < env.rect[3] and y >= env.rect[2] and y < env.rect[4] then
             env.put('sign_' .. tostring(r.key):gsub('[^%w_]', '_'), r.model, x, y, z, math.atan2(sx, sy), r.kind, r)
             counts[r.kind] = (counts[r.kind] or 0) + 1
@@ -18515,80 +18594,171 @@ end
 -- no such sign.
 SIGNS.cross = {z = 2.15, arm = .6, width = .085, angle = math.rad(35), stripes = 5}
 -- With lights it stands over them on their mast, a bell on top. The lamps look both ways and are dark,
--- and a gate stands open: no train comes. American crosses are white, Canada's with a red edge.
-SIGNS.railGates = {lit = 3.05, lamp = 2.3, apart = .38, r = .15, board = .3, hood = .28, bell = .13,
-  pivot = 1.15, lean = math.rad(84), y = .3, stripe = .4, thick = .1, least = 3, most = 12, short = .4}
-function SIGNS.railLamps(mesh, T)
+-- and a gate stands open: no train comes. The sizes are of Transport Canada's Grade Crossings Standards
+-- (8, 12 and 13), and what the American MUTCD (8B, 8D) asks for is within them, but for its cross: white
+-- with RAILROAD CROSSING, Canada's with a red edge. Two tracks or more are told below it.
+SIGNS.railGates = {lamp = 2.7, apart = .38, r = .15, board = .305, hood = .28, bell = .13, below = .15, over = .45,
+  pivot = 1.25, y = .3, stripe = .406, thick = .1, least = 3, most = 11.6, short = .5, aside = .65, lean = math.rad(84),
+  lens = .05, tip = .6, spread = 1.4,
+  -- a wide road's lamps also hang over its lanes: the mast farther than `far` from their edge
+  far = 7.7, high = 5.55, lane = 3.5}
+-- Off a kerb and off the edge of a road without one (its shoulder counts), m from the middle of the post;
+-- from the middle of the nearest track (3 m from its rail); how far back a free place is looked for
+SIGNS.railClear = {sign = {kerb = .9, edge = 2.1}, light = {kerb = 1.32, edge = 2.57}, rail = 3.75, back = 30}
+SIGNS.railCross = {z = {red_edge = 2.5, white = 2.74}, arm = .61, width = {red_edge = .1, white = .114}, edge = .05, strip = .05, plate = {.345, .2}, tab = {.1, .21}}
+-- the pair of lamps round (cx, cz) of the frame, to the driver
+function SIGNS.railLamps(mesh, T, cx, cz)
   local G, c = SIGNS.railGates, YARD.cell
-  for _, x in ipairs({-G.apart, G.apart}) do
+  for _, x in ipairs({cx - G.apart, cx + G.apart}) do
     local board, lens = {}, {}
     for k = 1, 12 do
       local a = (k - .5) * math.pi / 6
-      board[k] = {x + math.cos(a) * G.board, -.1, G.lamp + math.sin(a) * G.board}
-      lens[k] = {x + math.cos(a) * G.r, -.105, G.lamp + math.sin(a) * G.r}
+      board[k] = {x + math.cos(a) * G.board, -.1, cz + math.sin(a) * G.board}
+      lens[k] = {x + math.cos(a) * G.r, -.105, cz + math.sin(a) * G.r}
     end
     SOLID.face(mesh, 'yard', c.dark, T, board)
     SOLID.face(mesh, 'lens_dark', 0, T, lens)
-    SOLID.box(mesh, 'yard', c.dark, T, x - G.r, -.1 - G.hood, G.lamp + G.r, x + G.r, -.1, G.lamp + G.r + .025)
+    SOLID.box(mesh, 'yard', c.dark, T, x - G.r, -.1 - G.hood, cz + G.r, x + G.r, -.1, cz + G.r + .025)
   end
 end
-function SIGNS.railGate(mesh, T, length)
+-- side: the road's side of the mast in the frame, -1 or 1
+function SIGNS.railGate(mesh, T, length, side)
   local G, c = SIGNS.railGates, YARD.cell
-  local side = ROADS.leftHand and 1 or -1        -- the road's side of the mast
-  local ux, uz = math.cos(G.lean) * side, math.sin(G.lean)
+  -- raised as far as keeps its tip over the verge
+  local lean = math.max(G.lean, math.acos(math.min(1, G.aside / length)))
+  local ux, uz = math.cos(lean) * side, math.sin(lean)
   local function at(d) return {ux * d, G.y, G.pivot + uz * d} end
-  SOLID.box(mesh, 'yard', c.metal, T, -.2, G.y - .2, 0, .2, G.y + .2, G.pivot + .2)
+  SOLID.box(mesh, 'yard', c.metal, T, -.2, .06, G.pivot - .35, .2, G.y - .05, G.pivot + .15)
   SOLID.beam(mesh, 'yard', c.dark, T, at(-.75), at(0), .16)
   local n = math.max(1, floor(length / G.stripe + .5))
   for k = 1, n do
-    SOLID.beam(mesh, 'yard', k % 2 == 1 and c.red or c.white, T, at((k - 1) * length / n), at(k * length / n), G.thick)
+    SOLID.beam(mesh, 'yard', (n - k) % 2 == 0 and c.white or c.red, T, at((k - 1) * length / n), at(k * length / n), G.thick)
+  end
+  for k = 0, 2 do
+    local d = length - G.tip - k * G.spread
+    if d > .5 then
+      local p = at(d)
+      local x, z, l = p[1] + side * uz * .1, p[3] - ux * side * .1, G.lens
+      SOLID.box(mesh, 'yard', c.dark, T, x - l, G.y - l, z - l, x + l, G.y + l, z + l)
+      SOLID.face(mesh, 'lens_dark', 0, T, {{x - l * .8, G.y - l - .005, z - l * .8}, {x + l * .8, G.y - l - .005, z - l * .8},
+        {x + l * .8, G.y - l - .005, z + l * .8}, {x - l * .8, G.y - l - .005, z + l * .8}})
+    end
+  end
+end
+-- A North American cross round height cz, and what the sheet on its back and its post shows (plain:
+-- a post without lights)
+function SIGNS.railBlades(mesh, T, cross, cz, plain)
+  local C, O = SIGNS.railCross, SIGNS.own
+  local half, d = C.width[cross], math.sqrt(.5)
+  local function blade(k, arm, w)
+    local ux, uz = d, k == 1 and -d or d
+    local nx, nz = -uz * w, ux * w
+    return {{-ux * arm - nx, cz - uz * arm - nz}, {ux * arm - nx, cz + uz * arm - nz}, {ux * arm + nx, cz + uz * arm + nz},
+      {-ux * arm + nx, cz - uz * arm + nz}}
+  end
+  for k = 1, 2 do
+    SIGNS.flatBack(mesh, T, blade(k, C.arm, half))
+    if cross == 'red_edge' then
+      SIGNS.flat(mesh, 'paint_red', T, blade(k, C.arm, half), O.rim - .001 * k)
+      SIGNS.flat(mesh, 'sign_white', T, blade(k, C.arm - C.edge, half - C.edge), O.fill - .001 * k)
+    else
+      SIGNS.flat(mesh, 'sign_white', T, blade(k, C.arm, half), O.rim - .005 * k)
+      -- the words along the blade: RAIL and ROAD on either side of the one in front
+      local uz = k == 1 and -d or d
+      local function along(px, py, pz, u, v) return T(px * d - (pz - cz) * uz, py - .005 * k, cz + px * uz + (pz - cz) * d, u, v) end
+      if k == 1 then
+        SIGNS.centred(mesh, 'glyphs_dark', along, 'RAIL', .13, -.36, cz - .065, .42)
+        SIGNS.centred(mesh, 'glyphs_dark', along, 'ROAD', .13, .36, cz - .065, .42)
+      else
+        SIGNS.centred(mesh, 'glyphs_dark', along, 'CROSSING', .13, 0, cz - .065, 1.1)
+      end
+    end
+    if plain then
+      local strip = blade(k, C.arm, C.strip)
+      SIGNS.flat(mesh, 'sign_white', T, {strip[4], strip[3], strip[2], strip[1]}, O.back + .001 + .001 * k)
+    end
+  end
+  if plain then
+    local w, y = .025, O.back + .002
+    SIGNS.flat(mesh, 'sign_white', T, {{-w, .3}, {w, .3}, {w, cz}, {-w, cz}}, y)
+    SIGNS.flat(mesh, 'sign_white', T, {{w, .3}, {-w, .3}, {-w, cz}, {w, cz}}, O.back + .007 + 2 * SIGNS.head.pole * .7)
+  end
+end
+-- How many tracks: the number over a piece of track, or the word. top: the height it hangs from
+function SIGNS.railTracks(mesh, T, cross, count, top)
+  local C, O = SIGNS.railCross, SIGNS.own
+  local w, h, tw, th = C.plate[1], C.plate[2], C.tab[1], C.tab[2]
+  local foot = top - th - h
+  for _, box in ipairs({{-w, foot, w, foot + h}, {-tw, foot + h, tw, top}}) do
+    local ring = {{box[1], box[2]}, {box[3], box[2]}, {box[3], box[4]}, {box[1], box[4]}}
+    SIGNS.flat(mesh, 'sign_white', T, ring, O.fill)
+    SIGNS.flatBack(mesh, T, ring)
+  end
+  local red = cross == 'red_edge'
+  SIGNS.centred(mesh, red and 'glyphs_red' or 'glyphs_dark', T, tostring(count), .15, 0, top - th + .02, .2)
+  if red then
+    for _, dz in ipairs({-.045, .045}) do SIGNS.stroke(mesh, 'paint_red', T, {{-w, foot + h / 2 + dz}, {w, foot + h / 2 + dz}}, .013, O.ink) end
+    for k = -2, 2 do SIGNS.stroke(mesh, 'paint_red', T, {{k * .125, foot + .03}, {k * .125, foot + h - .03}}, .032, O.ink - .001) end
+  else
+    SIGNS.centred(mesh, 'glyphs_dark', T, 'TRACKS', .13, 0, foot + .035, 2 * w - .06)
   end
 end
 function SIGNS.drawRail(mesh, x, y, z, yaw, request)
-  local C, T = SIGNS.cross, SOLID.frame(x, y, z, -yaw)
+  local C, G, c = SIGNS.cross, SIGNS.railGates, YARD.cell
+  local T = SOLID.frame(x, y, z, -yaw)
   local gear = request and request.value or NONE
-  local cz = C.z
+  local cross = request and request.real and SIGNS.style.cross
+  local B = SIGNS.railCross
+  local tall = cross and B.arm * math.sqrt(.5) + B.width[cross] * math.sqrt(.5) or C.arm * math.sin(C.angle) + C.width
+  local cz = cross and B.z[cross] or C.z
+  local side = (ROADS.leftHand and 1 or -1) * (request and request.left and -1 or 1)       -- the road's side of the mast
+  local front = T
   if gear.light then
-    local G, c = SIGNS.railGates, YARD.cell
-    cz = G.lit
-    SOLID.box(mesh, 'yard', c.metal, T, -.06, -.06, 0, .06, .06, cz + .5)
-    SOLID.box(mesh, 'yard', c.dark, T, -G.bell, -G.bell, cz + .5, G.bell, G.bell, cz + .5 + G.bell)
+    cz = G.lamp + G.board + G.below + tall
+    local hangs = cross and request.over
+    local top = hangs and G.high + .75 or cz + G.over
+    local p = hangs and .12 or .06
+    SOLID.box(mesh, 'yard', c.metal, T, -.2, -.2, 0, .2, .2, .1)
+    SOLID.box(mesh, 'yard', c.metal, T, -p, -p, 0, p, p, top)
+    SOLID.box(mesh, 'yard', c.dark, T, -G.bell, -G.bell, top, G.bell, G.bell, top + G.bell)
     SOLID.box(mesh, 'yard', c.metal, T, -G.apart, -.03, G.lamp - .03, G.apart, .03, G.lamp + .03)
-    SIGNS.railLamps(mesh, T)
-    SIGNS.railLamps(mesh, SOLID.frame(x, y, z, math.pi - yaw))
-    T = SOLID.frame(x + math.sin(-yaw) * .06, y - math.cos(-yaw) * .06, z, -yaw)     -- the cross on the mast's front
+    local back = SOLID.frame(x, y, z, math.pi - yaw)
+    SIGNS.railLamps(mesh, T, 0, G.lamp)
+    SIGNS.railLamps(mesh, back, 0, G.lamp)
+    if hangs then
+      -- over the middle of the farthest lane of this way
+      local reach = (request.across - G.lane / 2) * side
+      for _, h in ipairs({.2, .7}) do SOLID.beam(mesh, 'yard', c.metal, T, {0, 0, G.high + h}, {reach, 0, G.high + h}, .1) end
+      local bays = math.max(2, floor(math.abs(reach) / 1.5 + .5))
+      for k = 1, bays do SOLID.beam(mesh, 'yard', c.metal, T, {reach * k / bays, 0, G.high + .2}, {reach * k / bays, 0, G.high + .7}, .06) end
+      SIGNS.railLamps(mesh, T, reach, G.high)
+      SIGNS.railLamps(mesh, back, -reach, G.high)
+    end
+    front = SOLID.frame(x + math.sin(-yaw) * p, y - math.cos(-yaw) * p, z, -yaw)     -- the cross on the mast's front
   else
-    SIGNS.pole(mesh, T, cz + .35)
+    SIGNS.pole(mesh, T, cz + (cross and .1 or .35))
   end
   if gear.arm then
-    local G = SIGNS.railGates
-    local tags = request.road.tags or NONE
-    -- to the middle of the road; the whole of a one-way road, or where the map says so
-    local length = request.across * ((gear.arm == 'full' or ROADS.oneway(tags)) and 2 or 1) - G.short
-    SIGNS.railGate(mesh, SOLID.frame(x, y, z, -yaw), math.max(G.least, math.min(G.most, length)))
+    -- to the middle of the road; across a one-way road with a gate on this side alone, or where the
+    -- map says so (but in North America that is a pair of halves)
+    local one = ROADS.oneway(request.road.tags or NONE)
+    local whole = one and not request.pair or not one and gear.arm == 'full' and not cross
+    local length = request.across - G.short + (whole and (request.road.width or 7) / 2 or 0)
+    SIGNS.railGate(mesh, T, math.max(G.least, math.min(G.most, length)), side)
   end
-  local cross = request and request.real and SIGNS.style.cross
   if cross then
-    for k, a in ipairs({C.angle, math.pi - C.angle}) do
-      local ux, uz = math.cos(a), math.sin(a)
-      local function blade(material, arm, half, y0)
-        local nx, nz = -uz * half, ux * half
-        SOLID.face(mesh, material, 0, T, {{-ux * arm - nx, y0, cz - uz * arm - nz}, {ux * arm - nx, y0, cz + uz * arm - nz},
-          {ux * arm + nx, y0, cz + uz * arm + nz}, {-ux * arm + nx, y0, cz - uz * arm + nz}})
-      end
-      local front = -.02 - .01 * k
-      if cross == 'red_edge' then blade('paint_red', C.arm, C.width + .015, front) end
-      blade('sign_white', cross == 'red_edge' and C.arm - .03 or C.arm, cross == 'red_edge' and C.width - .015 or C.width, front - .005)
-      SIGNS.flatBack(mesh, T, {{-ux * C.arm + uz * C.width, cz - uz * C.arm - ux * C.width}, {ux * C.arm + uz * C.width, cz + uz * C.arm - ux * C.width},
-        {ux * C.arm - uz * C.width, cz + uz * C.arm + ux * C.width}, {-ux * C.arm - uz * C.width, cz - uz * C.arm + ux * C.width}})
+    SIGNS.railBlades(mesh, front, cross, cz, not gear.light)
+    if (gear.tracks or 1) > 1 then
+      SIGNS.railTracks(mesh, front, cross, gear.tracks, gear.light and G.lamp - G.board - G.below or cz - tall - .01)
     end
     return
   end
+  T = front
   local step = 2 * C.arm / C.stripes
   for _, a in ipairs({C.angle, math.pi - C.angle}) do
     local ux, uz, nx, nz = math.cos(a), math.sin(a), -math.sin(a) * C.width, math.cos(a) * C.width
     local function quad(from, to, y0)
-      local x0, z0, x1, z1 = ux * from, C.z + uz * from, ux * to, C.z + uz * to
+      local x0, z0, x1, z1 = ux * from, cz + uz * from, ux * to, cz + uz * to
       return {{x0 - nx, y0, z0 - nz}, {x1 - nx, y0, z1 - nz}, {x1 + nx, y0, z1 + nz}, {x0 + nx, y0, z0 + nz}}
     end
     for k = 1, C.stripes do
@@ -30694,7 +30864,11 @@ local function build(cells, i, j, options)
     local counts
     counts, OFFROAD.signs = SIGNS.place(OFFROAD.signRequests,
       {rect = rect, nearAsphalt = OFFROAD.nearAsphalt, nearestOn = OFFROAD.nearestOn, walkAt = OFFROAD.walkAt,
-        ground = ground, clear = OFFROAD.signClear, put = function(name, shape, x, y, z, yaw, kind, request)
+        ground = ground, clear = OFFROAD.signClear, nearTrack = function(x, y, near)
+          OFFROAD.tracks = OFFROAD.tracks or SIGNS.trackPieces(lists.lines, rect)
+          return SIGNS.nearTrack(OFFROAD.tracks, x, y, near)
+        end,
+        put = function(name, shape, x, y, z, yaw, kind, request)
           if kind == 'signal' and options.breakaway ~= false and ROADS.BREAK and ROADS.BREAK.signalShape then
             -- (1.12) the pole and its heads are a prop a car knocks down (breakaway.lua: the same
             -- meshes, written once as a shape); what is drawn here is only the lit lenses, the

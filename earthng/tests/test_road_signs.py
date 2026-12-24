@@ -384,12 +384,12 @@ class RoadSignTests(unittest.TestCase):
     def railway(self, *crossings, country=None, highway='residential', **opts):
         """A road east over a railway at each (x, tags), and what is drawn: report, {material: vertices}."""
         self.h.generator.setSignStyles(self.h.lua.execute(STYLES.read_text(encoding='utf8')))
-        road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': highway, **opts.pop('tags', {})},
+        road = {'id': 'r', 'nodes': ['a', 'b'], 'width': opts.pop('width', 8), 'tags': {'highway': highway, **opts.pop('tags', {})},
                 'points': [[100, 250, 10], *([x, 250, 10] for x, _ in crossings), [480, 250, 10]]}
         points = [{'id': f'x{x}', 'kind': 'level_crossing', 'tags': tags, 'pos': [x, 250, 10]} for x, tags in crossings]
         report = self.h.lua.table()
-        scene = self.h.build([{'roads': [road], 'points': points}], 0, 0, terrainStep=100, maxTrees=0, maxGrass=0, propSpacing=0,
-                             detailReport=report, experimentalDetail=True, signCountry=country, **opts)[1]
+        scene = self.h.build([{'roads': [road], 'points': points, 'lines': opts.pop('lines', [])}], 0, 0, terrainStep=100, maxTrees=0,
+                             maxGrass=0, propSpacing=0, detailReport=report, experimentalDetail=True, signCountry=country, **opts)[1]
         found = {}
         for item in scene['items'].values():
             for mesh in item.meshes.values() if item.kind == 'proc' and item.meshes else ():
@@ -400,7 +400,7 @@ class RoadSignTests(unittest.TestCase):
 
     def test_a_mapped_gate_and_its_lights_stand_open_beside_the_road(self):
         _, places, plain = self.railway((250, {}))
-        self.assertEqual(places, [(244, 245), (256, 255)])
+        self.assertEqual(places, [(244, 244), (256, 256)])       # 2.1 m off a road without a kerb
         self.assertNotIn('lens_dark', plain)
         _, _, lit = self.railway((250, {'crossing:light': 'yes'}))
         self.assertTrue(lit['lens_dark'])
@@ -424,7 +424,7 @@ class RoadSignTests(unittest.TestCase):
 
     def test_two_tracks_are_one_crossing(self):
         counts, places, _ = self.railway((250, {}), (254, {'crossing:barrier': 'yes'}))
-        self.assertEqual((counts['rail'], places), (2, [(244, 245), (260, 255)]))
+        self.assertEqual((counts['rail'], places), (2, [(244, 243), (260, 257)]))
         self.assertEqual(self.railway((250, {}), (300, {}))[0]['rail'], 4)
         # the picture as it was before stays so
         self.assertEqual(self.railway((250, {}), (254, {}), realStyle=False)[0]['rail'], 4)
@@ -448,6 +448,50 @@ class RoadSignTests(unittest.TestCase):
         self.assertTrue(ca[2]['paint_red'])
         self.assertIn('glyphs_dark', us[2])
         self.assertNotIn('glyphs_dark', ca[2])
+
+    def test_a_north_american_crossing_has_the_official_sizes(self):
+        def near(found, material):
+            return [(round(x - 243.98, 3), round(y - 243.9, 3), z - low) for x, y, z in found.get(material, ()) if x < 245 and y < 246]
+        for country, middle in (('canada', 2.5), ('us', 2.74)):
+            plain = self.railway((250, {}), country=country)[2]
+            low = min(z for x, y, z in plain['yard'] if x < 245 and y < 246)
+            white = [z for *_, z in near(plain, 'sign_white')]
+            self.assertAlmostEqual(min(white) - .3, 0, delta=.05, msg='the strip on the post')
+            cross = near(plain, 'paint_red' if country == 'canada' else 'sign_white')
+            top = max(z for *_, z in cross)
+            self.assertAlmostEqual(top, middle + .61 * .707 + (.1 if country == 'canada' else .114) * .707, delta=.03)
+            wide = [y for _, y, z in cross if z > middle]
+            self.assertAlmostEqual(max(wide) - min(wide), 2 * (top - middle), delta=.03, msg='at right angles')
+        lit = self.railway((250, {'crossing:light': 'yes'}), country='canada')[2]
+        low = min(z for x, y, z in lit['yard'] if x < 246 and y < 246)
+        self.assertAlmostEqual(min(z for x, y, z in lit['lens_dark'] if x < 246 and y < 246) - low, 2.7 - .15, delta=.03)
+
+    def test_the_number_of_tracks_is_told_in_north_america_alone(self):
+        def ink(country, *at):
+            return len(self.railway(*((x, {}) for x in at), country=country)[2].get('glyphs_red' if country == 'canada' else 'glyphs_dark', []))
+        self.assertEqual((ink('canada', 250), ink('germany', 250, 254)), (0, 0))
+        self.assertGreater(ink('canada', 250, 254), 0)
+        self.assertGreater(ink('us', 250, 254), ink('us', 250))
+
+    def test_a_wide_one_way_road_has_gates_on_both_sides_and_a_wide_two_way_one_lamps_over_it(self):
+        gates = {'crossing:barrier': 'half'}
+        one = {'oneway': 'yes', 'lanes': '2'}
+        self.assertEqual(self.railway((250, gates), country='canada', tags=one)[1], [(244, 243), (244, 257)])
+        self.assertEqual(self.railway((250, gates), country='germany', tags=one)[1], [(244, 243)])
+        width = lambda w: self.railway((250, {'crossing:light': 'yes'}), country='canada', width=w)[2]['lens_dark']
+        over = lambda found: [p for p in found if abs(p[1] - 250) < 4 and p[2] > min(q[2] for q in found) + 2]
+        self.assertFalse(over(width(8)))
+        self.assertTrue(over(width(16)))
+
+    def test_what_stands_at_a_crossing_keeps_off_a_slanting_track_and_goes_back_for_it(self):
+        def gap(slant):
+            line = {'id': 't', 'kind': 'rail', 'tags': {'railway': 'rail'}, 'points': [[250 - 100 * slant, 150, 10], [250, 250, 10], [250 + 100 * slant, 350, 10]]}
+            places = self.railway((250, {'crossing:light': 'yes'}), country='canada', lines=[line])[1]
+            self.assertEqual(len(places), 2)
+            return min(abs((x - 250) - (y - 250) * slant) / (1 + slant ** 2) ** .5 for x, y in places), places
+        self.assertGreaterEqual(gap(0)[0], 3.7)
+        self.assertGreaterEqual(gap(1.2)[0], 3.2)                 # (whole metres)
+        self.assertLess(min(gap(1.2)[1])[0], 240)
 
     def test_a_camera_stands_for_the_way_it_watches(self):
         road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 8, 'tags': {'highway': 'residential'},
