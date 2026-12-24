@@ -348,9 +348,10 @@ def restore(cache):
         os.utime(target)            # a new mtime: the region index rebuilds
         count += 1
     shutil.rmtree(cache / 'terrain' / '13', ignore_errors=True)
-    record = cache / 'est' / 'burnt.json'
-    if record.exists():
-        record.unlink()
+    for source in ('est', 'canada'):            # canada_lidar burns the same tiles
+        record = cache / source / 'burnt.json'
+        if record.exists():
+            record.unlink()
     return count
 
 

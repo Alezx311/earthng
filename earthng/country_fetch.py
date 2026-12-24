@@ -1012,14 +1012,25 @@ def build_place(place, mods, root=ROOT, **options):
         return _build_place(place, mods, root=root, **options)
 
 
+def _lidar_rings(section):
+    """The outlines a section's LiDAR is read inside, [[(lon, lat), ...], ...]; None without a section."""
+    if section is None:
+        return None
+    import sections
+    area = sections.shape(section)
+    return [[list(p[:2]) for p in part.exterior.coords] for part in getattr(area, 'geoms', [area]) if part.geom_type == 'Polygon']
+
+
 def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs=None,
                  landing=None, by_id=None, emit=print, cancel=None, progress=None, local_dem=False,
-                 road_register=False, section=None, allow_pbf=False):
+                 road_register=False, section=None, allow_pbf=False, canada_lidar=False):
     """Download sources if needed and write the country zip, then copy it into mods.
     allow_pbf: the user agreed to download the country's PBF (tile_source).
     local_dem: burn the Estonian Land Board's 10 m LiDAR terrain into the elevation tiles.
     road_register: join Transpordiamet's road register (state road widths, shoulders, guard
     rails) onto the source tiles.
+    canada_lidar: Natural Resources Canada's 1 m LiDAR: the ground, the buildings' heights and
+    roofs, the trees (canada_lidar.py; a city or a section, 8 MB a km2 of downloads).
     section: a sections.find() entry: build only that administrative area, as one region in its
     own zip (earthng_<country>_<section>.zip); the game joins the installed sections."""
     slug_id = places.slug(place['id'])
@@ -1072,6 +1083,11 @@ def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs
                 import est_roads
                 box_of = json.loads((tiles / 'index.json').read_text(encoding='utf-8'))['package_box']
                 tiles = est_roads.enrich(tiles, est_roads.fetch(box_of, Path(root) / 'data', emit), emit)
+        if canada_lidar:
+            with stage('Canadian LiDAR'):
+                import canada_lidar as lidar
+                tiles = lidar.enrich(tiles, Path(root) / 'out' / 'world' / 'cache', emit=emit, jobs=jobs or sysmem.jobs(1.0),
+                                     rings=_lidar_rings(section))
         index = json.loads((tiles / 'index.json').read_text(encoding='utf-8'))
         map_data = tiles / 'map'
         map_job = None
@@ -1091,14 +1107,14 @@ def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs
                 map_data = None
         try:
             return _build_rest(place, mods, root, look, include, jobs, landing, emit, cancel, stage, slug_id, tiles,
-                               index, map_data, map_job, local_dem, road_register, section, ahead)
+                               index, map_data, map_job, local_dem, road_register, section, ahead, canada_lidar)
         finally:
             if map_job is not None:
                 map_job.stop()
 
 
 def _build_rest(place, mods, root, look, include, jobs, landing, emit, cancel, stage, slug_id, tiles, index,
-                map_data, map_job, local_dem, road_register, section, ahead=None):
+                map_data, map_job, local_dem, road_register, section, ahead=None, canada_lidar=False):
     import sysmem
     dem = Path(root) / 'out' / 'world' / 'cache'
     with stage('Elevation'):
@@ -1109,6 +1125,10 @@ def _build_rest(place, mods, root, look, include, jobs, landing, emit, cancel, s
             import est_dem
             import fast_dem
             est_dem.refine(fast_dem.audit(index, dem), dem, emit)
+        if canada_lidar:
+            import canada_lidar as lidar
+            import fast_dem
+            lidar.refine(fast_dem.audit(index, dem), dem, lidar.Mosaic(dem, index['package_box'], rings=_lidar_rings(section)), emit)
     if cancel is not None and cancel.is_set():
         raise InterruptedError('build stopped')
     work = Path(root) / 'out' / 'world'
@@ -1130,16 +1150,7 @@ def _build_rest(place, mods, root, look, include, jobs, landing, emit, cancel, s
     if map_job is not None:
         map_job.join()
     # the optional sources a pack is built from travel in it (build_country.CREDITS)
-    credits = []
-    if road_register:
-        import est_roads
-        credits.append(est_roads.CREDIT)
-    if (dem / 'est' / 'burnt.json').is_file():
-        import est_dem
-        import fast_dem
-        land = est_dem.credit(fast_dem.audit(index, dem), dem)
-        if land:
-            credits.append(land)
+    credits = _credits(index, dem, road_register)
     part = f"_{section['id']}" if section else ''
     emit(f"building earthng_{slug_id}{part}.zip, block {look['block']}")
     with stage('Export'):
@@ -1189,6 +1200,10 @@ def _credits(index, dem, road_register):
         land = est_dem.credit(fast_dem.audit(index, dem), dem)
         if land:
             credits.append(land)
+    import canada_lidar
+    land = canada_lidar.credit(index, dem)
+    if land:
+        credits.append(land)
     return credits
 
 
@@ -1465,6 +1480,9 @@ def main():
     parser.add_argument('--refresh-index', action='store_true')
     parser.add_argument('--local-dem', action='store_true',
                         help='Estonia: refine the elevation with the Land Board 10 m LiDAR terrain')
+    parser.add_argument('--canada-lidar', action='store_true',
+                        help='Canada: ground, building heights and roofs, and trees from the national 1 m LiDAR '
+                        '(use it with --box or --section; needs scipy and rasterio)')
     parser.add_argument('--section', help='build one administrative area (county, city) of the place '
                         'as its own zip; list them with the sections command')
     parser.add_argument('--road-register', action='store_true',
@@ -1494,6 +1512,14 @@ def main():
         parser.error('section, local DEM, road register and explicit landing options need a named extract')
     if not args.place and not planned:
         parser.error(f'{args.command} needs --place')
+    if args.canada_lidar and not (args.box or args.section or args.route and args.width_km == 1):
+        parser.error('--canada-lidar reads a metre at a time: give a --box, a --section or a --route with --width-km 1')
+    if args.canada_lidar:
+        import canada_lidar
+        try:
+            canada_lidar.require()
+        except RuntimeError as exc:
+            parser.error(str(exc))
     index = places.by_id(places.load_index(ROOT, args.refresh_index))
     plan = None
     if planned:
@@ -1544,14 +1570,14 @@ def main():
     if plan:
         custom = args.block or any(getattr(args, slot) for slot in looks.SLOTS)
         paths = selection_build.build(plan, index, args.mods, ROOT, look=looks.canonical(base) if custom else None,
-                                      include=include, jobs=args.jobs or None, allow_pbf=True)
+                                      include=include, jobs=args.jobs or None, allow_pbf=True, canada_lidar=args.canada_lidar)
         for path in paths:
             print(path)
         return
     built = build_place(place, args.mods, look=looks.canonical(base), include=include,
                         box=args.box, jobs=args.jobs or None, by_id=index,
                         landing=tuple(args.landing) if args.landing else None,
-                        local_dem=args.local_dem, road_register=args.road_register, section=section)
+                        local_dem=args.local_dem, road_register=args.road_register, section=section, canada_lidar=args.canada_lidar)
     print(built)
 
 
