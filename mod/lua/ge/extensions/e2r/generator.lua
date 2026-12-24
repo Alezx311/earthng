@@ -5691,6 +5691,8 @@ function ROADS.lanes(tags, width)
     painted = painted, paint = paint}
 end
 -- The painted lines of a strip by class, lanes and surface: {offset, width, dashed, double}.
+-- left: the line is on a driver's left (between the two directions, or a one-way carriageway's
+-- left edge), for the countries that paint those yellow (signstyle.lua leftYellow).
 -- Gravel, dirt and broken roads have none; minor streets have none unless the map paints them.
 function ROADS.marks(tags, width, grade)
   local marks = {}
@@ -5702,16 +5704,18 @@ function ROADS.marks(tags, width, grade)
   local L = ROADS.lanes(tags, width)
   local class, left, right, lanes, carriage = L.class, L.left, L.right, L.n, L.carriage
   if L.painted and lanes >= 2 then
+    -- three lanes both ways with no word on which way the middle one runs: any line may part them
+    local unknown = not L.oneway and not (L.split and L.split % 1 < .01) or nil
     for lane = 1, lanes - 1 do
       local centre = L.split and math.abs(lane - L.split) < .01
       local at = -width / 2 + right + lane * carriage / lanes
       -- a four-lane two-way road: a solid double centre line
       -- lane: a line between two lanes of one direction; it stops where the strip tapers
       if centre and lanes >= 4 then
-        marks[#marks + 1] = {offset = at - .1, width = .12}
-        marks[#marks + 1] = {offset = at + .1, width = .12}
+        marks[#marks + 1] = {offset = at - .1, width = .12, left = true}
+        marks[#marks + 1] = {offset = at + .1, width = .12, left = true}
       else
-        marks[#marks + 1] = {offset = at, width = .12, dashed = true, lane = not centre or nil}
+        marks[#marks + 1] = {offset = at, width = .12, dashed = true, lane = not centre or nil, left = centre or unknown}
       end
     end
   end
@@ -5720,6 +5724,10 @@ function ROADS.marks(tags, width, grade)
     local l, r = left > 0 and left + .1 or .3, right > 0 and right + .1 or .3
     -- inset: metres inside the asphalt's edge (negative on the right), kept where the strip tapers
     marks[#marks + 1], marks[#marks + 2] = {offset = width / 2 - l, width = .15, inset = l}, {offset = -width / 2 + r, width = .15, inset = -r}
+    if L.oneway then
+      local _, flip = ROADS.oneway(tags)
+      marks[flip and #marks or #marks - 1].left = true
+    end
   end
   return marks
 end
@@ -6883,7 +6891,8 @@ local function alongLine(points, dist, s)
   end
   return points[1], 1, 0
 end
--- ctx: roads, points, stars, cutsOf, rect, z (paint over the profile), emit(poly), pause
+-- ctx: roads, points, stars, cutsOf, rect, z (paint over the profile), emit(poly), pause;
+-- emitStop(poly): a stop line's paint where it is not emit's
 function DETAIL.paint(ctx)
   local wanted = {}
   local rect = ctx.rect
@@ -7008,7 +7017,7 @@ function DETAIL.paint(ctx)
           if point.kind == 'stop_sign' then
             local o = (a + b) / 2
             local back = DETAIL.bar / 2
-            paintQuad(ctx.emit, {c[1] - ty * o - sx * back, c[2] + tx * o - sy * back}, -ty, tx, b - a, DETAIL.bar, z)
+            paintQuad(ctx.emitStop or ctx.emit, {c[1] - ty * o - sx * back, c[2] + tx * o - sy * back}, -ty, tx, b - a, DETAIL.bar, z)
           else
             local base, height, gap = DETAIL.tooth[1], DETAIL.tooth[2], DETAIL.tooth[3]
             local count = math.max(1, math.floor((b - a + gap) / (base + gap)))
@@ -7057,6 +7066,14 @@ do
   SIGNS.styles = ok and type(module) == 'table' and module or nil
 end
 SIGNS.style = SIGNS.styles and SIGNS.styles.DEFAULT or {warn = 'triangle', limit = 'disc'}
+-- The paint of a road's line (ROADS.marks `left`), of a stop line and an arrow: the look's own
+-- (`kind`), or by side where the country tells its lines apart by colour (signstyle.lua
+-- leftYellow) and the look (`choice`) does not ask for white. Crossings keep the look's, and so
+-- does every line of the other styles (options.realStyle = false).
+function SIGNS.linePaint(options, kind, choice, left)
+  if options.realStyle == false or not SIGNS.style.leftYellow or choice == 'white' then return kind end
+  return left and 'mark_yellow' or 'mark'
+end
 SIGNS.warnings = {curve_l = true, curve_r = true, twist_l = true, twist_r = true, steep_up = true, steep_down = true,
   zebra_ahead = true, ring_ahead = true, rough = true, rocks = true, hump = true, danger = true, narrow = true}
 SIGNS.american = {give_way = 'yield', noentry = 'noentry_us', oneway = 'oneway_us', no_overtaking = 'nopass',
@@ -27776,7 +27793,7 @@ local function build(cells, i, j, options)
                 zp = zp + math.min(most, shape.crown * math.max(0, width / 2 - math.abs(op))) * (e0 + (e1 - e0) * fp)
                 zq = zq + math.min(most, shape.crown * math.max(0, width / 2 - math.abs(oq))) * (e0 + (e1 - e0) * fq)
               end
-              roadDecor.polygon(markKind, {{p[1] + nx * (op - half), p[2] + ny * (op - half), zp + sp * (op - half), 0, v0},
+              roadDecor.polygon(SIGNS.linePaint(options, markKind, markChoice, mark.left), {{p[1] + nx * (op - half), p[2] + ny * (op - half), zp + sp * (op - half), 0, v0},
                 {p[1] + nx * (op + half), p[2] + ny * (op + half), zp + sp * (op + half), 1, v0},
                 {q[1] + nx * (oq + half), q[2] + ny * (oq + half), zq + sq * (oq + half), 1, v1},
                 {q[1] + nx * (oq - half), q[2] + ny * (oq - half), zq + sq * (oq - half), 0, v1}}, 'flat')
@@ -27824,6 +27841,7 @@ local function build(cells, i, j, options)
       kinds = DETAIL.kinds, z = lift + DECAL.markLift, zebraMouth = tune.zebraMouth,
       tactile = ROADS.TACTILE.on and function(...) ROADS.TACTILE.lay(roadDecor, ...) end or nil,
       emit = function(poly) roadDecor.polygon(markKind, tune.lean(poly), 'flat') end, pause = pause,
+      emitStop = function(poly) roadDecor.polygon(SIGNS.linePaint(options, markKind, markChoice), tune.lean(poly), 'flat') end,
       -- ERI: a zebra's stripe (paintQuad's corners) in pieces of at most .75 m along it, each
       -- corner and each piece's centre markLift over the top asphalt there (zebraTop)
       emitTop = (tune.zebraTop or 0) > 0 and function(poly)
@@ -27861,7 +27879,7 @@ local function build(cells, i, j, options)
     if options.experimentalDetail or options.hyper then
       DETAIL.arrows({roads = lists.roads, cutsOf = cutsOf, rect = rect, z = lift + DECAL.markLift,
         report = type(options.detailReport) == 'table' and options.detailReport or nil,
-        emit = function(poly) roadDecor.polygon(markKind, tune.lean(poly), 'flat') end, pause = pause})
+        emit = function(poly) roadDecor.polygon(SIGNS.linePaint(options, markKind, markChoice), tune.lean(poly), 'flat') end, pause = pause})
     end
   end
   mark('marks')
