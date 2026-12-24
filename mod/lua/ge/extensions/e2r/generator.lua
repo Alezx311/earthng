@@ -7807,11 +7807,6 @@ function SIGNS.phases(requests)
   end
 end
 
--- A request's place: the street's edge on the driver's side of travel, 0.7 m into a sidewalk or 1.2 m
--- onto the verge, then off the drawn asphalt half a metre at a time (a turning lane, a
--- junction's corner). Not on a deck or in a tunnel, nor where another street is. A sign within
--- a metre of one already standing moves 1.5 m back against travel. The tile holding the final
--- point (half-open) draws it. env: rect, nearAsphalt, nearestOn, walkAt, ground, put.
 -- The pieces of the tile's tracks, and does (x, y) lie within `near` m of the middle of one?
 function SIGNS.trackPieces(lines, rect)
   local out, m = {}, 30
@@ -7837,6 +7832,11 @@ function SIGNS.nearTrack(pieces, x, y, near)
   end
   return false
 end
+-- A request's place: the street's edge on the driver's side of travel, 0.7 m into a sidewalk or 1.2 m
+-- onto the verge, then off the drawn asphalt half a metre at a time (a turning lane, a
+-- junction's corner). Not on a deck or in a tunnel, nor where another street is. A sign within
+-- a metre of one already standing moves 1.5 m back against travel. The tile holding the final
+-- point (half-open) draws it. env: rect, nearAsphalt, nearestOn, nearTrack, walkAt, ground, clear, put.
 function SIGNS.place(requests, env, pause)
   local placed, counts = {}, {}
   -- What stands at a level crossing (SIGNS.railClear): off the road by what it is, clear of every rail,
