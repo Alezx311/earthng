@@ -9,6 +9,7 @@ from .styles import DARKLEAF, MODERN, STEEL, UA, UA_BARN, UA_CUBE, put, pvc, roo
 C = 'classic'
 A, B, D, E, F, G, H_, I = (12.5, 10.5), (10.5, 7.0), (16.0, 13.5), (15.0, 8.5), (8.5, 8.0), (13.0, 6.0), (18.5, 11.5), (9.5, 6.0)
 K_, M_, N_ = (22.0, 18.0), (26.0, 15.5), (19.5, 6.4)       # a big suburban house, a long one, a village's long house
+P_, Q_ = (24.5, 8.2), (29.0, 8.6)                         # two families under one roof, four in a row
 
 
 def leaf(*cells, **more):
@@ -103,6 +104,7 @@ def dach():
         ('stadtvilla_b', C, F, put(DACH, wall='w:brick_north_german', accent='w:plaster_scratch:white'), dict(floors=2, roof='hip', pitch=25, eave=.6, entry=0, bays=2, porch='glass', accent='none'), 17),
         ('fachwerk_a', C, E, TIMBER, dict(floors=2, pitch=48, eave=.45, verge=.35, entry=1, bays=5, porch='none', accent='none', upper='w:half_timber', jetty=.12, attictwo=True, atticwin='small', terrace=False, storey=2.6), 20),
         ('fachwerk_b', C, I, TIMBER, dict(floors=2, pitch=50, eave=.4, verge=.3, entry=0, bays=3, porch='none', accent='none', upper='w:half_timber', jetty=.1, atticwin='small', attictwo=False, terrace=False, storey=2.55), 22),
+        ('doppel_a', C, P_, DACH, dict(steep, floors=2, pitch=36, knee=0, entry=2, more=(3,), bays=6, porch='slab', porchw=1.8, atticwin='attic', roofwindows=4), 30),
         ('klinker_a', C, G, BRICK_N, dict(steep, entry=1, bays=4, porch='none', atticwin='small', attictwo=False), 24),
         ('klinker_b', C, H_, BRICK_N, dict(steep, pitch=42, entry=2, bays=5, porch='gabled', dormers=2, dormerkind='gable'), 27),
         ('bauhaus_a', 'cube', D, put(UA_CUBE, wall='w:plaster_smooth:white', accent='w:plaster_smooth:white'), dict(upper=.68, entrywood=False, garage=3.6), 30),
@@ -134,6 +136,8 @@ def lowlands():
         ('bungalow_a', 'bungalow', D, put(DUTCH, wall='w:brick_yellow', look=dict(roof='r:concrete_tile:umber')), dict(pitch=20, garage=3.8), 15),
         ('nieuw_a', 'barn', H_, put(UA_BARN, wall='w:brick_dutch', plinth='w:brick_dutch', look=dict(roof='r:pantile:oldclay', profile='pan')), dict(entry=2, pitch=40), 18),
         ('nieuw_b', 'cube', D, put(UA_CUBE, wall='w:brick_dutch', plinth='w:brick_dutch', accent='w:plaster_smooth:white'), dict(upper=.66, garage=3.8), 21),
+        ('rij_a', C, Q_, DUTCH, dict(floors=2, pitch=38, eave=.3, verge=.1, entry=0, more=(2, 4, 6), bays=8, porch='slab', porchw=1.6, accent='none', attic=False, roofwindows=4, front=('wide', 'wide')), 30),
+        ('twee_a', C, P_, put(DUTCH, wall='w:brick_yellow', look=dict(roof='r:concrete_tile:umber')), dict(floors=2, pitch=40, eave=.35, verge=.15, entry=0, more=(5,), bays=6, porch='slab', accent='none', attic=False, roofwindows=2, front=('wide', 'std')), 33),
         ('klein_a', C, G, DUTCH, dict(floors=1, pitch=46, eave=.3, verge=.1, entry=1, bays=4, porch='none', accent='none', attictwo=False, atticwin='attic', dormers=1), 24),
         ('klein_b', C, I, put(DUTCH, wall='w:brick_painted:white'), dict(floors=1, pitch=48, eave=.3, verge=.1, entry=0, bays=3, porch='none', accent='none', attictwo=False, atticwin='attic'), 27),
     ]
@@ -166,6 +170,11 @@ def british():
         ('flint_a', C, B, put(UK_TILE, wall='w:flint', plinth='w:brick_red_brit', quoins='trim:clay'), dict(b, floors=2, pitch=45, entry=1, bays=3, porch='gabled', attic=False), 24),
         ('new_a', C, H_, put(UK, wall='w:brick_london', plinth='w:brick_london', chimney='w:brick_london', win=pvc('trim:white', reveal=.08, bars=(1, 2))), dict(b, floors=2, pitch=38, entry=1, bays=4, garage=4.6, garageroof='shed', frontgable={'w': 4.0, 'at': .86, 'storeys': True, 'own': True, 'top': None}, attic=False, chimney=0), 27),
         ('bungalow_a', 'bungalow', E, put(UK_TILE, wall='w:plaster_roughcast:white', plinth='w:brick_red_brit'), dict(pitch=32, eave=.45), 30),
+        # two and four families under one roof, as one outline on the map
+        ('pair_a', C, P_, put(UK_TILE, upper='w:plaster_roughcast:white'), dict(b, floors=2, roof='hip', pitch=36, eave=.4, entry=1, more=(4,), bays=6, bay=(0, 5), upper='w:plaster_roughcast:white', chimneyat='ridge', chimney=2, front=('wide', 'std')), 36),
+        ('pair_b', C, P_, put(UK, wall='w:plaster_roughcast:grey', plinth='w:plaster_roughcast:grey', win=pvc('trim:white', reveal=.08)), dict(b, floors=2, pitch=36, entry=2, more=(3,), bays=6, attic=False, chimney=2, porch='slab'), 39),
+        ('row_a', C, Q_, put(UK, wall='w:plaster_roughcast:cream', plinth='w:plaster_roughcast:grey', win=pvc('trim:white', reveal=.08)), dict(b, floors=2, pitch=36, entry=0, more=(3, 4, 7), bays=8, attic=False, chimneyat='ridge', chimney=2, porch='slab'), 42),
+        ('row_b', C, Q_, UK_TILE, dict(b, floors=2, pitch=38, entry=1, more=(2, 5, 6), bays=8, attic=False, chimneyat='ridge', chimney=2, porch='none'), 45),
         ('modern_a', 'cube', D, put(UA_CUBE, wall='w:brick_london', plinth='w:brick_london', accent='w:boards_vertical:silver'), dict(upper=.6, garage=3.8), 33),
     ]
 

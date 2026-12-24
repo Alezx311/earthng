@@ -247,6 +247,8 @@ def classic(m, L, W, s, seed, o):
     ring = rect(x0, x1, y0, y1)
     n = o.get('bays') or max(2, round(A / 3.05))
     e = o.get('entry', 1 if n > 2 else 0) % n
+    doors = [e] + [b % n for b in o.get('more', ())]        # a house of two or four families
+    glazed = o.get('bay') if isinstance(o.get('bay'), tuple) else (o.get('bay'),)
     turn = bool(o.get('gablefront')) and not hip           # the ridge runs from the street to the garden
     span = A if turn else D
     rise = span / 2 * math.tan(math.radians(pitch))
@@ -266,14 +268,14 @@ def classic(m, L, W, s, seed, o):
             u = middle(A, n, b)
             if fg and abs(u - fg.get('at', .5) * A) < fg['w'] / 2 + .3 and k > 0 and fg.get('own', True):
                 continue
-            if k == 0 and b == e:
+            if k == 0 and b in doors:
                 if not tambour:
                     ops['front'].append(B.door(u, zf))
                 continue
             name = o.get('front', ('std',))[(b + k * 2) % len(o.get('front', ('std',)))]
-            if k > 0 and b == e:
+            if k > 0 and b in doors:
                 name = o.get('over', 'small')
-            if k == 0 and o.get('bay') == b:
+            if k == 0 and b in glazed:
                 bays.append((u, zf))
                 continue
             if name:
@@ -415,7 +417,9 @@ def classic(m, L, W, s, seed, o):
         if tambour:
             vestibule(m, s, B, f0, ue, zp, o)
         else:
-            porch(m, s, f0, ue, zp, o.get('porch', 'slab'), seed, o.get('porchw', 2.6), o.get('porchd', 1.4), wall=(o.get('verandafrom', 0) * A, o.get('verandato', 1) * A))
+            for b in doors:
+                porch(m, s, f0, middle(A, n, b), zp, o.get('porch', 'slab'), seed, o.get('porchw', 2.6), o.get('porchd', 1.4),
+                      wall=(o.get('verandafrom', 0) * A, o.get('verandato', 1) * A))
     if o.get('balcony') == 'wide':                      # along the whole front, on its beams (a chalet)
         for k in range(1, floors + (1 if o.get('atticbalcony') else 0)):
             zf = zp + k * H
