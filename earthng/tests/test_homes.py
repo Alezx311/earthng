@@ -144,8 +144,9 @@ class HomeTests(unittest.TestCase):
     # --- the build ----------------------------------------------------------------------------
     def test_a_village_gains_its_parts(self):
         report = self.lua.table()
-        plain = self.materials(self.build(village(), homes=False))
-        mats = self.materials(self.build(village(), homeReport=report))
+        # (a village of khatas: Ukraine's own list has newer houses, some with a flat roof and no stack)
+        plain = self.materials(self.build(village(), homes=False, country='belarus'))
+        mats = self.materials(self.build(village(), homeReport=report, country='belarus'))
         self.assertEqual(report.houses, 60)
         parts = dict(report.parts)
         self.assertEqual(parts.get('edge'), 60)
@@ -161,15 +162,16 @@ class HomeTests(unittest.TestCase):
         extra = (sum(mats.values()) - sum(plain.values())) / 60
         self.assertGreater(extra, 40)
         self.assertLess(extra, 420, extra)
+        known = set(fast_style.KINDS) | self.library('belarus')
         for material in mats:
             if not material.startswith('e2rf_col_'):
-                self.assertIn(material[5:], set(fast_style.KINDS) | self.library(), material)
+                self.assertIn(material[5:], known, material)
 
-    def library(self):
+    def library(self, country='ukraine'):
         import house_art
         import own_art
         if not (own_art.ready() and house_art.ready()):
-            return {m[5:] for m in self.materials(self.build(village()))}
+            return {m[5:] for m in self.materials(self.build(village(), country=country))}
         return set(house_art.wall_kinds()) | set(house_art.roof_kinds())
 
     def test_every_region_builds(self):
