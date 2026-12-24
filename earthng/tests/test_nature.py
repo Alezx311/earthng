@@ -160,6 +160,22 @@ class Runtime(unittest.TestCase):
                     crops = {n for n in names if n.startswith('e2rf_farmland')} if kind == 'farmland' else set()
                     self.assertTrue(crops or list(self.g.triangles(manifest, 'e2rf_' + kind)), names)
 
+    def test_a_field_shows_the_crop_it_is_tagged_with(self):
+        def looks(crop, ident, box=(0, 0, 500, 500)):
+            field = dict(patch('farmland', box, tags={'landuse': 'farmland', **({'crop': crop} if crop else {})}), id=ident)
+            names = {mesh.material for _, mesh in self.g.meshes(self.g.build([{'terrain': terrain(), 'areas': [field]}])[0])}
+            return {n for n in names if n.startswith('e2rf_farmland')}
+        ids = [f'way/{n}:0' for n in range(6)]
+        for crop, look in (('barley', 'e2rf_farmland_wheat'), ('Maize', 'e2rf_farmland_rows'), ('fallow', 'e2rf_farmland'),
+                           ('rapeseed', 'e2rf_farmland_stubble'),
+                           ('wheat; maize', 'e2rf_farmland_wheat')):
+            with self.subTest(crop=crop):      # whatever the id: its cells and cut pieces have their own
+                self.assertEqual([looks(crop, i) for i in ids], [{look}] * len(ids))
+        self.assertEqual(looks('barley', ids[0], (0, 0, 200, 500)), {'e2rf_farmland_wheat_y'})
+        # a crop nothing is known of, and none: the id's own, as before
+        self.assertEqual([looks('field_cropland', i) for i in ids], [looks(None, i) for i in ids])
+        self.assertGreater(len({frozenset(looks(None, i)) for i in ids}), 1)
+
     def test_far_plants_are_exact_near_subset_with_same_shape_transform(self):
         cell = {'terrain': terrain(1200), 'areas': [patch('forest', tags={'leaf_type': 'needleleaved'})],
                 'buildings': [dict(patch('building', (100, 100, 200, 200)), height=10)]}
