@@ -112,6 +112,91 @@ class CountrySignTests(unittest.TestCase):
         _, scene, models = self.build(roads, country='ukraine')
         self.assertIn('give_way', models)
 
+    def test_canada_says_it_without_words(self):
+        # Manitoba's Traffic Sign Pamphlet 2024: RA-2 yield, RB-23, RB-21, RB-31, RA-4 carry no word
+        roads = [arm('w', [0, 250, 10], 'primary'), arm('e', [500, 250, 10], 'primary'), arm('s', [250, 0, 10], 'residential')]
+        report, scene, models = self.build(roads, country='canada')
+        self.assertNotIn('give_way', models)
+        self.assertEqual(report.signs.give_way, 1)
+        self.assertTrue(self.tris(scene, 'paint_red'))
+        self.assertFalse(self.tris(scene, 'glyphs_red'), 'no YIELD')
+        S = self.h.generator.SIGNS
+        faces = {kind: S.faceOf(kind) for kind in ('give_way', 'noentry', 'oneway', 'no_overtaking', 'crossing', 'dead_end')}
+        self.assertEqual(faces, {'give_way': 'yield_ca', 'noentry': 'noentry_ca', 'oneway': 'oneway_ca',
+                                 'no_overtaking': 'nopass_ca', 'crossing': 'ped_ca', 'dead_end': 'noexit_ca'})
+        self.build(roads, country='quebec')
+        self.assertFalse(S.faceOf('dead_end'), 'no English words in Quebec')
+        self.assertEqual(S.faceOf('give_way'), 'yield_ca')
+        self.assertEqual(S.faceOf('stop_sign'), 'stop_fr')
+        self.assertTrue(self.tris(self.drawn('stop_fr'), 'glyphs'), 'ARRÊT')
+        # as before in the United States, and where the player wants the look as it was
+        _, scene, _ = self.build(roads, country='us-ohio')
+        self.assertTrue(self.tris(scene, 'glyphs_red'), 'YIELD')
+        _, scene, _ = self.build(roads, country='canada', realStyle=False)
+        self.assertTrue(self.tris(scene, 'glyphs_red'))
+
+    def drawn(self, face, request=None):
+        mesh = self.h.generator.collect(self.h.table([-10, -10, 10, 10]), 'face_' + face)
+        self.h.generator.SIGNS.drawAmerican(mesh, 0, 0, 0, 0, face, self.h.table(request or {}))
+        mesh.finish()
+        return self.h.table({'items': mesh['items']})
+
+    def facing(self, scene, material):
+        """(x, y) each triangle of a material looks along, to a tenth"""
+        out = set()
+        for a, b, c in self.h.triangles(scene, 'e2rf_' + material):
+            u, v = [b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)]
+            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2])
+            l = math.hypot(*n) or 1
+            out.add((round(n[0] / l, 1) + 0.0, round(n[1] / l, 1) + 0.0))
+        return out
+
+    def test_a_canadian_one_way_sign_faces_the_cross_traffic(self):
+        # Ontario Traffic Manual, Book 5: "facing the traffic moving perpendicular to the one-way street"
+        S = self.h.generator.SIGNS
+        S.symbols = 'en'
+        front = self.facing(self.drawn('yield_ca'), 'paint_red')
+        self.assertEqual(len(front), 1, 'the yield sign faces its own driver only')
+        scene = self.drawn('oneway_ca')
+        sides = self.facing(scene, 'sign_white')
+        self.assertEqual({abs(s[0]) for s in sides}, {1.0})
+        self.assertEqual(len(sides), 2, 'both faces')
+        # both arrows point with the traffic (+y): the tip is the farthest white along the street
+        for sign in (-1, 1):
+            tips = [p for t in self.h.triangles(scene, 'e2rf_sign_white') for p in t if p[0] * sign > 0]
+            top = max(tips, key=lambda p: p[1])
+            low = [p for p in tips if p[1] < min(q[1] for q in tips) + .01]
+            self.assertAlmostEqual(top[2], S.own.z, delta=.01)
+            self.assertGreater(max(p[2] for p in low) - min(p[2] for p in low), .05, 'the blunt end is behind')
+
+    def test_a_crosswalk_sign_is_double_sided_on_a_two_way_street(self):
+        self.h.generator.SIGNS.symbols = 'en'
+        self.assertEqual(len(self.facing(self.drawn('ped_ca'), 'sign_white')), 1)
+        both = self.drawn('ped_ca', {'both': True})
+        self.assertEqual(len(self.facing(both, 'sign_white')), 2)
+        # the walker of either face steps towards the lanes, on the driver's left (-x)
+        heads = [p for t in self.h.triangles(both, 'e2rf_sign_black') for p in t if p[2] > 2.45 + .75 * .3 and abs(p[0]) < .1]
+        self.assertTrue(heads)
+        self.assertLess(sum(p[0] for p in heads) / len(heads), 0)
+
+    def crosswalk(self, *extra, **tags):
+        road = {'id': 'a', 'nodes': ['x', 'k', 'y'], 'width': 8, 'tags': {'highway': 'tertiary', **tags},
+                'points': [[0, 250, 10], [150, 250, 10], [250, 250, 10], [500, 250, 10]]}
+        points = [{'id': 'z1', 'kind': 'crossing', 'tags': {'highway': 'crossing', 'crossing': 'zebra'}, 'pos': [150, 250, 10]}]
+        return [road], points + list(extra)
+
+    def test_no_crosswalk_sign_where_a_light_or_a_stop_holds_the_traffic(self):
+        # Saskatoon's pedestrian crossings policy; the paint stays
+        count = lambda country, *extra: self.build(*self.crosswalk(*extra), country=country)[0].signs.crossing or 0
+        self.assertEqual(count('saskatchewan'), 2)
+        stop = {'id': 's1', 'kind': 'stop_sign', 'tags': {'highway': 'stop', 'direction': 'forward'}, 'pos': [150, 250, 10]}
+        self.assertEqual(count('saskatchewan', stop), 0)
+        far = {**stop, 'pos': [250, 250, 10]}
+        self.assertEqual(count('saskatchewan', far), 2, 'a stop 100 m on holds nobody here')
+        self.assertEqual(count('us-ohio', stop), 2, 'as before elsewhere')
+        light = {'id': 'l1', 'kind': 'signal', 'tags': {'highway': 'traffic_signals'}, 'pos': [150, 250, 10]}
+        self.assertEqual(count('saskatchewan', light), 0)
+
     def test_the_pole_stands_behind_the_face(self):
         # issue #41: a pole round y = 0 stood 4 cm before the face's back (y -0.02)
         S = self.h.generator.SIGNS
@@ -122,6 +207,7 @@ class CountrySignTests(unittest.TestCase):
             'limit': lambda m: S.drawLimit(m, 0, 0, 0, 0, 20),
             'yield': lambda m: S.drawAmerican(m, 0, 0, 0, 0, 'yield_yellow'),
             'rail': lambda m: S.drawRail(m, 0, 0, 0, 0),
+            **{f: (lambda m, f=f: S.drawAmerican(m, 0, 0, 0, 0, f)) for f in ('yield_ca', 'stop_fr', 'noentry_ca', 'nopass_ca', 'ped_ca', 'noexit_ca')},
         }
         for name, draw in draws.items():
             mesh = self.h.generator.collect(self.h.table([-10, -10, 10, 10]), 'pole_' + name)
