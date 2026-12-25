@@ -26947,7 +26947,21 @@ local function build(cells, i, j, options)
       if not entry.deck and math.max(box[1] - x, x - box[3], box[2] - y, y - box[4]) <= 0 then
         -- (4.12) a quad and a triangle without the fan loop, as lists.onAsphalt
         local a, n = c[1], #c
-        if n == 4 then
+        local strip, k = entry.road, entry.index
+        local rows = strip and k and strip.edge and strip.rows or NONE
+        if #rows > 2 then
+          -- a crowned or rutted strip is drawn row by row across, not from edge to edge: the flat
+          -- quad ran up to 6 mm under the ridge, and the paint with it (strip.rows, ROADS.onStrip)
+          if not entry.drawn then
+            entry.drawn = {}
+            for r = 1, #rows do entry.drawn[r] = {strip.edge(k, rows[r]), strip.edge(k + 1, rows[r])} end
+          end
+          for r = 1, #rows - 1 do
+            local p, q = entry.drawn[r], entry.drawn[r + 1]
+            top = ROADS.triangleTop(p[1], q[1], q[2], x, y, zNear, top)
+            top = ROADS.triangleTop(p[1], q[2], p[2], x, y, zNear, top)
+          end
+        elseif n == 4 then
           top = ROADS.triangleTop(a, c[2], c[3], x, y, zNear, top)
           top = ROADS.triangleTop(a, c[3], c[4], x, y, zNear, top)
         elseif n == 3 then
