@@ -6973,6 +6973,7 @@ function DETAIL.paint(ctx)
           local c, tx, ty = alongLine(points, dist, s)
           local z0 = (alongLine(points, dist, s - zebra / 2)[3] or 0) + ctx.z
           local z1 = (alongLine(points, dist, s + zebra / 2)[3] or 0) + ctx.z
+          if ctx.crossed then ctx.crossed[#ctx.crossed + 1] = {c[1], c[2], tx, ty, zebra, width} end
           local pitch = DETAIL.stripe + DETAIL.gap
           local count = math.max(1, math.floor((hi - lo + DETAIL.gap) / pitch))
           local first = (lo + hi) / 2 - (count - 1) * pitch / 2
@@ -7027,6 +7028,60 @@ function DETAIL.paint(ctx)
       end
     end
     ctx.pause()
+  end
+  return painted
+end
+
+-- The stop line of a traffic light: a white bar across the lanes that drive at it. lights: the
+-- lights of SIGNS.plan, so a line stands only where a light does and only for who it faces.
+-- ctx: as DETAIL.paint's, with crossed ({x, y, tx, ty, depth, width} of every crossing painted) and
+-- emitLine(poly). before: metres from the light's pole back to the line; clear: from the line to a
+-- crossing; behind, ahead: how far from the light a crossing is still its own. The line goes before
+-- its crossing (Ontario Traffic Manual, Book 5: 1 m, over the approach half of the road); where the
+-- road is too short for that there is none.
+DETAIL.halt = {before = 1, clear = 1.2, behind = 10, ahead = 4, least = 2, short = .5}
+function DETAIL.stopLines(ctx, lights)
+  local H, painted = DETAIL.halt, 0
+  for index, r in ipairs(lights) do
+    local road, dist, dir = r.road, r.dist, r.dir
+    local points, length = road.points, dist[#dist]
+    local p, px, py = alongLine(points, dist, r.s)
+    if r.kind == 'signal' and boundsTouch(ctx.rect, {p[1], p[2], p[1], p[2]}, 15) then
+      local sx, sy = px * dir, py * dir   -- the travel direction
+      local at = -H.before                -- metres along it from the light
+      for _, q in ipairs(ctx.crossed) do
+        local dx, dy = q[1] - p[1], q[2] - p[2]
+        local along, aside = dx * sx + dy * sy, math.abs(dx * sy - dy * sx)
+        if along > -H.behind and along < H.ahead and aside < q[6] / 2 and math.abs(q[3] * sx + q[4] * sy) > .9 then
+          at = math.min(at, along - q[5] / 2 - H.clear - DETAIL.bar / 2)
+        end
+      end
+      local s = r.s + dir * at
+      local cuts = ctx.cutsOf[road] or NONE
+      if s > (cuts[1] or 0) + H.short and s < length - (cuts[2] or 0) - H.short then
+        local tags = road.tags or NONE
+        local width = math.max(.5, math.min(80, road.width or 7))
+        local L = ROADS.lanes(tags, width)
+        local lo, hi = -width / 2 + L.right, width / 2 - L.left
+        if not L.oneway then
+          -- the lanes are shared out as the centre line is (ROADS.marks)
+          local mid = L.split and lo + L.split * L.carriage / L.n or (lo + hi) / 2
+          if (dir > 0) == not ROADS.leftHand then hi = mid else lo = mid end
+        end
+        if hi - lo >= H.least then
+          local c, tx, ty = alongLine(points, dist, s)
+          -- a one-way road's in halves, from the crown to either edge
+          local parts = L.oneway and 2 or 1
+          local w = (hi - lo) / parts
+          for n = 1, parts do
+            local o = lo + (n - .5) * w
+            paintQuad(ctx.emitLine, {c[1] - ty * o, c[2] + tx * o}, -ty, tx, w, DETAIL.bar, (c[3] or 0) + ctx.z)
+          end
+          painted = painted + 1
+        end
+      end
+    end
+    if index % 64 == 0 then ctx.pause() end
   end
   return painted
 end
@@ -27897,8 +27952,14 @@ local function build(cells, i, j, options)
       surface = function(material, poly) roads.polygon(material, tune.lean(poly), 'flat') end,
       mark = function(poly) if markKind then roadDecor.polygon(markKind, tune.lean(poly), 'flat') end end})
   end
+  -- the signs are planned here: a light's stop line is paint, and the paint is laid before the signs
+  lists.signPlan = (options.experimentalDetail or options.hyper) and not distant and lists.signMouths and
+    SIGNS.plan(lists.roads, lists.signMouths, lists.signOrder, lists.points, cutsOf, pause) or nil
   if visualRoads and markKind and not distant then
-    DETAIL.paint({roads = lists.roads, points = lists.points, stars = stars, cutsOf = cutsOf, rect = rect,
+    tune.halt = {rect = rect, cutsOf = cutsOf, z = lift + DECAL.markLift, pause = pause,
+      crossed = lists.signPlan and options.realStyle ~= false and {} or nil,
+      emitLine = function(poly) roadDecor.polygon('mark', tune.lean(poly), 'flat') end}
+    DETAIL.paint({roads = lists.roads, crossed = tune.halt.crossed, points = lists.points, stars = stars, cutsOf = cutsOf, rect = rect,
       kinds = DETAIL.kinds, z = lift + DECAL.markLift, zebraMouth = tune.zebraMouth,
       tactile = ROADS.TACTILE.on and function(...) ROADS.TACTILE.lay(roadDecor, ...) end or nil,
       emit = function(poly) roadDecor.polygon(markKind, tune.lean(poly), 'flat') end, pause = pause,
@@ -27934,6 +27995,7 @@ local function build(cells, i, j, options)
           roadDecor.polygon(markKind, piece, 'flat')
         end
       end or nil})
+    if tune.halt.crossed then DETAIL.stopLines(tune.halt, lists.signPlan) end
     -- (options.hyper: the game's real pack at full detail draws the road's own furniture that
     -- a pack's experiment asked for one by one: lane arrows here, signs and lights in the scene)
     if options.experimentalDetail or options.hyper then
@@ -29872,8 +29934,7 @@ local function build(cells, i, j, options)
     end
   end
   OFFROAD.signs = {}
-  OFFROAD.signRequests = (options.experimentalDetail or options.hyper) and not distant and lists.signMouths and
-    SIGNS.plan(lists.roads, lists.signMouths, lists.signOrder, lists.points, cutsOf, pause) or nil
+  OFFROAD.signRequests = lists.signPlan
   if OFFROAD.signRequests and #OFFROAD.signRequests > 0 then
     local report = type(options.detailReport) == 'table' and options.detailReport or nil
     -- The small known footprint of a sign/signal must avoid buildings, water, paths and
