@@ -27,10 +27,14 @@ class StopLineTests(unittest.TestCase):
         found = {}
         for t in self.h.triangles(scene, 'e2rf_mark'):
             xs, ys = [p[0] for p in t], [p[1] for p in t]
-            if max(xs) - min(xs) < .7 and max(ys) - min(ys) > 1.5 and max(abs(y - 250) for y in ys) < width / 2 + .1:
-                b = found.setdefault(round(sum((min(xs), max(xs))) / 2, 1), [])
-                b += ys
-        return [(x, round(min(ys), 1), round(max(ys), 1)) for x, ys in sorted(found.items())]
+            if .5 < max(xs) - min(xs) < .7 and max(abs(y - 250) for y in ys) < width / 2 + .1:
+                (ax, ay, _), (bx, by, _), (cx, cy, _) = t
+                bar = found.setdefault(round((min(xs) + max(xs)) / 2, 1), [[], 0])
+                bar[0] += ys
+                bar[1] += abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2
+        for ys, area in found.values():
+            self.assertAlmostEqual(area, (max(ys) - min(ys)) * .58, delta=.02, msg='one line without a gap')
+        return [(x, round(min(ys), 1), round(max(ys), 1)) for x, (ys, _) in sorted(found.items())]
 
     @staticmethod
     def light(x, **tags):
