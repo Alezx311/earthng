@@ -12,7 +12,8 @@ root: `.venv\Scripts\python.exe earthng/build_country.py ...`.
 | `probe/` | Lua run inside a test game (`probe.py`) |
 | `dev/` | the hot-reload session of one long game (`dev/dev.py`) |
 | `assetlab/` | the picture library on rented GPUs |
-| `housekit/` | whole houses built in Blender from modules, by region |
+| `housekit/` | regional houses, entrances, shops and balconies built in Blender. The planet takes the cooked models from `data/housekit/` and `data/frontkit/` |
+| [`gpu_colab/`](gpu_colab/README.md) | optional job queue for Blender and Python, separate from the mod and the map builder |
 | `flora/`, `flags/`, `fixtures/`, `commissions/` | data |
 
 | Group in `earthng/` | Modules |

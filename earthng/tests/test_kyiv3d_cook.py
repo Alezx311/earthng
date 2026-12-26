@@ -83,6 +83,18 @@ class ShapeTests(unittest.TestCase):
         self.assertLess(np.abs(C.min(0) - P.min(0)).max(), cook.CELL)
         self.assertLess(np.abs(C.max(0) - P.max(0)).max(), cook.CELL)
 
+    def test_collision_stays_separate_from_the_drawn_levels_and_materials(self):
+        mesh = cdae.grid(2, materials=2)
+        low = cdae.grid(1)
+        solid = (low['positions'], low['parts'][0][1])
+        shape = read(cdae.write(None, [mesh], 100, lower=[(10, [low])], collision=solid))
+        drawn, far, blank, blank_far, collision = shape['meshes']
+        self.assertEqual(struct.unpack_from('<3I', drawn['primitives'][2], 12), (12, 12, cdae.INDEXED | 1))
+        self.assertEqual(far['indices'][0], 6)
+        self.assertEqual([blank['type'], blank_far['type']], [cdae.NULL_MESH] * 2)
+        self.assertEqual(struct.unpack('<3I', collision['primitives'][2]), (0, 6, cdae.INDEXED | cdae.NO_MATERIAL))
+        self.assertEqual(shape['left'], 0)
+
     def test_a_shape_without_a_collision_mesh_is_written_as_before(self):
         grid = cdae.grid(4, size=8.0)
         shape = read(cdae.write(None, [grid], visible_size=2.0))
