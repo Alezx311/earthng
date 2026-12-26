@@ -21,7 +21,7 @@ class City3DTests(unittest.TestCase):
         self.lua.globals().city = self.city
         self.lua.execute("package.loaded['ge/extensions/e2r/city3d']=city")
         self.h.generator = self.lua.execute(GENERATOR.read_text(encoding='utf8'))
-        self.lua.execute("FS={fileExists=function(self,p) return p:find('/art/shapes/earthng/kyiv3d/',1,true)==1 end}")
+        self.lua.execute("FS={fileExists=function(self,p) return p:find('/art/shapes/earthng/kyiv3d/',1,true)==1 and not p:find('.dae',1,true) end}")
 
     def table(self, value):
         return self.h.table(value)
@@ -53,7 +53,7 @@ class City3DTests(unittest.TestCase):
         self.assertFalse(list(self.h.triangles(changed[1], 'e2rf_col_bldg')))
         models = self.models(changed[1])
         self.assertEqual(len(models), 1)
-        self.assertEqual(models[0].collision, 'Visible Mesh')
+        self.assertEqual(models[0].collision, 'Collision Mesh')
         self.assertIsNone(models[0].prop)
         self.assertEqual(models[0].shape, '/art/shapes/earthng/kyiv3d/bakery/bakery.dae')
         self.assertIn('/art/shapes/earthng/kyiv3d/bakery/main.materials.json', list(changed[1].stockMaterials.values()))
@@ -64,13 +64,19 @@ class City3DTests(unittest.TestCase):
 
     def test_missing_shape_or_material_keeps_original_complete_building(self):
         baseline = self.build([self.building()], city3d=False)
-        for missing in ('.dae', 'main.materials.json'):
+        for missing in ('/bakery.', 'main.materials.json'):
             self.lua.globals().missing = missing
             self.lua.execute('FS.fileExists=function(self,p) return p:find(missing,1,true)==nil end')
             changed = self.build([self.building()])
             self.assertFalse(self.models(changed[1]))
             self.assertEqual(self.h.plain(baseline[0]), self.h.plain(changed[0]))
             self.assertTrue(list(self.h.triangles(changed[1], 'e2rf_col_bldg')))
+
+    def test_a_raw_collada_file_is_met_by_what_it_draws(self):
+        # a run from the source tree: there is no compiled shape, and no light mesh for a car in the .dae
+        self.lua.execute("FS.fileExists=function(self,p) return not p:find('.cdae',1,true) end")
+        models = self.models(self.build([self.building()])[1])
+        self.assertEqual([m.collision for m in models], ['Visible Mesh'])
 
     def test_off_nonreal_far_and_unrelated_buildings_keep_old_results(self):
         for options in ({'realStyle': False}, {'far': True}, {'horizon': True}):
@@ -121,7 +127,7 @@ class City3DTests(unittest.TestCase):
         accepted, rejected, scene = reserve()
         self.assertEqual(len(accepted), 1)
         self.assertEqual(len(scene['items']), 1)
-        self.assertEqual(scene['items'][1].collision, 'Visible Mesh')
+        self.assertEqual(scene['items'][1].collision, 'Collision Mesh')
         # All four oriented corners remain beyond their own retail footprint,
         # even though the conservative circular reservation reaches behind them.
         owner = self.h.plain(candidate.owner)['rings'][0]

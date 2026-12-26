@@ -457,13 +457,14 @@ def write_level(result, assets, name, title, place, out, emit=print):
         shape = item['shape']
         if shape.strip('/') in assets.names or shape.startswith('/levels/e2r_world/'):
             inner = shape.strip('/')
-            if inner not in assets.names:
+            compiled = inner.rsplit('.', 1)[0] + '.cdae'
+            # (a model may be there as its compiled shape alone, kyiv3d_cook.py: the game takes it for the .dae)
+            if inner not in assets.names and compiled not in assets.names:
                 assets.warnings.append(f'the planet has no {shape}')
                 continue
             for key, definition in assets.planet_materials(shape).items():
                 materials.setdefault(key, definition)
-            assets.copied[inner] = f'levels/{name}/art/planet/{inner}'
-            for side in (inner.rsplit('.', 1)[0] + '.cdae',):
+            for side in (inner, compiled):
                 if side in assets.names:
                     assets.copied[side] = f'levels/{name}/art/planet/{side}'
             shape = f'/levels/{name}/art/planet/{inner}'

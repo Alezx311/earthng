@@ -132,3 +132,133 @@ def save(image, path, srgb=None, alpha_ref=None):
         f.write(header)
         for level in levels:
             f.write(level)
+
+
+# --- the finer formats, for art that is looked at from a step away (kyiv3d_cook.py) --------------
+
+BC4_UNORM, BC5_UNORM, BC7_UNORM, BC7_UNORM_SRGB = 80, 83, 98, 99
+# the share of the second end in each of BC7's sixteen steps, of 64
+BC7_WEIGHTS = np.array([0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64], np.float32)
+_BC7_STEP = np.abs(np.arange(65, dtype=np.float32)[:, None] - BC7_WEIGHTS).argmin(1).astype(np.uint8)
+BLOCKS = 1 << 15             # blocks at a time: some 50 MB of floats
+
+
+def _blocks(a):
+    """An H x W x C array (sides multiples of 4) as blocks x 16 x C."""
+    h, w, c = a.shape
+    return a.reshape(h // 4, 4, w // 4, 4, c).transpose(0, 2, 1, 3, 4).reshape(-1, 16, c)
+
+
+def _bc7_ends(low, high):
+    """Two colours as mode 6 keeps them: seven bits each, the eighth is a one for all (so is alpha's 255)."""
+    return tuple(np.clip(np.rint((e - 1) / 2), 0, 127).astype(np.uint32) for e in (low, high))
+
+
+def _bc7_steps(x, e0, e1):
+    """Each texel's step between the block's two stored ends, and the block's squared error."""
+    a, b = (e0 * 2 + 1).astype(np.float32), (e1 * 2 + 1).astype(np.float32)
+    d = b - a
+    t = ((x - a[:, None]) * d[:, None]).sum(-1) / np.maximum((d * d).sum(-1), 1e-6)[:, None]
+    step = _BC7_STEP[np.clip(np.rint(t * 64), 0, 64).astype(np.int64)]
+    left = x - (a[:, None] + d[:, None] * (BC7_WEIGHTS[step] / 64)[..., None])
+    return step, (left * left).sum((1, 2))
+
+
+def bc7(rgb):
+    """BC7 blocks (mode 6: one line of sixteen colours a block, alpha 255) of an H x W x 3 uint8 array."""
+    x_all, out = _blocks(rgb).astype(np.float32), []
+    for at in range(0, len(x_all), BLOCKS):
+        x = x_all[at:at + BLOCKS]
+        mean = x.mean(1)
+        y = x - mean[:, None]
+        cov = np.einsum('nij,nik->njk', y, y)
+        axis = cov[np.arange(len(x)), np.einsum('njj->nj', cov).argmax(1)] + 1e-6
+        for _ in range(6):                              # the block's main direction
+            axis = np.einsum('njk,nk->nj', cov, axis)
+            axis /= np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-9)
+        t = np.einsum('nij,nj->ni', y, axis)
+        e0, e1 = _bc7_ends(mean + axis * t.min(1)[:, None], mean + axis * t.max(1)[:, None])
+        step, error = _bc7_steps(x, e0, e1)
+        for _ in range(2):                              # the ends that suit the steps best, while it helps
+            w = BC7_WEIGHTS[step] / 64
+            aa, ab, bb = ((1 - w) ** 2).sum(1), ((1 - w) * w).sum(1), (w * w).sum(1)
+            det = aa * bb - ab * ab
+            pa, pb = ((1 - w)[..., None] * x).sum(1), (w[..., None] * x).sum(1)
+            safe = np.where(np.abs(det) > 1e-4, det, 1)[:, None]
+            f0, f1 = _bc7_ends((pa * bb[:, None] - pb * ab[:, None]) / safe, (pb * aa[:, None] - pa * ab[:, None]) / safe)
+            step2, error2 = _bc7_steps(x, f0, f1)
+            better = (error2 < error) & (np.abs(det) > 1e-4)
+            e0, e1 = np.where(better[:, None], f0, e0), np.where(better[:, None], f1, e1)
+            step, error = np.where(better[:, None], step2, step), np.where(better, error2, error)
+        # the first texel's step is stored without its top bit: it lies in the first half
+        turn = step[:, 0] > 7
+        e0, e1 = np.where(turn[:, None], e1, e0), np.where(turn[:, None], e0, e1)
+        step = np.where(turn[:, None], 15 - step, step).astype(np.uint64)
+        low, high = np.full(len(x), 64, np.uint64), np.ones(len(x), np.uint64)      # the mode; the second p-bit
+        for k, value in enumerate((e0[:, 0], e1[:, 0], e0[:, 1], e1[:, 1], e0[:, 2], e1[:, 2])):
+            low |= value.astype(np.uint64) << np.uint64(7 + 7 * k)
+        low |= np.uint64(127) << np.uint64(49) | np.uint64(127) << np.uint64(56) | np.uint64(1) << np.uint64(63)
+        high |= step[:, 0] << np.uint64(1)
+        for k in range(1, 16):
+            high |= step[:, k] << np.uint64(4 * k)
+        out.append(np.stack([low, high], 1).astype('<u8').tobytes())
+    return b''.join(out)
+
+
+def bc4(grey):
+    """BC4 blocks of an H x W uint8 array: two greys and six between them, three bits a texel."""
+    x = _blocks(grey[..., None])[..., 0].astype(np.float32)
+    high, low = x.max(1), x.min(1)
+    span = np.maximum(high - low, 1)[:, None]
+    seventh = np.clip(np.rint((high[:, None] - x) * 7 / span), 0, 7).astype(np.uint64)     # 0: the high end
+    code = np.where(seventh == 0, 0, np.where(seventh == 7, 1, seventh + 1)).astype(np.uint64)
+    word = high.astype(np.uint64) | low.astype(np.uint64) << np.uint64(8)
+    for k in range(16):
+        word |= code[:, k] << np.uint64(16 + 3 * k)
+    return word.astype('<u8').tobytes()
+
+
+def _halve(a):
+    """The next mip: the mean of each 2 x 2."""
+    h, w = a.shape[:2]
+    a = a[:max(1, h // 2) * 2 if h > 1 else 1, :max(1, w // 2) * 2 if w > 1 else 1]
+    if h > 1:
+        a = (a[0::2] + a[1::2]) / 2
+    if w > 1:
+        a = (a[:, 0::2] + a[:, 1::2]) / 2
+    return a
+
+
+def pack(image, kind):
+    """A whole DDS (its mips down to 1 x 1) in the format the game's own cooker gives such a map:
+    'bc7' an sRGB colour, 'bc4' a grey, 'bc5' a normal's x and y. Sides must be powers of two.
+    A colour's mips are means of its sRGB bytes, as the game makes them: means of light came out
+    5-13 levels brighter in the fifth mip than the look everyone knows."""
+    if kind == 'bc7':
+        level = np.asarray(image.convert('RGB'), np.float32)
+    elif kind == 'bc5':
+        level = np.asarray(image.convert('RGB'), np.float32)[..., :2]
+    else:
+        level = np.asarray(image.convert('L'), np.float32)[..., None]
+    h, w = level.shape[:2]
+    code, each = {'bc7': (BC7_UNORM_SRGB, 16), 'bc5': (BC5_UNORM, 16), 'bc4': (BC4_UNORM, 8)}[kind]
+    body, count = [], 0
+    while True:
+        a = np.clip(np.rint(level), 0, 255).astype(np.uint8)
+        a = np.pad(a, ((0, -a.shape[0] % 4), (0, -a.shape[1] % 4), (0, 0)), 'edge')
+        if kind == 'bc7':
+            body.append(bc7(a))
+        elif kind == 'bc4':
+            body.append(bc4(a[..., 0]))
+        else:
+            pair = np.stack([np.frombuffer(bc4(a[..., k]), '<u8') for k in (0, 1)], 1)
+            body.append(pair.tobytes())
+        count += 1
+        if level.shape[:2] == (1, 1):
+            break
+        level = _halve(level)
+    flags = 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x80000
+    head = struct.pack('<4sIIIIIII44s', b'DDS ', 124, flags, h, w, max(1, w // 4) * max(1, h // 4) * each, 0, count, b'\0' * 44)
+    head += struct.pack('<II4sIIIII', 32, 0x4, b'DX10', 0, 0, 0, 0, 0) + struct.pack('<IIIII', 0x1000 | 0x8 | 0x400000, 0, 0, 0, 0)
+    head += struct.pack('<IIIII', code, 3, 0, 1, 0)
+    return head + b''.join(body)
