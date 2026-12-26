@@ -239,6 +239,21 @@ FAL_TEXTURES = (
 )
 
 
+def _texture_path(root, folder, filename):
+    """A shared cache can record the absolute path of the worktree that made it."""
+    path = Path(filename)
+    if '..' in path.parts:
+        return None
+    if path.is_relative_to(root):
+        return path
+    for parent in path.parents:
+        if parent.match(folder):
+            return root / folder / path.relative_to(parent)
+    if not path.is_absolute():
+        return root / folder / path
+    return None
+
+
 def fal_texture_family(root, fid, folder, recipe, title, library):
     rows = jsonl(root / folder / 'fal_manifest.jsonl')
     names = sorted({r.get('name') for r in rows if r.get('name')})
@@ -253,7 +268,10 @@ def fal_texture_family(root, fid, folder, recipe, title, library):
                          **({} if ok else {'provenance': 'incomplete'})}
         for row in rows:
             if row.get('name') == name:
-                paths += [Path(f) for f in row.get('files') or []]
+                for filename in row.get('files') or []:
+                    path = _texture_path(root, folder, filename)
+                    if path is not None:
+                        paths.append(path)
         if library and (root / library / name).is_dir():
             paths += list((root / library / name).iterdir())
     d, n = digest([p for p in paths if p.exists()], root) if paths else (None, 0)
