@@ -582,6 +582,61 @@ class Fleet(Case):
         cloud_queue.cleanup(root, 'monaco', emit=lambda _: None, floor=10**9)   # no disk left: the cache goes too
         self.assertEqual([p for p in root.rglob('*') if p.is_file()], [])
 
+    def left(self, *paths):
+        root = Path(self.temp.name) / 'root'
+        for path in paths:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text('x', encoding='utf-8')
+        return root
+
+    def files(self, root):
+        return sorted(p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file())
+
+    def test_a_published_pack_leaves_no_half_written_zip_of_an_earlier_try(self):
+        root = self.left('out/country-setup/earthng_ireland-_t3q4bxz.zip.tmp', 'out/country-setup/.earthng_ireland.parts/1.bin',
+                         'data/osm_tiles/ireland-user.work/1.bin', 'data/osm_tiles/ireland-user-cells-ad8a04a6/1.bin',
+                         'out/country-setup/earthng_ireland-northern-jywzuqfi.zip.tmp')
+        self.assertEqual({k: len(v) for k, v in cloud_queue.leftovers(root).items()}, {'ireland': 3, 'ireland-northern': 1})
+        cloud_queue.cleanup(root, 'ireland', emit=lambda _: None, floor=0)
+        self.assertEqual(self.files(root), ['data/osm_tiles/ireland-user-cells-ad8a04a6/1.bin',
+                                            'out/country-setup/earthng_ireland-northern-jywzuqfi.zip.tmp'])
+
+    def test_over_the_cap_the_least_downloaded_leftovers_go_until_there_is_room(self):
+        root = self.left('data/osm_tiles/poland-user/1', 'data/osm_tiles/malta-user/1', 'data/pbf/malta.osm.pbf',
+                         'data/osm_tiles/nunavut-user.work/1', 'data/osm_tiles/monaco-user/1', 'out/world/cache/1.png',
+                         'data/osm_tiles/monaco-user-cells-5471eb0e/1')
+        self.queue.add('pack', place='monaco')              # waits: its cut stays, though nobody downloads it
+        used = lambda _: 100 * len([p for p in self.files(root) if '-user' in p])   # five cuts: 500
+        said = []
+        go = dict(cap=300, counts={'poland': 32.9, 'malta': 2}, used=used)
+        self.assertEqual(cloud_queue.sweep(root, self.queue, said.append, dry=True, **go), ['nunavut', 'malta', 'poland'])
+        self.assertEqual(len(self.files(root)), 7)          # a dry run only tells
+        self.assertEqual(cloud_queue.sweep(root, self.queue, said.append, **go), ['nunavut', 'malta'])
+        self.assertEqual(self.files(root), ['data/osm_tiles/monaco-user-cells-5471eb0e/1', 'data/osm_tiles/monaco-user/1',
+                                            'data/osm_tiles/poland-user/1', 'out/world/cache/1.png'])
+        self.assertEqual(cloud_queue.sweep(root, self.queue, said.append, **go), [])       # under the cap: nothing
+        self.assertEqual(cloud_queue.sweep(root, self.queue, said.append, **dict(go, cap=0)), [])  # no cap
+
+    def test_what_a_running_build_holds_is_never_swept_even_over_the_cap(self):
+        root = self.left('data/osm_tiles/malta-user/1')
+        self.queue.add('pack', place='malta')
+        self.queue.take()
+        said = []
+        self.assertEqual(cloud_queue.sweep(root, self.queue, said.append, cap=1, counts={}, used=lambda _: 9), [])
+        self.assertEqual(self.files(root), ['data/osm_tiles/malta-user/1'])
+        self.assertIn('still over the cap', said[-1])
+
+    def test_the_worker_sweeps_after_a_job_that_failed(self):
+        self.queue.add('pack', place='malta')
+        swept = []
+
+        def fail(job, queue, emit):
+            swept.append('build')
+            raise cloud_queue.Refused('no')
+        with patch.object(cloud_queue, 'CAP_GB', 300), patch.object(cloud_queue, 'sweep_due', lambda *_: swept.append('sweep')):
+            cloud_queue.work(self.queue, once=True, doers={'pack': fail}, say=lambda _: None)
+        self.assertEqual(swept, ['sweep', 'build', 'sweep'])
+
 
 class Words(Case):
     def test_status_says_who_works_what_waits_and_how_the_last_ones_ended(self):
