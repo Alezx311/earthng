@@ -24,7 +24,9 @@ Kinds of job:
                     options and revision come from cloud/packs.json when it is declared there. With
                     EARTHNG_QUEUE_CLEAN=1 (the server) its sources and the index cache are dropped
                     once it is published, and the files that a publication at least
-                    EARTHNG_QUEUE_PRUNE hours old (6) replaced are deleted from the bucket
+                    EARTHNG_QUEUE_PRUNE hours old (6) replaced are deleted from the bucket. What
+                    a pack that failed leaves is kept for its retries, until the disk holds more
+                    than EARTHNG_QUEUE_CAP_GB (300): then the least downloaded go first (sweep)
     fleet           look at what is published and queue a pack job for all that is not current;
                     --order demand queues the most downloaded packs first (cloud/demand.json)
     update          take the deployed code, its Python packages and its native tools, then let the
@@ -97,6 +99,11 @@ CLEAN = os.environ.get('EARTHNG_QUEUE_CLEAN', '0').strip() in ('1', 'yes', 'on',
 # a publication at least this many hours old replaced (cloud_publish.prune): the old pack stays
 # until the new one is out and for the downloads that began before it. 0 keeps everything.
 PRUNE_HOURS = float(os.environ.get('EARTHNG_QUEUE_PRUNE', '6' if CLEAN else '0') or 0)
+# A pack that failed keeps its cut for the retries, and nothing dropped it after the last of them:
+# on 27.12.2026 the cuts of four such packs held 252 GB, and the disk full with them stopped a site
+# that shares the server. With more than this many GB of the disk used, the worker drops leftovers
+# between two jobs (sweep). Published packs are in the bucket and are not touched. 0: no cap.
+CAP_GB = float(os.environ.get('EARTHNG_QUEUE_CAP_GB', '300' if CLEAN else '0') or 0)
 # The source of the packs that wait is fetched while the one before them is built: this many packs
 # ahead. The server's OpenStreetMap source gives it about 1.2 MB/s a connection (measured 21.12:
 # Poland's 1.9 GB took 20 of the build's 82 minutes, and the machine's twelve cores stood idle for
@@ -383,12 +390,88 @@ def fleet_item(place, options=None):
 def sources_of(root, ident):
     """What a pack's build leaves on disk and nothing else needs once it is published."""
     root = Path(root)
-    cut = root / 'data' / 'osm_tiles' / f'{ident}-user'
-    return [root / 'data' / 'pbf' / f'{ident}.osm.pbf', cut, cut.with_name(cut.name + '.recut'),
-            cut.with_name(cut.name + '.part'), root / 'out' / 'map-data' / ident,
-            *sorted((root / 'out' / 'country-setup').glob(f'earthng_{ident}.zip*')),
+    return [*leftovers(root).get(ident, []),
             # the region index and its record: one build at a time, so nothing else is in them
             root / 'out' / 'world' / 'fast-index', root / 'out' / 'world' / 'builds']
+
+
+# what a build names after its pack: (folder, the name; the pack's id is the group)
+LEFT = (('data/pbf', re.compile(r'(.+?)\.osm\.pbf(?:\.part)?')),
+        ('data/osm_tiles', re.compile(r'(.+)-user(?:\.recut|\.part|\.work)?')),
+        ('out/map-data', re.compile(r'([^.].*)')),
+        # (the first is a zip a stopped build was writing, build_country.py: tempfile.mkstemp)
+        ('out/country-setup', re.compile(r'earthng_(.+)-[a-z0-9_]{8}\.zip\.tmp|earthng_(.+?)\.zip(?:\..+)?|\.earthng_(.+)\.parts')))
+
+
+def leftovers(root):
+    """{pack id: [paths]} of what builds left on disk, whatever became of the build."""
+    found = {}
+    for folder, name in LEFT:
+        for path in sorted((Path(root) / folder).glob('*')):
+            hit = name.fullmatch(path.name)
+            if hit:
+                found.setdefault(hit.group(hit.lastindex), []).append(path)
+    return found
+
+
+def used_gb(path):
+    return shutil.disk_usage(path).used / 2**30
+
+
+def drop(path):
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def sweep(root, queue, emit=print, cap=None, counts=None, used=used_gb, dry=False):
+    """Bring the disk under the cap by dropping what builds left: the packs players download least
+    go first (cloud/demand.json; never downloaded before all others), of two alike the older one. A
+    pack that is built or waits, a retry too, keeps its files. Returns the ids dropped, in order."""
+    import cloud_fleet
+    cap = CAP_GB if cap is None else cap
+    if cap <= 0 or used(root) <= cap:
+        return []
+    counts = cloud_fleet.demand() if counts is None else counts
+    left = leftovers(root)
+
+    def age(ident):
+        times = []
+        for path in left[ident]:
+            with contextlib.suppress(OSError):
+                times.append(path.stat().st_mtime)
+        return max(times, default=0)
+    gone = []
+    for ident in sorted(left, key=lambda i: (counts.get(i, 0), age(i), i)):
+        # asked again for every pack: a rebuild for shared edits may start beside this
+        busy = {fleet_item(job['place'], job.get('options'))['id'] for state in ('running', 'pending')
+                for job in queue.jobs(state) if job.get('kind') == 'pack' and job.get('place')}
+        if ident in busy:
+            continue
+        before = used(root)
+        if before <= cap:
+            break
+        if dry:
+            emit(f'would drop what the build of {ident} left ({counts.get(ident, 0):g} downloads): '
+                 + ', '.join(p.name for p in left[ident]))
+        else:
+            for path in left[ident]:
+                drop(path)
+            emit(f'dropped what the build of {ident} left ({counts.get(ident, 0):g} downloads): {before - used(root):.0f} GB')
+        gone.append(ident)
+    if not dry and used(root) > cap:
+        emit(f'{used(root):.0f} GB used, still over the cap of {cap:.0f}: the rest is in use or is not a build\'s')
+    return gone
+
+
+def sweep_due(queue, emit):
+    """The worker's sweep: a disk or a file that will not answer must not stop the queue."""
+    try:
+        return sweep(ROOT, queue, emit)
+    except (OSError, ValueError, KeyError) as error:
+        emit(f'disk not swept: {type(error).__name__}: {error}')
+        return []
 
 
 def free_gb(path):
@@ -888,7 +971,7 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
         say(f'back in the queue after a stop: {name}')
     tell = tell or (lambda: None)   # the public status, after every change of what runs
     quiet = False
-    next_intake = next_prune = 0
+    next_intake = next_prune = next_sweep = 0
     current = {'job': None, 'since': None}
     stop = threading.Event()
     public_lock = threading.Lock()
@@ -916,6 +999,9 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
             if PRUNE_HOURS > 0 and not queue.paused and time.monotonic() >= next_prune:
                 prune_due(queue, say)
                 next_prune = time.monotonic() + 900
+            if CAP_GB > 0 and not queue.paused and time.monotonic() >= next_sweep:
+                sweep_due(queue, say)
+                next_sweep = time.monotonic() + 900
             if intake and time.monotonic() >= next_intake:
                 if intake():
                     quiet = False
@@ -941,6 +1027,7 @@ def work(queue, once=False, idle=15, sleep=time.sleep, doers=DOERS, say=print, t
                 + ('' if done['ok'] else f': {done["error"]}')
                 + (f'; retry {done["again"]} of {RETRIES} from {end_of(job)}' if done.get('again') else '')
                 + (f'; DROPPED after {RETRIES} retries' if done.get('dropped') else ''))
+            next_sweep = 0   # a build just ended, well or not: look at the disk before the next one
             if done['ok'] and (done.get('result') or {}).get('restart'):
                 return 0
     finally:
@@ -1140,6 +1227,9 @@ def main(argv=None):
     again.add_argument('--failed', action='store_true', help='every failed job')
     again.add_argument('--first', action='store_true', help='ahead of everything that waits, not behind it')
     sub.add_parser('dropped').add_argument('--lines', type=int, default=40)
+    tidy = sub.add_parser('sweep', help='say what the cap on the disk would drop now; --go drops it')
+    tidy.add_argument('--cap', type=float, default=CAP_GB or 300, help='GB of the disk that may be used')
+    tidy.add_argument('--go', action='store_true')
     sub.add_parser('pause')
     sub.add_parser('resume')
     args = parser.parse_args(argv)
@@ -1200,6 +1290,9 @@ def main(argv=None):
                 print(f'back in the queue: {job["name"]}')
         elif args.command == 'dropped':
             print('\n'.join(queue.dropped(args.lines)) or 'nothing was dropped')
+        elif args.command == 'sweep':
+            print(f'{used_gb(ROOT):.0f} GB used, the cap is {args.cap:.0f}')
+            sweep(ROOT, queue, print, cap=args.cap, dry=not args.go)
         elif args.command == 'pause':
             queue.pause(True)
             print('paused: the running job ends, the next one waits for `resume`')
