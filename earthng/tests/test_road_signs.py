@@ -341,6 +341,9 @@ class RoadSignTests(unittest.TestCase):
         for id in ('uk', 'uk-london-south-east', 'uk-northern-ireland', 'uk-wales', 'europe-great-britain',
                    'guernsey-jersey', 'south-africa', 'new-south-wales', 'india', 'zambia'):
             self.assertTrue(left(id, 'general'), id)
+        # a region of such a country is a pack of its own, and its id does not name the country
+        for id in ('hokkaido', 'chubu', 'queensland', 'victoria', 'northern-territory', 'java'):
+            self.assertTrue(left(id, 'general'), id)
         # a word is whole parts of the id: Indiana is not India, New Jersey is not the island
         for id in ('indiana', 'us-indiana', 'new-jersey', 'us-new-jersey', 'kyiv-oblast', 'new-york',
                    'germany-berlin', 'nigeria', 'ukraine', ''):
