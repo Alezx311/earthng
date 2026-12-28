@@ -263,7 +263,7 @@ def repack(package, planet, out):
     """A package built without the planet (CI: the planet's art is not in Git) with this planet
     added, every other member copied as it is (modes, symlinks)."""
     info = package_info(package)
-    prepare_release.check_planet(planet)
+    prepare_release.check_release_planet(planet)
     if prepare_release.planet_version(planet) != info['planetVersion']:
         raise ValueError(f"the package expects planet {info['planetVersion']}, "
                          f'{Path(planet).name} is {prepare_release.planet_version(planet)}')
@@ -292,7 +292,7 @@ def build(out, planet=None, ref='HEAD', test=False, native=False, arch='x86_64')
     info, files = prepare_app.runtime_files(ref, native=False)
     commit, source = snapshot(ref)
     if planet is not None:
-        prepare_release.check_planet(planet)
+        prepare_release.check_release_planet(planet)
         if prepare_release.planet_version(planet) != info['planetVersion']:
             raise ValueError('bundled planet version must match the app runtime')
     info.update(platform=f'linux-{arch}', python=PYTHON_VERSION)

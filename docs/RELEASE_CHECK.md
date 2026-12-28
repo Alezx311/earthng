@@ -4,25 +4,36 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
-## 1.5.0 (candidate of 2026-12-28): not published
+## 1.5.0 (2026-12-28): published
 
-Built from 1ffc985 on `release/1.5.0`: master 2f0da22, the candidate after 1.4.2, PR 92 and PR 93.
+Release v1.5.0 (id 501161628, latest), tag on 935b197, eight assets equal to the local files by
+GitHub's sha256. Merged into `master` with PR 98 as a merge commit (58ab070, the same tree), which
+closed PR 92 and PR 93 as merged. Without the one-lane roads of Bealach na Bà (the owner's choice).
 
-- earthng_planet.zip: 1,326,830,038 bytes, 23,860 entries, every CRC read back, no CRLF in the Lua,
-  sha256 68e4519eb3a5d8ad8a9cdee2a200ce5fe829490929e44c10e026f69423023469. 467 house models, 292 parts
-  of ground floors, 6 pavilions of Kyiv.
-- EarthNG.exe: 1,471,965,610 bytes, sha256 2f770ac11c75f883bd23ed29199a76369dd595c3034a22bcb9a817371ababcc6.
-- Python: 178 modules, 2,760 tests on 462bf7d with three failures (test_housekit, test_styles,
-  test_dev_reload). Fixed in 1ffc985; those three modules and the house, shop, library and sign tests
-  pass on it. The full suite has not been run again on 1ffc985.
-- Rust: `cargo test --release` passed on b8ec8bf; no Rust source changed since.
-- Update 1.4.2 -> 1.5.0 with the published 1.4.2 program in a temporary LOCALAPPDATA: replaced in 22 s,
-  sha256 as in EarthNG.json, started after the swap and once more by itself.
+- **Map points without materials.** The planet the owner had tested (from 1ffc985, sha256 68e4519e...)
+  lacked the 11 `e2rf_pin_*` materials: shop fronts, posters and monuments of map points. The
+  checkout it was built in had no `data/fal/pin`, so `pin_art.ready()` was false and
+  `fast_style` did not declare them; the baked sheets were in the ZIP all the same. Found in the
+  game's log (`no Material called e2rf_pin_front`) before publication. Built again with `data/fal`
+  there: only `materials.json` and `packs.json` differ, both equal to those of 9b0e7c7. Now
+  `check_release_planet` refuses such a planet for the exe and the Linux packages.
+- earthng_planet.zip: 1,326,832,369 bytes, 23,860 entries, every CRC read back, no CRLF in the Lua,
+  sha256 29619a237048489637ca53551656359de503ed28d5c2a51ff63779c7c5203500.
+- EarthNG.exe: 1,471,967,975 bytes, sha256 f9033ecf6cab35f657c0bdbddd4e3b591914aeba879f27e3c76fed418b7509aa.
+- Linux: GitHub's builds of 935b197 (run 52338780836, both machines with their tests and Monaco built
+  through the page's API) with the planet added by `prepare_linux.py --repack`: x86_64 1,532,589,886
+  bytes, sha256 2df2604c...; aarch64 1,512,223,623 bytes, sha256 f389360a... Neither was started with
+  the planet on a real desktop, nor the ARM one on a phone.
+- Add-ons: the files of 1.4.2.
+- GitHub's Tests pass on 935b197. Rust is unchanged since b8ec8bf, where `cargo test --release` passed.
+- Update 1.4.2 -> 1.5.0 with the published 1.4.2 program in a temporary LOCALAPPDATA: replaced in 30 s
+  beside the upload, sha256 as in EarthNG.json, started after the swap and once more by itself.
+- In the game: the owner drove the planet of 1ffc985. The published one: one run in Monaco (test
+  profile, 1600x900), no missing material and no EarthNG error in the log; 7 of 1,423 frames over
+  100 ms in the drive, which the test counts as a failure. No speed comparison with 1.4.2 was made.
 - Regions: every one of Geofabrik's 554 extracts but Antarctica and the continents resolves to a list
   of houses, and a part of a country to its country's (test_origin.py). Census outside the game, one
   500 m tile each: Noord-Holland 6 of 63 small houses from the kit, Tokyo 389 of 584, Faro 38 of 286.
-- Not checked: anything of 1.5.0 in the game (the owner tests it), the Linux package, the published
-  maps with this planet.
 
 ## 1.4.2 (2026-12-22): published
 

@@ -74,6 +74,23 @@ class SharedPlanetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'regional imagery'):
                 prepare_release.check_planet(planet)
 
+    def test_a_release_planet_names_every_sheet_of_the_map_points(self):
+        sheet = 'e2r_stream/fast-art/v10/real/pin_front.color.dds'
+        named = {'e2rf_pin_front': {'Stages': [{'baseColorMap': '/' + sheet}]}}
+        for materials, whole in ((named, True), ({'e2rf_wall': {}}, False)):
+            with self.subTest(whole=whole), tempfile.TemporaryDirectory() as tmp:
+                planet = Path(tmp) / 'planet.zip'
+                with zipfile.ZipFile(planet, 'w') as archive:
+                    archive.writestr('earthng/planet/manifest.json', json.dumps({'runtime': 'lua'}))
+                    archive.writestr('earthng/planet/materials.json', json.dumps(materials))
+                    archive.writestr(sheet, b'')
+                prepare_release.check_planet(planet)
+                if whole:
+                    prepare_release.check_release_planet(planet)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'pin_front.color.dds'):
+                        prepare_release.check_release_planet(planet)
+
 
 class InstallTests(unittest.TestCase):
     def test_the_planet_takes_its_name_only_when_whole(self):
