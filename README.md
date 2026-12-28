@@ -90,7 +90,8 @@ Proton. The map builder for Linux is
 **[EarthNG-linux-x86_64.tar.gz](https://github.com/Alezx311/earthng/releases/latest/download/EarthNG-linux-x86_64.tar.gz)**:
 unpack it and run `./EarthNG`. It opens the same Map Builder in your browser, finds the game's
 user folder (`~/.local/share/BeamNG/BeamNG.drive/current` or the Proton prefix) and needs nothing
-installed: Python, the build tools and the planet are inside. See [EarthNG on Linux](docs/LINUX.md).
+installed: Python, the build tools and the planet are inside. The same package for 64-bit ARM is
+`EarthNG-linux-aarch64.tar.gz`. See [EarthNG on Linux](docs/LINUX.md).
 
 ## Build your own map (Windows)
 

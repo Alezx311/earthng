@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 import zipfile
@@ -188,7 +189,7 @@ class Package(unittest.TestCase):
             link.type, link.linkname = tarfile.SYMTYPE, 'python3.13'
             tar.addfile(link)
         self.parts = parts
-        self.info = {'version': '9.9.9', 'planetVersion': '9.9.9', 'sourceCommit': 'abc1234'}
+        self.info = {'version': '9.9.9', 'planetVersion': '9.9.9', 'sourceCommit': 'abc1234', 'platform': 'linux-x86_64'}
         self.files = {'earthng/app_web.py': b'print(1)\n', 'BUILD_INFO.json': json.dumps(self.info).encode()}
 
     def tearDown(self):
@@ -202,7 +203,7 @@ class Package(unittest.TestCase):
         return path
 
     def test_modes_symlinks_and_launcher(self):
-        target = prepare_linux.write_package(self.dir / prepare_linux.PACKAGE, self.files, self.parts, None, self.info)
+        target = prepare_linux.write_package(self.dir / prepare_linux.package_name('x86_64'), self.files, self.parts, None, self.info)
         with tarfile.open(target) as tar:
             members = {m.name: m for m in tar}
             launcher = members['EarthNG/EarthNG']
@@ -220,7 +221,8 @@ class Package(unittest.TestCase):
     def test_repack_adds_the_planet_of_the_right_version(self):
         built = self.dir / 'ci'
         built.mkdir()
-        package = prepare_linux.write_package(built / prepare_linux.PACKAGE, self.files, self.parts, None, self.info)
+        package = prepare_linux.write_package(built / prepare_linux.package_name('x86_64'), self.files, self.parts,
+                                              None, self.info)
         with self.assertRaises(ValueError):
             prepare_linux.repack(package, self.planet('1.0.0'), self.dir / 'bad')
         target, _ = prepare_linux.repack(package, self.planet('9.9.9'), self.dir / 'release')
@@ -229,6 +231,22 @@ class Package(unittest.TestCase):
             self.assertIn('EarthNG/earthng_planet.zip', members)
             self.assertEqual(members['EarthNG/EarthNG'].mode & 0o777, 0o755)
             self.assertTrue(members['EarthNG/python/bin/python3'].issym())
+
+    def test_an_arm_package_stays_an_arm_package(self):
+        info = {**self.info, 'platform': 'linux-aarch64'}
+        files = {**self.files, 'BUILD_INFO.json': json.dumps(info).encode()}
+        built = self.dir / 'ci'
+        built.mkdir()
+        package = prepare_linux.write_package(built / 'artifact.tar.gz', files, self.parts, None, info)
+        target, _ = prepare_linux.repack(package, self.planet('9.9.9'), self.dir / 'release')
+        self.assertEqual(target.name, 'EarthNG-linux-aarch64.tar.gz')
+        with tarfile.open(target) as tar:
+            self.assertIn(b'Needs: aarch64 Linux', tar.extractfile('EarthNG/README-Linux.txt').read())
+
+    def test_native_refuses_another_machine(self):
+        with mock.patch.object(prepare_linux.platform, 'machine', return_value='x86_64'):
+            with self.assertRaises(SystemExit):
+                prepare_linux.build(self.dir / 'out', native=True, arch='aarch64')
 
     def test_runtime_follows_app_web(self):
         files = {'earthng/app_service.py': b'import country_fetch\n', 'earthng/country_fetch.py': b'',
