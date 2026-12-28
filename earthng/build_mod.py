@@ -216,7 +216,7 @@ def build(out, lang='en'):
         for name, data in kyiv3d_cook.files(MOD / kyiv3d_cook.FOLDER).items():
             z.writestr(name, data)
         z.writestr('earthng/planet/manifest.json', json.dumps({
-            'schemaVersion': 1, 'kind': 'earthng-planet', 'version': '1.4.2', 'natureVersion': 1,
+            'schemaVersion': 1, 'kind': 'earthng-planet', 'version': '1.5.0', 'natureVersion': 1,
             'countrySchemaVersion': 1, 'runtime': 'lua',
         }))
         import fast_art
