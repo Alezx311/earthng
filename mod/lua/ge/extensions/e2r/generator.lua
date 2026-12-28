@@ -285,6 +285,34 @@ function WATER.fill(scene, key, rect, sea, seaQuads, areas, distant, demAt, leve
     pause()
   end
 end
+-- Has (x, y), past a water's mapped edge (WATER.cover's pad), a road between it and that water? It is
+-- then no part of it: a lochan 4 m from the middle of a single-track road stood in strips along the
+-- road's far edge too.
+function WATER.pastRoad(rings, bins, x, y, surface)
+  local best, px, py = math.huge
+  for _, ring in ipairs(rings) do
+    for k = 1, #ring do
+      local a, b = ring[k], ring[k % #ring + 1]
+      local dx, dy = b[1] - a[1], b[2] - a[2]
+      local t = math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / math.max(EPS, dx * dx + dy * dy)))
+      local qx, qy = a[1] + dx * t, a[2] + dy * t
+      local d = (qx - x) ^ 2 + (qy - y) ^ 2
+      if d < best then best, px, py = d, qx, qy end
+    end
+  end
+  if not px then return false end
+  -- (a road on a low bank bars it as well as one at the water's level)
+  local high = surface + 2
+  if #WATER.asphaltSpans(bins, math.min(x, px), math.min(y, py), math.max(x, px), math.max(y, py), high) == 0 then return false end
+  local n = math.max(1, math.ceil(math.sqrt(best) / .5))
+  for k = 0, n do
+    local sx, sy = x + (px - x) * k / n, y + (py - y) * k / n
+    for _, span in ipairs(WATER.asphaltSpans(bins, sx, sy, sx, sy, high)) do
+      if span[1] <= sx and span[2] >= sx then return true end
+    end
+  end
+  return false
+end
 -- Where a water body is wet within x0..x1, y0..y1: blocks {x0, y0, x1, y1}. One WaterBlock on the
 -- body's box clipped to the tile drowned its banks and islands (the Dnipro from Hydropark,
 -- far-view-06: rectangles of water over land). Rows of `cell` m take the x-intervals inside the
@@ -299,7 +327,7 @@ function WATER.cover(rings, x0, y0, x1, y1, cell, blocked, pause, asphaltBins, s
   local w, h = (x1 - x0) / nx, (y1 - y0) / ny
   local xs = {}
   pad = pad or 0
-  local function mark(y, runs)
+  local function mark(y, runs, core)
     local n = 0
     for _, ring in ipairs(rings) do
       for k = 1, #ring do
@@ -313,6 +341,7 @@ function WATER.cover(rings, x0, y0, x1, y1, cell, blocked, pause, asphaltBins, s
     for k = n + 1, #xs do xs[k] = nil end
     table.sort(xs)
     for k = 1, n - 1, 2 do
+      if core then core[#core + 1] = {xs[k], xs[k + 1]} end
       local a, b = math.max(xs[k] - pad, x0), math.min(xs[k + 1] + pad, x1)
       if b > a then
         if not trimBanks then
@@ -328,9 +357,10 @@ function WATER.cover(rings, x0, y0, x1, y1, cell, blocked, pause, asphaltBins, s
   for r = 0, ny - 1 do
     local rowY, nextY = y0 + r * h, y0 + (r + 1) * h
     local wet, keep = {}, {}
-    mark(rowY + .02 * h, wet)
-    mark(rowY + .5 * h, wet)
-    mark(rowY + .98 * h, wet)
+    local core = pad > 0 and asphaltBins and {} or nil   -- the row's mapped water
+    mark(rowY + .02 * h, wet, core)
+    mark(rowY + .5 * h, wet, core)
+    mark(rowY + .98 * h, wet, core)
     if pad > 0 then
       mark(rowY - pad, wet); mark(rowY - pad * .5, wet)
       mark(rowY + h + pad * .5, wet); mark(rowY + h + pad, wet)
@@ -361,6 +391,13 @@ function WATER.cover(rings, x0, y0, x1, y1, cell, blocked, pause, asphaltBins, s
     table.sort(dry, byStart)
     local function emit(a, b)
       if b <= a then return end
+      if core then
+        local mapped = false
+        for _, span in ipairs(core) do
+          if span[1] < b and span[2] > a then mapped = true; break end
+        end
+        if not mapped and WATER.pastRoad(rings, asphaltBins, (a + b) * .5, (rowY + nextY) * .5, surface) then return end
+      end
       local block = open[a]
       if block and block[3] == b then
         block[4] = nextY
