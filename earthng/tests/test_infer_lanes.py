@@ -118,6 +118,35 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class SingleTrackTests(unittest.TestCase):
+    PASS = (-5.70, 57.41)       # Bealach na Ba
+
+    def width(self, tags, at=PASS):
+        roads = chain([{'highway': 'unclassified', 'lanes': '1', **tags}], lon=at[0], lat=at[1])
+        fs.single_tracks(roads)
+        way, = roads.values()
+        return fs.road_width(way[0])
+
+    def test_one_lane_for_both_ways_is_a_single_track_in_the_british_isles(self):
+        self.assertEqual(self.width({}), 3.5)
+        self.assertEqual(self.width({'highway': 'residential'}), 4)
+        self.assertEqual(self.width({}, at=(-9.5, 53.5)), 3.5)                   # Connemara
+        self.assertEqual(self.width({'lanes': '', fs.LANES_KEY: '1'}), 3.5)      # carried over (infer_lanes)
+        self.assertEqual(self.width({'est_width': '3'}), 3)
+        self.assertEqual(self.width({'width': '2.9'}), 2.9)                      # the map's own width wins
+
+    def test_elsewhere_only_with_passing_places(self):
+        shared = self.width({}, at=(25.0, 58.5))
+        self.assertGreater(shared, 4.5)
+        self.assertEqual(self.width({}, at=(2.35, 48.85)), shared)
+        self.assertEqual(self.width({'passing_places': 'yes'}, at=(7.0, 61.0)), 3.5)
+
+    def test_other_roads_keep_their_width(self):
+        for tags in ({'oneway': 'yes'}, {'lanes': '2'}, {'highway': 'service'}, {'junction': 'roundabout'}):
+            tags = {'highway': 'unclassified', 'lanes': '1', **tags}
+            self.assertEqual(self.width(tags), fs.road_width(dict(tags)), tags)
+
+
 class InferWidthsTests(unittest.TestCase):
     """A main street's width read off the sidewalks either side (fast_sources.infer_widths)."""
     @staticmethod

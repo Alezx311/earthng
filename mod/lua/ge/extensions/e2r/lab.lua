@@ -363,6 +363,7 @@ local KNOWN = {
   smooth = {group = 'road', kind = 'bool', number = true, label = {uk = 'Заокруглені повороти', en = 'Rounded plan corners'}},
   lanes = {group = 'road', kind = 'bool', number = true, label = {uk = 'Асфальт смугами', en = 'Asphalt drawn as lanes'}},
   taper = {group = 'road', kind = 'bool', number = true, label = {uk = 'Плавне звуження', en = 'Width taper at joins'}},
+  passing = {group = 'road', kind = 'bool', number = true, label = {uk = 'Кишені для роз\'їзду', en = 'Passing places'}},
   wear = {group = 'road', kind = 'bool', number = true, label = {uk = 'Знос: латки, тріщини, люки', en = 'Wear: patches, cracks, covers'}},
   ruts = {group = 'road', kind = 'bool', number = true, label = {uk = 'Колії на ґрунтових', en = 'Ruts on unpaved roads'}},
   crown = {group = 'road', kind = 'float', min = 0, max = .08, step = .005, label = {uk = 'Опуклість проїзду, м на метр', en = 'Crown, m per metre'}},

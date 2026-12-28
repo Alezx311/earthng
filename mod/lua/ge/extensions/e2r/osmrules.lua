@@ -121,6 +121,7 @@ local function pointKind(tags)
   if h == 'stop' then return 'stop_sign' end
   if h == 'mini_roundabout' then return 'mini_roundabout' end
   if h == 'turning_circle' or h == 'turning_loop' then return 'turning_circle' end
+  if h == 'passing_place' then return 'passing_place' end
   if h == 'bus_stop' then return 'stop' end
   if tags.public_transport == 'platform' and (tags.bus == 'yes' or tags.trolleybus == 'yes' or tags.tram == 'yes') then
     return 'stop'

@@ -362,6 +362,48 @@ class GeneratorTests(unittest.TestCase):
             for x, y in ((250, 255.5), (255.5, 250), (250, 244.5), (246, 255)):
                 self.assertEqual(self.surface_at(asphalt, x, y) is not None, round_end, (x, y, round_end))
 
+    def test_a_passing_place_widens_a_single_track_road_on_one_side(self):
+        def reach(tags=None, width=3.5, points=((50, 250, 10), (250, 250, 10), (450, 250, 10)), road_tags=None,
+                  terrain=None, tune=None, place=(250, 250, 10)):
+            # metres of asphalt left (+y) and right (-y) of the line, by x
+            road = {'id': 'r', 'nodes': ['a', 'm', 'b'], 'width': width, 'points': [list(p) for p in points],
+                    'tags': dict({'highway': 'unclassified', 'sidewalk': 'no', 'lanes': '1', 'e2r:width': str(width)},
+                                 **(road_tags or {}))}
+            bay = {'id': 'p', 'kind': 'passing_place', 'pos': list(place), 'tags': dict({'highway': 'passing_place'}, **(tags or {}))}
+            cell = {'roads': [road], 'points': [bay]}
+            if terrain:
+                cell['terrain'] = terrain
+            asphalt = list(self.triangles(self.build([cell], tune=tune)[0] if tune else self.build([cell])[0], 'e2rf_road'))
+            def side(x, sign):
+                out = 0
+                for k in range(1, 60):
+                    if self.surface_at(asphalt, x, 250 + sign * k * .1) is None:
+                        break
+                    out = k * .1
+                return out
+            return {x: (side(x, 1), side(x, -1)) for x in (225, 241, 250, 259, 275)}
+
+        def same(found, left, right):
+            for x in (241, 250, 259):
+                # the taper's start is 12 m out, half of it 9 m out
+                share = 1 if x == 250 else .5
+                self.assertAlmostEqual(found[x][0], 1.75 + left * share, delta=.12, msg=(x, found))
+                self.assertAlmostEqual(found[x][1], 1.75 + right * share, delta=.12, msg=(x, found))
+            for x in (225, 275):
+                self.assertAlmostEqual(found[x][0], 1.75, delta=.12, msg=(x, found))
+                self.assertAlmostEqual(found[x][1], 1.75, delta=.12, msg=(x, found))
+        same(reach(), 0, 2)                                                 # level ground: the side driven on
+        same(reach({'passing_place': 'left'}), 2, 0)
+        same(reach({'side': 'both'}), 2, 2)
+        # a slope down to the right: the bay is cut on the side whose ground is at the road's height
+        fall = {'rect': [0, 0, 500, 500], 'nx': 2, 'ny': 3, 'heights': [-20., -20., 10., 10., 10., 10.]}
+        same(reach(terrain=fall), 2, 0)
+        # none on a road two cars pass on, on a bridge, or where it would not fit before the road's end
+        self.assertAlmostEqual(reach(width=6)[250][1], 3, delta=.12)
+        same(reach(road_tags={'bridge': 'yes', 'layer': '1'}), 0, 0)
+        end = reach(points=((50, 250, 10), (250, 250, 10), (258, 250, 10)))
+        self.assertAlmostEqual(end[250][1], 1.75, delta=.12)
+
     def test_a_mini_roundabout_is_a_painted_ring_on_its_junction(self):
         def street(id, nodes, points):
             return {'id': id, 'nodes': nodes, 'width': 7, 'points': points,

@@ -49,6 +49,7 @@ local TUNE = {roadLift = ROAD_LIFT, groundDrop = .25, pullFull = 12, pullZero = 
   lanes = 1,
   -- 1: a way narrows to the narrower way it runs on into (ROADS.taper); 0: a step at the join
   taper = 1,
+  passing = 1,      -- 1: a single-track road widens at its mapped passing places (ROADS.BAY), 0: it does not
   fillet = 1,       -- ERI: curb returns at junction corners (ROADS.FILLET), 0: the chamfer as before
   walkFill = .4,    -- ERI: a strip side paved out to its footway along this share of its length is paved all along (ROADS.fillKerbs)
   cluster = 1,      -- ERI: one plate for the nodes of a divided road's crossing (ROADS.CLUSTER), 0: a star each
@@ -284,6 +285,34 @@ function WATER.fill(scene, key, rect, sea, seaQuads, areas, distant, demAt, leve
     pause()
   end
 end
+-- Has (x, y), past a water's mapped edge (WATER.cover's pad), a road between it and that water? It is
+-- then no part of it: a lochan 4 m from the middle of a single-track road stood in strips along the
+-- road's far edge too.
+function WATER.pastRoad(rings, bins, x, y, surface)
+  local best, px, py = math.huge
+  for _, ring in ipairs(rings) do
+    for k = 1, #ring do
+      local a, b = ring[k], ring[k % #ring + 1]
+      local dx, dy = b[1] - a[1], b[2] - a[2]
+      local t = math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / math.max(EPS, dx * dx + dy * dy)))
+      local qx, qy = a[1] + dx * t, a[2] + dy * t
+      local d = (qx - x) ^ 2 + (qy - y) ^ 2
+      if d < best then best, px, py = d, qx, qy end
+    end
+  end
+  if not px then return false end
+  -- (a road on a low bank bars it as well as one at the water's level)
+  local high = surface + 2
+  if #WATER.asphaltSpans(bins, math.min(x, px), math.min(y, py), math.max(x, px), math.max(y, py), high) == 0 then return false end
+  local n = math.max(1, math.ceil(math.sqrt(best) / .5))
+  for k = 0, n do
+    local sx, sy = x + (px - x) * k / n, y + (py - y) * k / n
+    for _, span in ipairs(WATER.asphaltSpans(bins, sx, sy, sx, sy, high)) do
+      if span[1] <= sx and span[2] >= sx then return true end
+    end
+  end
+  return false
+end
 -- Where a water body is wet within x0..x1, y0..y1: blocks {x0, y0, x1, y1}. One WaterBlock on the
 -- body's box clipped to the tile drowned its banks and islands (the Dnipro from Hydropark,
 -- far-view-06: rectangles of water over land). Rows of `cell` m take the x-intervals inside the
@@ -298,7 +327,7 @@ function WATER.cover(rings, x0, y0, x1, y1, cell, blocked, pause, asphaltBins, s
   local w, h = (x1 - x0) / nx, (y1 - y0) / ny
   local xs = {}
   pad = pad or 0
-  local function mark(y, runs)
+  local function mark(y, runs, core)
     local n = 0
     for _, ring in ipairs(rings) do
       for k = 1, #ring do
@@ -312,6 +341,7 @@ function WATER.cover(rings, x0, y0, x1, y1, cell, blocked, pause, asphaltBins, s
     for k = n + 1, #xs do xs[k] = nil end
     table.sort(xs)
     for k = 1, n - 1, 2 do
+      if core then core[#core + 1] = {xs[k], xs[k + 1]} end
       local a, b = math.max(xs[k] - pad, x0), math.min(xs[k + 1] + pad, x1)
       if b > a then
         if not trimBanks then
@@ -327,9 +357,10 @@ function WATER.cover(rings, x0, y0, x1, y1, cell, blocked, pause, asphaltBins, s
   for r = 0, ny - 1 do
     local rowY, nextY = y0 + r * h, y0 + (r + 1) * h
     local wet, keep = {}, {}
-    mark(rowY + .02 * h, wet)
-    mark(rowY + .5 * h, wet)
-    mark(rowY + .98 * h, wet)
+    local core = pad > 0 and asphaltBins and {} or nil   -- the row's mapped water
+    mark(rowY + .02 * h, wet, core)
+    mark(rowY + .5 * h, wet, core)
+    mark(rowY + .98 * h, wet, core)
     if pad > 0 then
       mark(rowY - pad, wet); mark(rowY - pad * .5, wet)
       mark(rowY + h + pad * .5, wet); mark(rowY + h + pad, wet)
@@ -360,6 +391,13 @@ function WATER.cover(rings, x0, y0, x1, y1, cell, blocked, pause, asphaltBins, s
     table.sort(dry, byStart)
     local function emit(a, b)
       if b <= a then return end
+      if core then
+        local mapped = false
+        for _, span in ipairs(core) do
+          if span[1] < b and span[2] > a then mapped = true; break end
+        end
+        if not mapped and WATER.pastRoad(rings, asphaltBins, (a + b) * .5, (rowY + nextY) * .5, surface) then return end
+      end
       local block = open[a]
       if block and block[3] == b then
         block[4] = nextY
@@ -6247,13 +6285,14 @@ function ROADS.YARD.stones(tags, walk, kerb, a, b, builtAt, stone)
 end
 -- The roads with the untagged service ways at their built widths: a new list, and copies of the
 -- roads it widens (the source cells are shared by every build and every art pack).
+-- A width the pack knows (e2r:width: a street between its sidewalks, a single-track road) stays.
 function ROADS.YARD.widen(roads)
   local Y, out = ROADS.YARD, {}
   for k, road in ipairs(roads) do
     local tags = road.tags or NONE
     local own, wide = road, nil
     local passage = tags.tunnel == 'building_passage' or tags.covered == 'yes' or tags.tunnel == 'yes'
-    if tags.width == nil and not road.track and tags.highway ~= 'track' and road.width and tags.service ~= 'drive-through'
+    if tags.width == nil and tags['e2r:width'] == nil and not road.track and tags.highway ~= 'track' and road.width and tags.service ~= 'drive-through'
         and not ROADS.foot(tags) then
       if tags.highway == 'service' and tags.lanes == nil and tags['e2r:lanes'] == nil then
         wide = Y.width[tags.service or 'service']
@@ -6901,6 +6940,93 @@ local function alongLine(points, dist, s)
     end
   end
   return points[1], 1, 0
+end
+-- A passing place (highway=passing_place, a node of a single-track road): the carriageway is
+-- widened on one side to `width` m in all, `flat` m long with a taper of `taper` m at either end.
+-- Only a road under `below` m has them, and only where the bay fits between the strip's ends (a
+-- junction's mouth, a join with the next way). The side is the map's (passing_place or side =
+-- left, right, both, of the way's direction), else the one whose ground lies nearer the road's
+-- height `probe` m past its edge, where a bay is really cut; about level, the side traffic keeps to.
+ROADS.BAY = {width = 5.5, flat = 12, taper = 6, below = 5, least = .5, probe = 3, level = .1}
+-- The bays of a road: {{s = metres along `full`, [1] = m wider on the left, [-1] = on the right}...}
+-- or nil. bins: DETAIL.index holding the passing places; ground(x, y): the land's height.
+function ROADS.baysOf(road, full, width, bins, ground)
+  local B = ROADS.BAY
+  local more = B.width - width
+  if next(bins) == nil or width >= B.below or more < B.least or road.track or not ROADS.surfaced(road.tags or NONE) then return nil end
+  local out, dist
+  for _, q in ipairs(road.surveyed or road.points or NONE) do
+    local place = DETAIL.at(bins, q[1], q[2], 'passing_place')
+    if place then
+      if not dist then
+        dist = {0}
+        for k = 2, #full do
+          dist[k] = dist[k - 1] + math.sqrt((full[k][1] - full[k - 1][1]) ^ 2 + (full[k][2] - full[k - 1][2]) ^ 2)
+        end
+      end
+      local s = ROADS.stationOf(full, dist, place.pos)
+      local tags = place.tags or NONE
+      local said = tags.passing_place or tags.side
+      local bay = {s = s}
+      if said == 'left' or said == 'both' then bay[1] = more end
+      if said == 'right' or said == 'both' then bay[-1] = more end
+      if not bay[1] and not bay[-1] then
+        local p, tx, ty = alongLine(full, dist, s)
+        local reach = width / 2 + B.probe
+        local z = p[3] or 0
+        local l, r = ground(p[1] - ty * reach, p[2] + tx * reach), ground(p[1] + ty * reach, p[2] - tx * reach)
+        local dl, dr = math.abs((l or z) - z), math.abs((r or z) - z)
+        local side = ROADS.leftHand and 1 or -1
+        if math.abs(dl - dr) > B.level then side = dl < dr and 1 or -1 end
+        bay[side] = more
+      end
+      out = out or {}
+      out[#out + 1] = bay
+    end
+  end
+  return out
+end
+function ROADS.surfaced(tags) return not ROADS.bridge(tags) and not ROADS.tunnel(tags) end
+-- The points of a strip (its first `start` m along the road) with a vertex where each bay's sides
+-- turn, and by point the metres either side is wider: {[k] = {[1] = m, [-1] = m}}; nil: no bay fits.
+function ROADS.bayPoints(points, start, bays)
+  local B, dist = ROADS.BAY, {0}
+  for k = 2, #points do
+    dist[k] = dist[k - 1] + math.sqrt((points[k][1] - points[k - 1][1]) ^ 2 + (points[k][2] - points[k - 1][2]) ^ 2)
+  end
+  local half, whole, fit, cuts = B.flat / 2, B.flat / 2 + B.taper, {}, {}
+  for _, bay in ipairs(bays) do
+    local s = bay.s - start
+    if s - whole >= 0 and s + whole <= dist[#dist] then
+      fit[#fit + 1] = {s = s, bay = bay}
+      for _, o in ipairs({-whole, -half, half, whole}) do cuts[#cuts + 1] = s + o end
+    end
+  end
+  if #fit == 0 then return nil end
+  table.sort(cuts)
+  local out, at, c = {}, {}, 1
+  for k = 1, #points do
+    while c <= #cuts and cuts[c] < dist[k] - .05 do
+      if k > 1 and cuts[c] > at[#at] + .05 then
+        out[#out + 1] = lerp(points[k - 1], points[k], (cuts[c] - dist[k - 1]) / (dist[k] - dist[k - 1]))
+        at[#at + 1] = cuts[c]
+      end
+      c = c + 1
+    end
+    out[#out + 1], at[#at + 1] = points[k], dist[k]
+  end
+  local wide = {}
+  for k, s in ipairs(at) do
+    for _, f in ipairs(fit) do
+      local share = math.min(1, (whole - math.abs(s - f.s)) / B.taper)
+      if share > 1e-6 then
+        local w = wide[k] or {[1] = 0, [-1] = 0}
+        for sg = -1, 1, 2 do w[sg] = math.max(w[sg], (f.bay[sg] or 0) * share) end
+        wide[k] = w
+      end
+    end
+  end
+  return out, wide
 end
 -- ctx: roads, points, stars, cutsOf, rect, z (paint over the profile), emit(poly), pause;
 -- emitStop(poly): a stop line's paint where it is not emit's
@@ -26270,7 +26396,7 @@ local function build(cells, i, j, options)
     -- footway=sidewalk ways: the street sides they stand for get no sidewalk of their own (walkAt)
     lists.mappedWalks = ROADS.sidewalkIndex(lists.lines)
   end
-  local details = DETAIL.index(distant and NONE or lists.points, {turning_circle = true})
+  local details = DETAIL.index(distant and NONE or lists.points, {turning_circle = true, passing_place = tune.passing ~= 0})
   local function along(points, dist, s)
     for k = 1, #points - 1 do
       if s <= dist[k + 1] or k == #points - 1 then
@@ -26516,6 +26642,14 @@ local function build(cells, i, j, options)
     if #points >= 2 and BOX.touch(rect, points, width / 2 + stripReach) then
       local grade = roadGrade(tags)
       points = ROADS.densifyWear(points, grade)
+      local wide
+      do
+        local bays = ROADS.baysOf(road, full, width, details, rawHeight)
+        if bays then
+          local cut, more = ROADS.bayPoints(points, cuts and cuts[1] or 0, bays)
+          if cut then points, wide = cut, more end
+        end
+      end
       local normals, hw = {}, width / 2
       for k = 1, #points do
         local tx, ty = 0, 0
@@ -26571,7 +26705,7 @@ local function build(cells, i, j, options)
       -- as this road's surface)
       local strip = {road = road, points = points, normals = normals, hw = hw, tags = tags, dist = dist,
         surface = surfaceRoad, material = material, grade = grade, sides = sides, walk = walk,
-        start = cuts and cuts[1] or 0, joints = joints, taper = tune.taper ~= 0 and ROADS.taper(joints, dist, hw) or nil,
+        start = cuts and cuts[1] or 0, joints = joints, wide = wide, taper = tune.taper ~= 0 and ROADS.taper(joints, dist, hw) or nil,
         nodeA = cuts and cuts[1] > 0 and full[1] or nil, nodeB = cuts and cuts[2] > 0 and full[#full] or nil}
       strips[#strips + 1] = strip
       trimmed[road] = points
@@ -26623,6 +26757,13 @@ local function build(cells, i, j, options)
           local o = math.abs(offset)
           offset = (offset < 0 and -1 or 1) * (o <= hw and o * half / hw or half + o - hw)
         end
+        -- a passing place (ROADS.BAY): the edge and what lies past it move out; the crown is the lane's
+        local own = offset
+        local bay = strip.wide and strip.wide[k]
+        if bay and math.abs(offset) >= hw - 1e-6 then
+          local sg = offset < 0 and -1 or 1
+          offset = offset + sg * (bay[sg] or 0)
+        end
         if grade >= 4 and k > 1 and k < #points then
           widen = 1 + (hash('edge:' .. floor(p[1] + .5) .. ':' .. floor(p[2] + .5)) % 1000 / 1000 - .5) * .34
         end
@@ -26639,7 +26780,7 @@ local function build(cells, i, j, options)
         if slope then cross = slope[k] * offset * widen * strip.span[k] end
         -- and is crowned, or driven into ruts (ROADS.SHAPE)
         local shape = strip.shape
-        if shape then cross = cross + ROADS.SHAPE.dz(shape, k, offset * widen, half and half < hw and half or hw) end
+        if shape then cross = cross + ROADS.SHAPE.dz(shape, k, own * widen, half and half < hw and half or hw) end
         return {x, y, (p[3] or 0) + lift + (dz or 0) + cross}
       end
       strip.edge = edge
@@ -27811,6 +27952,18 @@ local function build(cells, i, j, options)
             local lean = slope and (slope[k] + (slope[k + 1] - slope[k]) * t) * (span[k] + (span[k + 1] - span[k]) * t) or 0
             for _, offset in ipairs(offsets) do
               press(x + nx * offset, y + ny * offset, z + lean * offset)
+            end
+            -- under a passing place (ROADS.BAY), out to its edge and what lies past it
+            local w0, w1 = strip.wide and strip.wide[k], strip.wide and strip.wide[k + 1]
+            for sg = -1, (w0 or w1) and 1 or -2, 2 do
+              local e0, e1 = w0 and w0[sg] or 0, w1 and w1[sg] or 0
+              local more = e0 + (e1 - e0) * t
+              if more > 0 then
+                local o = sg * (hw + more)
+                press(x + nx * o, y + ny * o, z + lean * o)
+                o = sg * ((sg == 1 and left or right) + more)
+                press(x + nx * o, y + ny * o, z + lean * o)
+              end
             end
             pressed = pressed + 1
             if pressed % 16 == 0 then pause() end

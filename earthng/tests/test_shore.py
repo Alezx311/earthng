@@ -196,6 +196,23 @@ class ShoreTileTest(unittest.TestCase):
         self.assertEqual(missed, 0, 'ground under the water with no water over it')
         self.assertEqual(flooded, 0)
 
+    def test_a_pond_beside_a_narrow_road_does_not_reach_past_it(self):
+        # Bealach na Ba: a lochan 4 m from the middle of a 3.5 m road, the land falling away past it
+        pond = water('pond', [ring(200, 254, 240, 280)], water='pond')
+        fall = {'rect': [0, 0, 500, 500], 'nx': 2, 'ny': 251,
+                'heights': [10. if y * 2 >= 246 else 10. - (246 - y * 2) * .5 for y in range(251) for _ in range(2)]}
+        for turn in (False, True):          # the road along x, then along y
+            swap = (lambda p: [p[1], p[0], *p[2:]]) if turn else list
+            road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 3.5, 'points': [swap([x, 250, 10]) for x in (0, 150, 220, 300, 500)],
+                    'tags': {'highway': 'tertiary', 'lanes': '1', 'e2r:width': '3.5', 'sidewalk': 'no'}}
+            land = dict(fall, nx=251, ny=2, heights=[fall['heights'][2 * k] for k in range(251)] * 2) if turn else fall
+            lake = water('pond', [[swap(q) for q in pond['rings'][0]]], water='pond')
+            blocks = self.blocks(self.build({'terrain': land, 'areas': [lake], 'roads': [road]})[1])
+            self.assertTrue(blocks)
+            axis = 1 if turn else 2         # across the road (Lua counts from 1)
+            for b in blocks:
+                self.assertGreater(b.pos[axis] - b.scale[axis] / 2, 250 + 1.7, (turn, list(b.pos.values()), list(b.scale.values())))
+
     def test_a_pond_narrower_than_the_lattice_still_has_its_bed(self):
         pond = water('pond', [ring(203, 204, 211, 210)], water='pond')
         road, scene = self.build({'terrain': flat(10), 'areas': [pond]})[:2]

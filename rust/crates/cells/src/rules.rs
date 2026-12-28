@@ -445,6 +445,7 @@ impl Rules {
             Some("stop") => return Some("stop_sign"),
             Some("mini_roundabout") => return Some("mini_roundabout"),
             Some("turning_circle" | "turning_loop") => return Some("turning_circle"),
+            Some("passing_place") => return Some("passing_place"),
             Some("traffic_signals") => return Some("signal"),
             Some("speed_camera") => return Some("speed_camera"),
             _ => {}

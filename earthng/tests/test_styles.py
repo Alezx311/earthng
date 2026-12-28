@@ -34,6 +34,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(kind({'highway': 'stop'}), 'stop_sign')
         self.assertEqual(kind({'highway': 'turning_loop'}), 'turning_circle')
         self.assertEqual(kind({'highway': 'mini_roundabout'}), 'mini_roundabout')
+        self.assertEqual(kind({'highway': 'passing_place'}), 'passing_place')
         self.assertEqual(kind({'highway': 'bus_stop'}), 'stop')
         self.assertEqual(kind({'highway': 'traffic_signals', 'traffic_signals:direction': 'forward'}), 'signal')
         self.assertEqual(kind({'traffic_sign': 'UA:2.1'}), 'traffic_sign')
