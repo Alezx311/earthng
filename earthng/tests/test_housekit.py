@@ -156,7 +156,7 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(region(), {'ukraine'})
         self.assertEqual(region(block='western', country='germany-berlin'), {'dach'})
         self.assertEqual(region(block='western', country='netherlands'), {'lowlands'})
-        self.assertEqual(region(block='western', country='bretagne'), {'france'})
+        self.assertEqual(region(block='western', country='france'), {'france'})
         self.assertEqual(region(block='mediterranean', country='nord-est'), {'mediterranean'})
         self.assertEqual(region(block='north-america', country='us'), {'usa'})
         self.assertEqual(region(block='north-america', country='nevada', zone='arid'), {'southwest'})

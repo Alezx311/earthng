@@ -8572,14 +8572,14 @@ BLD.countries = {
     .. 'ireland-and-northern-ireland greater-london',
   western = 'germany france netherlands belgium austria switzerland luxembourg liechtenstein monaco andorra alps dach',
   central = 'poland czech-republic slovakia hungary croatia slovenia serbia bosnia-herzegovina montenegro macedonia kosovo albania',
-  mediterranean = 'italy spain portugal greece turkey cyprus malta azores',
+  mediterranean = 'italy spain portugal greece turkey cyprus malta azores canary-islands',
   ['north-america'] = 'us canada us-midwest us-northeast us-pacific us-south us-west new-york california nevada kentucky indiana ohio',
-  latin = 'mexico south-america central-america chile',
+  latin = 'mexico south-america central-america chile guadeloupe martinique guyane',
   ['east-asia'] = 'japan china south-korea north-korea taiwan mongolia',
   ['south-asia'] = 'india pakistan bangladesh sri-lanka nepal bhutan maldives',
   ['southeast-asia'] = 'indonesia philippines thailand vietnam cambodia laos myanmar malaysia-singapore-brunei east-timor sea',
   ['middle-east'] = 'iran iraq israel-and-palestine jordan lebanon syria yemen gcc-states afghanistan',
-  africa = 'africa zanzibar tanzania south-africa',
+  africa = 'africa zanzibar tanzania south-africa reunion mayotte',
   oceania = 'australia-oceania australia new-zealand',
 }
 
