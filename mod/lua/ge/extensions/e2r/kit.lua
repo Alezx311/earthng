@@ -51,7 +51,7 @@ M.styles = {
     floor = 2.8, bay = 3.2, plinth = 1.0, attic = 1.3, margin = .15, ac = 9, patches = 11,
     walls = words('panel_pebble 3 panel_pebble_beige 3 panel_pebble_warm 2 panel_tile 2 panel_tile_blue 1 panel_tile_beige 2'),
     plinthWall = {'concrete'}, panels = true,
-    front = {'WBW', 'BWWBW', 'WBWD', 'BWW'}, back = {'WKSKW', 'WSKW', 'KSKWW'}, ends = {'-', 'cW', 'cB', 'cW'},
+    front = {'WBW', 'BWWBW', 'WBWD', 'BWW'}, back = {'BKSKB', 'WBSKW', 'KSKWB', 'WKSKW'}, ends = {'-', 'cW', 'cB', 'cW'},
     W = words('w_sov3 3 w_pvc_blinds 3 w_pvc_cat 2 w_laundry 1 w_wood_blue 1 w_pvc_brown 1'),
     D = words('w_panel3 3 w_pvc3 3'), K = {'w_kitchen', 'w_pvc_blinds'}, S = {'w_stair'},
     ground = words('w_grille 2 w_pvc_blinds 2 w_sov3 1'),
@@ -63,10 +63,10 @@ M.styles = {
   },
   -- brick blocks of the 1960s-80s, 5 to 9 floors
   brick = {
-    floor = 2.8, bay = 3.0, plinth = .9, attic = .7, margin = .45, ac = 9, patches = 8,
+    pipe = true, floor = 2.8, bay = 3.0, plinth = .9, attic = .7, margin = .45, ac = 9, patches = 8,
     walls = words('brick_silicate 4 brick_red 3 brick_yellow 3'),
     plinthWall = {'concrete', 'plaster_rough'},
-    front = {'WWBW', 'WBWW', 'WDBW'}, back = {'WKSKW', 'WWSW', 'KSKW'}, ends = {'-W-', '-', 'WW'},
+    front = {'WWBW', 'WBWW', 'WDBW'}, back = {'BKSKW', 'WBSW', 'KSKWB', 'WKSKW'}, ends = {'-W-', '-', 'WW'},
     W = words('w_sov3 3 w_pvc_blinds 3 w_pvc_cat 1 w_laundry 1 w_wood_blue 2 w_pvc_brown 2'),
     D = words('w_panel3 2 w_pvc3 3'), K = {'w_kitchen', 'w_pvc_blinds'}, S = {'w_stair'},
     ground = words('w_grille 3 w_pvc_blinds 2 w_sov3 1'),
@@ -79,10 +79,10 @@ M.styles = {
   -- Stalin-era neoclassical, 4 to 8 floors: rusticated ground floor, tall windows in casings,
   -- string courses, a heavy cornice
   stalin = {
-    floor = 3.3, bay = 3.3, plinth = 1.0, attic = 1.0, margin = .8, ac = 7,
+    pipe = true, floor = 3.3, bay = 3.3, plinth = 1.0, attic = 1.0, margin = .8, ac = 7,
     walls = words('plaster_smooth_cream 3 plaster_smooth_yellow 3 plaster_smooth_peach 2 plaster_aged_grey 2 plaster_aged_yellow 2 plaster_smooth_pink 1'),
     plinthWall = {'granite'}, groundWall = {'rustic_cream', 'rustic_grey'},
-    front = {'TTBTT', 'TBT', 'TTT'}, back = {'TTSTT', 'TST'}, ends = {'T', 'TT'},
+    front = {'TTBTT', 'TBT', 'TTT'}, back = {'TBSTT', 'TTSBT', 'TST'}, ends = {'T', 'TT'},
     T = words('w_stalin6 3 w_stalin2 3 w_pvc_blinds 1'), S = {'w_stalin6'}, ground = {'w_stalin2', 'w_grille'},
     size = {T = {1.25, 1.95}, S = {1.2, 1.5}}, sill = .8, reveal = .22, casing = .14,
     balcony = {depth = .8, parapet = {'plaster_smooth_white'}, glazed = .15, glass = {'g_wood_white', 'g_pvc'}, door = {'d_balc_wood'}, every = 2},
@@ -91,7 +91,7 @@ M.styles = {
   },
   -- before 1917: brick or plaster, tall arched windows in casings, a frieze under the cornice
   oldtown = {
-    floor = 3.5, bay = 2.7, plinth = .7, attic = .9, margin = .6, ac = 7,
+    pipe = true, floor = 3.5, bay = 2.7, plinth = .7, attic = .9, margin = .6, ac = 7,
     walls = words('brick_old 4 plaster_aged_yellow 2 plaster_aged_cream 2 plaster_aged_pink 1 plaster_aged_green 1 plaster_smooth_cream 1'),
     plinthWall = {'granite', 'rustic_grey'},
     front = {'TTT', 'TTBT'}, back = {'TTT', 'TST'}, ends = {'T', 'TT', '-'},
@@ -106,7 +106,7 @@ M.styles = {
     floor = 3.0, bay = 3.6, plinth = .3, attic = 1.1, margin = .3, ac = 13,
     walls = words('fibre_panel_white 5 fibre_panel_grey 5 fibre_panel_dark 2 fibre_panel_orange 1 brick_brown 4 plaster_smooth_white 4 plaster_smooth_cream 2'),
     plinthWall = {'granite', 'fibre_panel_dark'},
-    front = {'FWBW', 'WBFB', 'FBW'}, back = {'WWSWW', 'FSW'}, ends = {'WW', 'F', '-W-'},
+    front = {'FWBW', 'WBFB', 'FBW'}, back = {'WBSBW', 'FBSW', 'WWSBF'}, ends = {'WW', 'F', '-W-'},
     W = words('w_dark 4 w_pvc_blinds 2 w_pvc_cat 1'), F = {'w_full'}, S = {'w_dark'}, ground = {'w_dark', 'w_full'},
     size = {W = {1.5, 1.6}, F = {1.7, 2.3}, S = {1.3, 1.4}}, sill = .8, reveal = .16, sillF = .12,
     balcony = {depth = 1.2, parapet = words('fibre_panel_white 2 fibre_panel_grey 2 fibre_panel_dark 2'), glazed = .9,
@@ -116,7 +116,7 @@ M.styles = {
   },
   -- two and three floors of plaster or brick: a town's ordinary old stock
   low = {
-    floor = 3.1, bay = 2.9, plinth = .6, attic = .5, margin = .5, ac = 10,
+    pipe = true, floor = 3.1, bay = 2.9, plinth = .6, attic = .5, margin = .5, ac = 10,
     walls = words('plaster_aged_yellow 3 plaster_aged_cream 3 plaster_aged_grey 2 plaster_aged_pink 1 plaster_aged_green 1 brick_red 3 brick_silicate 3 plaster_rough 2'),
     plinthWall = {'concrete', 'plaster_rough'},
     front = {'WW', 'WWW'}, back = {'WSW', 'WW'}, ends = {'W', '-'},
@@ -127,7 +127,7 @@ M.styles = {
   },
   -- Britain and Ireland: stock brick, sash windows, a panelled door with a fanlight
   british = {
-    floor = 3.0, bay = 2.6, plinth = .35, attic = .5, margin = .5,
+    pipe = true, floor = 3.0, bay = 2.6, plinth = .35, attic = .5, margin = .5,
     walls = words('brick_london 5 brick_red 2 brick_brown 1 plaster_smooth_white 1 plaster_smooth_cream 1'),
     plinthWall = {'plaster_smooth_white', 'brick_london'},
     front = {'TT', 'TTT'}, back = {'TST', 'TT'}, ends = {'T', '-'},
@@ -138,7 +138,7 @@ M.styles = {
   },
   -- North American brick walk-ups and brownstones: double-hung windows, a bracketed cornice
   american = {
-    floor = 3.2, bay = 2.4, plinth = .9, attic = .9, margin = .5, ac = 5,
+    pipe = true, floor = 3.2, bay = 2.4, plinth = .9, attic = .9, margin = .5, ac = 5,
     walls = words('brick_us 5 brownstone 3 brick_brown 1 limestone 1'),
     plinthWall = {'brownstone', 'limestone'},
     front = {'TTT', 'TT'}, back = {'TST', 'TT'}, ends = {'T', '-'},
@@ -149,7 +149,7 @@ M.styles = {
   },
   -- continental Europe: stone or warm stucco, tall windows with shutters or a rail
   euro = {
-    floor = 3.2, bay = 2.8, plinth = .5, attic = .8, margin = .6, ac = 4,
+    pipe = true, floor = 3.2, bay = 2.8, plinth = .5, attic = .8, margin = .6, ac = 4,
     walls = words('limestone 3 stucco_warm_cream 3 stucco_warm_ochre 2 stucco_warm_pink 1 plaster_smooth_white 2 plaster_smooth_cream 1'),
     plinthWall = {'limestone', 'granite'},
     front = {'TTT', 'TTBT'}, back = {'TST', 'TT'}, ends = {'T', '-'},
@@ -162,7 +162,7 @@ M.styles = {
 }
 -- the South: tiles or sun-bleached stucco, shutters, a balcony door behind an iron rail
 M.styles.med = {
-  floor = 3.2, bay = 2.8, plinth = .4, attic = .7, margin = .6, ac = 9,
+  pipe = true, floor = 3.2, bay = 2.8, plinth = .4, attic = .7, margin = .6, ac = 9,
   walls = words('azulejo 3 azulejo_green 1 stucco_warm_cream 3 stucco_warm_ochre 3 stucco_warm_pink 2 whitewash 2 limestone 1'),
   plinthWall = {'limestone', 'granite'},
   front = {'TBT', 'TTBT', 'BTB', 'TT'}, back = {'TST', 'TT'}, ends = {'T', '-'},
@@ -408,7 +408,12 @@ M.PATCH = {'plaster_smooth_cream', 'plaster_smooth_peach', 'plaster_smooth_yello
   'plaster_smooth_pink', 'plaster_smooth_grey'}
 M.uses = {yes = true, apartments = true, residential = true, dormitory = true, hotel = true, school = true,
   university = true, college = true, hospital = true, public = true, civic = true, government = true,
-  kindergarten = true, office = true, commercial = true, retail = true}
+  kindergarten = true, office = true, commercial = true, retail = true,
+  convent = true, monastery = true, presbytery = true, theatre = true, philharmonic = true, museum = true, library = true,
+  barracks = true, military = true, townhall = true}
+-- (24.12) the kinds that are old houses where the region has them: Krakow's Franciscan convent stood in
+-- the panels of a 1980s tower, for no list knew the word
+M.OLD = {convent = true, monastery = true, presbytery = true}
 M.MIN = {height = 5.6, area = 55, detail = 40}
 
 -- The kit's art in this planet, or options.kit: true forces it (tests, the bench), false keeps
@@ -508,6 +513,7 @@ function M.styleOf(tags, height, h, block, rings, palette)
   if (block == 'postsoviet' or block == 'central') and height < 42 and M.irregular(rings) then region = M.oldcity end
   local list = height >= 24 and (height < 34 and region.high or region.tall) or height >= 11 and region.mid or region.low
   local style = pick(list, ih(h, 11))
+  if M.OLD[use or ''] and (block == 'postsoviet' or block == 'central') then return 'oldtown' end
   -- the palette's share: a block of flats is of the families seen in the place, a tower of glass
   -- and render (new) only as tall as one; a mapped year or material below still says more
   if palette and palette.share and height >= 11 then
@@ -637,19 +643,33 @@ function M.plan(ctx)
   -- the walls with entrances: long ones off the street, else the longest
   -- the wall with the entrances: the longest one off the street (on it, where a style's doors
   -- open on the street), else the longest
-  local ring, longest, best, entry, entryLength = ctx.ring or NONE, 0, nil, nil, 0
+  local ring, longest, best, entry, entryLength, edges, way = ctx.ring or NONE, 0, nil, nil, 0, {}, nil
   for k, a in ipairs(ring) do
     local b = ring[k % #ring + 1]
     local length = sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
     if length > 0 then
       local mx, my = (a[1] + b[1]) / 2 + (b[2] - a[2]) / length * 8, (a[2] + b[2]) / 2 - (b[1] - a[1]) / length * 8
       local road = ctx.street and ctx.street(mx, my) and true or false
-      local edge = {a = a, b = b, length = length, road = road}
+      -- open: the metres of it with no neighbour against or right before it
+      local edge = {a = a, b = b, length = length, road = road, open = ctx.open and length >= 5 and ctx.open(a, b, length) or length}
       if length > longest then longest, best = length, edge end
-      if length >= 9 and (road == (S.doorStreet or false)) and length > entryLength then entry, entryLength = edge, length end
+      if edge.open >= 6 and (not way or edge.open > way.open) then way = edge end
+      if edge.open >= 9 and road == (S.doorStreet or false) then edges[#edges + 1] = edge end
+      if edge.open >= 9 and (road == (S.doorStreet or false)) and edge.open > entryLength then entry, entryLength = edge, edge.open end
     end
   end
-  plan.entries, plan.longest = {entry or best}, longest
+  -- a house whose yard is walled in all round (the row of an old street) has its door on the street,
+  -- between the shops: the front's own bays there, a stair every 20 m or so (M.wall)
+  if not entry and way then way.front = way.road end
+  plan.entries, plan.longest = {entry or way or best}, longest
+  -- (24.12) the other wings of an L or a U have stairs of their own: a long wall that does not look the
+  -- other way from the first (the back of the same rooms)
+  if entry and #edges > 1 then
+    for _, edge in ipairs(edges) do
+      local facing = ((edge.b[1] - edge.a[1]) * (entry.b[1] - entry.a[1]) + (edge.b[2] - edge.a[2]) * (entry.b[2] - entry.a[2])) / (edge.length * entry.length)
+      if edge ~= entry and edge.open >= max(22, .4 * entryLength) and facing > -.5 then plan.entries[#plan.entries + 1] = edge end
+    end
+  end
   -- one block in thirty: its blank ends' ground floor with scrawls painted over (wall_lib)
   if ih(h, 31) % 30 == 0 then
     local scrawl = M.libList(name, ctx.block, 'graffiti', nil, options)
@@ -1011,6 +1031,13 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- One wall piece a -> b (outside on the right), `along` metres round the ring before it.
 -- info: full (the whole wall's length), road (a street in front), blank (no openings).
+-- Does the wall over a lower neighbour (its top at `from`) have windows? A slab whose shop or annexe
+-- stands against it does; between houses of a perimeter block it is a fire wall, blank.
+M.FIREWALL = {oldtown = .35, stalin = .35, euro = .35, med = .35, british = .3, american = .3, low = .3}
+function M.above(plan, from, base, top)
+  return top - from > 1.7 * plan.fh and from - base <= (M.FIREWALL[plan.name] or .62) * (top - base)
+end
+
 function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   if length < .05 then return true end
   info = info or NONE
@@ -1033,15 +1060,15 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   -- the pattern of bays
   local margin = S.margin
   local nb = floor((length - 2 * margin) / S.bay + .5)
-  local entry = false
+  local entry, front = false, false
   for _, e in ipairs(plan.entries or NONE) do
     -- this piece lies on the entrance wall
     local mx, my = (a[1] + b[1]) / 2, (a[2] + b[2]) / 2
     local ex, ey = e.b[1] - e.a[1], e.b[2] - e.a[2]
     local t = ((mx - e.a[1]) * ex + (my - e.a[2]) * ey) / (e.length * e.length)
-    if t > 0 and t < 1 and abs((mx - e.a[1]) * ey - (my - e.a[2]) * ex) / e.length < .05 then entry = true; break end
+    if t > 0 and t < 1 and abs((mx - e.a[1]) * ey - (my - e.a[2]) * ex) / e.length < .05 then entry, front = true, e.front; break end
   end
-  local pattern = entry and plan.back or (full < 15 and plan.longest > full * 1.6) and plan.ends or plan.front
+  local pattern = entry and not front and plan.back or (full < 15 and plan.longest > full * 1.6) and plan.ends or plan.front
   if info.blank or length < 2.6 or nb < 1 or #pattern == 0 then nb = 0 end
   local bw = nb > 0 and (length - 2 * margin) / nb or S.bay
   local cols = {}
@@ -1054,7 +1081,10 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
       if c == 'S' then stairs = stairs + 1 end
       cols[i] = c
     end
-    if entry and stairs == 0 then cols[floor((nb + 1) / 2)] = 'S' end
+    if front and stairs == 0 then
+      local count = max(1, floor(length / 20 + .5))
+      for k = 1, count do cols[max(1, min(nb, floor((k - .5) * nb / count) + 1))] = 'S' end
+    elseif entry and stairs == 0 then cols[floor((nb + 1) / 2)] = 'S' end
     if not entry then
       for i = 1, nb do if cols[i] == 'S' then cols[i] = S.size.T and 'T' or 'W' end end
     end
@@ -1082,15 +1112,41 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   if plan.groundWall then gk, gm = kw(plan.groundWall), wallMetres(plan.groundWall, 2.4) end
   -- a shop's ground floor is the generator's: its fascia, sign and fronts want a plain wall
   local shopFloor = plan.shop and info.road
+  -- info.from: a lower neighbour stands against the wall up to there (generator.lua): nothing of the
+  -- wall below it, no windows on the floors it hides
+  local from = info.from
+
+  -- the pieces of the front kit along this wall (blockkit.lua, the generator's BLD.feetWall): the
+  -- ground floor's windows and doors behind them are left out, the wall itself stays
+  -- how far over a floor's own level the window of a bay begins (opening(), below)
+  local function sillOf(c)
+    local size = S.size and S.size[c]
+    return min(c == 'F' and (S.sillF or .1) or c == 'S' and fh * .5 or S.sill, max(.1, fh - .25 - (size and size[2] or 1.4))) * .9
+  end
+  local feet = nb > 0 and info.feet and info.feet({cols = cols, nb = nb, bw = bw, margin = margin, entry = entry, fh = fh, z0 = z0, floors = n,
+    limit = function(i)
+      if cols[i] == 'B' and S.balcony and plan.balconyFrom <= 1 and not (S.balcony.every and 1 % S.balcony.every ~= plan.balconyFrom % S.balcony.every) then return z0 + fh - .2 end
+      return min(top - .2, z0 + fh + sillOf(cols[i]))
+    end,
+    -- how high a doorway may go at a bay at the cost of the window over it (feet.high): never into a balcony
+    over = function(i)
+      if cols[i] == 'B' and S.balcony then return -math.huge end
+      return min(top - .2, z0 + 2 * fh + sillOf(cols[i]))
+    end}) or nil
+  if feet then
+    shopFloor = false
+    if #feet.list > 0 then plan.openWall = true end
+  end
+  local covered, high = feet and feet.covered or NONE, feet and feet.high or NONE
 
   -- entrances first: the plinth and the ground floor are cut for their doors
   local doors = {}
-  if nb > 0 and not shopFloor then
+  if nb > 0 and not shopFloor and not from then
     for i = 1, nb do
       local sa = margin + (i - 1) * bw
       -- a shop's front on the stair's bay (plan.shopAt, the generator's): the bay keeps its stair
       -- windows, the shop's own door is the way in
-      if cols[i] == 'S' and not (plan.shopAt and plan.shopAt(W.ax + dx * (sa + bw / 2), W.ay + dy * (sa + bw / 2))) then
+      if cols[i] == 'S' and (feet and feet.stairs[i] or not feet and entry) and not covered[i] and not (plan.shopAt and plan.shopAt(W.ax + dx * (sa + bw / 2), W.ay + dy * (sa + bw / 2))) then
         doors[i] = {M.entrance(W, sa, sa + bw, gk, gm, z0)}
       end
     end
@@ -1099,7 +1155,8 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   -- the plinth, 5 cm proud with its ledge, down into the ground; open at a door
   before = plan.tris
   local pk, pm = kw(plan.plinthWall), wallMetres(plan.plinthWall, 3)
-  if z0 > bottom and shopFloor then
+  if from then z0 = max(z0, base)
+  elseif z0 > bottom and shopFloor then
     wallQuad(W, gk, gm, 0, length, bottom, z0, 0)
   elseif z0 > bottom then
     local cursor = -.05
@@ -1121,10 +1178,11 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
   -- openings: s0, s1, z0, z1, cell, letter of bay i on floor k; nil for none
   local function opening(i, k)
     local c = cols[i]
-    if c == '-' then return nil end
+    if c == '-' or from and z0 + k * fh < from - .15 then return nil end
     local sa = margin + (i - 1) * bw
     local zf = z0 + k * fh
-    if k == 0 and shopFloor then return nil end
+    if k == 0 and (shopFloor or covered[i]) then return nil end
+    if k == 1 and high[i] and high[i] > zf + sillOf(c) then return nil end
     if c == 'S' and k == 0 then
       -- the door's top stands in the ground floor's wall
       local d = doors[i]
@@ -1217,10 +1275,19 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
 
   before = plan.tris
   local zg = plan.groundWall and min(topw, z0 + fh) or z0      -- the ground floor's own wall up to here
-  local deep = (info.road or plan.deep >= 8) and plan.deep or 1
+  -- (24.12, the user: "too flat": the lower floors of a yard's walls have their reveals and sills too)
+  local deep = (info.road or plan.deep >= 8) and plan.deep or plan.lean and 1 or min(3, plan.deep)
+  if from then deep = max(deep, min(n, max(0, math.ceil((from - z0 - .15) / fh)) + 1)) end
   W.deep = deep
   local deepTo = min(n, deep) - 1
-  if nb == 0 then
+  if from and nb == 0 then wallQuad(W, kind, m, 0, length, from, top, 0)
+  elseif from then
+    local k0 = max(0, math.ceil((from - z0 - .15) / fh))
+    local zs = min(top, max(from, z0 + k0 * fh))
+    if zs - from > .01 then wallQuad(W, kind, m, 0, length, from, zs, 0) end
+    if deepTo >= k0 then span(k0, deepTo, zs, z0 + (deepTo + 1) * fh, kind, m); zs = z0 + (deepTo + 1) * fh end
+    if top - zs > .01 then wallQuad(W, kind, m, 0, length, zs, top, 0) end
+  elseif nb == 0 then
     if zg > z0 then wallQuad(W, gk, gm, 0, length, z0, zg, 0)
     elseif plan.graffiti and not S.panels and top - z0 > 3 then
       -- a blank end: its ground floor's plaster with the scrawls painted over (wall_lib)
@@ -1266,7 +1333,7 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
             count(W, 'patch', before)
           end
         end
-        if c == 'B' then M.balcony(W, sa, sa + bw, z0 + k * fh, k, k == n - 1 or select(6, opening(i, k + 1)) ~= 'B') end
+        if c == 'B' and not (info.hang and info.hang(sa, bw, z0 + k * fh, k, i)) then M.balcony(W, sa, sa + bw, z0 + k * fh, k, k == n - 1 or select(6, opening(i, k + 1)) ~= 'B') end
       end
     end
   end
@@ -1279,13 +1346,33 @@ function M.wall(plan, scene, a, b, length, along, bottom, base, top, info)
     M.fireEscape(W, margin + at * bw, z0, n, fh)
   end
 
+  -- the rain pipes: at the wall's ends and every 20 m or so between its bays, with a hopper under the
+  -- eaves; on a street they stop over a shop's front
+  if S.pipe and nb > 0 and length >= 7 and not plan.lean then
+    before = plan.tris
+    local step, last = max(3, floor(20 / bw)), nil
+    for i = 0, nb do
+      if (i == 0 or i == nb or i % step == 0 and nb - i >= step / 2) and (i > 0 or not last) then
+        local at = i == 0 and max(.22, margin * .5) or i == nb and length - max(.22, margin * .5) or margin + i * bw
+        local shut = covered[max(1, i)] or covered[min(nb, i + 1)]
+        local lo, hi = from or shut and z0 + fh or bottom + .1, top - S.cornice[3]
+        if hi - lo > 2 then
+          bandBox(W, 'zinc', at - .055, at + .055, .05, .17, lo, hi - .3, 'lr')
+          bandBox(W, 'zinc', at - .13, at + .13, .02, .24, hi - .32, hi, 'lrb')
+        end
+        last = at
+      end
+    end
+    count(W, 'trim', before)
+  end
+
   -- string courses over the floors a style names (negative: counted from the top)
   before = plan.tris
   if S.courses then
     for j = 2, #S.courses do
       local k = S.courses[j]
       if k < 0 then k = n + k end
-      if k >= 1 and k < n then
+      if k >= 1 and k < n and not (from and z0 + k * fh < from + .2) then
         local z = z0 + k * fh
         bandBox(W, S.courses[1], -.08, length + .08, 0, .08, z - .11, z + .11, 'tb')
       end

@@ -176,6 +176,21 @@ class Scan(unittest.TestCase):
         self.assertTrue(all(s['endpoint'] and s['requestId'] for s in bakery['steps']))
         self.assertEqual(data['assets']['folimesh-flora']['channels'], ['beamng-pack'])
 
+    def test_shared_texture_manifest_uses_this_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'checkout'
+            folder = 'data/textures/own'
+            local = root / folder / 'tmp/lawn.png'
+            local.parent.mkdir(parents=True)
+            local.write_bytes(b'local')
+            old = Path(tmp) / 'original' / folder / 'tmp/lawn.png'
+            old.parent.mkdir(parents=True)
+            old.write_bytes(b'original')
+            row = {'name': 'lawn', 'files': [str(old), str(Path(tmp) / 'unrelated.png')]}
+            (root / folder / 'fal_manifest.jsonl').write_text(json.dumps(row))
+            family = ar.fal_texture_family(root, 'own-textures', folder, '', '', None)
+            self.assertEqual((family['filesDigest'], family['fileCount']), ar.digest([local], root))
+
     def test_fixture_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

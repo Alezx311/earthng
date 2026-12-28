@@ -213,6 +213,32 @@ def _scenery(store, rect, depth=0):
             for record in _scenery(store, part, depth + 1)]
 
 
+def _on_ground(store, line):
+    """The runs of a power line's poles that have ground under them: the line itself, but where it
+    leaves the downloaded DEM. It is kept whole (compile_cell) and can run on for tens of km past a
+    small map (Truro, Nova Scotia: 17 km); one far pole without elevation took every cell the line
+    crosses with it. A run ends at a pole, and depends on the DEM alone: the same in every cell."""
+    def known(xy):
+        try:
+            store.terrain.sample(xy)
+        except FileNotFoundError as exc:
+            if 'no_dem' not in str(exc):
+                raise
+            return False
+        return True
+
+    poles = np.asarray(line.coords, dtype=float)[:, :2]
+    if known(poles):
+        return [line]
+    runs, run = [], []
+    for pole in poles:
+        if known(pole[None]):
+            run.append(pole)
+        else:
+            runs, run = runs + [run], []
+    return [shapely.LineString(run) for run in runs + [run] if len(run) > 1]
+
+
 def compile_cell(store, rect, include=None):
     """Source records with a halo; all XY and Z share the source index's frame."""
     padded = [rect[0]-HALO, rect[1]-HALO, rect[2]+HALO, rect[3]+HALO]
@@ -257,7 +283,10 @@ def compile_cell(store, rect, include=None):
                 cell['buildings'].append(feature)
             else:
                 cell['areas'].append(feature)
-        for n, part in enumerate(_parts(geometry, 'LineString')):
+        lines = _parts(geometry, 'LineString')
+        if kind == 'power':
+            lines = [run for part in lines for run in _on_ground(store, part)]
+        for n, part in enumerate(lines):
             cell['lines'].append({'id': f'{fid}:{n}', 'kind': kind,
                                   'points': _xyz(store, part.coords, None, pending), 'tags': tags})
         for n, part in enumerate(_parts(geometry, 'Point')):

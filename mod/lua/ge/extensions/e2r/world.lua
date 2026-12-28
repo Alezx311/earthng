@@ -963,12 +963,15 @@ end
 -- frame while the tiles come, and the touch-down waits up to forestWarm.wait s for the rest.
 LIMIT.forestWarm = {file = '/e2r_world/forest_kinds.json', max = 240, ms = 30, waitMs = 120, wait = 8, saveEvery = 60}
 function M.forestWarmLoad()
-  local W = {list = {}, k = 1, done = 0, counts = {}}
+  local okHouses, houses = pcall(function() return native.houseShapes() end)
+  houses = okHouses and type(houses) == 'table' and houses or {}
+  local W = {list = {unpack(houses)}, k = 1, done = 0, counts = {}}
   S.warm = W
   local ok, t = pcall(function()
     return FS:fileExists(LIMIT.forestWarm.file) and jsonReadFile(LIMIT.forestWarm.file) or nil
   end)
   if not ok or type(t) ~= 'table' or type(t.kinds) ~= 'table' then return W end
+  W.list = {}
   for name, n in pairs(t.kinds) do
     if type(name) == 'string' and tonumber(n) then W.list[#W.list + 1], W.counts[name] = name, tonumber(n) end
   end
@@ -977,6 +980,11 @@ function M.forestWarmLoad()
     return a < b
   end)
   for k = #W.list, LIMIT.forestWarm.max + 1, -1 do W.list[k] = nil end
+  -- the place's own houses of the kit first (native.lua houseShapes): a drive meets most of them in
+  -- its first minutes, and a house that comes late is a gap in the street
+  for k, name in ipairs(houses) do
+    if not W.counts[name] then table.insert(W.list, k, name) end
+  end
   result.forestWarmList = #W.list
   return W
 end
@@ -1158,6 +1166,11 @@ local function forestCommit()
   if #ready == 0 then return end
   table.sort(ready, function(a, b)
     local qa, qb = queues[a], queues[b]
+    -- (a house before any plant: until its copy is in, its place is a bare yard)
+    -- (and the doors, shops and balconies of the blocks: a wall without them is a bare one)
+    local ha = (a:find('/art/houses/', 1, true) or a:find('/art/fronts/', 1, true)) ~= nil
+    local hb = (b:find('/art/houses/', 1, true) or b:find('/art/fronts/', 1, true)) ~= nil
+    if ha ~= hb then return ha end
     if qa.since ~= qb.since then return qa.since < qb.since end
     return a < b
   end)

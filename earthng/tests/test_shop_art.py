@@ -136,6 +136,10 @@ class ShopScene(test_pins.PinScene):
         east = self.scene(shop('Litera'), country='ukraine')
         self.assertEqual(len(self.fronts(east, 'eeu')), 1)
         self.assertFalse(self.fronts(east))
+        # a pack of a part of a country: by its look, whatever its id says
+        oblast = self.scene(shop('Litera'), country='kyiv-oblast', look={'block': 'postsoviet'})
+        self.assertEqual(len(self.fronts(oblast, 'eeu')), 1)
+        self.assertFalse(self.fronts(oblast))
 
     def test_the_name_is_on_the_fronts_own_fascia(self):
         scene = self.scene(shop('Litera'))

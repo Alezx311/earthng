@@ -293,14 +293,25 @@ def tangents_of(normals):
     return out
 
 
-def write(path, meshes, visible_size=2.0, compress=False):
-    """Write a static shape of one detail level.
+def write(path, meshes, visible_size=2.0, compress=False, lower=(), collision=None):
+    """Write a static shape of one detail level, or of several.
 
     meshes: [{'name', 'positions' (flat xyz), 'normals' (flat xyz), 'uvs' (flat uv, v down as the
     engine reads it), 'parts': [(material name, [vertex indices, three a triangle, clockwise from
     the front: the engine draws and collides that side only])]}]. Each mesh is an
-    object of the shape; each part is one draw call with its material. Returns the bytes written.
+    object of the shape; each part is one draw call with its material. A mesh may carry 'colors',
+    r, g, b, a bytes a vertex (a material reads them with vertColor), and its own 'tangents'.
+
+    lower: [(visible size in pixels, meshes)] the levels under the first, in falling order of size,
+    with a mesh for each object of the first.
+
+    collision: (flat xyz, indices as above) of a mesh that is never drawn, for a TSStatic with
+    collisionType 'Collision Mesh': the 'Collision-1' level and its object 'Colmesh' on the node
+    'Colmesh-1', laid out as the game compiles that node of a Collada file. Returns the bytes written.
     """
+    levels = [(visible_size, meshes)] + list(lower)
+    if any(len(level) != len(meshes) for _, level in levels):
+        raise ValueError('every level of detail needs a mesh for each object')
     materials, names = [], []
 
     def name_index(name):
@@ -314,49 +325,71 @@ def write(path, meshes, visible_size=2.0, compress=False):
         return materials.index(name)
 
     body = bytearray()
-    every = [v for mesh in meshes for v in mesh['positions']]
+    every = [v for _, level in levels for mesh in level for v in mesh['positions']]
     box = bounds_of(every)
     centre, radius, tube = sphere_of(box)
     # the node tree a Collada import leaves: base00 > start01 > the node of the detail level
     size_name = str(int(visible_size))
     base, start, holder = name_index('base00'), name_index('start01'), name_index('tile' + size_name)
     nodes = struct.pack('<5i', base, -1, -1, 1, -1) + struct.pack('<5i', start, 0, -1, 2, -1) + \
-        struct.pack('<5i', holder, 1, 0, -1, -1)
+        struct.pack('<5i', holder, 1, 0, -1, 3 if collision else -1)
+    if collision:
+        nodes += struct.pack('<5i', name_index('Colmesh-1'), 1, len(meshes), -1, -1)
+    node_count = len(nodes) // 20
     objects = b''
     states = b''
     for i, mesh in enumerate(meshes):
         last = i == len(meshes) - 1
-        objects += struct.pack('<6i', name_index(mesh['name']), 1, i, 2, -1 if last else i + 1, -1)
+        objects += struct.pack('<6i', name_index(mesh['name']), len(levels), i * len(levels), 2, -1 if last else i + 1, -1)
         states += struct.pack('<fii', 1.0, 0, 0)
-    triangles = sum(len(part[1]) for mesh in meshes for part in mesh['parts']) // 3
-    details = struct.pack('<3i3fi2i2IfI', name_index('detail' + size_name), 0, 0, visible_size, -1.0, -1.0, triangles, 0, 0, 0, 0, 0.0, 0)
+    if collision:
+        # (no mesh of it in the drawn levels: null meshes stand there)
+        objects += struct.pack('<6i', name_index('Colmesh'), len(levels) + 1, len(meshes) * len(levels), 3, -1, -1)
+        states += struct.pack('<fii', 1.0, 0, 0)
+    object_count = len(objects) // 24
+    details = b''
+    for k, (size, level) in enumerate(levels):
+        triangles = sum(len(part[1]) for mesh in level for part in mesh['parts']) // 3
+        details += struct.pack('<3i3fi2i2IfI', name_index('detail' + str(int(size))), 0, k, size, -1.0, -1.0, triangles, 0, 0, 0, 0, 0.0, 0)
+    if collision:
+        details += struct.pack('<3i3fi2i2IfI', name_index('Collision-1'), 0, len(levels), -1.0, -1.0, -1.0, len(collision[1]) // 3, 0, 0, 0, 0, 0.0, 0)
 
-    pack(F32(visible_size), body)
-    pack(0, body)
+    pack(F32(levels[-1][0]), body)
+    pack(len(levels) - 1, body)
     pack(F32(radius), body)
     pack(F32(tube), body)
     pack([F32(v) for v in centre], body)
     pack([F32(v) for v in box], body)
-    vector(body, 3, 20, nodes)
-    vector(body, len(meshes), 24, objects)
+    vector(body, node_count, 20, nodes)
+    vector(body, object_count, 24, objects)
     vector(body, 1, 4, struct.pack('<i', 0))                 # subShapeFirstNode
     vector(body, 1, 4, struct.pack('<i', 0))                 # subShapeFirstObject
-    vector(body, 1, 4, struct.pack('<i', 3))                 # subShapeNumNodes
-    vector(body, 1, 4, struct.pack('<i', len(meshes)))       # subShapeNumObjects
+    vector(body, 1, 4, struct.pack('<i', node_count))        # subShapeNumNodes
+    vector(body, 1, 4, struct.pack('<i', object_count))      # subShapeNumObjects
     identity = struct.pack('<4h', 0, 0, 0, 32766)
-    vector(body, 3, 8, identity * 3)                         # defaultRotations
-    vector(body, 3, 12, bytes(36))                           # defaultTranslations
+    vector(body, node_count, 8, identity * node_count)      # defaultRotations
+    vector(body, node_count, 12, bytes(12 * node_count))    # defaultTranslations
     for size in (8, 12, 4, 12, 12, 8, 12, 8):                # node animation, ground: none
         vector(body, 0, size)
-    vector(body, len(meshes), 12, states)
+    vector(body, object_count, 12, states)
     vector(body, 0, 8)                                       # triggers
-    vector(body, 1, 52, details)
+    vector(body, len(details) // 52, 52, details)
     # the meshes come after the names in the file, so collect names of materials first
     packed = bytearray()
-    pack(len(meshes), packed)
-    for mesh in meshes:
+    pack(len(meshes) * len(levels) + (len(levels) + 1 if collision else 0), packed)
+    drawn = [level[i] for i in range(len(meshes)) for _, level in levels]
+    if collision:
+        count = len(collision[0]) // 3
+        drawn += [None] * len(levels) + [{'name': 'Colmesh', 'positions': collision[0], 'uvs': (0.0,) * (count * 2),
+                                          'normals': (0.0, 0.0, 1.0) * count, 'parts': [(None, collision[1])]}]
+    for mesh in drawn:
+        if mesh is None:
+            pack(NULL_MESH, packed)
+            continue
         positions = mesh['positions']
         count = len(positions) // 3
+        if mesh.get('colors') and len(mesh['colors']) != count * 4:
+            raise ValueError(f"{mesh['name']}: a colour for each vertex, or none")
         if count > MESH_VERTICES:
             raise ValueError(f"{mesh['name']}: {count} vertices; the engine draws a mesh with 16-bit indices")
         mbox = bounds_of(positions)
@@ -364,7 +397,7 @@ def write(path, meshes, visible_size=2.0, compress=False):
         indices, primitives = [], b''
         for material, part in mesh['parts']:
             primitives += struct.pack('<3I', len(indices), len(part),
-                                      TRIANGLES | INDEXED | material_index(material))
+                                      TRIANGLES | INDEXED | (NO_MATERIAL if material is None else material_index(material)))
             indices.extend(part)
         pack(STANDARD_MESH, packed)
         pack(1, packed)                                      # numFrames
@@ -376,7 +409,8 @@ def write(path, meshes, visible_size=2.0, compress=False):
         vector(packed, count, 12, struct.pack(f'<{count * 3}f', *positions))
         vector(packed, count, 8, struct.pack(f'<{count * 2}f', *mesh['uvs']))
         vector(packed, 0, 8)                                 # tverts2
-        vector(packed, 0, 4)                                 # colors
+        colors = bytes(mesh.get('colors') or b'')
+        vector(packed, len(colors) // 4, 4, colors)
         vector(packed, count, 12, struct.pack(f'<{count * 3}f', *mesh['normals']))
         vector(packed, 0, 1)                                 # encodedNorms
         vector(packed, len(mesh['parts']), 12, primitives)
@@ -405,7 +439,7 @@ def write(path, meshes, visible_size=2.0, compress=False):
         import zstandard
         body = zstandard.ZstdCompressor().compress(bytes(body))
     header = pack({'info': INFO, 'compression': bool(compress), 'bodysize': size,
-                   'objectNames': [mesh['name'] for mesh in meshes]}, bytearray())
+                   'objectNames': [mesh['name'] for mesh in meshes] + (['Colmesh'] if collision else [])}, bytearray())
     data = struct.pack('<iI', VERSION | EXPORTER << 16, len(header)) + bytes(header) + bytes(body)
     if path is not None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)

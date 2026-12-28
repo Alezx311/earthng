@@ -4,6 +4,26 @@ Newest first. Each entry records what was checked before a release and what was 
 in older entries are gone: the Tk Map Builder window, `Setup.bat`, `Country.bat`,
 `MapBuilder.bat` and `EarthNG-MapBuilder.zip` were replaced by EarthNG.exe in 0.8.0.
 
+## 1.5.0 (candidate of 2026-12-28): not published
+
+Built from 1ffc985 on `release/1.5.0`: master 2f0da22, the candidate after 1.4.2, PR 92 and PR 93.
+
+- earthng_planet.zip: 1,326,830,038 bytes, 23,860 entries, every CRC read back, no CRLF in the Lua,
+  sha256 68e4519eb3a5d8ad8a9cdee2a200ce5fe829490929e44c10e026f69423023469. 467 house models, 292 parts
+  of ground floors, 6 pavilions of Kyiv.
+- EarthNG.exe: 1,471,965,610 bytes, sha256 2f770ac11c75f883bd23ed29199a76369dd595c3034a22bcb9a817371ababcc6.
+- Python: 178 modules, 2,760 tests on 462bf7d with three failures (test_housekit, test_styles,
+  test_dev_reload). Fixed in 1ffc985; those three modules and the house, shop, library and sign tests
+  pass on it. The full suite has not been run again on 1ffc985.
+- Rust: `cargo test --release` passed on b8ec8bf; no Rust source changed since.
+- Update 1.4.2 -> 1.5.0 with the published 1.4.2 program in a temporary LOCALAPPDATA: replaced in 22 s,
+  sha256 as in EarthNG.json, started after the swap and once more by itself.
+- Regions: every one of Geofabrik's 554 extracts but Antarctica and the continents resolves to a list
+  of houses, and a part of a country to its country's (test_origin.py). Census outside the game, one
+  500 m tile each: Noord-Holland 6 of 63 small houses from the kit, Tokyo 389 of 584, Faro 38 of 286.
+- Not checked: anything of 1.5.0 in the game (the owner tests it), the Linux package, the published
+  maps with this planet.
+
 ## 1.4.2 (2026-12-22): published
 
 Release v1.4.2 (id 492977993, latest), tag on e13ed80, seven assets checked by GitHub's size and

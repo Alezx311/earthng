@@ -1,6 +1,7 @@
-"""Build the Linux package of EarthNG: EarthNG-linux-x86_64.tar.gz (docs/LINUX.md).
+"""Build the Linux package of EarthNG: EarthNG-linux-<arch>.tar.gz (docs/LINUX.md).
 
     python earthng/prepare_linux.py --out out/release/linux --planet <earthng_planet.zip> [--test]
+                                    [--arch x86_64|aarch64]
 
 The same runtime as EarthNG.exe (prepare_app.runtime_files: the pipeline, app/ui, mod/, BUILD_INFO)
 around a Linux interpreter instead of the Windows window:
@@ -12,11 +13,13 @@ around a Linux interpreter instead of the Windows window:
       earthng/ app/ui/ mod/   from the committed snapshot --ref
       earthng_planet.zip      the planet (optional, as in the exe)
 
-The Linux parts are built in Docker (quay.io/pypa/manylinux_2_28_x86_64: glibc 2.28, so the
-binaries run on Ubuntu 20.04+, Debian 11+, Fedora, Arch and SteamOS). The tarball itself is written
-here with tarfile, which keeps the executable bits and symlinks a Windows disk would lose.
+The Linux parts are built in Docker (quay.io/pypa/manylinux_2_28_<arch>: glibc 2.28, so the
+binaries run on Ubuntu 20.04+, Debian 11+, Fedora, Arch and SteamOS). --arch aarch64 is the package
+for 64-bit ARM; nothing is cross-compiled, so it needs an ARM machine (the CI job has one) or a
+Docker that emulates it. The tarball itself is written here with tarfile, which keeps the
+executable bits and symlinks a Windows disk would lose.
 --test also runs the Rust tests and the Python unit tests on Linux with the packaged interpreter.
-A Docker volume (earthng-linux-cache) keeps rustup, crates, the target folder and downloads.
+A Docker volume (earthng-linux-cache-<arch>) keeps rustup, crates, the target folder and downloads.
 """
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -40,16 +44,26 @@ sys.path.insert(0, str(HERE))
 import prepare_app  # noqa: E402
 import prepare_release  # noqa: E402
 
-IMAGE = 'quay.io/pypa/manylinux_2_28_x86_64'
-VOLUME = 'earthng-linux-cache'
+IMAGE = 'quay.io/pypa/manylinux_2_28_'
+VOLUME = 'earthng-linux-cache-'
 # python-build-standalone (Astral): relocatable CPython, the same idea as the Windows embeddable build
 PYTHON_URL = ('https://github.com/astral-sh/python-build-standalone/releases/download/20261110/'
-              'cpython-3.13.18%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz')
-PYTHON_SHA256 = '50c774f6674740739f791c05a9177ed03e2fe02abebda9bca3512eb7309b37cc'
+              'cpython-3.13.18%2B20261110-{arch}-unknown-linux-gnu-install_only.tar.gz')
+# machine name: Docker's name of the platform, how ldconfig marks its libraries, the interpreter's sha256
+ARCHES = {
+    'x86_64': {'docker': 'linux/amd64', 'ldconfig': 'x86-64',
+               'python': '50c774f6674740739f791c05a9177ed03e2fe02abebda9bca3512eb7309b37cc'},
+    'aarch64': {'docker': 'linux/arm64', 'ldconfig': 'AArch64',
+                'python': 'd25a65036d5e149db902fa52ad65878d0c00e9301360ec197832f99063087e9e'},
+}
 PYTHON_VERSION = '3.13.18'
 NATIVE = ('earthng-mapbuilder', 'libearthng_native.so')
 TOP = 'EarthNG'
-PACKAGE = 'EarthNG-linux-x86_64.tar.gz'
+
+
+def package_name(arch):
+    return f'EarthNG-linux-{arch}.tar.gz'
+
 
 LAUNCHER = '''#!/bin/sh
 # EarthNG for Linux: opens the Map Builder in your browser (docs/LINUX.md in the repository).
@@ -81,7 +95,7 @@ Downloads, tiles and built packs live in ~/.local/share/EarthNG/data, logs in
 ~/.local/share/EarthNG/logs. The server listens on 127.0.0.1 only and stops a few minutes after
 the last page is closed. ./EarthNG --help lists the options.
 
-Needs: x86_64 Linux with glibc 2.28 or newer and a web browser. Nothing else is installed.
+Needs: {arch} Linux with glibc 2.28 or newer and a web browser. Nothing else is installed.
 '''
 
 SCRIPT = r'''
@@ -117,7 +131,7 @@ find $WORK/python -name __pycache__ -type d -prune -exec rm -rf {} +
 # pyosmium's wheel links the system's libexpat.so.1 (the manylinux rules allow it) and a minimal
 # system has none (a bare Ubuntu 20.04): ship this image's copy (glibc 2.28) and have
 # sitecustomize load it, before anything imports osmium, where the system has no copy of its own
-expat() { ldconfig -p | awk '/libexpat\.so\.1 .*x86-64/ && !p {p = $NF} END {print p}'; }   # reads it all: no SIGPIPE under pipefail
+expat() { ldconfig -p | awk -v m="$LDCONFIG_ARCH" '/libexpat\.so\.1 / && index($0, m) && !p {p = $NF} END {print p}'; }   # reads it all: no SIGPIPE under pipefail
 EXPAT=$(expat)
 if [ -z "$EXPAT" ]; then dnf install -y -q expat >/dev/null; EXPAT=$(expat); fi
 SITE=$($WORK/python/bin/python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
@@ -165,7 +179,7 @@ def write_tree(files, folder):
         path.write_bytes(data)
 
 
-def build_linux_parts(source, out, test=False, native=False, cache=None):
+def build_linux_parts(source, out, arch, test=False, native=False, cache=None):
     """Run SCRIPT: out/bin/*, out/python.tar (and test logs). In the manylinux container, or with
     native=True right here on a Linux host (the CI job runs inside that container already)."""
     out = Path(out).resolve()
@@ -175,18 +189,19 @@ def build_linux_parts(source, out, test=False, native=False, cache=None):
         needed = source if test else {n: d for n, d in source.items()
                                       if n.startswith('rust/') or n == 'requirements-fast.txt'}
         write_tree(needed, src)
-        env = {'PYTHON_URL': PYTHON_URL, 'PYTHON_SHA256': PYTHON_SHA256, 'EARTHNG_TEST': '1' if test else '0'}
+        env = {'PYTHON_URL': PYTHON_URL.format(arch=arch), 'PYTHON_SHA256': ARCHES[arch]['python'],
+               'LDCONFIG_ARCH': ARCHES[arch]['ldconfig'], 'EARTHNG_TEST': '1' if test else '0'}
         if native:
             cache = Path(cache or Path.home() / '.cache' / 'earthng-linux-build').resolve()
             cache.mkdir(parents=True, exist_ok=True)
             env.update(CACHE=str(cache), SRC=src, OUT=str(out), WORK=str(Path(work) / 'w'), REPO=str(ROOT))
             subprocess.run(['bash', '-c', SCRIPT], check=True, env={**os.environ, **env})
             return
-        command = [docker(), 'run', '--rm', '-v', f'{VOLUME}:/cache', '-v', f'{Path(src).resolve()}:/src:ro',
-                   '-v', f'{out}:/out']
+        command = [docker(), 'run', '--rm', '--platform', ARCHES[arch]['docker'], '-v', f'{VOLUME}{arch}:/cache',
+                   '-v', f'{Path(src).resolve()}:/src:ro', '-v', f'{out}:/out']
         for key, value in env.items():
             command += ['-e', f'{key}={value}']
-        subprocess.run(command + [IMAGE, 'bash', '-c', SCRIPT], check=True)
+        subprocess.run(command + [IMAGE + arch, 'bash', '-c', SCRIPT], check=True)
 
 
 def add_bytes(tar, name, data, mode=0o644, mtime=None):
@@ -211,7 +226,8 @@ def write_package(target, files, parts, planet=None, info=None):
     part = target.with_name(target.name + '.part')
     with tarfile.open(part, 'w:gz', compresslevel=6, format=tarfile.PAX_FORMAT) as tar:
         add_bytes(tar, f'{TOP}/EarthNG', LAUNCHER.encode('utf-8'), 0o755, mtime)
-        add_bytes(tar, f'{TOP}/README-Linux.txt', README.format(version=info['version']).encode('utf-8'), 0o644, mtime)
+        readme = README.format(version=info['version'], arch=package_arch(info))
+        add_bytes(tar, f'{TOP}/README-Linux.txt', readme.encode('utf-8'), 0o644, mtime)
         for name, data in sorted(files.items()):
             add_bytes(tar, f'{TOP}/{name}', data, 0o644, mtime)
         for name in NATIVE:
@@ -233,6 +249,11 @@ def sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def package_arch(info):
+    """The machine a package was built for, from its BUILD_INFO (platform 'linux-<arch>')."""
+    return info['platform'].removeprefix('linux-')
+
+
 def package_info(package):
     with tarfile.open(package) as tar:
         return json.loads(tar.extractfile(f'{TOP}/BUILD_INFO.json').read())
@@ -246,7 +267,7 @@ def repack(package, planet, out):
     if prepare_release.planet_version(planet) != info['planetVersion']:
         raise ValueError(f"the package expects planet {info['planetVersion']}, "
                          f'{Path(planet).name} is {prepare_release.planet_version(planet)}')
-    target = Path(out) / PACKAGE
+    target = Path(out) / package_name(package_arch(info))
     if target.exists() or target.resolve() == Path(package).resolve():
         raise SystemExit(f'{target} exists: use an empty output folder')
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -261,30 +282,33 @@ def repack(package, planet, out):
     return target, info
 
 
-def build(out, planet=None, ref='HEAD', test=False, native=False):
+def build(out, planet=None, ref='HEAD', test=False, native=False, arch='x86_64'):
+    if native and arch != platform.machine():
+        raise SystemExit(f'--native builds for this machine ({platform.machine()}), not for {arch}')
     out = Path(out)
-    if out.exists() and any(p.name == PACKAGE for p in out.iterdir()):
-        raise SystemExit(f'{out / PACKAGE} exists: use an empty output folder')
+    name = package_name(arch)
+    if (out / name).exists():
+        raise SystemExit(f'{out / name} exists: use an empty output folder')
     info, files = prepare_app.runtime_files(ref, native=False)
     commit, source = snapshot(ref)
     if planet is not None:
         prepare_release.check_planet(planet)
         if prepare_release.planet_version(planet) != info['planetVersion']:
             raise ValueError('bundled planet version must match the app runtime')
-    info.update(platform='linux-x86_64', python=PYTHON_VERSION)
+    info.update(platform=f'linux-{arch}', python=PYTHON_VERSION)
     files['BUILD_INFO.json'] = json.dumps(info, indent=2).encode('utf-8')
-    parts = out / 'linux-parts'
+    parts = out / f'linux-parts-{arch}'
     if parts.exists():
         shutil.rmtree(parts)
     cache = Path.home() / '.cache' / 'earthng-linux-build'
-    build_linux_parts(source, parts, test=test, native=native, cache=cache)
+    build_linux_parts(source, parts, arch, test=test, native=native, cache=cache)
     # the crates' licences from the registry cargo just used (Docker: its volume is not readable
     # here, the host's own ~/.cargo has the same lock file's crates)
     registry = cache / 'cargo' / 'registry' / 'src' if native else None
     files['bin/THIRD_PARTY_RUST.txt'] = prepare_release.rust_notices(
         source['rust/Cargo.lock'].decode('utf-8'), registry, 'bin/earthng-mapbuilder and bin/libearthng_native.so')
-    target = write_package(out / PACKAGE, files, parts, planet, info)
-    print(f"{PACKAGE} {info['version']} ({commit[:7]}, planet {info['planetVersion'] if planet else 'not bundled'}, "
+    target = write_package(out / name, files, parts, planet, info)
+    print(f"{name} {info['version']} ({commit[:7]}, planet {info['planetVersion'] if planet else 'not bundled'}, "
           f'python {PYTHON_VERSION}): {target.stat().st_size / 2**20:.1f} MB, sha256 {sha256(target)}')
     status = parts / 'python-tests.status'
     if test and status.is_file():
@@ -302,6 +326,8 @@ def main():
     p.add_argument('--ref', default='HEAD', help='committed source snapshot')
     p.add_argument('--test', action='store_true', help='run the Rust and Python tests on Linux too')
     p.add_argument('--native', action='store_true', help='build right here (a Linux host), not in Docker')
+    p.add_argument('--arch', choices=sorted(ARCHES),
+                   help='the machine to build for (default: this one with --native, else x86_64)')
     p.add_argument('--repack', type=Path, metavar='PACKAGE',
                    help='add --planet to a package built without one (the CI artifact) and write it to --out')
     a = p.parse_args()
@@ -309,10 +335,11 @@ def main():
         if not a.planet:
             p.error('--repack needs --planet')
         target, info = repack(a.repack, a.planet, a.out)
-        print(f"{PACKAGE} {info['version']} ({info['sourceCommit'][:7]}, planet {info['planetVersion']}): "
+        print(f"{target.name} {info['version']} ({info['sourceCommit'][:7]}, planet {info['planetVersion']}): "
               f'{target.stat().st_size / 2**20:.1f} MB, sha256 {sha256(target)}')
     else:
-        target, _ = build(a.out, a.planet, a.ref, a.test, a.native)
+        target, _ = build(a.out, a.planet, a.ref, a.test, a.native,
+                          a.arch or (platform.machine() if a.native else 'x86_64'))
     print(f'Output: {target.resolve()}')
 
 

@@ -15,6 +15,9 @@ same builder ships as **EarthNG-linux-x86_64.tar.gz** and opens in your web brow
    ~/EarthNG/EarthNG
    ```
 
+   On 64-bit ARM (aarch64) take **EarthNG-linux-aarch64.tar.gz**: the same package with every
+   program in it built for ARM, so nothing goes through an emulator.
+
 2. The Map Builder opens in your browser at `http://127.0.0.1:<port>/`. The terminal shows the
    address if no browser opens.
 3. Search for a town, draw an area or choose a route, and press **Create the map**. The planet
@@ -53,7 +56,7 @@ The builder looks for the native client first, then for a Proton prefix in every
 | `earthng/`, `app/ui/`, `mod/` | The same pipeline, page and planet code as EarthNG.exe |
 | `earthng_planet.zip` | The planet of this version |
 
-Nothing is installed system-wide and nothing else is needed: x86_64 Linux with glibc 2.28 or newer
+Nothing is installed system-wide and nothing else is needed: x86_64 or aarch64 Linux with glibc 2.28 or newer
 (Ubuntu 20.04+, Debian 11+, Fedora, Arch, SteamOS) and a browser. The launcher points the bundled
 Python at your distribution's CA certificates.
 
@@ -84,16 +87,17 @@ Download the new package and unpack it over the old folder (or next to it). Your
   `app/ui/web.js` gives the page the `window.ipc` that WebView2 gives it in the exe. It also runs on
   Windows from a checkout: `.venv\Scripts\python.exe earthng\app_web.py`.
 - `earthng/prepare_linux.py` builds the package from a committed snapshot. The Linux parts
-  (Rust tools, Python and wheels) are built in `quay.io/pypa/manylinux_2_28_x86_64`: through Docker
-  on Windows, or with `--native` on a Linux host. `--test` also runs `cargo test` and the Python
+  (Rust tools, Python and wheels) are built in `quay.io/pypa/manylinux_2_28_<arch>`: through Docker
+  on Windows, or with `--native` on a Linux host. `--arch aarch64` builds the ARM package; nothing
+  is cross-compiled, so it needs an ARM machine or a Docker that emulates one. `--test` also runs `cargo test` and the Python
   unit tests on Linux with the packaged interpreter. `--repack PACKAGE --planet ZIP` adds the
   planet to a package built without one.
 - The wheels leave a few libraries to the system (glibc, libstdc++, zlib and, for pyosmium,
   libexpat). A minimal system has no libexpat, so the package carries the build image's copy in
   `site-packages/earthng.libs` and `earthng/linux_sitecustomize.py` (the interpreter's
   `sitecustomize`) loads it where the system has none.
-- `.github/workflows/linux.yml` builds and tests the package on Linux (without the planet, whose
-  art is not in Git), then unpacks it on a bare Ubuntu 20.04 and builds Monaco end to end through
+- `.github/workflows/linux.yml` builds and tests both packages, x86_64 and aarch64, each on a runner
+  of its own machine (without the planet, whose art is not in Git), then unpacks it on a bare Ubuntu 20.04 and builds Monaco end to end through
   the HTTP page (`earthng/linux_smoke.py`). The smoke chooses only the proving ground as an add-on
   (`--addons polygon`, the default): it must be downloaded from the release with the planet stage,
   and the flora pack must stay out. The release takes that artifact and adds the planet with

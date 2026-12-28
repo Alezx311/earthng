@@ -5691,6 +5691,8 @@ function ROADS.lanes(tags, width)
     painted = painted, paint = paint}
 end
 -- The painted lines of a strip by class, lanes and surface: {offset, width, dashed, double}.
+-- left: the line is on a driver's left (between the two directions, or a one-way carriageway's
+-- left edge), for the countries that paint those yellow (signstyle.lua leftYellow).
 -- Gravel, dirt and broken roads have none; minor streets have none unless the map paints them.
 function ROADS.marks(tags, width, grade)
   local marks = {}
@@ -5702,16 +5704,18 @@ function ROADS.marks(tags, width, grade)
   local L = ROADS.lanes(tags, width)
   local class, left, right, lanes, carriage = L.class, L.left, L.right, L.n, L.carriage
   if L.painted and lanes >= 2 then
+    -- three lanes both ways with no word on which way the middle one runs: any line may part them
+    local unknown = not L.oneway and not (L.split and L.split % 1 < .01) or nil
     for lane = 1, lanes - 1 do
       local centre = L.split and math.abs(lane - L.split) < .01
       local at = -width / 2 + right + lane * carriage / lanes
       -- a four-lane two-way road: a solid double centre line
       -- lane: a line between two lanes of one direction; it stops where the strip tapers
       if centre and lanes >= 4 then
-        marks[#marks + 1] = {offset = at - .1, width = .12}
-        marks[#marks + 1] = {offset = at + .1, width = .12}
+        marks[#marks + 1] = {offset = at - .1, width = .12, left = true}
+        marks[#marks + 1] = {offset = at + .1, width = .12, left = true}
       else
-        marks[#marks + 1] = {offset = at, width = .12, dashed = true, lane = not centre or nil}
+        marks[#marks + 1] = {offset = at, width = .12, dashed = true, lane = not centre or nil, left = centre or unknown}
       end
     end
   end
@@ -5720,6 +5724,10 @@ function ROADS.marks(tags, width, grade)
     local l, r = left > 0 and left + .1 or .3, right > 0 and right + .1 or .3
     -- inset: metres inside the asphalt's edge (negative on the right), kept where the strip tapers
     marks[#marks + 1], marks[#marks + 2] = {offset = width / 2 - l, width = .15, inset = l}, {offset = -width / 2 + r, width = .15, inset = -r}
+    if L.oneway then
+      local _, flip = ROADS.oneway(tags)
+      marks[flip and #marks or #marks - 1].left = true
+    end
   end
   return marks
 end
@@ -6605,11 +6613,17 @@ ROADS.LEFT = {'uk', 'united-kingdom', 'great-britain', 'england', 'scotland', 'w
   'sri-lanka', 'nepal', 'bhutan', 'thailand', 'malaysia', 'singapore', 'indonesia', 'hong-kong', 'macau', 'brunei',
   'kenya', 'tanzania', 'zanzibar', 'uganda', 'zambia', 'zimbabwe', 'mozambique', 'namibia', 'botswana', 'lesotho',
   'eswatini', 'swaziland', 'malawi', 'mauritius', 'seychelles', 'jamaica', 'barbados', 'trinidad', 'bahamas', 'fiji',
-  'papua-new-guinea',
+  'papua-new-guinea', 'east-timor', 'guyana', 'suriname', 'solomon-islands', 'samoa', 'tonga', 'kiribati', 'nauru', 'tuvalu',
+  'cook-islands', 'niue', 'tokelau', 'pitcairn-islands', 'saint-helena-ascension-and-tristan-da-cunha', 'us-virgin-islands',
   -- parts of Australia, Indonesia and Japan released as packs of their own: their ids do not name the country
   'act', 'northern-territory', 'queensland', 'tasmania', 'victoria', 'java', 'kalimantan', 'maluku', 'nusa-tenggara',
   'papua', 'sulawesi', 'sumatra', 'chubu', 'chugoku', 'hokkaido', 'kansai', 'kanto', 'kyushu', 'shikoku', 'tohoku'}
 ROADS.NOT_LEFT = {'new-jersey'}
+-- which country a pack's id is a part of (origin.lua)
+do
+  local ok, origin = pcall(require, 'ge/extensions/e2r/origin')
+  ROADS.ORIGIN = ok and type(origin) == 'table' and origin or nil
+end
 function ROADS.keepsLeft(country, look)
   if type(look) == 'table' and look.block == 'british' then return true end
   local keys = ROADS.leftKeys
@@ -6619,7 +6633,9 @@ function ROADS.keepsLeft(country, look)
     for k, word in ipairs(ROADS.NOT_LEFT) do keys.right[k] = '-' .. word .. '-' end
     ROADS.leftKeys = keys
   end
-  country = '-' .. tostring(country or ''):lower() .. '-'
+  local id = tostring(country or ''):lower()
+  local whole = ROADS.ORIGIN and ROADS.ORIGIN.of(id) or id
+  country = '-' .. id .. (whole ~= id and '-' .. whole or '') .. '-'
   for _, key in ipairs(keys.right) do
     if country:find(key, 1, true) then return false end
   end
@@ -6886,7 +6902,8 @@ local function alongLine(points, dist, s)
   end
   return points[1], 1, 0
 end
--- ctx: roads, points, stars, cutsOf, rect, z (paint over the profile), emit(poly), pause
+-- ctx: roads, points, stars, cutsOf, rect, z (paint over the profile), emit(poly), pause;
+-- emitStop(poly): a stop line's paint where it is not emit's
 function DETAIL.paint(ctx)
   local wanted = {}
   local rect = ctx.rect
@@ -7011,7 +7028,7 @@ function DETAIL.paint(ctx)
           if point.kind == 'stop_sign' then
             local o = (a + b) / 2
             local back = DETAIL.bar / 2
-            paintQuad(ctx.emit, {c[1] - ty * o - sx * back, c[2] + tx * o - sy * back}, -ty, tx, b - a, DETAIL.bar, z)
+            paintQuad(ctx.emitStop or ctx.emit, {c[1] - ty * o - sx * back, c[2] + tx * o - sy * back}, -ty, tx, b - a, DETAIL.bar, z)
           else
             local base, height, gap = DETAIL.tooth[1], DETAIL.tooth[2], DETAIL.tooth[3]
             local count = math.max(1, math.floor((b - a + gap) / (base + gap)))
@@ -7060,6 +7077,14 @@ do
   SIGNS.styles = ok and type(module) == 'table' and module or nil
 end
 SIGNS.style = SIGNS.styles and SIGNS.styles.DEFAULT or {warn = 'triangle', limit = 'disc'}
+-- The paint of a road's line (ROADS.marks `left`), of a stop line and an arrow: the look's own
+-- (`kind`), or by side where the country tells its lines apart by colour (signstyle.lua
+-- leftYellow) and the look (`choice`) does not ask for white. Crossings keep the look's, and so
+-- does every line of the other styles (options.realStyle = false).
+function SIGNS.linePaint(options, kind, choice, left)
+  if options.realStyle == false or not SIGNS.style.leftYellow or choice == 'white' then return kind end
+  return left and 'mark_yellow' or 'mark'
+end
 SIGNS.warnings = {curve_l = true, curve_r = true, twist_l = true, twist_r = true, steep_up = true, steep_down = true,
   zebra_ahead = true, ring_ahead = true, rough = true, rocks = true, hump = true, danger = true, narrow = true}
 SIGNS.american = {give_way = 'yield', noentry = 'noentry_us', oneway = 'oneway_us', no_overtaking = 'nopass',
@@ -8547,14 +8572,14 @@ BLD.countries = {
     .. 'ireland-and-northern-ireland greater-london',
   western = 'germany france netherlands belgium austria switzerland luxembourg liechtenstein monaco andorra alps dach',
   central = 'poland czech-republic slovakia hungary croatia slovenia serbia bosnia-herzegovina montenegro macedonia kosovo albania',
-  mediterranean = 'italy spain portugal greece turkey cyprus malta azores',
+  mediterranean = 'italy spain portugal greece turkey cyprus malta azores canary-islands',
   ['north-america'] = 'us canada us-midwest us-northeast us-pacific us-south us-west new-york california nevada kentucky indiana ohio',
-  latin = 'mexico south-america central-america chile',
+  latin = 'mexico south-america central-america chile guadeloupe martinique guyane',
   ['east-asia'] = 'japan china south-korea north-korea taiwan mongolia',
   ['south-asia'] = 'india pakistan bangladesh sri-lanka nepal bhutan maldives',
   ['southeast-asia'] = 'indonesia philippines thailand vietnam cambodia laos myanmar malaysia-singapore-brunei east-timor sea',
   ['middle-east'] = 'iran iraq israel-and-palestine jordan lebanon syria yemen gcc-states afghanistan',
-  africa = 'africa zanzibar tanzania south-africa',
+  africa = 'africa zanzibar tanzania south-africa reunion mayotte',
   oceania = 'australia-oceania australia new-zealand',
 }
 
@@ -9197,7 +9222,7 @@ function BLD.houseStyle(building, h)
   if pinned and scope.H.styles[pinned] then return scope.H.styles[pinned] end
   if scope.one then return scope.one end
   local p = building.rings and building.rings[1] and building.rings[1][1]
-  local x, y, place = p and p[1], p and p[2], nil
+  local x, y = p and p[1], p and p[2]
   -- on the world tour: the stop's own lists (the lab's country still wins), its place per 100 m
   local region, stop = scope.region, BLD.tourNow
   if stop and not scope.country then
@@ -9209,8 +9234,13 @@ function BLD.houseStyle(building, h)
     region = region or nil
   end
   if not region then return nil end
-  if scope.geo and x then
-    local size = stop and 100 or 500
+  return scope.H.pick(region, BLD.housePlace(x, y), h, x, y)
+end
+-- The climate's place (biome.lua) of a house, read once a 500 m square; nil without a scope.
+function BLD.housePlace(x, y)
+  local scope, place = BLD.hsNow, nil
+  if scope and scope.geo and x then
+    local size = BLD.tourNow and 100 or 500
     local k = (floor(x / size) + 32768) * 65536 + floor(y / size) + 32768
     place = scope.places[k]
     if place == nil then
@@ -9220,7 +9250,7 @@ function BLD.houseStyle(building, h)
       scope.places[k] = place
     end
   end
-  return scope.H.pick(region, place or nil, h, x, y)
+  return place or nil
 end
 
 -- A flat-roofed house of a style (dress.shape 'flat'): its roof's kind, or nil for any other
@@ -13526,11 +13556,12 @@ end
 
 -- A lightbox w x (z1 - z0) on wall a -> b (outside on the right), centred s m along it, its face
 -- over the uv box `uv`
-function BLD.shopSign(scene, a, b, length, s, w, z0, z1, uv)
+function BLD.shopSign(scene, a, b, length, s, w, z0, z1, uv, out)
   local S = BLD.SHOP
+  local near = out or S.out
   local p = wallPoint(a, b, length, s, 0, 0)
   local T = SOLID.frame(p[1], p[2], 0, math.atan2(b[2] - a[2], b[1] - a[1]))
-  BLD.shopBox(scene, T, -w / 2, -(S.out + S.depth), z0, w / 2, -S.out, z1, BLD.shopFlat(S.metal),
+  BLD.shopBox(scene, T, -w / 2, -(near + S.depth), z0, w / 2, -near, z1, BLD.shopFlat(S.metal),
     {front = uv, under = true})
 end
 
@@ -13621,7 +13652,7 @@ end
 function BLD.libRegion(x, y)
   local lib = BLD.shopLib()
   if not lib then return nil end
-  local block = BLD.packBlock or ''
+  local block = BLD.tourNow and BLD.tourNow.block or BLD.packBlock or ''
   local found = BLD.libRegions[block]
   if found == nil then
     local name = lib.blocks[block] or lib.other
@@ -14462,7 +14493,11 @@ function BLD.shopSigns(scene, building, rings, base, bottom, height, own, points
     -- Give a share of shops a view through the glass instead of a whole photographed front.
     local shown = BLD.SIGN.at('display', x, y)
     local displays = shown and shown.trades[poi.trade or '']
-    if best and not (displays and #displays > 0 and hash(tostring(poi.name or '') .. floor(x)) % 3 == 0) then
+    if best then
+      libS, libW = BLD.feetShop(scene, best, bestT, poi, base, top)
+      lib = libS and true or false
+    end
+    if best and not lib and not (displays and #displays > 0 and hash(tostring(poi.name or '') .. floor(x)) % 3 == 0) then
       lib, libS, libW = BLD.libShop(scene, best, bestT, poi, base, top, z1, ground)
       if libS and BLD.signNow then
         besides[#besides + 1] = {best, libS, libW, BLD.frontFloor(best.a, best.b, best.length, libS, base, ground), poi.trade,
@@ -15930,6 +15965,11 @@ function VEG.streetProps(strips, lines, buildings, segmentBins, rect, spacing, l
   for _, p in ipairs(context.signs or NONE) do
     band(occupied, {p[1] - .001, p[2]}, {p[1] + .001, p[2]}, .6)
   end
+  -- the doors, shops and tables of the front kit at the walls (BLD.feetPut)
+  for _, p in ipairs(context.feet or NONE) do
+    local o, r = p.o / 2, p.o / 2 + .35
+    band(occupied, {p.x + p.ux * p.x0 + p.uy * o, p.y + p.uy * p.x0 - p.ux * o}, {p.x + p.ux * p.x1 + p.uy * o, p.y + p.uy * p.x1 - p.ux * o}, r)
+  end
   for _, p in ipairs(context.manual or NONE) do
     band(occupied, {p.x - .001, p.y}, {p.x + .001, p.y}, p.radius + .4)
   end
@@ -15942,6 +15982,9 @@ function VEG.streetProps(strips, lines, buildings, segmentBins, rect, spacing, l
     if line.kind == 'path' and tags.area ~= 'yes' and pathOnGround(tags) then
       local r = pathCrossing(tags) and 2 or (tonumber(tags.width) or 2) / 2 + .3
       for k = 1, #points - 1 do band(paths, points[k], points[k + 1], r) end
+    elseif line.kind == 'rail' and BLD.railGround(tags) then
+      -- (24.12) a track is no place for a bin: a row of containers stood against the trams of Podil
+      for k = 1, #points - 1 do band(occupied, points[k], points[k + 1], BLD.RAILSIDE) end
     end
   end
   for _, strip in ipairs(strips) do
@@ -18074,7 +18117,7 @@ local YARD = {cell = {red = 0, yellow = 1, blue = 2, green = 3, orange = 4, wood
   hedge = '/levels/italy/art/shapes/trees/trees_italy/cypress_hedge_3m.dae', hedgeLong = 2.38, hedgeScale = .7,
   -- parallel bays along a driveway: one every carStep m, the car's side carGap m off its edge
   carStep = 5.7, carGap = .95, carsMax = 360, lampStep = 34, railH = .75,
-  railings = {'railing_blue', 'railing_green', 'railing_dark'}, bench = BENCH[1],
+  railings = {'railing_dark', 'railing_green', 'railing_dark'}, bench = BENCH[1],
   lawnRail = {height = .55, off = .45, step = 2, least = 6, share = 55, gap = 26,
     ways = {footway = true, path = true, pedestrian = true}},
   driveways = {service = true, living_street = true}}
@@ -20386,7 +20429,7 @@ end
 -- The plinth along a yard wall's foot p -> q (19.12, the user: "framing and details at the bottom
 -- of the houses"): a strip of a plinth picture (BLD.pinLib.fronts.plinths: `cell`) `out` m in front
 -- of the wall from under the ground to a level top `top`, a concrete ledge over it, broken at
--- the doors (gaps: metres along the wall). ground(x, y): the land. Pieces of YARD.PLINTH.piece m
+-- the doors (gaps: metres along the wall, or {from, to}). ground(x, y): the land. Pieces of YARD.PLINTH.piece m
 -- (the picture: a strip `piece` m long); the wall's own picture behind it.
 YARD.PLINTH = {piece = 3, out = .07, ledge = .05, door = 1.75, height = {.75, 1.05}, steep = 1.4}
 function YARD.plinth(mesh, p, q, length, nx, ny, gaps, ground, cell, h)
@@ -20406,10 +20449,12 @@ function YARD.plinth(mesh, p, q, length, nx, ny, gaps, ground, cell, h)
   local function v(z) return (row + .004 + .992 * (top - z) / (top - bottom)) / F.rows end
   -- the spans between the doors
   local spans, from = {}, .15
-  table.sort(gaps)
-  for _, g in ipairs(gaps) do
-    if g - PL.door - from > .6 then spans[#spans + 1] = {from, g - PL.door} end
-    from = math.max(from, g + PL.door)
+  local shut = {}
+  for k, g in ipairs(gaps) do shut[k] = type(g) == 'table' and g or {g - PL.door, g + PL.door} end
+  table.sort(shut, function(a, b) return a[1] < b[1] end)
+  for _, g in ipairs(shut) do
+    if g[1] - from > .6 then spans[#spans + 1] = {from, g[1]} end
+    from = math.max(from, g[2])
   end
   if length - .15 - from > .6 then spans[#spans + 1] = {from, length - .15} end
   local o, e = PL.out, PL.ledge
@@ -20456,6 +20501,20 @@ function YARD.build(ctx)
   local dense = ctx.spacing > 0 and math.min(1.5, 12 / ctx.spacing) or 0
   if dense <= 0 then return reserved, 0 end
   local halo = {rect[1] - 30, rect[2] - 30, rect[3] + 30, rect[4] + 30}
+  -- what stands at the walls already (blockkit.lua): its doors are the pedestrians', nothing else there
+  local feetOf = {}
+  for _, f in ipairs(ctx.scene.feet or NONE) do
+    local ox, oy, m = f.uy * f.o / 2, -f.ux * f.o / 2, f.o / 2
+    YARD.reserve(reserved, {f.x + f.ux * f.x0 + ox, f.y + f.uy * f.x0 + oy}, {f.x + f.ux * f.x1 + ox, f.y + f.uy * f.x1 + oy}, m + .25)
+    if f.door then
+      local dx, dy = f.door[1] + f.uy * (f.o + .4), f.door[2] - f.ux * (f.o + .4)
+      ctx.doors[#ctx.doors + 1] = {dx, dy, ctx.ground(dx, dy), -f.uy, f.ux}
+    end
+    if f.id then
+      feetOf[f.id] = feetOf[f.id] or {}
+      table.insert(feetOf[f.id], f)
+    end
+  end
   -- blocks of flats (a yard is within 40 m of one) and every building as an obstacle, 50 m bins
   local flatsBins, wallBins = {}, {}
   local function addTo(bins, entry, b, m)
@@ -20658,7 +20717,8 @@ function YARD.build(ctx)
             -- (a shop's own mapped door has no stair's porch, and a wall whose mapped doors are all
             -- shops' gets none by the 25 m rule either)
             local gaps, mapped = {}, false
-            for _, door in ipairs(doors) do
+            local fed = (ctx.scene.feetOf or NONE)[e.building.id or e.building]
+            for _, door in ipairs(fed and NONE or doors) do
               local dx, dy = door.pos[1] - p[1], door.pos[2] - p[2]
               local s, o = dx * ux + dy * uy, dx * nx + dy * ny
               if s > 1.5 and s < length - 1.5 and math.abs(o) < 1.5 then
@@ -20666,7 +20726,7 @@ function YARD.build(ctx)
                 if not YARD.shopDoor(door, shopsAt) then gaps[#gaps + 1] = s end
               end
             end
-            if #gaps == 0 and not mapped then
+            if #gaps == 0 and not mapped and not fed then
               local m = math.max(1, math.floor(length / 25))
               for g = 1, m do gaps[#gaps + 1] = (g - .5) * length / m end
             end
@@ -20698,8 +20758,17 @@ function YARD.build(ctx)
               YARD.reserve(reserved, {x - ux * 1.5 + nx, y - uy * 1.5 + ny}, {x + ux * 1.5 + nx, y + uy * 1.5 + ny}, 1.3)
             end
             -- the plinth along the wall's foot, broken at the doors
+            -- (a wall of the front kit: broken at its doorways, shops and stairs down)
             if plinthsOf then
-              YARD.plinth(ctx.scene, p, q, length, nx, ny, gaps, ctx.ground, plinthsOf[math.floor(seed / 7) % #plinthsOf + 1], seed)
+              local open = fed and {} or gaps
+              for _, f in ipairs(fed and feetOf[e.building.id] or NONE) do
+                local dx, dy = f.x - p[1], f.y - p[2]
+                if math.abs(dx * nx + dy * ny) < .3 and f.group ~= 'terrace' and (f.group ~= 'foot' or f.o > .7) then
+                  local s, w = dx * ux + dy * uy, ux * f.ux + uy * f.uy > 0 and 1 or -1
+                  open[#open + 1] = {s + math.min(f.x0 * w, f.x1 * w) - .02, s + math.max(f.x0 * w, f.x1 * w) + .02}
+                end
+              end
+              YARD.plinth(ctx.scene, p, q, length, nx, ny, open, ctx.ground, plinthsOf[math.floor(seed / 7) % #plinthsOf + 1], seed)
             end
             -- how deep the garden can be here: up to 4.5 m, 60 cm short of a road, path or wall
             local depth = 4.5
@@ -20713,9 +20782,21 @@ function YARD.build(ctx)
             end
             if depth >= 1.6 and ihash(seed, k, 1, 1) % 100 < 70 then
               local runs, from = {}, 1.5
-              for _, g in ipairs(gaps) do
-                if g - 2.2 - from >= 3 then runs[#runs + 1] = {from, g - 2.2} end
-                from = math.max(from, g + 2.2)
+              local shut = {}
+              for _, g in ipairs(gaps) do shut[#shut + 1] = {g - 2.2, g + 2.2} end
+              for _, f in ipairs(fed and feetOf[e.building.id] or NONE) do
+                local dx, dy = f.x - p[1], f.y - p[2]
+                if math.abs(dx * nx + dy * ny) < 2 then
+                  local s, w = dx * ux + dy * uy, ux * f.ux + uy * f.uy > 0 and 1 or -1
+                  if s > 0 and s < length then
+                    shut[#shut + 1] = {s + math.min(f.x0 * w, f.x1 * w) - .5, s + math.max(f.x0 * w, f.x1 * w) + .5}
+                  end
+                end
+              end
+              table.sort(shut, function(a, b) return a[1] < b[1] end)
+              for _, g in ipairs(shut) do
+                if g[1] - from >= 3 then runs[#runs + 1] = {from, g[1]} end
+                from = math.max(from, g[2])
               end
               if length - 1.5 - from >= 3 then runs[#runs + 1] = {from, length - 1.5} end
               for r, run in ipairs(runs) do
@@ -21016,7 +21097,7 @@ function YARD.build(ctx)
     local x, y, yaw = row.x, row.y, row.yaw
     -- stock yaw: +Y is (sin, cos); the row runs along local X (cos, -sin); the screen is behind
     local ax, ay, bx, by = math.cos(yaw), -math.sin(yaw), math.sin(yaw), math.cos(yaw)
-    local railing = 'railing_blue'
+    local railing = 'railing_dark'
     local half, back, front = 3.1, -.85, .9
     local pts = {{-half, front}, {-half, back}, {half, back}, {half, front}}
     for c = 1, 3 do
@@ -23829,6 +23910,130 @@ function BLD.home(scene, building, dress, span, kind, top, options, ground, bins
     report.entries[home.entry] = (report.entries[home.entry] or 0) + 1
   end
 end
+-- A whole house of the kit (housekit.lua) in place of the walls and the roof this generator
+-- draws: where options.houseKit says the planet has them, a detached house on a plain footprint
+-- of a size the kit builds. What OSM says of its look (a colour, a material) the kit cannot give:
+-- such a house, one with a neighbour's wall on it and one on a steep slope stay the generator's.
+-- True when the building is done: its copy among the tile's items (only in the tile its middle
+-- lies in), its walls and roof in the collision of every tile they cross.
+do
+  local ok, kit = pcall(require, 'ge/extensions/e2r/housekit')
+  BLD.hk = ok and type(kit) == 'table' and kit or nil
+end
+BLD.KITNO = {'building:colour', 'building:color', 'building:material', 'building:facade:material', 'roof:colour', 'roof:color',
+  'roof:material', 'e2r:style', 'min_height', 'building:min_level', 'amenity', 'shop', 'office', 'tourism', 'craft', 'historic', 'man_made'}
+function BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, ground, bins, cover, step)
+  local K = BLD.hk
+  if not K or not options.houseKit or options.realStyle == false or #rings ~= 1 or span.lifted then return false end
+  local report = type(options.homeReport) == 'table' and options.homeReport or nil
+  local function no(why)
+    if report then
+      report.kitNo = report.kitNo or {}
+      report.kitNo[why] = (report.kitNo[why] or 0) + 1
+    end
+    return false
+  end
+  if not K.homes[tags.building or ''] then return no('building ' .. tostring(tags.building)) end
+  for _, key in ipairs(BLD.KITNO) do if tags[key] ~= nil then return no('tags') end end
+  local ring = BLD.orient(rings[1], rings)
+  if #ring < 4 then return no('outline') end
+  -- It stands on the ground as drawn, at its highest along the walls: the pack's own height (span.base)
+  -- is the mean of the plot, and left doors half under a slope and paving half a metre over a road's side.
+  local base, low = -math.huge, math.huge
+  for k, a in ipairs(ring) do
+    local b = ring[k % #ring + 1]
+    local n = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / K.RULE.every))
+    for j = 0, n - 1 do
+      local z = ground(a[1] + (b[1] - a[1]) * j / n, a[2] + (b[2] - a[2]) * j / n)
+      if z then base, low = math.max(base, z), math.min(low, z) end
+    end
+  end
+  if base < low then base, low = span.base, span.low end
+  if base - low > K.RULE.drop then return no('slope') end
+  local sx, sy, twice = 0, 0, 0
+  for k, a in ipairs(ring) do
+    local b = ring[k % #ring + 1]
+    local length = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+    if cover and length > .5 and BLD.hidden(cover, building, a, b, length, span.bottom) then return no('neighbour') end
+    local cross = (a[1] - ring[1][1]) * (b[2] - ring[1][2]) - (b[1] - ring[1][1]) * (a[2] - ring[1][2])
+    twice, sx, sy = twice + cross, sx + (a[1] + b[1] - 2 * ring[1][1]) * cross, sy + (a[2] + b[2] - 2 * ring[1][2]) * cross
+  end
+  if math.abs(twice) < 1 then return no('outline') end
+  local x, y = ring[1][1] + sx / (3 * twice), ring[1][2] + sy / (3 * twice)
+  local frame, stop, scope = footprintFrame(ring), BLD.tourNow, BLD.hsNow
+  local geo = scope and scope.geo
+  -- (a house that fills its frame stands in the middle of it, whatever steps its outline has)
+  if frame.area > .9 * (frame.u1 - frame.u0) * (frame.v1 - frame.v0) then
+    local u, v = (frame.u0 + frame.u1) / 2, (frame.v0 + frame.v1) / 2
+    x, y = u * frame.ax + v * frame.bx, u * frame.ay + v * frame.by
+  end
+  local street = BLD.homeStreet(bins, frame)
+  local p, why, du, dv = K.choose({h = span.h, frame = frame, x = x, y = y, tags = tags, street = street,
+    block = stop and stop.block or look.block or BLD.packBlock,
+    country = scope and scope.country or stop and stop.country or options.country,
+    zone = BLD.hs and BLD.hs.zone(BLD.housePlace(x, y)) or nil, sunY = geo and tonumber(geo[4]) and tonumber(geo[4]) < 0 and 1 or -1,
+    clear = function(dx, dy)
+      local half = math.abs(dx * frame.ax + dy * frame.ay) > .7 and (frame.u1 - frame.u0) / 2 or (frame.v1 - frame.v0) / 2
+      return BLD.homeClear(cover, bins, x + dx * (half + .4), y + dy * (half + .4), x + dx * (half + 4), y + dy * (half + 4), .8, building)
+    end})
+  if not p then
+    if report and du then
+      report.kitSizes = report.kitSizes or {}
+      report.kitSizes[#report.kitSizes + 1] = string.format('%.0fx%.0f', du, dv)
+    end
+    return no(why)
+  end
+  local size = math.max(64, (step or 16) * 4)
+  K.body(p, base, low - .3, function(points, up)
+    local mx, my = 0, 0
+    for _, q in ipairs(points) do mx, my = mx + q[1] / #points, my + q[2] / #points end
+    scene.hooks.cell = {math.floor(mx / size), math.floor(my / size), size}
+    scene.polygon('col_bldg', points, up)
+    scene.hooks.cell = nil
+  end)
+  -- no tree in its porch or on its drive
+  scene.homeRings = scene.homeRings or {}
+  scene.homeRings[#scene.homeRings + 1] = K.ground(p)
+  if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] then
+    scene.kitHouses = scene.kitHouses or {}
+    local house = {shape = p.shape, x, y, base, p.yaw, p.scale}
+    scene.kitHouses[#scene.kitHouses + 1] = house
+    -- a car on its drive, where that is not the road or a neighbour's
+    local car = p.row.car
+    if car and span.h % 100 < 46 then
+      local cx, cy = K.at(p, car[1], car[2])
+      local yaw = p.yaw + math.rad(car[3])
+      local dx, dy = math.cos(yaw) * 2.2, math.sin(yaw) * 2.2
+      if BLD.homeClear(cover, bins, cx - dx, cy - dy, cx + dx, cy + dy, 1, building) then house.car = {cx, cy, yaw, span.h} end
+    end
+    if options.realStyle ~= false and options.plants ~= false and (options.propSpacing or 0) > 0 then
+      scene.plantHomes = scene.plantHomes or {}
+      scene.plantHomes[#scene.plantHomes + 1] = {id = building.id, frame = frame, ring = ring, street = street, top = base + p.row.h * p.scale, base = base}
+    end
+  end
+  if report then
+    report.kit = report.kit or {}
+    report.kit[p.shape] = (report.kit[p.shape] or 0) + 1
+  end
+  return true
+end
+-- the houses of the kit and the cars on their drives among the tile's items
+function BLD.kitPlace(scene, static, parked, parking, ground)
+  for n, s in ipairs(scene.kitHouses or NONE) do
+    -- (an item's yaw turns the other way round from the frame's angle)
+    static('hk_' .. n, s.shape, s[1], s[2], s[3], -s[4], s[5])
+    local it = scene.items[#scene.items]
+    it.prop, it.still, it.house = true, true, true
+    local car = s.car
+    if car then
+      local z = ground(car[1], car[2])
+      if z and math.abs(z - s[3]) < .7 and not parked(car[1], car[2], z + .02, car[3], car[4], true) then
+        parking[#parking + 1] = {car[1], car[2], z, car[3]}
+      end
+    end
+  end
+  scene.kitHouses = nil
+end
 -- A house's built-on parts in the tile's tree mask, and the cars under its carports.
 -- What a driver does at a mapped place (services.lua): fill up, charge, repair.
 function BLD.serviceOf(tags)
@@ -23997,12 +24202,25 @@ function BLD.homeBlockers(scene, blockers)
     blockers[#blockers + 1] = {rings = {plain}, bounds = {x0, y0, x1, y1}, wall = true}
   end
 end
-function BLD.kitFor(building, tags, rings, height, footprint, h, block, options, rect, ground, bins)
+function BLD.kitFor(building, tags, rings, height, footprint, h, block, options, rect, ground, bins, cover, bottom)
   if not BLD.kit or tags.amenity == 'place_of_worship' or tags.man_made or tags['bridge:support'] or tags['tower:type']
     or BLD.worship[tags.building or ''] or BLD.isMonument(tags) then return nil end
   return BLD.kit.plan({tags = tags, height = height, footprint = footprint, h = h, block = block, options = options,
     rect = rect, ring = BLD.orient(rings[1], rings), rings = building.rings, ground = ground, shop = BLD.kitShop,
-    street = function(x, y) return BLD.street(bins, x, y, 18) end})
+    street = function(x, y) return BLD.street(bins, x, y, 18) end,
+    -- the metres of a wall no neighbour stands against, less where one stands right before it: a way in
+    -- goes to a wall one can walk to (a third of the old town had its doors behind the next house)
+    open = cover and function(a, b, length)
+      local free = length
+      for _, r in ipairs(BLD.hidden(cover, building, a, b, length, bottom) or NONE) do free = free - (r[2] - r[1]) end
+      if free < 5 then return 0 end
+      local ux, uy, seen = (b[1] - a[1]) / length, (b[2] - a[2]) / length, 0
+      for k = 1, 3 do
+        local x, y = a[1] + ux * length * k / 4, a[2] + uy * length * k / 4
+        if BLD.homeClear(cover, nil, x + uy * .4, y - ux * .4, x + uy * 2.4, y - ux * 2.4, .05, building) then seen = seen + 1 end
+      end
+      return math.min(free, length * (seen + .3) / 3.3)
+    end or nil})
 end
 -- What the weather leaves on a wall (the library's marks, ROADS.MARKS): a band of damp along its foot,
 -- moss low on it, a run of rust down a blank one. By the land's own share (a wet or a poor one more),
@@ -24042,7 +24260,285 @@ function BLD.wallMarks(scene, a, b, len, base, top, seed, blank, ground, options
     lay('rust_run', floor(r / 5000), len * (floor(r / 256) % 100) / 100, base + (top - base) * (.45 + (floor(r / 512) % 30) / 100))
   end
 end
-function BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, bins, court)
+-- The feet and the balconies of blocks of flats out of the front kit (blockkit.lua,
+-- earthng/housekit/fronts.py): copies in the Forest along a wall the kit draws, the names of their
+-- boards in the tile's own mesh. options.frontKit: the planet has them (native.lua).
+do
+  local ok, kit = pcall(require, 'ge/extensions/e2r/blockkit')
+  BLD.bk = ok and type(kit) == 'table' and kit.lib and kit or nil
+end
+-- a track that lies on the ground, and the metres from its middle that stay free of things
+BLD.RAILSIDE = 2.3
+function BLD.railGround(tags) return not ROADS.tunnel(tags) and not ROADS.bridge(tags) and not RAIL.elevatedLine(tags) and tags.railway ~= 'subway' end
+-- Where a mapped door stands on the outline: OSM's doors are mostly vertices of it, so a straight wall
+-- comes in pieces that begin and end at its doors. Such a door goes to the longer of the two pieces, a
+-- door's half width in; nil where no wall within 1.5 m of it takes one.
+function BLD.feetDoor(rings, d)
+  local best, x, y = 0, nil, nil
+  for _, ring in ipairs(rings or NONE) do
+    for k, a in ipairs(ring) do
+      local b = ring[k % #ring + 1]
+      local dx, dy = b[1] - a[1], b[2] - a[2]
+      local length = math.sqrt(dx * dx + dy * dy)
+      if length >= 5 then
+        dx, dy = dx / length, dy / length
+        local s, o = (d[1] - a[1]) * dx + (d[2] - a[2]) * dy, math.abs((d[1] - a[1]) * dy - (d[2] - a[2]) * dx)
+        if o < 1.5 and s > -1.5 and s < length + 1.5 then
+          -- well inside a wall first, then the longer one, then the nearer
+          local score = math.max(0, math.min(s, length - s, 1.9)) * 100 + math.min(length, 60) + 1 - o / 1.5
+          if score > best then
+            s = math.max(1.9, math.min(length - 1.9, s))
+            best, x, y = score, a[1] + dx * s, a[2] + dy * s
+          end
+        end
+      end
+    end
+  end
+  return x and {x, y} or nil
+end
+-- the building the walls that follow belong to: before its signs and its walls (build())
+function BLD.feetScope(building, tags, options, shops, ground, bins, rect, lists)
+  BLD.feetNow = nil
+  if not BLD.bk or not options.frontKit or options.realStyle == false then return end
+  -- the doors the map has, in 50 m bins, a shop's own left out (YARD.shopDoor)
+  if not shops.doorsAt then
+    shops.doorsAt = {}
+    local near = {}
+    for _, p in ipairs(lists.points) do
+      if p.pos and p.kind ~= 'entrance' and ((p.tags or NONE).shop or BLD.libTrade(p.tags)) then
+        local key = math.floor(p.pos[1] / 50) * 65536 + math.floor(p.pos[2] / 50)
+        near[key] = near[key] or {}
+        table.insert(near[key], p.pos)
+      end
+    end
+    for _, p in ipairs(lists.points) do
+      if p.pos and p.kind == 'entrance' and (p.tags or NONE).entrance ~= 'garage' and (p.tags or NONE).entrance ~= 'service' then
+        local bx, by, shop = math.floor(p.pos[1] / 50), math.floor(p.pos[2] / 50), false
+        for i = bx - 1, bx + 1 do
+          for j = by - 1, by + 1 do shop = shop or YARD.shopDoor(p, near[i * 65536 + j] or NONE) end
+        end
+        if not shop then
+          shops.doorsAt[bx * 65536 + by] = shops.doorsAt[bx * 65536 + by] or {}
+          table.insert(shops.doorsAt[bx * 65536 + by], p.pos)
+        end
+      end
+    end
+  end
+  -- the tracks on the ground, in 50 m bins
+  if not shops.railsAt then
+    shops.railsAt = {}
+    for _, line in ipairs(lists.lines) do
+      local pts = line.kind == 'rail' and BLD.railGround(line.tags or NONE) and line.points or NONE
+      for k = 1, #pts - 1 do
+        local p, q = pts[k], pts[k + 1]
+        for i = math.floor((math.min(p[1], q[1]) - 8) / 50), math.floor((math.max(p[1], q[1]) + 8) / 50) do
+          for j = math.floor((math.min(p[2], q[2]) - 8) / 50), math.floor((math.max(p[2], q[2]) + 8) / 50) do
+            shops.railsAt[i * 65536 + j] = shops.railsAt[i * 65536 + j] or {}
+            table.insert(shops.railsAt[i * 65536 + j], {p, q})
+          end
+        end
+      end
+    end
+  end
+  local doors, box = {}, ringBounds(building.rings)
+  for bx = math.floor((box[1] - 1) / 50), math.floor((box[3] + 1) / 50) do
+    for by = math.floor((box[2] - 1) / 50), math.floor((box[4] + 1) / 50) do
+      for _, d in ipairs(shops.doorsAt[bx * 65536 + by] or NONE) do
+        if d[1] > box[1] - 1 and d[1] < box[3] + 1 and d[2] > box[2] - 1 and d[2] < box[4] + 1 then doors[#doors + 1] = BLD.feetDoor(building.rings, d) end
+      end
+    end
+  end
+  local scope, stop = BLD.hsNow, BLD.tourNow
+  local block = stop and stop.block or BLD.lookBlock or BLD.packBlock
+  BLD.feetNow = {building = building, tags = tags, cover = shops.cover, rails = shops.railsAt, ground = ground, bins = bins, rect = rect, block = block, doors = doors,
+    region = BLD.bk.region(block), country = scope and scope.country or stop and stop.country or options.country, used = {}, props = (options.propSpacing or 0) > 0,
+    hang = (options.detail or 65) >= 65, report = type(options.homeReport) == 'table' and options.homeReport or nil}
+end
+-- the ground before a wall and the room there, as blockkit.lua asks for them
+function BLD.feetGround(F, a, b, length)
+  return function(s, out)
+    local p = wallPoint(a, b, length, s, out, 0)
+    return F.ground(p[1], p[2])
+  end, function(s0, s1, out)
+    local p, q = wallPoint(a, b, length, s0, out, 0), wallPoint(a, b, length, s1, out, 0)
+    if not BLD.homeClear(F.cover, F.bins, p[1], p[2], q[1], q[2], .05, F.building) then return false end
+    for _, r in ipairs(F.rails and F.rails[math.floor((p[1] + q[1]) / 100) * 65536 + math.floor((p[2] + q[2]) / 100)] or NONE) do
+      if BLD.segmentsNear(p[1], p[2], q[1], q[2], r[1][1], r[1][2], r[2][1], r[2][2], BLD.RAILSIDE - .4) then return false end
+    end
+    -- (a road that runs at the wall itself, or ends at it)
+    local m, n = wallPoint(a, b, length, (s0 + s1) / 2, .1, 0), wallPoint(a, b, length, (s0 + s1) / 2, out, 0)
+    return BLD.homeClear(F.cover, F.bins, m[1], m[2], n[1], n[2], .05, F.building)
+  end
+end
+-- the class of the street before a wall, the busiest within r of a point, or nil
+BLD.FEETCLASS = {trunk = 6, primary = 6, secondary = 5, tertiary = 4, pedestrian = 7, unclassified = 3, residential = 2, road = 1}
+function BLD.feetStreet(bins, x, y, r)
+  local best, rank
+  for _, s in ipairs(bins[(math.floor(x / 50) + 32768) * 65536 + math.floor(y / 50) + 32768] or NONE) do
+    local way = s.surface and s.len2 > 0 and tostring((s.tags or NONE).highway or ''):gsub('_link$', '')
+    local k = way and BLD.FEETCLASS[way]
+    if k and (not rank or k > rank) then
+      local t = math.max(0, math.min(1, ((x - s.a[1]) * s.dx + (y - s.a[2]) * s.dy) / s.len2))
+      if math.sqrt((s.a[1] + t * s.dx - x) ^ 2 + (s.a[2] + t * s.dy - y) ^ 2) - s.width / 2 < r then best, rank = way, k end
+    end
+  end
+  return best
+end
+-- a piece on its wall: its copy (in the tile that holds its middle), what a car meets of it, the ground
+-- no tree grows on, its door for the yard, its name
+function BLD.feetPut(scene, a, b, length, item, text)
+  local F, row = BLD.feetNow, item.row
+  local dx, dy = (b[1] - a[1]) / length, (b[2] - a[2]) / length
+  local p = wallPoint(a, b, length, item.s, item.out or 0, 0)
+  local x, y, z = p[1], p[2], item.z
+  local function at(u, v) return {x + dx * u - dy * v, y + dy * u + dx * v} end
+  for _, c in ipairs(row.c or NONE) do
+    local ring = {at(c[1], c[2]), at(c[3], c[2]), at(c[3], c[4]), at(c[1], c[4])}
+    scene.hooks.cell = {math.floor(x / 64), math.floor(y / 64), 64}
+    for k = 1, 4 do
+      local q, n = ring[k], ring[k % 4 + 1]
+      if k ~= 3 then scene.polygon('col_bldg', {{q[1], q[2], z - .6}, {n[1], n[2], z - .6}, {n[1], n[2], z + c[5]}, {q[1], q[2], z + c[5]}}, false) end
+    end
+    local roof = {}
+    for k, q in ipairs(ring) do roof[k] = {q[1], q[2], z + c[5]} end
+    scene.polygon('col_bldg', roof, true)
+    scene.hooks.cell = nil
+  end
+  if row.o > .7 then
+    scene.homeRings = scene.homeRings or {}
+    scene.homeRings[#scene.homeRings + 1] = {at(row.x0, -row.o), at(row.x1, -row.o), at(row.x1, 0), at(row.x0, 0)}
+  end
+  local rect = F.rect
+  scene.feet = scene.feet or {}
+  scene.feet[#scene.feet + 1] = {id = F.building.id, group = item.group, x = x, y = y, ux = dx, uy = dy, x0 = row.x0, x1 = row.x1, o = row.o,
+    door = (item.group == 'ent' or item.group == 'annex' or item.group == 'shop') and row.door and at(row.door[1], 0) or nil}
+  if x >= rect[1] and x < rect[3] and y >= rect[2] and y < rect[4] then
+    scene.kitFeet = scene.kitFeet or {}
+    scene.kitFeet[#scene.kitFeet + 1] = {BLD.bk.file(row), x, y, z, math.atan2(dy, dx), 1}
+  end
+  if F.report then
+    F.report.feet = F.report.feet or {}
+    F.report.feet[row.n] = (F.report.feet[row.n] or 0) + 1
+  end
+  local sign, no = row.sign, row.no
+  if sign and text then
+    local h = sign[4] - sign[3]
+    local chars, size = BLD.signFit(text, (sign[2] - sign[1]) * .94, h * .84)
+    if chars then BLD.signLetters(scene, a, b, length, item.s + (sign[1] + sign[2]) / 2, chars, size, z + sign[3] + (h - size) / 2, sign[5] + .012, sign[6]) end
+  elseif no and item.no then
+    local h = no[4] - no[3]
+    local chars, size = BLD.signFit(tostring(item.no), no[2] - no[1], h * .95)
+    if chars then BLD.signLetters(scene, a, b, length, item.s + (no[1] + no[2]) / 2, chars, size, z + no[3] + (h - size) / 2, no[5] + .008, no[6]) end
+  end
+end
+-- One wall's feet, for kit.lua's `info.feet`
+function BLD.feetWall(scene, a, b, length, along, base, road)
+  local F, plan = BLD.feetNow, BLD.kitPlan
+  if not F or not plan or length < 5 then return nil end
+  return function(w)
+    local ground, clear = BLD.feetGround(F, a, b, length)
+    local dx, dy = (b[1] - a[1]) / length, (b[2] - a[2]) / length
+    local taken, mapped = {}, {}
+    for _, e in ipairs(BLD.shopStretches or NONE) do
+      local p, q = e[1], e[2]
+      local o = math.abs((p[1] - a[1]) * dy - (p[2] - a[2]) * dx)
+      if o < .4 and math.abs((q[1] - a[1]) * dy - (q[2] - a[2]) * dx) < .4 then
+        local s0, s1 = (p[1] - a[1]) * dx + (p[2] - a[2]) * dy, (q[1] - a[1]) * dx + (q[2] - a[2]) * dy
+        if s1 > 0 and s0 < length then taken[#taken + 1] = {s0, s1} end
+      end
+    end
+    for _, d in ipairs(F.doors or NONE) do
+      local s, o = (d[1] - a[1]) * dx + (d[2] - a[2]) * dy, (d[1] - a[1]) * dy - (d[2] - a[2]) * dx
+      if s > .8 and s < length - .8 and math.abs(o) < 1.5 then mapped[#mapped + 1] = s end
+    end
+    table.sort(mapped)
+    -- (the trades the map has here; a wall does not know of the next one's guesses: a tile draws only
+    -- the walls that reach it, and the two tiles of one wall must tell it alike)
+    local class, used = nil, {}
+    for trade in pairs(F.used) do used[trade] = true end
+    if road then
+      local p = wallPoint(a, b, length, length * .5, 8, 0)
+      class = BLD.feetStreet(F.bins, p[1], p[2], 22)
+    end
+    local out = BLD.bk.wall({h = plan.h, along = along, style = plan.name, use = F.tags.building, region = F.region, floors = w.floors, fh = w.fh, base = base, z0 = w.z0,
+      length = length, nb = w.nb, cols = w.cols, bw = w.bw, margin = w.margin, entry = w.entry, street = class, mapped = mapped, known = F.doors and #F.doors > 0,
+      taken = taken, ground = ground, clear = clear, limit = w.limit, over = w.over, used = used, props = F.props})
+    scene.feetOf = scene.feetOf or {}
+    scene.feetOf[F.building.id or F.building] = true
+    for _, item in ipairs(out.list) do
+      BLD.feetPut(scene, a, b, length, item, item.trade and BLD.bk.word(item.trade, F.country, F.block))
+    end
+    return out
+  end
+end
+-- One flat's balcony, for kit.lua's `info.hang`: true where the kit has hung it
+function BLD.feetHang(scene, a, b, length, along)
+  local F, plan = BLD.feetNow, BLD.kitPlan
+  if not F or not F.hang or not plan then return nil end
+  local rect = F.rect
+  return function(sa, bw, z, k, i)
+    if (scene.kitHung or 0) >= BLD.bk.RULE.balconies then return false end
+    local row = BLD.bk.balcony(plan.name, plan.h, i + floor(along), k, plan.glazed)
+    local scale = row and math.max(.94, math.min(1.18, plan.fh / 2.8))
+    if not row or row.w * scale > bw + .25 then return false end
+    local p = wallPoint(a, b, length, sa + bw / 2, 0, 0)
+    if p[1] >= rect[1] and p[1] < rect[3] and p[2] >= rect[2] and p[2] < rect[4] then
+      scene.kitFeet = scene.kitFeet or {}
+      scene.kitFeet[#scene.kitFeet + 1] = {BLD.bk.file(row), p[1], p[2], z, math.atan2(b[2] - a[2], b[1] - a[1]), scale}
+      scene.kitHung = (scene.kitHung or 0) + 1
+    end
+    return true
+  end
+end
+-- A mapped shop in a front of the kit on its wall (BLD.shopSigns): the middle and the width of what it
+-- took, or nil where the kit has none for its trade or the wall no room
+function BLD.feetShop(scene, wall, t, poi, base, top)
+  local F = BLD.feetNow
+  local trade = F and poi.trade
+  if not trade then return nil end
+  local a, b, length = wall.a, wall.b, wall.length
+  wall.used = wall.used or {}
+  local ground, clear = BLD.feetGround(F, a, b, length)
+  local item = BLD.bk.shop({h = hash(tostring(poi.name or poi.id or '')), region = F.region, length = length, trade = trade, want = t * length, taken = wall.used,
+    high = top - .15, ground = ground, clear = clear})
+  if not item then return nil end
+  local row = item.row
+  F.used[trade] = true
+  local branded = BLD.shopBranded(poi.cell)
+  BLD.feetPut(scene, a, b, length, item, not branded and (poi.name or BLD.bk.word(trade, F.country, F.block)) or nil)
+  if branded and row.sign then
+    -- a network's board in its own colour with its mark, over the kit's own
+    local S, z = row.sign, item.z
+    local mark, aspect = BLD.shopMark(poi.cell)
+    local h = math.min((S[4] - S[3]) * .92, row.w * .8 / aspect)
+    BLD.shopBand(scene, a, b, length, item.s - row.w / 2, item.s + row.w / 2, z + S[3] - .05, z + S[4] + .05, S[5] + .06, BLD.shopFlat(poi.cell, 2))
+    BLD.shopSign(scene, a, b, length, item.s, h * aspect, z + (S[3] + S[4] - h) / 2, z + (S[3] + S[4] + h) / 2, mark, S[5] + .07)
+  end
+  local shown = {list = {item}}
+  BLD.bk.tables({}, shown, function(piece, group, s, o)
+    local z = ground(s, o.off + 1)
+    for _, u in ipairs({piece.x0, piece.x1}) do
+      local g = ground(s + u, o.off + 1)
+      if math.abs(g - z) > o.level then return nil end
+    end
+    if not clear(math.max(0, s + piece.x0), math.min(length, s + piece.x1), o.off + piece.o + o.pad) then return nil end
+    BLD.feetPut(scene, a, b, length, {row = piece, group = group, s = s, out = o.off, z = z})
+    return true
+  end, function(p, q) return BLD.bk.deal(hash(tostring(poi.name or '')), p, q) end)
+  wall.used[#wall.used + 1] = {item.s + row.x0 - .1, item.s + row.x1 + .1}
+  BLD.shopStretch(a, b, length, item.s - row.w / 2, item.s + row.w / 2)
+  return item.s, row.w
+end
+-- the pieces among the tile's items (an item's yaw turns the other way round from the frame's angle)
+function BLD.feetPlace(scene, static)
+  for n, s in ipairs(scene.kitFeet or NONE) do
+    static('hf_' .. n, s[1], s[2], s[3], s[4], -s[5], s[6])
+    local it = scene.items[#scene.items]
+    it.prop, it.still, it.house = true, true, true
+  end
+  scene.kitFeet = nil
+end
+function BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, bins, court, from)
   local plan = BLD.kitPlan
   if not plan then return false end
   -- a street in front of this wall: there the kit sets its windows in reveals higher up
@@ -24052,8 +24548,9 @@ function BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, bins,
     road = BLD.street(bins, p[1], p[2], 22) and true or false
   end
   plan.blankWall = false
-  local drawn = BLD.kit.wall(plan, scene, a, b, length, along, bottom, base, top, {full = piece.full, road = road and not court})
-  if plan.blankWall and not court then BLD.SIGN.mural(scene, plan, a, b, length, base, top) end
+  local drawn = BLD.kit.wall(plan, scene, a, b, length, along, bottom, base, top, {full = piece.full, road = road and not court, from = from,
+    feet = not court and not from and BLD.feetWall(scene, a, b, length, along, base, road) or nil, hang = BLD.feetHang(scene, a, b, length, along)})
+  if plan.blankWall and not court and not from then BLD.SIGN.mural(scene, plan, a, b, length, base, top) end
   return drawn
 end
 ROADS.trimLine, ROADS.simplify, ROADS.densifyWear = trimLine, simplify, densifyWear
@@ -24405,11 +24902,17 @@ local function build(cells, i, j, options)
   -- mark(name): the stage that just ended (the road quality bench times them)
   local mark = options.mark or function() end
   local look = type(options.look) == 'table' and options.look or NONE
+  -- a pack of a part of a country goes by the country's lists (origin.lua): its houses, shop signs, paving, road signs
+  if ROADS.ORIGIN then
+    look = ROADS.ORIGIN.look(options.country, look)
+    options.country = ROADS.ORIGIN.of(options.country)
+  end
+  -- the pack's own look first: 'kyiv-oblast' names no block by its id
+  BLD.packBlock = look.block ~= 'general' and look.block or BLD.blockOf(options.country)
   -- the proving ground's world tour (tour.lua): a building, a fence, a house takes the look block
   -- and the country of the stop it stands in (BLD.tourNow), the rest of the tile the tile's own
   BLD.tour, BLD.tourNow = BLD.TOUR and BLD.TOUR.valid(options.tour) and options.tour or nil, nil
   if BLD.tour then look = BLD.TOUR.look(look, BLD) end
-  BLD.packBlock = BLD.blockOf(options.country)
   BLD.FENCE.tile = {}                -- the library's fences for this tile (BLD.fenceOf)
   BLD.volumeOptions = options        -- (BLD.libRegion)
   BLD.wallNow = BLD.kit and BLD.kit.libOn and BLD.kit.libOn(options) and BLD.kit.wallLib or nil
@@ -27779,7 +28282,7 @@ local function build(cells, i, j, options)
                 zp = zp + math.min(most, shape.crown * math.max(0, width / 2 - math.abs(op))) * (e0 + (e1 - e0) * fp)
                 zq = zq + math.min(most, shape.crown * math.max(0, width / 2 - math.abs(oq))) * (e0 + (e1 - e0) * fq)
               end
-              roadDecor.polygon(markKind, {{p[1] + nx * (op - half), p[2] + ny * (op - half), zp + sp * (op - half), 0, v0},
+              roadDecor.polygon(SIGNS.linePaint(options, markKind, markChoice, mark.left), {{p[1] + nx * (op - half), p[2] + ny * (op - half), zp + sp * (op - half), 0, v0},
                 {p[1] + nx * (op + half), p[2] + ny * (op + half), zp + sp * (op + half), 1, v0},
                 {q[1] + nx * (oq + half), q[2] + ny * (oq + half), zq + sq * (oq + half), 1, v1},
                 {q[1] + nx * (oq - half), q[2] + ny * (oq - half), zq + sq * (oq - half), 0, v1}}, 'flat')
@@ -27827,6 +28330,7 @@ local function build(cells, i, j, options)
       kinds = DETAIL.kinds, z = lift + DECAL.markLift, zebraMouth = tune.zebraMouth,
       tactile = ROADS.TACTILE.on and function(...) ROADS.TACTILE.lay(roadDecor, ...) end or nil,
       emit = function(poly) roadDecor.polygon(markKind, tune.lean(poly), 'flat') end, pause = pause,
+      emitStop = function(poly) roadDecor.polygon(SIGNS.linePaint(options, markKind, markChoice), tune.lean(poly), 'flat') end,
       -- ERI: a zebra's stripe (paintQuad's corners) in pieces of at most .75 m along it, each
       -- corner and each piece's centre markLift over the top asphalt there (zebraTop)
       emitTop = (tune.zebraTop or 0) > 0 and function(poly)
@@ -27864,7 +28368,7 @@ local function build(cells, i, j, options)
     if options.experimentalDetail or options.hyper then
       DETAIL.arrows({roads = lists.roads, cutsOf = cutsOf, rect = rect, z = lift + DECAL.markLift,
         report = type(options.detailReport) == 'table' and options.detailReport or nil,
-        emit = function(poly) roadDecor.polygon(markKind, tune.lean(poly), 'flat') end, pause = pause})
+        emit = function(poly) roadDecor.polygon(SIGNS.linePaint(options, markKind, markChoice), tune.lean(poly), 'flat') end, pause = pause})
     end
   end
   mark('marks')
@@ -28736,6 +29240,19 @@ local function build(cells, i, j, options)
         scene.hooks.quiet, scene.hooks.cap = true, math.max(64, (step or 16) * 4)
       end
       BLD.kitShop = nil
+      -- the building an e2r_part belongs to, where its outline is drawn as well
+      shops.holder = nil
+      if tags.e2r_of and not distant and not lifted and shops.cover and options.realStyle ~= false then
+        if not shops.byId then
+          shops.byId = {}
+          for _, other in ipairs(lists.buildings) do
+            if other.id and not (other.tags or NONE).e2r_part then shops.byId[(tostring(other.id):gsub(':%d+$', ''))] = other end
+          end
+        end
+        local other = shops.byId[(tostring(tags.e2r_of):gsub(':%d+$', ''))]
+        local held = other and not (other.tags or NONE).e2r_outline and BLD.spanOf(shops.cover, other) or nil
+        if held and not held.lifted then shops.holder = {other, held} end
+      end
       if not distant and not open and height >= 2.2 then
         local own, points, box = shops.own[building] or BLD.shopCell(nil, tags), {}, ringBounds(rings)
         for bx = math.floor(box[1] / 100), math.floor(box[3] / 100) do
@@ -28745,6 +29262,8 @@ local function build(cells, i, j, options)
             end
           end
         end
+        BLD.lookBlock = look.block
+        BLD.feetScope(building, tags, options, shops, ground, segmentBins, rect, lists)
         if own or #points > 0 then BLD.shopSigns(scene, building, rings, base, bottom, height, own, points, segmentBins, ground, shops.info[building]) end
         BLD.kitShop = (own or #points > 0) and true or nil
         if shops.venue[building] then BLD.venueSigns(scene, rings, base, bottom, height, shops.venue[building], segmentBins, ground) end
@@ -28780,6 +29299,12 @@ local function build(cells, i, j, options)
       if dress then plinth = not distant and not lifted and dress.plinth end
       -- (the world tour's census, earthng/tools/tour_census.py: what each stop's buildings became)
       if BLD.tourLog and BLD.tourNow then BLD.tourLog(BLD.tourNow, kind, dress and dress.style, tags, height) end
+      -- a whole house of the kit (housekit.lua): nothing of it is drawn here
+      if dress and options.houseKit and not distant and not open and not shopWalls and not BLD.kitShop and not span.arches
+        and BLD.kitHouse(scene, building, tags, rings, span, options, look, rect, ground, segmentBins, shops.cover, step) then
+        scene.hooks.quiet, scene.hooks.cap = nil, nil
+        goto housed
+      end
       -- Grammar v0, near tiles at Balanced and above: cornice, porch, one balcony, chimney.
       if dress and not options.far and BLD.mass(options.detail) then
         dress.mass = true
@@ -28804,7 +29329,7 @@ local function build(cells, i, j, options)
       local doors = not distant and (use == 'garage' or use == 'garages') and (h % 3 == 0 and 'door_rust' or 'door_garage')
       -- the kit's facade instead of the photo wall and what is hung on it (canopies, AC, balconies)
       BLD.kitPlan = not dress and not open and not lifted and not shopWalls and not doors and not BLD.plane and not distant and not BLD.smallPlan
-        and BLD.kitFor(building, tags, rings, height, footprint, h, look.block or BLD.packBlock, options, rect, ground, segmentBins) or nil
+        and BLD.kitFor(building, shops.holder and shops.holder[1].tags or tags, rings, height, footprint, h, look.block or BLD.packBlock, options, rect, ground, segmentBins, shops.cover, span.bottom) or nil
       if BLD.kitPlan then BLD.kitPlan.low = tags['addr:housenumber'] and tags['addr:street'] and {} or nil end
       if BLD.kitPlan then BLD.kitPlan.shopAt = BLD.atShop end      -- no stair's entrance under a shop's front
       local detailed = options.experimentalDetail and BLD.city and not options.far
@@ -28829,6 +29354,16 @@ local function build(cells, i, j, options)
           if span.arches then runs = BLD.archRuns(span.arches, a, b, full, runs) end
           for _, piece in ipairs(BLD.pieces(a, b, full, runs)) do
             piece.full, piece.runs = full, runs
+            -- (24.12) a higher part of a building whose outline is drawn too: only what stands over the
+            -- outline's own top. Its wall lay on the outline's wall and shut every window of it (the
+            -- corner of vul. Borysa Hrinchenka 1, Kyiv).
+            if shops.holder and raw == rings[1] then
+              local x, y = (piece[1][1] + piece[2][1]) / 2, (piece[1][2] + piece[2][2]) / 2
+              local over = shops.holder[2].top
+              if (not piece[5] or piece[5] < over) and not piece[6] and (inside(shops.holder[1].rings, x, y) or nearEdge(shops.holder[1].rings, x, y, .3)) then
+                piece[5], piece.over = over, true
+              end
+            end
             walls[#walls + 1] = piece
           end
           if runs then
@@ -28864,9 +29399,12 @@ local function build(cells, i, j, options)
           local scale = BLD.facadeScale(wallKind)
           if hide then
             -- inside the neighbour up to its top; above a lower one, a blank fire wall
-            if hide < top - .05 then
+            if hide < top - .05 and BLD.kitPlan and not piece[6] and (piece.over and top - hide > 2 or BLD.kit.above(BLD.kitPlan, hide, base, top))
+              and BLD.kitWall(scene, piece, a, b, length, along, bottom, base, top, segmentBins, raw ~= rings[1], hide) then
+              -- the windows go on over a lower neighbour (kit.lua M.above)
+            elseif hide < top - .05 then
               -- (over an arch the wall goes on as it is, not blank)
-              local fire = BLD.kitPlan and BLD.kit.kindOf(BLD.kitPlan.wall) or (piece[6] and wallKind or BLD.fireWall(wallKind))
+              local fire = BLD.kitPlan and BLD.kit.kindOf(BLD.kitPlan.wall) or ((piece[6] or piece.over) and wallKind or BLD.fireWall(wallKind))
               local sc, z0 = BLD.kitPlan and BLD.kitPlan.wallM or BLD.facadeScale(fire), math.max(hide, bottom)
               scene.polygon(fire, {{a[1], a[2], z0, along / sc, (z0 - base) / sc},
                 {b[1], b[2], z0, (along + length) / sc, (z0 - base) / sc},
@@ -29046,6 +29584,7 @@ local function build(cells, i, j, options)
       end
       BLD.city, BLD.face, BLD.faces, BLD.kitPlan = nil, nil, nil, nil
       scene.hooks.quiet, scene.hooks.cap = nil, nil
+      ::housed::
     end
     pause()
   end
@@ -29310,6 +29849,8 @@ local function build(cells, i, j, options)
     scene.windowLights = nil
   end
   BLD.homeParked(scene, parking)
+  BLD.kitPlace(scene, static, tune.parkedStatic, parking, ground)
+  BLD.feetPlace(scene, static)
   if not distant then
     local occupied = {}
     for _, building in ipairs(lists.buildings) do
@@ -30010,7 +30551,7 @@ local function build(cells, i, j, options)
     local _, reserved = VEG.streetProps(strips, lists.lines, lists.buildings, segmentBins, rect,
       options.propSpacing, lift, tune.sidewalk, ground, put, pause,
       {lamps = true, tree = tree, treeAt = treeAt, areas = lists.areas, points = lists.points, signs = OFFROAD.signs, manual = OFFROAD.manual, look = look,
-        shopLinks = shops.links, cross = tune.cross, beside = tune.seat ~= 0 and ROADS.VERGE.beside or nil})
+        feet = scene.feet, shopLinks = shops.links, cross = tune.cross, beside = tune.seat ~= 0 and ROADS.VERGE.beside or nil})
     local yardCtx = {rect = rect, scene = scene, decor = sceneDecor, ground = ground, drapeRings = drapeRings,
       put = put, lists = lists, strips = strips, segmentBins = segmentBins, reserved = reserved,
       spacing = options.propSpacing or 0, parkedCars = options.parkedCars, lift = lift, pause = pause, have = VEG.have, lamp = LAMP, containers = containers,

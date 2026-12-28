@@ -289,6 +289,27 @@ class CountryTests(unittest.TestCase):
         xs, ys = [p[0] for p in ring], [p[1] for p in ring]
         self.assertEqual((min(xs), min(ys), max(xs), max(ys)), (-100, -100, 1100, 1100))
 
+    def test_a_power_line_past_the_downloaded_ground_ends_at_its_last_pole_on_it(self):
+        # Truro, Nova Scotia: one runs 17 km past a small map, and took 4 of its 48 cells with it
+        sample = self.store.terrain.sample
+
+        def ground(xy):
+            if (np.asarray(xy, dtype=float).reshape(-1, 2)[:, 1] < -3000).any():
+                raise FileNotFoundError('no_dem: 12/1327/1470.png')
+            return sample(xy)
+        self.store.terrain.sample = ground
+        poles = [(500, 900), (500, 100), (500, -2900), (500, -9000), (700, -9000), (900, -2900), (900, 500)]
+        self.store.scenery = lambda rect: [(9, 'power', {'tags': {'power': 'line'}}, LineString(poles))]
+        runs = country.compile_cell(self.store, [0, 0, 1000, 1000])['lines']
+        self.assertEqual([[tuple(p[:2]) for p in run['points']] for run in runs], [poles[:3], poles[5:]])
+        self.assertEqual([run['id'] for run in runs], ['9:0', '9:1'])
+        self.store.scenery = lambda rect: [(9, 'power', {'tags': {'power': 'line'}}, LineString(poles[:3]))]
+        whole = country.compile_cell(self.store, [0, 0, 1000, 1000])['lines']
+        self.assertEqual([[tuple(p[:2]) for p in run['points']] for run in whole], [poles[:3]])
+        self.store.terrain.sample = Mock(side_effect=ValueError('non-finite DEM'))
+        with self.assertRaisesRegex(ValueError, 'non-finite'):  # only missing ground is passed over
+            country.compile_cell(self.store, [0, 0, 1000, 1000])
+
     def test_ragged_package_edge_reads_quarters_from_several_tiles(self):
         calls = []
 

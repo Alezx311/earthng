@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw
 import flow_art  # noqa: E402 (earthng/ is on sys.path for every caller)
 import people_art  # noqa: E402
 import traffic_art  # noqa: E402
+from housekit import cook as housekit, cook_fronts as frontkit  # noqa: E402
 import pin_art  # noqa: E402
 import ped_body  # noqa: E402
 import worker_vehicle  # noqa: E402
@@ -161,6 +162,10 @@ def level_files(lang='uk'):
         **blood_art.level_files(LEVEL),
         # the fal models of the flow and the walkers, when they are cooked (data/traffic-art)
         **traffic_art.level_files(LEVEL),
+        # the houses of the kit, when they are cooked (data/housekit)
+        **housekit.level_files(LEVEL),
+        # the feet and the balconies of its blocks of flats (data/frontkit)
+        **frontkit.level_files(LEVEL),
         # the monuments of map points, when they are cooked (data/pin-art)
         **pin_art.level_files(LEVEL),
         **ped_body.vehicle_files(),
@@ -176,6 +181,7 @@ def build(out, lang='en'):
     # Fail before writing a partial ZIP when building from a fresh source checkout.
     import fast_photo
     import fast_art
+    import kyiv3d_cook
     shared = HERE.parent / 'data/art-distributable' / fast_art.VERSION
     if not (shared / 'packs.json').is_file() and not (fast_photo.TEXTURES / 'panelka_panels/albedo.jpg').is_file():
         raise FileNotFoundError('Planet assets are missing. Extract earthng-developer-assets.zip from the release '
@@ -191,6 +197,8 @@ def build(out, lang='en'):
             if not src.is_file():
                 continue
             name = src.relative_to(MOD).as_posix()
+            if name.startswith(kyiv3d_cook.FOLDER + '/'):
+                continue                  # (as compiled shapes and textures, below)
             if name.startswith(('earthng/countries/', 'earthng/planet/maps/', 'earthng/planet/far/')) or name == 'earthng/planet/guide.json':
                 raise ValueError(f'Regional data belongs in country/section packs: {name}')
             if name == WORLD_LUA:
@@ -204,8 +212,11 @@ def build(out, lang='en'):
                 z.write(src, name)
         for name, data in level_files(lang).items():
             z.writestr(name, data)
+        # the Kyiv street pavilions as the game would compile them at the first look, 0.6-1.9 s a model
+        for name, data in kyiv3d_cook.files(MOD / kyiv3d_cook.FOLDER).items():
+            z.writestr(name, data)
         z.writestr('earthng/planet/manifest.json', json.dumps({
-            'schemaVersion': 1, 'kind': 'earthng-planet', 'version': '1.4.2', 'natureVersion': 1,
+            'schemaVersion': 1, 'kind': 'earthng-planet', 'version': '1.5.0', 'natureVersion': 1,
             'countrySchemaVersion': 1, 'runtime': 'lua',
         }))
         import fast_art
