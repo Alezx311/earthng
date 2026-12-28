@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import zipfile
@@ -136,6 +137,28 @@ def check_planet(planet):
             raise ValueError('missing shared imagery: ' + ', '.join(sorted(missing)))
 
 
+def unnamed_pin_sheets(planet):
+    """The map points' sheets (pin_art) the planet carries and no material names. fast_style declares
+    those materials only where pin_art.ready() finds data/fal/pin; the baked sheets stay in the shared
+    art without it. A planet built in such a checkout drew shop fronts, posters and monuments with no
+    material (the candidate of 1.5.0, 28.12.2026)."""
+    with zipfile.ZipFile(planet) as archive:
+        names = archive.namelist()
+        sheets = [n for n in names if re.search(r'^e2r_stream/fast-art/[^/]+/real/pin_\w+\.color\.dds$', n)]
+        materials = 'earthng/planet/materials.json'
+        told = archive.read(materials).decode('utf-8') if sheets and materials in names else ''
+    return sorted(n for n in sheets if '/' + n not in told)
+
+
+def check_release_planet(planet):
+    """check_planet, and the art a release cannot go without (a contributor's own build can)."""
+    check_planet(planet)
+    lost = unnamed_pin_sheets(planet)
+    if lost:
+        raise ValueError(f'{len(lost)} map point sheets have no material: build the planet where data/fal/pin is '
+                         f'({", ".join(Path(n).name for n in lost)})')
+
+
 def ready_packs(countries, release_url=RELEASE_URL):
     """earthng/ready_packs.json for the runtime: the country packs published beside the exe."""
     packs = []
@@ -161,7 +184,7 @@ def prepare(planet, countries, out, ref='HEAD', release_url=RELEASE_URL, native=
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise ValueError('use an empty output directory so old assets cannot enter the release')
-    check_planet(planet)
+    check_release_planet(planet)
     packs = ready_packs(countries, release_url)
     out.mkdir(parents=True, exist_ok=True)
     target, info, _ = prepare_app.build(out, ref, native,

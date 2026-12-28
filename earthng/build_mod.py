@@ -244,6 +244,9 @@ def build(out, lang='en'):
         # In particular, a developer's out/ must never become a planet dependency.
     import prepare_release
     prepare_release.check_planet(temporary)
+    lost = prepare_release.unnamed_pin_sheets(temporary)
+    if lost:
+        print(f'WARNING: not a planet to release, {len(lost)} map point sheets have no material: data/fal/pin is not here')
     temporary.replace(path)
     return path
 

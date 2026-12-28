@@ -146,7 +146,7 @@ def build(out, ref='HEAD', native=True, extra=None, planet=None):
     """out/EarthNG.exe from the snapshot ref: the window built by cargo, the runtime appended."""
     info, files = runtime_files(ref, native, extra)
     if planet is not None:
-        prepare_release.check_planet(planet)
+        prepare_release.check_release_planet(planet)
         if prepare_release.planet_version(planet) != info['planetVersion']:
             raise ValueError('bundled planet version must match the app runtime')
     cargo = prepare_release._cargo()
