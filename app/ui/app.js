@@ -1069,7 +1069,7 @@ function settingsUpdateNode() {
   const info = updateInfo;
   if (!info) return null;
   if (info.reason === 'checkout') return el('p', { className: 'muted small', textContent: t('update.checkout') });
-  if (info.reason === 'linux') return el('p', { className: 'muted small', textContent: t('update.linux') });
+  if (info.reason === 'linux') return el('p', { className: 'muted small', textContent: t('update.linux', info.package) });
   if (info.available) return offerNodes(info, true);
   if (info.error) return el('p', { className: 'note bad', textContent: updateErrorText(info) });
   if (state.updateManual && info.reason === 'offline') return el('p', { className: 'note bad', textContent: t('update.offline') });

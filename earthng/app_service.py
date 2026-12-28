@@ -497,6 +497,7 @@ class Service:
         if os.environ.get('EARTHNG_PACKAGE') == 'linux':
             # the Linux package (app_web.py) replaces itself only by a new download from the release
             report['reason'] = 'linux'
+            report['package'] = f"EarthNG-{build_info().get('platform') or 'linux-x86_64'}.tar.gz"
             return report
         if exe_path() is None:
             report['reason'] = 'checkout'
