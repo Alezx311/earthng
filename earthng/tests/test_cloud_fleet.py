@@ -35,6 +35,11 @@ class Declared(unittest.TestCase):
         self.assertIn('ukraine', [p['id'] for p in packs])
         self.assertIn('us-california', [p['id'] for p in packs])
 
+    def test_great_britain_is_kept_in_small_packs_not_whole(self):
+        ids = {p['id'] for p in cloud_fleet.wanted(cloud_fleet.load())}
+        self.assertLessEqual({'scotland', 'wales', 'greater-london', 'kent', 'ireland-and-northern-ireland'}, ids)
+        self.assertFalse(ids & {'great-britain', 'britain-and-ireland', 'united-kingdom', 'england'})
+
 
 class Plan(unittest.TestCase):
     def rows(self, published):

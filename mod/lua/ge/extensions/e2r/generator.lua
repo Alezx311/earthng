@@ -6605,7 +6605,10 @@ ROADS.LEFT = {'uk', 'united-kingdom', 'great-britain', 'england', 'scotland', 'w
   'sri-lanka', 'nepal', 'bhutan', 'thailand', 'malaysia', 'singapore', 'indonesia', 'hong-kong', 'macau', 'brunei',
   'kenya', 'tanzania', 'zanzibar', 'uganda', 'zambia', 'zimbabwe', 'mozambique', 'namibia', 'botswana', 'lesotho',
   'eswatini', 'swaziland', 'malawi', 'mauritius', 'seychelles', 'jamaica', 'barbados', 'trinidad', 'bahamas', 'fiji',
-  'papua-new-guinea'}
+  'papua-new-guinea',
+  -- parts of Australia, Indonesia and Japan released as packs of their own: their ids do not name the country
+  'act', 'northern-territory', 'queensland', 'tasmania', 'victoria', 'java', 'kalimantan', 'maluku', 'nusa-tenggara',
+  'papua', 'sulawesi', 'sumatra', 'chubu', 'chugoku', 'hokkaido', 'kansai', 'kanto', 'kyushu', 'shikoku', 'tohoku'}
 ROADS.NOT_LEFT = {'new-jersey'}
 function ROADS.keepsLeft(country, look)
   if type(look) == 'table' and look.block == 'british' then return true end
