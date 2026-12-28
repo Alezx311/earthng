@@ -61,15 +61,13 @@ M.countries = {
   ['south-korea'] = {any = 'japan 1 china 1'},
   ['south-africa'] = {any = 'oceania 1 mediterranean 1 africa 1'},
 }
--- (France comes in regions too)
-for id in ('alsace aquitaine auvergne basse-normandie bourgogne bretagne centre champagne-ardenne corse franche-comte haute-normandie '
-    .. 'ile-de-france languedoc-roussillon limousin lorraine midi-pyrenees nord-pas-de-calais pays-de-la-loire picardie poitou-charentes '
-    .. 'provence-alpes-cote-d-azur rhone-alpes'):gmatch('%S+') do M.countries[id] = M.countries.france end
+M.countries['south-africa-and-lesotho'] = M.countries['south-africa']
+-- (a pack of a part of a country comes here under the country's id: origin.lua)
 for id, like in pairs({latvia = 'estonia', lithuania = 'estonia', bulgaria = 'romania', moldova = 'romania', serbia = 'croatia',
     ['bosnia-herzegovina'] = 'croatia', montenegro = 'croatia', macedonia = 'croatia', kosovo = 'croatia', albania = 'croatia',
     slovenia = 'croatia', armenia = 'georgia', azerbaijan = 'georgia', turkmenistan = 'uzbekistan', tajikistan = 'uzbekistan',
     kyrgyzstan = 'uzbekistan', belgium = 'netherlands', austria = 'switzerland', liechtenstein = 'switzerland',
-    alps = 'switzerland', ['israel-and-palestine'] = 'israel', lebanon = 'israel', jordan = 'israel'}) do
+    monaco = 'france', andorra = 'france', alps = 'switzerland', ['israel-and-palestine'] = 'israel', lebanon = 'israel', jordan = 'israel'}) do
   M.countries[id] = M.countries[like]
 end
 

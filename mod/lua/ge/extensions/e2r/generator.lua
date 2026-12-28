@@ -6613,11 +6613,17 @@ ROADS.LEFT = {'uk', 'united-kingdom', 'great-britain', 'england', 'scotland', 'w
   'sri-lanka', 'nepal', 'bhutan', 'thailand', 'malaysia', 'singapore', 'indonesia', 'hong-kong', 'macau', 'brunei',
   'kenya', 'tanzania', 'zanzibar', 'uganda', 'zambia', 'zimbabwe', 'mozambique', 'namibia', 'botswana', 'lesotho',
   'eswatini', 'swaziland', 'malawi', 'mauritius', 'seychelles', 'jamaica', 'barbados', 'trinidad', 'bahamas', 'fiji',
-  'papua-new-guinea',
+  'papua-new-guinea', 'east-timor', 'guyana', 'suriname', 'solomon-islands', 'samoa', 'tonga', 'kiribati', 'nauru', 'tuvalu',
+  'cook-islands', 'niue', 'tokelau', 'pitcairn-islands', 'saint-helena-ascension-and-tristan-da-cunha', 'us-virgin-islands',
   -- parts of Australia, Indonesia and Japan released as packs of their own: their ids do not name the country
   'act', 'northern-territory', 'queensland', 'tasmania', 'victoria', 'java', 'kalimantan', 'maluku', 'nusa-tenggara',
   'papua', 'sulawesi', 'sumatra', 'chubu', 'chugoku', 'hokkaido', 'kansai', 'kanto', 'kyushu', 'shikoku', 'tohoku'}
 ROADS.NOT_LEFT = {'new-jersey'}
+-- which country a pack's id is a part of (origin.lua)
+do
+  local ok, origin = pcall(require, 'ge/extensions/e2r/origin')
+  ROADS.ORIGIN = ok and type(origin) == 'table' and origin or nil
+end
 function ROADS.keepsLeft(country, look)
   if type(look) == 'table' and look.block == 'british' then return true end
   local keys = ROADS.leftKeys
@@ -6627,7 +6633,9 @@ function ROADS.keepsLeft(country, look)
     for k, word in ipairs(ROADS.NOT_LEFT) do keys.right[k] = '-' .. word .. '-' end
     ROADS.leftKeys = keys
   end
-  country = '-' .. tostring(country or ''):lower() .. '-'
+  local id = tostring(country or ''):lower()
+  local whole = ROADS.ORIGIN and ROADS.ORIGIN.of(id) or id
+  country = '-' .. id .. (whole ~= id and '-' .. whole or '') .. '-'
   for _, key in ipairs(keys.right) do
     if country:find(key, 1, true) then return false end
   end
@@ -13644,7 +13652,7 @@ end
 function BLD.libRegion(x, y)
   local lib = BLD.shopLib()
   if not lib then return nil end
-  local block = BLD.packBlock or ''
+  local block = BLD.tourNow and BLD.tourNow.block or BLD.packBlock or ''
   local found = BLD.libRegions[block]
   if found == nil then
     local name = lib.blocks[block] or lib.other
@@ -24894,11 +24902,17 @@ local function build(cells, i, j, options)
   -- mark(name): the stage that just ended (the road quality bench times them)
   local mark = options.mark or function() end
   local look = type(options.look) == 'table' and options.look or NONE
+  -- a pack of a part of a country goes by the country's lists (origin.lua): its houses, shop signs, paving, road signs
+  if ROADS.ORIGIN then
+    look = ROADS.ORIGIN.look(options.country, look)
+    options.country = ROADS.ORIGIN.of(options.country)
+  end
+  -- the pack's own look first: 'kyiv-oblast' names no block by its id
+  BLD.packBlock = look.block ~= 'general' and look.block or BLD.blockOf(options.country)
   -- the proving ground's world tour (tour.lua): a building, a fence, a house takes the look block
   -- and the country of the stop it stands in (BLD.tourNow), the rest of the tile the tile's own
   BLD.tour, BLD.tourNow = BLD.TOUR and BLD.TOUR.valid(options.tour) and options.tour or nil, nil
   if BLD.tour then look = BLD.TOUR.look(look, BLD) end
-  BLD.packBlock = BLD.blockOf(options.country)
   BLD.FENCE.tile = {}                -- the library's fences for this tile (BLD.fenceOf)
   BLD.volumeOptions = options        -- (BLD.libRegion)
   BLD.wallNow = BLD.kit and BLD.kit.libOn and BLD.kit.libOn(options) and BLD.kit.wallLib or nil

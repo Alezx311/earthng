@@ -3154,6 +3154,8 @@ M.block = function()
   local r = active and active.region
   if not r or r.data and type(r.data.geo) == 'table' and r.data.geo.tour then return nil end
   local look, id = r.data and r.data.look, r.country and r.country.id
+  local okOrigin, origin = pcall(require, 'ge/extensions/e2r/origin')
+  if okOrigin and type(origin) == 'table' then look, id = origin.look(id, look), origin.of(id) end
   return type(look) == 'table' and look.block or generator.blockOf and generator.blockOf(id) or nil, id
 end
 -- the kit houses and fronts (housekit.lua, blockkit.lua) of the place landed in, as the Forest's kinds (world.lua warms them)

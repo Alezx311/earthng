@@ -122,6 +122,7 @@ MODULES = {
     'pin_lib': _m(DATA, True, holders=['generator']),
     'poi_lib': _m(DATA, True, holders=['poi']),
     'poicard': _m(A),
+    'origin': _m(DATA, True, holders=['signstyle', 'generator']),
     'poiindex': _m(C, note='worldmap.lua attaches the catalogue at load'),
     'predict': _m(A),
     'quality': _m(A),

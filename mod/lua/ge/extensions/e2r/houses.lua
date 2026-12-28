@@ -508,7 +508,7 @@ for id, like in pairs({latvia = 'estonia', lithuania = 'estonia', armenia = 'geo
     slovenia = 'croatia', belgium = 'netherlands', austria = 'switzerland', liechtenstein = 'switzerland', alps = 'switzerland',
     ['faroe-islands'] = 'iceland', greenland = 'iceland', cyprus = 'greece', malta = 'greece', ['north-korea'] = 'south-korea',
     bhutan = 'nepal', jordan = 'israel', lebanon = 'israel', syria = 'israel', ['israel-and-palestine'] = 'israel', iraq = 'iran',
-    yemen = 'afghanistan', scotland = 'ireland', wales = 'ireland', ['ireland-and-northern-ireland'] = 'ireland'}) do
+    yemen = 'afghanistan', monaco = 'france', andorra = 'france', ['south-africa-and-lesotho'] = 'south-africa', scotland = 'ireland', wales = 'ireland', ['ireland-and-northern-ireland'] = 'ireland'}) do
   M.countries[id] = M.countries[like]
 end
 

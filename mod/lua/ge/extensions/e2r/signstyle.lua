@@ -4,6 +4,8 @@
 -- from the pack's id (Geofabrik's names: 'us-new-york', 'kyiv-oblast'), else from lat/lon boxes
 -- (a spot pack, 'spot-london'), else from the pack's look.
 local M = {}
+local okOrigin, ORIGIN = pcall(require, 'ge/extensions/e2r/origin')
+if not okOrigin or type(ORIGIN) ~= 'table' then ORIGIN = nil end
 
 -- ISO code by the words of a pack id: the whole id first, then its first word
 M.IDS = {
@@ -102,12 +104,20 @@ M.FAMILIES = {
   AR = family({warn = 'diamond'}),
   CL = family({warn = 'diamond'}),
 }
+-- countries whose signs are a neighbour's
+for like, isos in pairs({FR = 'MC', ES = 'AD', CH = 'LI', ZA = 'LS SZ BW NA', MX = 'GT BZ HN SV NI CR PA CO VE EC PE BO PY UY GY SR'}) do
+  for iso in isos:gmatch('%S+') do M.FAMILIES[iso] = M.FAMILIES[like] end
+end
 
 -- the ISO code of a pack id, or of a point when the id says nothing
 function M.country(id, lat, lon)
   local ids = idTable()
   id = tostring(id or ''):lower()
   local iso = ids[id] or ids[id:match('^[^-]+') or '']
+  if iso then return iso end
+  -- a part of a country, or a country with no signs of its own here (origin.lua): never a box's guess,
+  -- which gave Lorraine Germany's boards and Xinjiang Russia's
+  iso = ORIGIN and ORIGIN.iso(id)
   if iso then return iso end
   -- a spot or a section: 'spot-london', 'uk-wales' (its first word above), 'europe-italy'
   for word in id:gmatch('[^-]+') do
