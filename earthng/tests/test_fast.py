@@ -218,6 +218,29 @@ class ProfileTests(unittest.TestCase):
         g=max(np.abs(np.diff(h)/np.maximum(np.diff(s),.5)).max() for s,h in prof)
         self.assertLess(g,.06)
 
+    def test_a_road_keeps_to_scanned_hills_and_only_there(self):
+        # hills 3 m up and down every 320 m (6 %), as the scan shows them; west of x = 1000 it is burnt in
+        hills=lambda xy: 40+3*np.sin(np.asarray(xy)[:,0]*2*np.pi/320)
+        segs=self.chain(list(range(0,2001,200)),lambda k:{'highway':'secondary'})
+        def off(**kw):
+            prof,_=fast_profile.solve(segs,hills,**kw)
+            each=[np.abs(h-hills(np.c_[k*200+s,0*s])).max() for k,(s,h) in enumerate(prof)]
+            return max(each[1:4]),max(each[6:9])
+        coarse,same=off()
+        scanned,elsewhere=off(fine=lambda xy: np.asarray(xy)[:,0]<1000)
+        self.assertLess(scanned,.35*coarse)
+        self.assertAlmostEqual(elsewhere,same,delta=.05)
+
+    def test_only_burnt_tiles_count_as_scanned(self):
+        frame=sources.Frame.at(-63.28,45.36)
+        x,y=fast_profile.Mosaic._px(-63.28,45.36,13)
+        with tempfile.TemporaryDirectory() as folder:
+            tile=Path(folder)/'terrain/13'/str(int(x//256)); tile.mkdir(parents=True)
+            (tile/f'{int(y//256)}.png').write_bytes(b'')
+            xy=np.array([[0,0],[0,9000]])
+            self.assertEqual(fast_profile.Mosaic(sources.Terrain(folder,frame,13)).fine(xy).tolist(),[True,False])
+            self.assertEqual(fast_profile.Mosaic(sources.Terrain(folder,frame,12)).fine(xy).tolist(),[False,False])
+
     def test_a_yard_loop_runs_down_the_slope_and_up_again(self):
         # the drive round the Ilis market (OSM 312050002): both ends at one junction, 45 m legs
         # down a 4.5 % slope; it stood level, 1.2 m over its foot, and the yard's ground with it

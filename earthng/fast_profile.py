@@ -42,6 +42,12 @@ BETA = 50.0 ** 4       # grade-change smoothing length 50 m
 # market by Irpinska street, the user: the house is all under the ground).
 BETA_YARD = 10.0 ** 4
 ALPHA_YARD = 10.0 ** 2  # and the grade's: 40 m flattened its two 45 m legs as much
+# ... half of both where a LiDAR ground was burnt in (est_dem, canada_lidar): the lengths above are
+# for a 24 m DEM and its noise. On the 1 m scan they only pulled the road off its real hills: in
+# Saint John 1.7 m at the 90th percentile, 1.0 m with these; Whitehorse .77 and .45. The road bends
+# no harder for it (99th percentile 4.4 % a station before, 4.7 % after; the ground itself 8.7 %).
+ALPHA_FINE = 20.0 ** 2
+BETA_FINE = 25.0 ** 4
 BRIDGE_CLEAR, TUNNEL_DEPTH, SOFT, FIRM = 6.5, 7.0, 0.5, 4.0
 MOUTH = 60.            # m from a tunnel's mouth the ground over it is the slope it enters
 REAL_TUNNEL, YARD_WAYS = 100., ('service', 'living_street', 'track')
@@ -449,8 +455,9 @@ def brim(z):
     return np.minimum(np.maximum.accumulate(z), np.maximum.accumulate(z[::-1])[::-1])
 
 
-def solve(segments, sample, iterations=400, tol=1e-3, emit=None):
+def solve(segments, sample, iterations=400, tol=1e-3, emit=None, fine=None):
     """Heights for every segment's stations. sample(xy) -> DEM height (vectorised, NaN outside).
+    fine(xy) -> where that height is a LiDAR ground's (Mosaic.fine); None: nowhere.
 
     Returns a list of (s, h) per segment and {node id: h}."""
     nodes = sorted({n for seg in segments for n in seg['nodes']})
@@ -591,8 +598,11 @@ def solve(segments, sample, iterations=400, tol=1e-3, emit=None):
     # out of a street it leaves level as every road does
     junction = ((degree[ea] >= 3) & (on_main[ea] | ~yard_edge)) | ((degree[eb] >= 3) & (on_main[eb] | ~yard_edge))
     flat = np.where(junction, JUNCTION_FLAT, 1.)
-    ce = np.where(yard_edge, ALPHA_YARD, ALPHA) * flat / el
-    ct = np.where(yard_tri, BETA_YARD, BETA) / tl ** 3
+    scanned = np.zeros(nvar, bool) if fine is None else np.asarray(fine(pos), bool)
+    alpha = np.where(scanned[ea] & scanned[eb], ALPHA_FINE, ALPHA)
+    beta = np.where(scanned[ta] & scanned[tb] & scanned[tc], BETA_FINE, BETA)
+    ce = np.where(yard_edge, ALPHA_YARD, alpha) * flat / el
+    ct = np.where(yard_tri, BETA_YARD, beta) / tl ** 3
     edge_max = np.array([GRADE_MAX.get(segments[k]['tags'].get('highway'), GRADE_DEFAULT) for k in seg_of[:-1][same]])
     edge_max = np.maximum(edge_max, np.abs(dem[eb] - dem[ea]) / el + .01)   # a hill street keeps its hill
     stiff = np.ones(len(ea))
@@ -914,6 +924,16 @@ class Mosaic:
     def __init__(self, terrain, xy=None):
         self.zoom = getattr(terrain, 'zoom', 12)
         self.terrain = terrain
+
+    def fine(self, xy):
+        """Where a finer ground was burnt into the z13 tiles, by point."""
+        xy = np.asarray(xy, float).reshape(-1, 2)
+        if self.zoom != 13 or not len(xy):
+            return np.zeros(len(xy), bool)
+        x, y = self._px(*self.terrain.frame.geographic(xy[:, 0], xy[:, 1]), 13)
+        tiles, which = np.unique(np.stack([x // 256, y // 256], -1).astype(int), axis=0, return_inverse=True)
+        folder = self.terrain.cache / 'terrain' / '13'
+        return np.array([(folder / str(a) / f'{b}.png').exists() for a, b in tiles.tolist()], bool)[which.ravel()]
 
     def _grid(self, tx0, ty0, tx1, ty1, needed):
         """The pixels of tiles tx0..tx1, ty0..ty1, of those in `needed` only (NaN where a tile is
