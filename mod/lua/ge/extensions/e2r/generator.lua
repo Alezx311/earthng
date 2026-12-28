@@ -7215,9 +7215,19 @@ SIGNS.warnings = {curve_l = true, curve_r = true, twist_l = true, twist_r = true
   zebra_ahead = true, ring_ahead = true, rough = true, rocks = true, hump = true, danger = true, narrow = true}
 SIGNS.american = {give_way = 'yield', noentry = 'noentry_us', oneway = 'oneway_us', no_overtaking = 'nopass',
   crossing = 'ped_us', dead_end = 'deadend_us', priority = false, roundabout = false}
+-- Canada says it without words where the United States spell it out (style.symbols; Manitoba's
+-- Traffic Sign Pamphlet 2024: RA-2, RB-23, RB-21, RB-31, RA-4, MW-99)
+SIGNS.canadian = {give_way = 'yield_ca', noentry = 'noentry_ca', oneway = 'oneway_ca', no_overtaking = 'nopass_ca',
+  crossing = 'ped_ca'}
 -- what `kind` is under the current style: 'model' (the game's), a drawn face's name, or false (none)
 function SIGNS.faceOf(kind)
   local st = SIGNS.style
+  if SIGNS.symbols then
+    if SIGNS.canadian[kind] then return SIGNS.canadian[kind] end
+    -- (Quebec's are in French: ARRÊT, and a dead end's is not NO EXIT)
+    if kind == 'dead_end' then return SIGNS.symbols ~= 'fr' and 'noexit_ca' end
+    if kind == 'stop_sign' and SIGNS.symbols == 'fr' then return 'stop_fr' end
+  end
   if st.us and SIGNS.american[kind] ~= nil then return SIGNS.american[kind] end
   -- a yellow give-way triangle (Poland's A-7, Sweden's and Finland's; issue #42): drawn
   if kind == 'give_way' and st.giveWay == 'yellow' then return 'yield_yellow' end
@@ -7711,6 +7721,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
     if index % 64 == 0 then pause() end
     SIGNS.stretch(road, arc(road), add)
   end
+  if SIGNS.symbols then out = SIGNS.freeCrossings(out) end
   SIGNS.phases(out)
   return out
 end
@@ -7757,6 +7768,45 @@ function SIGNS.phases(requests)
       end
     end
   end
+end
+
+-- A crosswalk's signs in Canada: none where a light, a stop or a yield sign holds the traffic
+-- (Saskatoon's pedestrian crossings policy: "shall not be placed for crosswalks at signalized
+-- intersections or where yield or stop signs are present"). A light within SIGNS.held.light m
+-- whatever it faces; a stop or a yield within SIGNS.held.sign m on the same line of road. Its
+-- warning ahead goes with it. A two-way street's signs are back to back (request.both).
+SIGNS.held = {light = 30, sign = 20, along = .87}
+function SIGNS.freeCrossings(requests)
+  local H, holds, held, ways = SIGNS.held, {}, {}, {}
+  for _, r in ipairs(requests) do
+    if r.kind == 'signal' or r.kind == 'stop_sign' or r.kind == 'give_way' then
+      local c, tx, ty = alongLine(r.road.points, r.dist, r.s)
+      holds[#holds + 1] = {c[1], c[2], tx, ty, r.kind == 'signal'}
+    end
+  end
+  for _, r in ipairs(requests) do
+    if r.kind == 'crossing' then
+      local id = tostring(r.key):sub(1, -3)
+      ways[id] = (ways[id] or 0) + 1
+      local c, tx, ty = alongLine(r.road.points, r.dist, r.s)
+      for _, h in ipairs(holds) do
+        local d = (h[1] - c[1]) ^ 2 + (h[2] - c[2]) ^ 2
+        if h[5] and d < H.light ^ 2 or d < H.sign ^ 2 and math.abs(h[3] * tx + h[4] * ty) > H.along then
+          held[id] = true
+          break
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, r in ipairs(requests) do
+    local id = r.kind == 'crossing' and tostring(r.key):sub(1, -3) or r.kind == 'zebra_ahead' and tostring(r.key):sub(1, -4)
+    if not (id and held[id]) then
+      if r.kind == 'crossing' then r.both = ways[id] == 2 or nil end
+      out[#out + 1] = r
+    end
+  end
+  return out
 end
 
 -- A request's place: the street's edge on the driver's side of travel, 0.7 m into a sidewalk or 1.2 m
@@ -18566,14 +18616,33 @@ function SIGNS.PICTO.steep(mesh, T, k, cz, up)
   local pts = up and {{-.9, -.55}, {.9, -.55}, {.9, .35}} or {{-.9, -.55}, {.9, -.55}, {-.9, .35}}
   SIGNS.flat(mesh, 'sign_black', T, SIGNS.scaled(pts, k, cz), SIGNS.own.ink)
 end
-function SIGNS.PICTO.walker(mesh, T, k, cz)
+-- (left: walking to the viewer's left)
+function SIGNS.PICTO.walker(mesh, T, k, cz, left)
   local y = SIGNS.own.ink
-  SIGNS.dot(mesh, 'sign_black', T, .05 * k, cz + .72 * k, .17 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{0, .48}, {-.05, -.08}}, k, cz), .24 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{-.05, -.08}, {-.38, -.85}}, k, cz), .17 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{-.05, -.08}, {.32, -.8}}, k, cz), .17 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{0, .38}, {-.38, .02}}, k, cz), .13 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{0, .38}, {.36, .12}}, k, cz), .13 * k, y)
+  local function line(pts, w)
+    SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled(left and SIGNS.mirror(pts) or pts, k, cz), w * k, y)
+  end
+  SIGNS.dot(mesh, 'sign_black', T, (left and -.05 or .05) * k, cz + .72 * k, .17 * k, y)
+  line({{0, .48}, {-.05, -.08}}, .24)
+  line({{-.05, -.08}, {-.38, -.85}}, .17)
+  line({{-.05, -.08}, {.32, -.8}}, .17)
+  line({{0, .38}, {-.38, .02}}, .13)
+  line({{0, .38}, {.36, .12}}, .13)
+end
+-- a car from behind, w wide, its wheels on z (Canada's no passing sign has two)
+function SIGNS.PICTO.car(mesh, T, x, z, w, y)
+  local function part(pts)
+    local ring = {}
+    for k, p in ipairs(pts) do ring[k] = {x + p[1] * w, z + p[2] * w} end
+    SIGNS.flat(mesh, 'sign_black', T, ring, y)
+  end
+  part({{-.5, .12}, {.5, .12}, {.5, .4}, {-.5, .4}})
+  for _, s in ipairs({-1, 1}) do
+    part({{s * .36 - .08, 0}, {s * .36 + .08, 0}, {s * .36 + .08, .13}, {s * .36 - .08, .13}})
+  end
+  part({{-.42, .39}, {-.34, .39}, {-.24, .7}, {-.31, .7}})
+  part({{.34, .39}, {.42, .39}, {.31, .7}, {.24, .7}})
+  part({{-.31, .64}, {.31, .64}, {.28, .7}, {-.28, .7}})
 end
 function SIGNS.PICTO.ring(mesh, T, k, cz)
   for i = 0, 2 do
@@ -18614,7 +18683,7 @@ function SIGNS.picto(mesh, T, kind, k, cz)
   if kind == 'curve_l' or kind == 'curve_r' then SIGNS.PICTO.bend(mesh, T, k, cz, kind == 'curve_l')
   elseif kind == 'twist_l' or kind == 'twist_r' then SIGNS.PICTO.bend(mesh, T, k, cz, kind == 'twist_l', true)
   elseif kind == 'steep_up' or kind == 'steep_down' then SIGNS.PICTO.steep(mesh, T, k, cz, kind == 'steep_up')
-  elseif kind == 'zebra_ahead' then SIGNS.PICTO.walker(mesh, T, k, cz)
+  elseif kind == 'zebra_ahead' then SIGNS.PICTO.walker(mesh, T, k, cz, SIGNS.symbols and not ROADS.leftHand)
   elseif kind == 'ring_ahead' then SIGNS.PICTO.ring(mesh, T, k, cz)
   elseif kind == 'rough' then SIGNS.PICTO.bumps(mesh, T, k, cz, 2)
   elseif kind == 'hump' then SIGNS.PICTO.bumps(mesh, T, k, cz, 1)
@@ -18652,10 +18721,128 @@ function SIGNS.drawWarn(mesh, x, y, z, yaw, kind, shape)
   SIGNS.picto(mesh, T, kind, .17, cz - .02)
 end
 
+-- Canada's, in metres (the smaller of the sizes the pamphlet lists): a white board with a thin black
+-- line round it and a symbol; the yield triangle and the one-way arrow stand without a board
+SIGNS.own.ca = {yield = .75, red = .1, stop = .75, noentry = .6, nopass = .9, ped = {.6, .75}, arrow = {.9, .3}, line = .012, edge = .012,
+  -- the second face of a double-sided one, behind the pole
+  gap = .005}
+function SIGNS.board(mesh, T, w, h, cz)
+  local O, C = SIGNS.own, SIGNS.own.ca
+  local function ring(d) return {{-w / 2 + d, cz - h / 2 + d}, {w / 2 - d, cz - h / 2 + d}, {w / 2 - d, cz + h / 2 - d}, {-w / 2 + d, cz + h / 2 - d}} end
+  SIGNS.flatBack(mesh, T, ring(0))
+  SIGNS.flat(mesh, 'sign_white', T, ring(0), O.rim)
+  local pts, half = ring(C.edge), C.line / 2
+  for k = 1, 4 do
+    -- (each line runs through to the corner of the next)
+    local a, b = pts[k], pts[k % 4 + 1]
+    local dx, dz = b[1] > a[1] and half or b[1] < a[1] and -half or 0, b[2] > a[2] and half or b[2] < a[2] and -half or 0
+    SIGNS.stroke(mesh, 'sign_black', T, {{a[1] - dx, a[2] - dz}, {b[1] + dx, b[2] + dz}}, C.line, O.fill)
+  end
+end
+-- `draw(T, second)` on the pole at `frame`, and once more on its far side for a double-sided sign.
+-- turn: the board stands along the road, not across it
+function SIGNS.twoFaced(frame, both, turn, draw)
+  local p, C = SIGNS.head.pole * .7, SIGNS.own.ca
+  -- the pole's own middle, and how far from it a face's own zero is
+  local my, out = SIGNS.own.back + .005 + p, p + C.gap - SIGNS.own.back
+  local function T1(px, py, pz, u, v)
+    if turn then return frame(py - out, my - px, pz, u, v) end
+    return frame(px, py, pz, u, v)
+  end
+  draw(T1, false)
+  if both then
+    draw(function(px, py, pz, u, v)
+      if turn then return frame(out - py, my + px, pz, u, v) end
+      return frame(-px, 2 * my - py, pz, u, v)
+    end, true)
+  end
+end
+function SIGNS.drawCanadian(mesh, T, face, request)
+  local O, C, cz = SIGNS.own, SIGNS.own.ca, SIGNS.own.z
+  if face == 'yield_ca' then
+    local s, b = C.yield, C.red
+    local h = s * math.sqrt(3) / 2
+    local top, bottom = cz + h / 3, cz - h * 2 / 3
+    SIGNS.pole(mesh, T, top - .05)
+    local outer = {{-s / 2, top}, {0, bottom}, {s / 2, top}}
+    SIGNS.flatBack(mesh, T, outer)
+    SIGNS.flat(mesh, 'paint_red', T, outer, O.rim)
+    SIGNS.flat(mesh, 'sign_white', T, {{-s / 2 + b * 1.732, top - b}, {0, bottom + 2 * b}, {s / 2 - b * 1.732, top - b}}, O.fill)
+  elseif face == 'stop_fr' then
+    local r = C.stop / 2 / math.cos(math.pi / 8)
+    local function eight(k)
+      local ring = {}
+      for i = 1, 8 do local a = (i - .5) * math.pi / 4; ring[i] = {math.cos(a) * k, cz + math.sin(a) * k} end
+      return ring
+    end
+    SIGNS.pole(mesh, T, cz + C.stop / 2 - .05)
+    SIGNS.flatBack(mesh, T, eight(r))
+    SIGNS.flat(mesh, 'sign_white', T, eight(r), O.rim)
+    SIGNS.flat(mesh, 'paint_red', T, eight(r - .022), O.fill)
+    SIGNS.centred(mesh, 'glyphs', T, 'ARRÊT', .22, 0, cz - .11, .62)
+  elseif face == 'noentry_ca' then
+    local s = C.noentry
+    SIGNS.pole(mesh, T, cz + s / 2 - .05)
+    SIGNS.board(mesh, T, s, s, cz)
+    SIGNS.dot(mesh, 'paint_red', T, 0, cz, s * .435, O.fill, 24)
+    local w, h = s * .38, s * .05
+    SIGNS.flat(mesh, 'sign_white', T, {{-w, cz - h}, {w, cz - h}, {w, cz + h}, {-w, cz + h}}, O.ink)
+  elseif face == 'nopass_ca' then
+    local s = C.nopass
+    SIGNS.pole(mesh, T, cz + s / 2 - .05)
+    SIGNS.board(mesh, T, s, s, cz)
+    local r, r2, n = s * .41, s * .32, 24
+    for k = 1, n do
+      local a, b = (k - 1) * 2 * math.pi / n, k * 2 * math.pi / n
+      local ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+      SIGNS.flat(mesh, 'paint_red', T, {{ca * r2, cz + sa * r2}, {ca * r, cz + sa * r}, {cb * r, cz + sb * r}, {cb * r2, cz + sb * r2}}, O.fill)
+    end
+    for _, x in ipairs({-1, 1}) do SIGNS.PICTO.car(mesh, T, x * s * .16, cz - s * .08, s * .24, O.fill) end
+    -- the bar: from the ring's upper left to its lower right
+    local d = r2 * 1.03 * .7071
+    SIGNS.stroke(mesh, 'paint_red', T, {{-d, cz + d}, {d, cz - d}}, s * .06, O.ink)
+  elseif face == 'ped_ca' then
+    local w, h = C.ped[1], C.ped[2]
+    SIGNS.pole(mesh, T, cz + h / 2 - .05)
+    -- the walker steps towards the lanes: left on the driver's own side, right on the back's
+    SIGNS.twoFaced(T, request and request.both, false, function(F, second)
+      SIGNS.board(mesh, F, w, h, cz)
+      SIGNS.PICTO.walker(mesh, F, h * .38, cz + h * .03, second == (ROADS.leftHand or false))
+      SIGNS.stroke(mesh, 'sign_black', F, {{-w * .34, cz - h * .345}, {w * .34, cz - h * .345}}, h * .015, O.ink)
+    end)
+  elseif face == 'oneway_ca' then
+    -- along the one-way street, for who comes across it (Ontario Traffic Manual, Book 5: "facing
+    -- the traffic moving perpendicular to the one-way street"), the arrow with its traffic
+    local w, h = C.arrow[1], C.arrow[2]
+    SIGNS.pole(mesh, T, cz + h / 2 + .03)
+    SIGNS.twoFaced(T, true, true, function(F, second)
+      local board = {{-w / 2, cz - h / 2}, {w / 2, cz - h / 2}, {w / 2, cz + h / 2}, {-w / 2, cz + h / 2}}
+      SIGNS.flatBack(mesh, F, board)
+      SIGNS.flat(mesh, 'sign_black', F, board, O.rim)
+      local e = second and 1 or -1
+      local pts = {{-e * w * .47, cz}, {e * w * .3, cz}}
+      SIGNS.stroke(mesh, 'sign_white', F, pts, h * .34, O.fill)
+      local tip, foot, up = e * w * .47, e * w * .27, h * .42
+      SIGNS.flat(mesh, 'sign_white', F, second and {{foot, cz - up}, {tip, cz}, {foot, cz + up}} or {{foot, cz + up}, {tip, cz}, {foot, cz - up}}, O.fill)
+    end)
+  elseif face == 'noexit_ca' then
+    local d = O.diamond / math.sqrt(2)
+    SIGNS.pole(mesh, T, cz + d)
+    local outer, i = {{0, cz - d}, {d, cz}, {0, cz + d}, {-d, cz}}, d - O.border * 1.2
+    SIGNS.flatBack(mesh, T, outer)
+    SIGNS.flat(mesh, 'sign_black', T, outer, O.rim)
+    SIGNS.flat(mesh, 'sign_yellow', T, {{0, cz - i}, {i, cz}, {0, cz + i}, {-i, cz}}, O.fill)
+    SIGNS.centred(mesh, 'glyphs_dark', T, 'NO', .13, 0, cz + .02, .42)
+    SIGNS.centred(mesh, 'glyphs_dark', T, 'EXIT', .13, 0, cz - .16, .42)
+  else return false end
+  return true
+end
+
 -- The North American regulatory faces (MUTCD) the game has no model of
-function SIGNS.drawAmerican(mesh, x, y, z, yaw, face, ways)
+function SIGNS.drawAmerican(mesh, x, y, z, yaw, face, request)
   local O, T = SIGNS.own, SOLID.frame(x, y, z, -yaw)
   local cz = O.z
+  if SIGNS.drawCanadian(mesh, T, face, request) then return end
   if face == 'yield' or face == 'yield_yellow' then
     -- (yield_yellow: the Vienna Convention's give way with a yellow field, no word)
     local s = .9
@@ -25064,6 +25251,8 @@ local function build(cells, i, j, options)
     if SIGNS.styles then
       SIGNS.style, SIGNS.iso = SIGNS.styles.family(options.signCountry or options.country, look, lat, lon)
       SIGNS.lon = lon
+      SIGNS.symbols = options.realStyle ~= false and SIGNS.style.symbols
+        and (tostring(options.signCountry or options.country):lower():find('quebec', 1, true) and 'fr' or 'en') or nil
     end
   end
   BUS_STOP.now = BUS_STOP.pick(SIGNS.styles and SIGNS.iso or nil, look, SIGNS.styles and SIGNS.lon or nil)
@@ -30588,7 +30777,7 @@ local function build(cells, i, j, options)
           elseif request.face == 'warn' then
             SIGNS.drawWarn(sceneDecor, x, y, z, yaw, kind, SIGNS.style.warn)
           elseif request.face then
-            SIGNS.drawAmerican(sceneDecor, x, y, z, yaw, request.face)
+            SIGNS.drawAmerican(sceneDecor, x, y, z, yaw, request.face, request)
           elseif kind == 'limit' then
             SIGNS.drawLimit(sceneDecor, x, y, z, yaw, request.value[1], request.value[2])
           elseif kind == 'town' then
