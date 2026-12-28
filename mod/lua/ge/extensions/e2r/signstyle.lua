@@ -192,9 +192,9 @@ end
 local GREEN_BOARD, BLUE_BOARD = {'sign_green', 'glyphs', 'glyphs'}, {'sign_blue', 'glyphs'}
 local WHITE_BLADE = {'sign_white', 'glyphs_dark'}
 M.FAMILIES = {
-  US = family({warn = 'diamond', limit = 'us', us = true, town = GREEN_BOARD, blade = GREEN_BOARD, exitBlue = false, allGreen = true}),
+  US = family({warn = 'diamond', limit = 'us', us = true, cross = 'white', town = GREEN_BOARD, blade = GREEN_BOARD, exitBlue = false, allGreen = true}),
   -- symbols: the faces Canada has without words (generator.lua SIGNS.canadian)
-  CA = family({warn = 'diamond', limit = 'ca', us = true, symbols = true, town = GREEN_BOARD, blade = GREEN_BOARD, exitBlue = false, allGreen = true,
+  CA = family({warn = 'diamond', limit = 'ca', us = true, symbols = true, cross = 'red_edge', town = GREEN_BOARD, blade = GREEN_BOARD, exitBlue = false, allGreen = true,
     leftYellow = true}),
   MX = family({warn = 'diamond', exitBlue = false}),
   GB = family({limit = 'uk', blade = WHITE_BLADE}),

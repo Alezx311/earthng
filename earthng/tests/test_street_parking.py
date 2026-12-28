@@ -41,6 +41,13 @@ class StreetParkingTests(unittest.TestCase):
         self.assertEqual(off, 0)
         self.assertGreaterEqual(free, bays)
 
+    def test_no_car_stands_at_a_level_crossing(self):
+        point = {'id': 'x', 'kind': 'level_crossing', 'tags': {}, 'pos': [250, 250, 10]}
+        near = lambda **o: min(abs(b[0] - 250) for b in self.bays({'parking:both': 'lane'}, points=[point], **o))
+        self.assertGreater(near(), 17.2)               # 15 m from the rail to the car's end
+        self.assertLess(near(), 24)
+        self.assertLess(near(realStyle=False), 6)
+
     def test_a_parking_lane_on_the_right_edge_facing_the_traffic(self):
         bays = self.bays({'parking:right': 'lane'})
         self.assertGreater(len(bays), 60)
