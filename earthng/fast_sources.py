@@ -24,7 +24,7 @@ import shapely
 from shapely.geometry import LineString, MultiPoint, Point
 from shapely.ops import transform
 
-VERSION = 'fast-36'         # source index cache: roads closed to all but buses are drawn (closed)
+VERSION = 'fast-37'         # source index cache: a single-track road is one lane wide (single_tracks)
 GEOMETRY = 'fast-33'         # mesh/material semantics; bump to reject tiles built by older code
 TILE = 500.0
 ROAD_LIFT = 0.12            # road surface over its profile (the ground mesh sits 0.25 under the DEM)
@@ -292,6 +292,46 @@ def infer_widths(roads, walks):
         if width >= road_width(tags) + WIDTH_GAIN:
             tags[WIDTH_KEY] = f'{width:.1f}'
             changed += 1
+    return changed
+
+
+# A single-track road: both directions on one lane, passing at passing places. In the British Isles
+# that is what lanes=1 on a two-way road says: of 3 653 such ways with a width tag (OSM, 28.12.2026)
+# the median is 3 m in Scotland and 3.5 m in England and Wales, 4 m on English residential streets.
+# Elsewhere lanes=1 is a road cars still pass each other on (SHARED), unless the map names passing
+# places. Bealach na Ba was drawn 5.4 m wide. Written under WIDTH_KEY, so a mapped width still wins.
+SINGLE_TRACK = 3.5
+SINGLE_CLASS = {'residential': 4.0}
+SINGLE_CLASSES = {'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'road'}
+# (west, south, east, north): clear of the French coast (Le Touquet 1.6 E, Dieppe 49.9 N) and the Faroes
+BRITISH_ISLES = ((-10.8, 51.0, 1.8, 61.0), (-10.8, 50.15, 1.42, 51.0), (-6.5, 49.8, -5.0, 50.15))
+
+
+def in_british_isles(lon, lat):
+    return any(w <= lon <= e and s <= lat <= n for w, s, e, n in BRITISH_ISLES)
+
+
+def single_tracks(roads):
+    """Write WIDTH_KEY into the tags of two-way single-track roads with no width of their own:
+    lanes=1 mapped or carried over (LANES_KEY), in the British Isles or with passing_places=yes.
+    est_width, where given, is taken before SINGLE_TRACK. roads as infer_widths; the ways changed."""
+    changed = 0
+    for wid in sorted(roads):
+        tags, nodes = roads[wid]
+        if (tags.get('highway') not in SINGLE_CLASSES or not nodes or oneway(tags) or 'width' in tags or WIDTH_KEY in tags
+                or tags.get('junction') in ('roundabout', 'circular')):
+            continue
+        lanes = tagged_lanes(tags)
+        if lanes is None:
+            lanes = number(tags.get(LANES_KEY), None)
+        if lanes != 1:
+            continue
+        _, lon, lat = nodes[len(nodes) // 2]
+        if tags.get('passing_places') not in ('yes', 'true') and not in_british_isles(lon, lat):
+            continue
+        width = number(tags.get('est_width'), SINGLE_CLASS.get(tags['highway'], SINGLE_TRACK))
+        tags[WIDTH_KEY] = f'{max(2.5, min(road_width(tags), width)):.1f}'
+        changed += 1
     return changed
 
 
@@ -1076,6 +1116,7 @@ def _prepare(source, output, dem, emit=print, point=None, cancelled=None, box=No
     check()
     emit(f'lanes carried over to {infer_lanes(roads)} untagged ways')
     emit(f'widths read off the sidewalks of {infer_widths(roads, walks)} main streets')
+    emit(f'{single_tracks(roads)} single-track roads one lane wide')
     del walks
     order = sorted(roads)
     lens = [len(roads[w][1]) for w in order]

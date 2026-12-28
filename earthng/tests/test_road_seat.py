@@ -415,6 +415,8 @@ class RoadSeatTests(unittest.TestCase):
         # a width the map measured on a street stays, and so does another art pack's road; a lanes tag is no width
         self.assertAlmostEqual(width(dict(plain, width=4, tags={'highway': 'residential', 'width': '4'})), 4, places=6)
         self.assertAlmostEqual(width(dict(plain, width=3, tags={'highway': 'service', 'lanes': '1'})), 6, places=6)
+        # a single-track road is as wide as the pack says (fast_sources.single_tracks)
+        self.assertAlmostEqual(width(dict(plain, width=3.5, tags={'highway': 'tertiary', 'lanes': '1', 'e2r:width': '3.5'})), 3.5, places=6)
         self.assertAlmostEqual(width(dict(plain, width=4, tags={'highway': 'residential', 'oneway': 'yes'})), 6, places=6)
         self.assertAlmostEqual(width(plain, realStyle=False), 4, places=6)
         # the cell is every build's: its road is not the one made wider

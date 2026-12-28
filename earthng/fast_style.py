@@ -799,7 +799,7 @@ def line_kind(tags):
 
 # Road details painted or shaped by the generator at a way node (it finds the road under the
 # node). 'stop_sign' because 'stop' is a bus stop: an older runtime skips unknown kinds.
-ROAD_DETAILS = ('crossing', 'give_way', 'stop_sign', 'mini_roundabout', 'turning_circle')
+ROAD_DETAILS = ('crossing', 'give_way', 'stop_sign', 'mini_roundabout', 'turning_circle', 'passing_place')
 UNMARKED = ('no', 'none', 'unmarked')
 
 
@@ -831,6 +831,8 @@ def point_kind(tags):
         return 'mini_roundabout'
     if highway in ('turning_circle', 'turning_loop'):
         return 'turning_circle'
+    if highway == 'passing_place':
+        return 'passing_place'
     # Retain the surveyed fact even when an older runtime does not draw it.
     if highway == 'traffic_signals':
         return 'signal'

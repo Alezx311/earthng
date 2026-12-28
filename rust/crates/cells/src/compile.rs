@@ -106,7 +106,7 @@ pub fn keep_scenery(kind: &str, include: Option<&Value>) -> bool {
         "poi" | "pin" | "bench" | "waste_basket" | "gate" | "lift_gate" => get("pois"),
         "power" => get("barriers"),
         "path" | "signal" | "traffic_sign" | "road" | "junction" | "crossing" | "give_way" | "stop_sign"
-        | "mini_roundabout" | "turning_circle" | "island" | "gantry" | "rail" => true,
+        | "mini_roundabout" | "turning_circle" | "passing_place" | "island" | "gantry" | "rail" => true,
         _ => get("cover"),
     }
 }
