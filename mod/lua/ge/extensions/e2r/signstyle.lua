@@ -62,7 +62,11 @@ M.BOXES = {
 --   us: the MUTCD regulatory set (YIELD, DO NOT ENTER, ONE WAY, DO NOT PASS, no priority road);
 --   giveWay: 'yellow' (the give-way triangle's field yellow, drawn: Poland, Sweden, Finland);
 --   town and blade: board and letter colours (materials); exitBlue: a motorway's exits on blue
---   boards (else green); allGreen: every road's guide signs green.
+--   boards (else green); allGreen: every road's guide signs green;
+--   leftYellow: the road's lines by side, in the real style only: yellow to a driver's left (between the two directions,
+--     the left edge of a one-way carriageway), white between lanes of one direction, on the right
+--     edge, at a stop and in the lane arrows. A crossing keeps the look's paint: Quebec's are
+--     yellow where nothing stops the traffic, other provinces' white.
 local DEFAULT = {warn = 'triangle', limit = 'disc', town = {'sign_white', 'glyphs_dark'}, blade = {'plate', 'glyphs'},
   exitBlue = true}
 M.DEFAULT = DEFAULT
@@ -76,7 +80,8 @@ local GREEN_BOARD, BLUE_BOARD = {'sign_green', 'glyphs', 'glyphs'}, {'sign_blue'
 local WHITE_BLADE = {'sign_white', 'glyphs_dark'}
 M.FAMILIES = {
   US = family({warn = 'diamond', limit = 'us', us = true, town = GREEN_BOARD, blade = GREEN_BOARD, exitBlue = false, allGreen = true}),
-  CA = family({warn = 'diamond', limit = 'ca', us = true, town = GREEN_BOARD, blade = GREEN_BOARD, exitBlue = false, allGreen = true}),
+  CA = family({warn = 'diamond', limit = 'ca', us = true, town = GREEN_BOARD, blade = GREEN_BOARD, exitBlue = false, allGreen = true,
+    leftYellow = true}),
   MX = family({warn = 'diamond', exitBlue = false}),
   GB = family({limit = 'uk', blade = WHITE_BLADE}),
   IE = family({warn = 'diamond', blade = WHITE_BLADE}),

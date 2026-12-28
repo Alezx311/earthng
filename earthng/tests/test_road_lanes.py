@@ -5,6 +5,8 @@ from pathlib import Path
 
 from lupa.luajit21 import LuaRuntime
 
+import test_generator
+
 SOURCE = Path(__file__).resolve().parents[2] / 'mod/lua/ge/extensions/e2r/generator.lua'
 LANE_M = 28.0
 LANE_KINDS = ('e2rf_road_lane', 'e2rf_road_major_lane', 'e2rf_road_worn_lane')
@@ -312,6 +314,137 @@ class RoadLaneTests(unittest.TestCase):
         self.assertEqual(lanes(14, {'highway': 'secondary', 'width': '14'}), '--++')
         self.assertEqual(lanes(10.5, {'highway': 'primary', 'oneway': 'yes', 'e2r:lanes': '3', 'width': '10.5'}), '+++')
         self.assertEqual(lanes(10.5, {'highway': 'secondary', 'lanes:forward': '2', 'lanes:backward': '1', 'width': '10.5'}), '-++')
+
+
+class LineColours(unittest.TestCase):
+    """Canada's lines by side (signstyle.lua leftYellow): yellow to a driver's left, white elsewhere."""
+
+    NORTH_AMERICA = {'block': 'north-america', 'markings': 'yellow'}
+
+    def setUp(self):
+        self.h = test_generator.GeneratorTests()
+        self.h.setUp()
+        styles = test_generator.SOURCE.parent / 'signstyle.lua'
+        self.h.generator.setSignStyles(self.h.lua.execute(styles.read_text(encoding='utf8')))
+
+    def lines(self, width, tags, country='nova-scotia', points=(), look=None, **opts):
+        """{'white'|'yellow': the middles (north of the road's own) of the lines across x = 250.5}"""
+        road = {'id': 'r', 'nodes': ['a', 'b'], 'width': width, 'tags': {'sidewalk': 'no', 'width': str(width), **tags},
+                'points': test_generator.line(-50, 250, 550, 250)}
+        scene = self.h.build([{'roads': [road], 'points': list(points)}], country=country,
+                             look=look or self.NORTH_AMERICA, **opts)[0]
+        out = {}
+        for colour, kind in (('white', 'e2rf_mark'), ('yellow', 'e2rf_mark_yellow')):
+            tris = [t for t in self.h.triangles(scene, kind) if min(p[0] for p in t) <= 250.5 <= max(p[0] for p in t)]
+            out[colour] = sorted({round((min(p[1] for p in t) + max(p[1] for p in t)) / 2 - 250, 1) for t in tris})
+        return out
+
+    def test_a_two_way_road_has_a_yellow_centre_and_white_edges(self):
+        self.assertEqual(self.lines(7, {'highway': 'secondary', 'lanes': '2'}), {'white': [-3.2, 3.2], 'yellow': [0]})
+
+    def test_lanes_of_one_direction_are_parted_in_white(self):
+        found = self.lines(14, {'highway': 'secondary', 'lanes': '4'})
+        self.assertEqual(found, {'white': [-6.7, -3.5, 3.5, 6.7], 'yellow': [-.1, .1]})
+        # two lanes one way and one the other: the yellow line is where the directions meet
+        found = self.lines(10.5, {'highway': 'secondary', 'lanes': '3', 'lanes:forward': '2', 'lanes:backward': '1'})
+        self.assertEqual((len(found['yellow']), len(found['white'])), (1, 3))
+        self.assertAlmostEqual(found['yellow'][0], 1.8, delta=.1)
+        # three lanes and no word on the middle one: either line may part the directions
+        found = self.lines(10.5, {'highway': 'secondary', 'lanes': '3'})
+        self.assertEqual((len(found['yellow']), len(found['white'])), (2, 2))
+
+    def test_a_divided_roads_left_edge_is_yellow_whichever_way_it_was_drawn(self):
+        # the road is drawn eastwards, so its left is north
+        found = self.lines(7, {'highway': 'trunk', 'oneway': 'yes', 'lanes': '2'})
+        self.assertEqual(found, {'white': [-3.2, 0], 'yellow': [3.2]})
+        found = self.lines(7, {'highway': 'trunk', 'oneway': '-1', 'lanes': '2'})
+        self.assertEqual(found, {'white': [0, 3.2], 'yellow': [-3.2]})
+
+    def test_other_countries_and_a_chosen_look_keep_their_paint(self):
+        tags = {'highway': 'secondary', 'lanes': '2'}
+        every = [-3.2, 0, 3.2]
+        self.assertEqual(self.lines(7, tags, country='us-ohio'), {'white': [], 'yellow': every})
+        self.assertEqual(self.lines(7, tags, country='ukraine', look={'block': 'postsoviet', 'markings': 'white'}),
+                         {'white': every, 'yellow': []})
+        # a player's own choice of white, or of no paint at all
+        self.assertEqual(self.lines(7, tags, look={**self.NORTH_AMERICA, 'markings': 'white'}), {'white': every, 'yellow': []})
+        self.assertEqual(self.lines(7, tags, look={**self.NORTH_AMERICA, 'markings': 'none'}), {'white': [], 'yellow': []})
+        # the live window's look names no paint: Canada's centre is yellow there too
+        self.assertEqual(self.lines(7, tags, look={'block': 'north-america'}), {'white': [-3.2, 3.2], 'yellow': [0]})
+
+    def test_a_stop_line_is_white_and_a_crossing_keeps_the_looks_paint(self):
+        tags = {'highway': 'residential', 'lane_markings': 'no'}
+        def painted(kind, country):
+            point = {'id': 'p', 'kind': kind, 'pos': [250, 250, 20], 'tags': {'crossing': 'zebra', 'direction': 'forward'}}
+            found = self.lines(7, tags, country=country, points=[point])
+            return bool(found['white']), bool(found['yellow'])
+        self.assertEqual(painted('crossing', 'nova-scotia'), (False, True))
+        self.assertEqual(painted('crossing', 'us-ohio'), (False, True))
+        # the bar lies back from its node: read it off the whole tile
+        def bars(country):
+            road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 7, 'tags': {**tags, 'sidewalk': 'no'},
+                    'points': test_generator.line(-50, 250, 550, 250)}
+            stop = {'id': 'p', 'kind': 'stop_sign', 'pos': [250, 250, 20], 'tags': {'direction': 'forward'}}
+            scene = self.h.build([{'roads': [road], 'points': [stop]}], country=country, look=self.NORTH_AMERICA)[0]
+            return [bool(list(self.h.triangles(scene, k))) for k in ('e2rf_mark', 'e2rf_mark_yellow')]
+        self.assertEqual(bars('nova-scotia'), [True, False])
+        self.assertEqual(bars('us-ohio'), [False, True])
+
+    def test_only_the_real_style_paints_by_side(self):
+        # toon, model, synth, pixel and the seasons (options.realStyle = false) keep one paint
+        roads = {
+            'two-way': (7, {'highway': 'secondary', 'lanes': '2'}, [0], [-3.2, 3.2]),
+            'four lanes': (14, {'highway': 'secondary', 'lanes': '4'}, [-.1, .1], [-6.7, -3.5, 3.5, 6.7]),
+            'divided': (7, {'highway': 'trunk', 'oneway': 'yes', 'lanes': '2'}, [3.2], [-3.2, 0]),
+            'divided, drawn backwards': (7, {'highway': 'trunk', 'oneway': '-1', 'lanes': '2'}, [-3.2], [0, 3.2]),
+            'motorway': (7, {'highway': 'motorway', 'oneway': 'yes', 'lanes': '2'}, None, None),
+            'ramp': (5, {'highway': 'motorway_link', 'oneway': 'yes', 'lanes': '1'}, None, None),
+            'two-lane ramp': (7, {'highway': 'trunk_link', 'oneway': 'yes', 'lanes': '2'}, None, None),
+        }
+        for name, (width, tags, yellow, white) in roads.items():
+            with self.subTest(name):
+                real = self.lines(width, tags)
+                every = sorted(real['white'] + real['yellow'])
+                self.assertTrue(real['white'] and real['yellow'], real)
+                if yellow is None:
+                    self.assertEqual(real['yellow'], [max(every)])   # drawn eastwards: its left is north
+                else:
+                    self.assertEqual(real, {'white': white, 'yellow': yellow})
+                self.assertEqual(self.lines(width, tags, realStyle=True), real)
+                self.assertEqual(self.lines(width, tags, realStyle=False), {'white': [], 'yellow': every})
+                # a look that names white, no paint, or nothing at all (the live window)
+                for markings, kept in (('white', {'white': every, 'yellow': []}), ('none', {'white': [], 'yellow': []}),
+                                       (None, {'white': every, 'yellow': []})):
+                    look = {'block': 'north-america', **({'markings': markings} if markings else {})}
+                    self.assertEqual(self.lines(width, tags, look=look, realStyle=False), kept)
+
+    def test_stop_lines_and_arrows_go_by_the_real_style_too(self):
+        def paint(ends, tags, points=(), **opts):
+            road = {'id': 'r', 'nodes': ['a', 'b'], 'width': 7, 'points': test_generator.line(ends[0], 250, ends[1], 250),
+                    'tags': {'highway': 'residential', 'lane_markings': 'no', 'sidewalk': 'no', **tags}}
+            scene = self.h.build([{'roads': [road], 'points': list(points)}], **{
+                'country': 'nova-scotia', 'look': self.NORTH_AMERICA, **opts})[0]
+            return [sorted(self.h.triangles(scene, k)) for k in ('e2rf_mark', 'e2rf_mark_yellow')]
+        stop = {'id': 'p', 'kind': 'stop_sign', 'pos': [250, 250, 20], 'tags': {'direction': 'forward'}}
+        turn = {'oneway': 'yes', 'lanes': '2', 'turn:lanes': 'left|through'}
+        for name, args, opts in (('stop line', ((-50, 550), {}, [stop]), {}),
+                                 ('arrows', ((0, 400), turn), {'experimentalDetail': True})):
+            with self.subTest(name):
+                white, yellow = paint(*args, **opts)
+                self.assertTrue(white)
+                self.assertEqual(yellow, [])
+                # the same shapes, back in the look's paint
+                self.assertEqual(paint(*args, realStyle=False, **opts), [[], white])
+                for look in ({**self.NORTH_AMERICA, 'markings': 'white'}, {'block': 'north-america'}):
+                    self.assertEqual(paint(*args, realStyle=False, look=look, **opts), [white, []])
+                # and as in a country that keeps one paint
+                self.assertEqual(paint(*args, country='us-ohio', **opts), [[], white])
+
+    def test_a_tile_of_another_style_leaves_the_next_one_as_it_was(self):
+        tags = {'highway': 'secondary', 'lanes': '2'}
+        real = self.lines(7, tags)
+        self.lines(7, tags, realStyle=False)
+        self.assertEqual(self.lines(7, tags), real)
 
 
 if __name__ == '__main__':
