@@ -7119,6 +7119,7 @@ function DETAIL.paint(ctx)
           local c, tx, ty = alongLine(points, dist, s)
           local z0 = (alongLine(points, dist, s - zebra / 2)[3] or 0) + ctx.z
           local z1 = (alongLine(points, dist, s + zebra / 2)[3] or 0) + ctx.z
+          if ctx.crossed then ctx.crossed[#ctx.crossed + 1] = {c[1], c[2], tx, ty, zebra, width} end
           local pitch = DETAIL.stripe + DETAIL.gap
           local count = math.max(1, math.floor((hi - lo + DETAIL.gap) / pitch))
           local first = (lo + hi) / 2 - (count - 1) * pitch / 2
@@ -7177,6 +7178,61 @@ function DETAIL.paint(ctx)
   return painted
 end
 
+-- The stop line of a traffic light: a white bar across the lanes that drive at it. lights: the
+-- lights of SIGNS.plan, so a line stands only where a light does and only for who it faces.
+-- ctx: as DETAIL.paint's, with crossed ({x, y, tx, ty, depth, width} of every crossing painted) and
+-- emitLine(poly, material). before: metres from the light's pole back to the line; clear: from the line to a
+-- crossing; behind, ahead: how far from the light a crossing is still its own. The line goes before
+-- its crossing (Ontario Traffic Manual, Book 5: 1 m, over the approach half of the road); where the
+-- road is too short for that there is none.
+DETAIL.halt = {before = 1, clear = 1.2, behind = 10, ahead = 4, least = 2, short = .5}
+function DETAIL.stopLines(ctx, lights)
+  local H, painted = DETAIL.halt, 0
+  local function put(poly) ctx.emitLine(poly, 'mark') end
+  for index, r in ipairs(lights) do
+    local road, dist, dir = r.road, r.dist, r.dir
+    local points, length = road.points, dist[#dist]
+    local p, px, py = alongLine(points, dist, r.s)
+    if r.kind == 'signal' and boundsTouch(ctx.rect, {p[1], p[2], p[1], p[2]}, 15) then
+      local sx, sy = px * dir, py * dir   -- the travel direction
+      local at = -H.before                -- metres along it from the light
+      for _, q in ipairs(ctx.crossed) do
+        local dx, dy = q[1] - p[1], q[2] - p[2]
+        local along, aside = dx * sx + dy * sy, math.abs(dx * sy - dy * sx)
+        if along > -H.behind and along < H.ahead and aside < q[6] / 2 and math.abs(q[3] * sx + q[4] * sy) > .9 then
+          at = math.min(at, along - q[5] / 2 - H.clear - DETAIL.bar / 2)
+        end
+      end
+      local s = r.s + dir * at
+      local cuts = ctx.cutsOf[road] or NONE
+      if s > (cuts[1] or 0) + H.short and s < length - (cuts[2] or 0) - H.short then
+        local tags = road.tags or NONE
+        local width = math.max(.5, math.min(80, road.width or 7))
+        local L = ROADS.lanes(tags, width)
+        local lo, hi = -width / 2 + L.right, width / 2 - L.left
+        if not L.oneway then
+          -- the lanes are shared out as the centre line is (ROADS.marks)
+          local mid = L.split and lo + L.split * L.carriage / L.n or (lo + hi) / 2
+          if (dir > 0) == not ROADS.leftHand then hi = mid else lo = mid end
+        end
+        if hi - lo >= H.least then
+          local c, tx, ty = alongLine(points, dist, s)
+          -- a one-way road's in halves, from the crown to either edge
+          local parts = L.oneway and 2 or 1
+          local w = (hi - lo) / parts
+          for n = 1, parts do
+            local o = lo + (n - .5) * w
+            paintQuad(put, {c[1] - ty * o, c[2] + tx * o}, -ty, tx, w, DETAIL.bar, (c[3] or 0) + ctx.z)
+          end
+          painted = painted + 1
+        end
+      end
+    end
+    if index % 64 == 0 then ctx.pause() end
+  end
+  return painted
+end
+
 -- Road signs (options.experimentalDetail): the game's Italian set in the common art
 -- (garage_and_dealership/Clutter, dated 2013, so 0.39 has it too), a 3.35 m pole and its face
 -- in one model, the face to local -Y (yaw = atan2 of the travel direction turns it to the
@@ -7187,7 +7243,7 @@ end
 -- driver's side of travel along `road` in direction `dir` (+1 the point order) at arc length s.
 local SIGNS = {dir = GDC .. 'italy_traf_sign_', near = .5, mouth = 1.2, priority = 5, speedAt = 8,
   oneway = 3, noentry = 1, crossing = 2, minor = 2, top = 3, lights = 30,
-  lead = 45, pair = 30, cluster = 45, slots = 3, reach = 15, rail = 6,
+  lead = 45, leg = 30, pair = 30, cluster = 45, slots = 3, reach = 15, rail = 6,
   speeds = {[30] = true, [50] = true, [60] = true, [80] = true, [90] = true, [100] = true}}
 SIGNS.models = {give_way = 'give_way', stop_sign = 'stop', priority = 'priorityroad', crossing = 'zebra',
   oneway = 'one_way', noentry = 'noentry', roundabout = 'roundabout', dead_end = 'dead_end',
@@ -7423,6 +7479,33 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
     local list = id and mouths[id]
     return list and #list >= 3 and list or nil
   end
+  -- the road a way split at its end e (1, 2) goes on as, and the end it is entered at; nil at a
+  -- junction or a dead end
+  local function onward(road, e)
+    local list = road.nodes and mouths[road.nodes[e] or false]
+    if not list or #list ~= 2 then return nil end
+    local o = list[1].road == road and list[1].e == e and list[2] or list[1]
+    if o.road ~= road then return o.road, o.e end
+  end
+  -- junctionAt through the places a way is split (at a bridge, a lane more): the junction, the last
+  -- road on the way to it and how far it is
+  local function junctionOn(road, e, d, reach)
+    for _ = 1, 6 do
+      if d > reach then return nil end
+      local list = road.nodes and mouths[road.nodes[e] or false]
+      if list and #list >= 3 then
+        -- (a lane that only leaves the road crosses nobody: two ways in at least)
+        local ways = 0
+        for _, m in ipairs(list) do if inbound(m) then ways = ways + 1 end end
+        if ways < 2 then return nil end
+        return list, road, d
+      end
+      local o, from = onward(road, e)
+      if not o then return nil end
+      road, e = o, 3 - from
+      d = d + arc(road)[#road.points]
+    end
+  end
   -- one light to an approach: mapped nodes of one stop line stand as one
   local lightsOn = {}
   local function light(road, s, dir, key)
@@ -7430,6 +7513,15 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
     if not seen then seen = {}; lightsOn[road] = seen end
     for _, q in ipairs(seen) do
       if q[2] == dir and math.abs(q[1] - s) < SIGNS.pair then return end
+    end
+    -- the stop line may be mapped on the next piece of a split way
+    for e = 1, 2 do
+      local o, from = onward(road, e)
+      local length = o and arc(o)[#o.points]
+      for _, q in ipairs(o and lightsOn[o] or NONE) do
+        local d = (e == 2 and arc(road)[#road.points] - s or s) + (from == 1 and q[1] or length - q[1])
+        if d < SIGNS.pair and q[2] == ((e == 2) == (from == 1) and dir or -dir) then return end
+      end
     end
     seen[#seen + 1] = {s, dir}
     add('signal', road, s, dir, key)
@@ -7466,12 +7558,55 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
       if index % 256 == 0 then pause() end
     end
   end
-  local lights = {}
+  local lights, litNodes = {}, {}
+  local function hasLights(point)
+    local tags = point.tags or NONE
+    return point.kind == 'signal' or point.kind == 'crossing' and (tags.crossing == 'traffic_signals' or tags['crossing:signals'] == 'yes')
+  end
+  -- (the road vertices lights stand at)
+  for _, point in ipairs(wanted) do
+    local p = point.pos
+    for cell = 0, hasLights(point) and 8 or -1 do
+      for _, v in ipairs(vertices[(floor(p[1]) + cell % 3 + 65535) * 131072 + floor(p[2]) + floor(cell / 3) + 65535] or NONE) do
+        local q = v[1].points[v[2]]
+        if (q[1] - p[1]) ^ 2 + (q[2] - p[2]) ^ 2 < SIGNS.near ^ 2 then litNodes[q] = true end
+      end
+    end
+  end
+  -- whether a junction (junctionOn) has lights of its own: on its node or on another of its roads
+  local function litJunction(list, last)
+    for _, m in ipairs(list or NONE) do
+      local on, from, gone = m.road, m.e, 0
+      while on and gone <= SIGNS.leg do
+        local pts, dist = on.points, arc(on)
+        for k = from == 1 and 1 or #pts, from == 1 and #pts or 1, from == 1 and 1 or -1 do
+          local along = gone + (from == 1 and dist[k] or dist[#dist] - dist[k])
+          if along > SIGNS.leg or m.road == last and along > 0 then break end
+          if litNodes[pts[k]] then return true end
+        end
+        gone = m.road == last and math.huge or gone + dist[#dist]
+        on, from = onward(on, 3 - from)
+      end
+    end
+    return false
+  end
+  -- Who lights at arc s of a road are for: 'forward' or 'backward', who drives at the junction they
+  -- belong to and not who has just left it; nil, both ways. Between two junctions the one with
+  -- lights of its own has them, else one twice as near. litOnly: a crossing's, which stands on its own
+  -- (both ways) by a junction without lights.
+  local function facing(road, s, length, reach, litOnly)
+    local a, lastA, da = junctionOn(road, 2, length - s, reach)
+    local b, lastB, db = junctionOn(road, 1, s, reach)
+    local litA, litB = litJunction(a, lastA), litJunction(b, lastB)
+    if litOnly or litA ~= litB then a, b = litA and a, litB and b end
+    if a and b then
+      if da * 2 < db then b = nil elseif db * 2 < da then a = nil end
+    end
+    return a and not b and 'forward' or b and not a and 'backward' or nil
+  end
   for _, point in ipairs(wanted) do
     local p, tags = point.pos, point.tags or NONE
-    if point.kind == 'signal' or point.kind == 'crossing' and (tags.crossing == 'traffic_signals' or tags['crossing:signals'] == 'yes') then
-      lights[#lights + 1] = p
-    end
+    if hasLights(point) then lights[#lights + 1] = p end
     local found
     for dx = -1, 1 do
       for dy = -1, 1 do
@@ -7522,9 +7657,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
           end
         else
           local direction = tags['traffic_signals:direction'] or tags.direction
-          local ahead, behind = junctionAt(road, 2, length - s), junctionAt(road, 1, s)
-          if direction == nil and ahead and not behind then direction = 'forward' end
-          if direction == nil and behind and not ahead then direction = 'backward' end
+          if direction == nil then direction = facing(road, s, length, SIGNS.lead) end
           if fwd and direction ~= 'backward' then light(road, s - 2, 1, point.id .. ':f') end
           if back and direction ~= 'forward' then light(road, s + 2, -1, point.id .. ':b') end
         end
@@ -7532,8 +7665,9 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
         -- a street's crossing, not a footway over a yard's service way or a car park's aisle
         if ROADS.rankOf(road.tags or NONE) < SIGNS.minor then fwd, back = false, false end
         if tags.crossing == 'traffic_signals' or tags['crossing:signals'] == 'yes' then
-          if fwd then light(road, s - SIGNS.crossing, 1, point.id .. ':signal:f') end
-          if back then light(road, s + SIGNS.crossing, -1, point.id .. ':signal:b') end
+          local direction = facing(road, s, length, SIGNS.leg, true)
+          if fwd and direction ~= 'backward' then light(road, s - SIGNS.crossing, 1, point.id .. ':signal:f') end
+          if back and direction ~= 'forward' then light(road, s + SIGNS.crossing, -1, point.id .. ':signal:b') end
         end
         if fwd then add('crossing', road, s - SIGNS.crossing, 1, point.id .. ':f') end
         if back then add('crossing', road, s + SIGNS.crossing, -1, point.id .. ':b') end
@@ -28478,15 +28612,20 @@ local function build(cells, i, j, options)
       surface = function(material, poly) roads.polygon(material, tune.lean(poly), 'flat') end,
       mark = function(poly) if markKind then roadDecor.polygon(markKind, tune.lean(poly), 'flat') end end})
   end
+  -- the signs are planned here: a light's stop line is paint, and the paint is laid before the signs
+  lists.signPlan = (options.experimentalDetail or options.hyper) and not distant and lists.signMouths and
+    SIGNS.plan(lists.roads, lists.signMouths, lists.signOrder, lists.points, cutsOf, pause) or nil
   if visualRoads and markKind and not distant then
-    DETAIL.paint({roads = lists.roads, points = lists.points, stars = stars, cutsOf = cutsOf, rect = rect,
+    tune.halt = {rect = rect, cutsOf = cutsOf, z = lift + DECAL.markLift, pause = pause,
+      crossed = lists.signPlan and options.realStyle ~= false and {} or nil}
+    tune.paint = {roads = lists.roads, crossed = tune.halt.crossed, points = lists.points, stars = stars, cutsOf = cutsOf, rect = rect,
       kinds = DETAIL.kinds, z = lift + DECAL.markLift, zebraMouth = tune.zebraMouth,
       tactile = ROADS.TACTILE.on and function(...) ROADS.TACTILE.lay(roadDecor, ...) end or nil,
       emit = function(poly) roadDecor.polygon(markKind, tune.lean(poly), 'flat') end, pause = pause,
       emitStop = function(poly) roadDecor.polygon(SIGNS.linePaint(options, markKind, markChoice), tune.lean(poly), 'flat') end,
       -- ERI: a zebra's stripe (paintQuad's corners) in pieces of at most .75 m along it, each
       -- corner and each piece's centre markLift over the top asphalt there (zebraTop)
-      emitTop = (tune.zebraTop or 0) > 0 and function(poly)
+      emitTop = (tune.zebraTop or 0) > 0 and function(poly, kind)
         local p1, p2, p3, p4 = poly[1], poly[2], poly[3], poly[4]
         local n = math.max(1, math.ceil(math.sqrt((p4[1] - p1[1]) ^ 2 + (p4[2] - p1[2]) ^ 2) / .75))
         local pts = {}
@@ -28513,9 +28652,13 @@ local function build(cells, i, j, options)
           if up > 0 then
             for k, q in ipairs(piece) do piece[k] = {q[1], q[2], q[3] + up, q[4], q[5]} end
           end
-          roadDecor.polygon(markKind, piece, 'flat')
+          roadDecor.polygon(kind or markKind, piece, 'flat')
         end
-      end or nil})
+      end or nil}
+    DETAIL.paint(tune.paint)
+    -- a light's stop line lies on the top asphalt, as a zebra's stripes do
+    tune.halt.emitLine = tune.paint.emitTop or function(poly, kind) roadDecor.polygon(kind, tune.lean(poly), 'flat') end
+    if tune.halt.crossed then DETAIL.stopLines(tune.halt, lists.signPlan) end
     -- (options.hyper: the game's real pack at full detail draws the road's own furniture that
     -- a pack's experiment asked for one by one: lane arrows here, signs and lights in the scene)
     if options.experimentalDetail or options.hyper then
@@ -30491,8 +30634,7 @@ local function build(cells, i, j, options)
     end
   end
   OFFROAD.signs = {}
-  OFFROAD.signRequests = (options.experimentalDetail or options.hyper) and not distant and lists.signMouths and
-    SIGNS.plan(lists.roads, lists.signMouths, lists.signOrder, lists.points, cutsOf, pause) or nil
+  OFFROAD.signRequests = lists.signPlan
   if OFFROAD.signRequests and #OFFROAD.signRequests > 0 then
     local report = type(options.detailReport) == 'table' and options.detailReport or nil
     -- The small known footprint of a sign/signal must avoid buildings, water, paths and
