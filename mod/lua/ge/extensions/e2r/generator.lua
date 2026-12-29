@@ -3497,10 +3497,26 @@ function WATER.plants(o, cap)
 end
 -- Fields: one crop a field, as a July drive past them shows (fast_style.FIELDS: ploughed black
 -- soil, ripe wheat with its tramlines, stubble, sunflower or maize in rows). The crop comes from
--- the field's own id, its rows run along the field's longer side (a '_y' kind: along y). One
--- 24 m sheet of soil and straw blots over every field read as a checker from the road.
+-- the field's `crop` where that names one, else from its own id; its rows run along the field's
+-- longer side (a '_y' kind: along y). One 24 m sheet of soil and straw blots over every field
+-- read as a checker from the road.
 local FIELD = {crops = {'farmland', 'farmland', 'farmland_wheat', 'farmland_wheat', 'farmland_wheat',
-  'farmland_stubble', 'farmland_stubble', 'farmland_rows', 'farmland_rows', 'farmland_rows'}}
+  'farmland_stubble', 'farmland_stubble', 'farmland_rows', 'farmland_rows', 'farmland_rows'}, tagged = {}}
+-- crop=* by what it looks like when the wheat is ripe: grain stands, rape and pulses are cut
+-- before it, maize and roots are still green in their rows
+for look, crops in pairs({farmland = 'fallow',
+    farmland_wheat = 'wheat barley rye oat oats triticale spelt cereal cereals grain flax linseed canary_seed millet buckwheat',
+    farmland_stubble = 'rape rapeseed canola mustard camelina lentil lentils pea peas chickpea chickpeas',
+    farmland_rows = 'maize corn sorghum sunflower soy soya soybean soybeans bean beans potato potatoes sugar_beet '
+      .. 'sugar_beets beet vegetable vegetables tomato tomatoes tobacco cotton strawberry'}) do
+  for crop in crops:gmatch('%S+') do FIELD.tagged[crop] = look end
+end
+-- the plants that stand along a rowed field's edge; a low crop (potatoes, soya) has none
+FIELD.tall = {maize = 'rows_maize', corn = 'rows_maize', sorghum = 'rows_maize', sunflower = 'rows'}
+-- the first of a field's crops ('wheat;barley'), '' where it names none
+function FIELD.crop(area)
+  return tostring((area.tags or NONE).crop or ''):lower():match('^%s*([%w_]*)')
+end
 for _, crop in ipairs({'farmland', 'farmland_wheat', 'farmland_stubble', 'farmland_rows'}) do
   for _, kind in ipairs({crop, crop .. '_y'}) do
     COVER_SCALE[kind], CLAIM[kind] = COVER_SCALE.farmland, CLAIM.farmland
@@ -3511,7 +3527,7 @@ function FIELD.of(area, kind)
   if kind ~= 'farmland' or not area then return kind end
   local crop = area.fieldKind
   if not crop then
-    crop = FIELD.crops[hash(tostring(area.id or '')) % #FIELD.crops + 1]
+    crop = FIELD.tagged[FIELD.crop(area)] or FIELD.crops[hash(tostring(area.id or '')) % #FIELD.crops + 1]
     local b = ringBounds(area.rings or NONE)
     if b and b[4] - b[2] > b[3] - b[1] then crop = crop .. '_y' end
     area.fieldKind = crop
@@ -31116,7 +31132,8 @@ local function build(cells, i, j, options)
       for index, area in ipairs(lists.areas) do
         local crop = area.kind == 'farmland' and ringsTouch(area.rings, rect) and FIELD.of(area, 'farmland')
         local layer = crop and ((M.wheat[crop] and 'grain')
-          or (M.rowed[crop] and (hash('rows:' .. tostring(area.id or '')) % 2 == 0 and 'rows' or 'rows_maize')))
+          or (M.rowed[crop] and (FIELD.tall[FIELD.crop(area)] or (not FIELD.tagged[FIELD.crop(area)]
+            and (hash('rows:' .. tostring(area.id or '')) % 2 == 0 and 'rows' or 'rows_maize')))))
         if layer and F.layer(layer, 0, 0) then
           for _, ring in ipairs(area.rings) do
             for k = 1, #ring do
