@@ -27,5 +27,6 @@ Start with the [player README](../README.md). Repository instructions are in [AG
 | [EDITS_HUB.md](EDITS_HUB.md) | Sharing edit layers: hub API, revisions, moderation, install, the layer on the web 3D preview |
 | [AREA_PACKS.md](AREA_PACKS.md) | A pack of the exact area chosen on earthng.com: release pin, request, release builder, readiness manifest, the Kyiv reference |
 | [COMMISSIONS.md](COMMISSIONS.md) | Custom assets made to order for a place: order flow, hub API, rights and the `commissioned` registry family |
+| [SECURITY.md](SECURITY.md) | Security rules: where visitor text goes, rules for AI steps, the GPU dispatcher, keys and backups |
 
 Internal design notes, experiments, historical reports and the generation gaps register are maintained in the EarthNG Obsidian vault. See [AGENTS.md](../AGENTS.md) for local paths and Graphify commands. The [pre-migration index](https://github.com/Alezx311/earthng/blob/d45f2d13264ef5460a0631abd125eff0ec8b986b/docs/README.md) links to the Git snapshots.
