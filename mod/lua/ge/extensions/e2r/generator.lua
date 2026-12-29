@@ -7187,7 +7187,7 @@ end
 -- driver's side of travel along `road` in direction `dir` (+1 the point order) at arc length s.
 local SIGNS = {dir = GDC .. 'italy_traf_sign_', near = .5, mouth = 1.2, priority = 5, speedAt = 8,
   oneway = 3, noentry = 1, crossing = 2, minor = 2, top = 3, lights = 30,
-  lead = 45, pair = 30, cluster = 45, slots = 3, reach = 15, rail = 6,
+  lead = 45, leg = 30, pair = 30, cluster = 45, slots = 3, reach = 15, rail = 6,
   speeds = {[30] = true, [50] = true, [60] = true, [80] = true, [90] = true, [100] = true}}
 SIGNS.models = {give_way = 'give_way', stop_sign = 'stop', priority = 'priorityroad', crossing = 'zebra',
   oneway = 'one_way', noentry = 'noentry', roundabout = 'roundabout', dead_end = 'dead_end',
@@ -7423,6 +7423,33 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
     local list = id and mouths[id]
     return list and #list >= 3 and list or nil
   end
+  -- the road a way split at its end e (1, 2) goes on as, and the end it is entered at; nil at a
+  -- junction or a dead end
+  local function onward(road, e)
+    local list = road.nodes and mouths[road.nodes[e] or false]
+    if not list or #list ~= 2 then return nil end
+    local o = list[1].road == road and list[1].e == e and list[2] or list[1]
+    if o.road ~= road then return o.road, o.e end
+  end
+  -- junctionAt through the places a way is split (at a bridge, a lane more): the junction, the last
+  -- road on the way to it and how far it is
+  local function junctionOn(road, e, d, reach)
+    for _ = 1, 6 do
+      if d > reach then return nil end
+      local list = road.nodes and mouths[road.nodes[e] or false]
+      if list and #list >= 3 then
+        -- (a lane that only leaves the road crosses nobody: two ways in at least)
+        local ways = 0
+        for _, m in ipairs(list) do if inbound(m) then ways = ways + 1 end end
+        if ways < 2 then return nil end
+        return list, road, d
+      end
+      local o, from = onward(road, e)
+      if not o then return nil end
+      road, e = o, 3 - from
+      d = d + arc(road)[#road.points]
+    end
+  end
   -- one light to an approach: mapped nodes of one stop line stand as one
   local lightsOn = {}
   local function light(road, s, dir, key)
@@ -7430,6 +7457,15 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
     if not seen then seen = {}; lightsOn[road] = seen end
     for _, q in ipairs(seen) do
       if q[2] == dir and math.abs(q[1] - s) < SIGNS.pair then return end
+    end
+    -- the stop line may be mapped on the next piece of a split way
+    for e = 1, 2 do
+      local o, from = onward(road, e)
+      local length = o and arc(o)[#o.points]
+      for _, q in ipairs(o and lightsOn[o] or NONE) do
+        local d = (e == 2 and arc(road)[#road.points] - s or s) + (from == 1 and q[1] or length - q[1])
+        if d < SIGNS.pair and q[2] == ((e == 2) == (from == 1) and dir or -dir) then return end
+      end
     end
     seen[#seen + 1] = {s, dir}
     add('signal', road, s, dir, key)
@@ -7466,12 +7502,55 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
       if index % 256 == 0 then pause() end
     end
   end
-  local lights = {}
+  local lights, litNodes = {}, {}
+  local function hasLights(point)
+    local tags = point.tags or NONE
+    return point.kind == 'signal' or point.kind == 'crossing' and (tags.crossing == 'traffic_signals' or tags['crossing:signals'] == 'yes')
+  end
+  -- (the road vertices lights stand at)
+  for _, point in ipairs(wanted) do
+    local p = point.pos
+    for cell = 0, hasLights(point) and 8 or -1 do
+      for _, v in ipairs(vertices[(floor(p[1]) + cell % 3 + 65535) * 131072 + floor(p[2]) + floor(cell / 3) + 65535] or NONE) do
+        local q = v[1].points[v[2]]
+        if (q[1] - p[1]) ^ 2 + (q[2] - p[2]) ^ 2 < SIGNS.near ^ 2 then litNodes[q] = true end
+      end
+    end
+  end
+  -- whether a junction (junctionOn) has lights of its own: on its node or on another of its roads
+  local function litJunction(list, last)
+    for _, m in ipairs(list or NONE) do
+      local on, from, gone = m.road, m.e, 0
+      while on and gone <= SIGNS.leg do
+        local pts, dist = on.points, arc(on)
+        for k = from == 1 and 1 or #pts, from == 1 and #pts or 1, from == 1 and 1 or -1 do
+          local along = gone + (from == 1 and dist[k] or dist[#dist] - dist[k])
+          if along > SIGNS.leg or m.road == last and along > 0 then break end
+          if litNodes[pts[k]] then return true end
+        end
+        gone = m.road == last and math.huge or gone + dist[#dist]
+        on, from = onward(on, 3 - from)
+      end
+    end
+    return false
+  end
+  -- Who lights at arc s of a road are for: 'forward' or 'backward', who drives at the junction they
+  -- belong to and not who has just left it; nil, both ways. Between two junctions the one with
+  -- lights of its own has them, else one twice as near. litOnly: a crossing's, which stands on its own
+  -- (both ways) by a junction without lights.
+  local function facing(road, s, length, reach, litOnly)
+    local a, lastA, da = junctionOn(road, 2, length - s, reach)
+    local b, lastB, db = junctionOn(road, 1, s, reach)
+    local litA, litB = litJunction(a, lastA), litJunction(b, lastB)
+    if litOnly or litA ~= litB then a, b = litA and a, litB and b end
+    if a and b then
+      if da * 2 < db then b = nil elseif db * 2 < da then a = nil end
+    end
+    return a and not b and 'forward' or b and not a and 'backward' or nil
+  end
   for _, point in ipairs(wanted) do
     local p, tags = point.pos, point.tags or NONE
-    if point.kind == 'signal' or point.kind == 'crossing' and (tags.crossing == 'traffic_signals' or tags['crossing:signals'] == 'yes') then
-      lights[#lights + 1] = p
-    end
+    if hasLights(point) then lights[#lights + 1] = p end
     local found
     for dx = -1, 1 do
       for dy = -1, 1 do
@@ -7522,9 +7601,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
           end
         else
           local direction = tags['traffic_signals:direction'] or tags.direction
-          local ahead, behind = junctionAt(road, 2, length - s), junctionAt(road, 1, s)
-          if direction == nil and ahead and not behind then direction = 'forward' end
-          if direction == nil and behind and not ahead then direction = 'backward' end
+          if direction == nil then direction = facing(road, s, length, SIGNS.lead) end
           if fwd and direction ~= 'backward' then light(road, s - 2, 1, point.id .. ':f') end
           if back and direction ~= 'forward' then light(road, s + 2, -1, point.id .. ':b') end
         end
@@ -7532,8 +7609,9 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
         -- a street's crossing, not a footway over a yard's service way or a car park's aisle
         if ROADS.rankOf(road.tags or NONE) < SIGNS.minor then fwd, back = false, false end
         if tags.crossing == 'traffic_signals' or tags['crossing:signals'] == 'yes' then
-          if fwd then light(road, s - SIGNS.crossing, 1, point.id .. ':signal:f') end
-          if back then light(road, s + SIGNS.crossing, -1, point.id .. ':signal:b') end
+          local direction = facing(road, s, length, SIGNS.leg, true)
+          if fwd and direction ~= 'backward' then light(road, s - SIGNS.crossing, 1, point.id .. ':signal:f') end
+          if back and direction ~= 'forward' then light(road, s + SIGNS.crossing, -1, point.id .. ':signal:b') end
         end
         if fwd then add('crossing', road, s - SIGNS.crossing, 1, point.id .. ':f') end
         if back then add('crossing', road, s + SIGNS.crossing, -1, point.id .. ':b') end
