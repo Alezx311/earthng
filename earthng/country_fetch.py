@@ -1014,12 +1014,13 @@ def build_place(place, mods, root=ROOT, **options):
 
 def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs=None,
                  landing=None, by_id=None, emit=print, cancel=None, progress=None, local_dem=False,
-                 road_register=False, section=None, allow_pbf=False):
+                 road_register=False, section=None, allow_pbf=False, canada_crops=False):
     """Download sources if needed and write the country zip, then copy it into mods.
     allow_pbf: the user agreed to download the country's PBF (tile_source).
     local_dem: burn the Estonian Land Board's 10 m LiDAR terrain into the elevation tiles.
     road_register: join Transpordiamet's road register (state road widths, shoulders, guard
     rails) onto the source tiles.
+    canada_crops: the fields and woods OSM lacks, their crops and trees, from the Annual Crop Inventory (canada_crops.py).
     section: a sections.find() entry: build only that administrative area, as one region in its
     own zip (earthng_<country>_<section>.zip); the game joins the installed sections."""
     slug_id = places.slug(place['id'])
@@ -1072,6 +1073,10 @@ def _build_place(place, mods, root=ROOT, look=None, include=None, box=None, jobs
                 import est_roads
                 box_of = json.loads((tiles / 'index.json').read_text(encoding='utf-8'))['package_box']
                 tiles = est_roads.enrich(tiles, est_roads.fetch(box_of, Path(root) / 'data', emit), emit)
+        if canada_crops:
+            with stage('Canadian crops'):
+                import canada_crops as crops
+                tiles = crops.enrich(tiles, Path(root) / 'out' / 'world' / 'cache', emit=emit)
         index = json.loads((tiles / 'index.json').read_text(encoding='utf-8'))
         map_data = tiles / 'map'
         map_job = None
@@ -1189,6 +1194,10 @@ def _credits(index, dem, road_register):
         land = est_dem.credit(fast_dem.audit(index, dem), dem)
         if land:
             credits.append(land)
+    import canada_crops
+    land = canada_crops.credit(index)
+    if land:
+        credits.append(land)
     return credits
 
 
@@ -1466,6 +1475,8 @@ def main():
     parser.add_argument('--refresh-index', action='store_true')
     parser.add_argument('--local-dem', action='store_true',
                         help='Estonia: refine the elevation with the Land Board 10 m LiDAR terrain')
+    parser.add_argument('--canada-crops', action='store_true',
+                        help='Canada: the fields and woods OSM lacks, with their crops and trees, from the Annual Crop Inventory (needs rasterio)')
     parser.add_argument('--section', help='build one administrative area (county, city) of the place '
                         'as its own zip; list them with the sections command')
     parser.add_argument('--road-register', action='store_true',
@@ -1495,6 +1506,12 @@ def main():
         parser.error('section, local DEM, road register and explicit landing options need a named extract')
     if not args.place and not planned:
         parser.error(f'{args.command} needs --place')
+    if args.canada_crops:
+        import canada_crops
+        try:
+            canada_crops.require()
+        except RuntimeError as exc:
+            parser.error(str(exc))
     index = places.by_id(places.load_index(ROOT, args.refresh_index))
     plan = None
     if planned:
@@ -1545,14 +1562,14 @@ def main():
     if plan:
         custom = args.block or any(getattr(args, slot) for slot in looks.SLOTS)
         paths = selection_build.build(plan, index, args.mods, ROOT, look=looks.canonical(base) if custom else None,
-                                      include=include, jobs=args.jobs or None, allow_pbf=True)
+                                      include=include, jobs=args.jobs or None, allow_pbf=True, canada_crops=args.canada_crops)
         for path in paths:
             print(path)
         return
     built = build_place(place, args.mods, look=looks.canonical(base), include=include,
                         box=args.box, jobs=args.jobs or None, by_id=index,
                         landing=tuple(args.landing) if args.landing else None,
-                        local_dem=args.local_dem, road_register=args.road_register, section=section)
+                        local_dem=args.local_dem, road_register=args.road_register, section=section, canada_crops=args.canada_crops)
     print(built)
 
 

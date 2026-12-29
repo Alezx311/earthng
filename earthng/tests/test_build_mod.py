@@ -10,6 +10,7 @@ import build_mod
 import fast_art
 import build_basemap
 import build_climate
+import build_woods
 import prepare_release
 
 
@@ -26,24 +27,27 @@ class SharedPlanetTests(unittest.TestCase):
             art.mkdir(parents=True)
             (art / 'packs.json').write_text('{}')
             (art / 'shared.dds').write_bytes(b'shared art')
-            for folder in ('out/map-data/test', 'out/far/test', 'climate', 'basemap'):
+            for folder in ('out/map-data/test', 'out/far/test', 'climate', 'woods', 'basemap'):
                 (root / folder).mkdir(parents=True)
             (root / 'out/map-data/test/index.json').write_text('{}')
             (root / 'out/map-data/test/pois.tsv').write_text('regional points')
             (root / 'out/far/test/region.bin').write_bytes(b'regional heights')
             (root / 'out/far/test/region.color.dds').write_bytes(b'regional imagery')
             (root / 'climate/global.bin').write_bytes(b'global climate')
+            (root / 'woods/global.bin').write_bytes(b'global woods')
             (root / 'basemap/index.json').write_text('{}')
             with patch.object(build_mod, 'HERE', here), patch.object(build_mod, 'MOD', mod), \
                     patch.object(build_mod, 'level_files', return_value={}), \
                     patch.object(fast_art, 'prebuild', return_value=art), \
                     patch.object(fast_art, 'logo_credits', return_value=''), \
                     patch.object(build_basemap, 'build', return_value=root / 'basemap'), \
-                    patch.object(build_climate, 'build', return_value=root / 'climate'):
+                    patch.object(build_climate, 'build', return_value=root / 'climate'), \
+                    patch.object(build_woods, 'build', return_value=root / 'woods'):
                 target = build_mod.build(root / 'result')
                 with zipfile.ZipFile(target) as archive:
                     self.assertIsNone(archive.testzip())
                     self.assertEqual(archive.read('earthng/planet/climate/global.bin'), b'global climate')
+                    self.assertEqual(archive.read('earthng/planet/woods/global.bin'), b'global woods')
                     self.assertIn('earthng/planet/basemap/index.json', archive.namelist())
                     self.assertFalse(any('/maps/' in n or '/far/' in n for n in archive.namelist()))
                 prepare_release.check_planet(target)

@@ -22,6 +22,10 @@ of the following data and assets:
   Development Board (Maa- ja Ruumiamet), under its open data licence:
   https://geoportaal.maaruum.ee/opendata-licence . State the extraction year
   when redistributing packs built with it.
+- Canadian fields, crops and woods (`--canada-crops`): contains information licensed under the Open Government
+  Licence – Canada: Agriculture and Agri-Food Canada, Annual Crop Inventory.
+  https://open.canada.ca/en/open-government-licence-canada . Packs built with it may be
+  redistributed with this credit.
 - Estonian state roads (`--road-register`): Transpordiamet, Teeregister
   (https://teeregister.mnt.ee/), open data listed as CC BY 4.0 on
   https://andmed.eesti.ee/ . Packs built with it may be redistributed with this credit.
@@ -92,6 +96,10 @@ of the following data and assets:
   High-resolution (1 km) Köppen-Geiger maps for 1901-2099 based on constrained CMIP6
   projections, Scientific Data 10, 724 (2023). CC BY 4.0.
   https://doi.org/10.6084/m9.figshare.21789074
+- The share of conifers in the woods (the planet's `earthng/planet/woods`): counted to one arc
+  minute from the forest types of Buchhorn, M., B. Smets, L. Bertels, B. De Roo, M. Lesiv,
+  N.-E. Tsendbazar, M. Herold and S. Fritz, Copernicus Global Land Service: Land Cover 100m:
+  collection 3: epoch 2019: Globe (2020). CC BY 4.0. https://doi.org/10.5281/zenodo.3939050
 - BeamNG.drive models and materials are referenced from the player's installed
   game. They are not included in EarthNG release archives. BeamNG.drive is
   required and is not supplied by this project.

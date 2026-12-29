@@ -3497,10 +3497,26 @@ function WATER.plants(o, cap)
 end
 -- Fields: one crop a field, as a July drive past them shows (fast_style.FIELDS: ploughed black
 -- soil, ripe wheat with its tramlines, stubble, sunflower or maize in rows). The crop comes from
--- the field's own id, its rows run along the field's longer side (a '_y' kind: along y). One
--- 24 m sheet of soil and straw blots over every field read as a checker from the road.
+-- the field's `crop` where that names one, else from its own id; its rows run along the field's
+-- longer side (a '_y' kind: along y). One 24 m sheet of soil and straw blots over every field
+-- read as a checker from the road.
 local FIELD = {crops = {'farmland', 'farmland', 'farmland_wheat', 'farmland_wheat', 'farmland_wheat',
-  'farmland_stubble', 'farmland_stubble', 'farmland_rows', 'farmland_rows', 'farmland_rows'}}
+  'farmland_stubble', 'farmland_stubble', 'farmland_rows', 'farmland_rows', 'farmland_rows'}, tagged = {}}
+-- crop=* by what it looks like when the wheat is ripe: grain stands, rape and pulses are cut
+-- before it, maize and roots are still green in their rows
+for look, crops in pairs({farmland = 'fallow',
+    farmland_wheat = 'wheat barley rye oat oats triticale spelt cereal cereals grain flax linseed canary_seed millet buckwheat',
+    farmland_stubble = 'rape rapeseed canola mustard camelina lentil lentils pea peas chickpea chickpeas',
+    farmland_rows = 'maize corn sorghum sunflower soy soya soybean soybeans bean beans potato potatoes sugar_beet '
+      .. 'sugar_beets beet vegetable vegetables tomato tomatoes tobacco cotton strawberry'}) do
+  for crop in crops:gmatch('%S+') do FIELD.tagged[crop] = look end
+end
+-- the plants that stand along a rowed field's edge; a low crop (potatoes, soya) has none
+FIELD.tall = {maize = 'rows_maize', corn = 'rows_maize', sorghum = 'rows_maize', sunflower = 'rows'}
+-- the first of a field's crops ('wheat;barley'), '' where it names none
+function FIELD.crop(area)
+  return tostring((area.tags or NONE).crop or ''):lower():match('^%s*([%w_]*)')
+end
 for _, crop in ipairs({'farmland', 'farmland_wheat', 'farmland_stubble', 'farmland_rows'}) do
   for _, kind in ipairs({crop, crop .. '_y'}) do
     COVER_SCALE[kind], CLAIM[kind] = COVER_SCALE.farmland, CLAIM.farmland
@@ -3511,9 +3527,10 @@ function FIELD.of(area, kind)
   if kind ~= 'farmland' or not area then return kind end
   local crop = area.fieldKind
   if not crop then
-    crop = FIELD.crops[hash(tostring(area.id or '')) % #FIELD.crops + 1]
-    local b = ringBounds(area.rings or NONE)
-    if b and b[4] - b[2] > b[3] - b[1] then crop = crop .. '_y' end
+    crop = FIELD.tagged[FIELD.crop(area)] or FIELD.crops[hash(tostring(area.id or '')) % #FIELD.crops + 1]
+    -- (a cell has only its own part of a big field: e2r:rows says how the whole one lies)
+    local b, rows = ringBounds(area.rings or NONE), (area.tags or NONE)['e2r:rows']
+    if rows == 'y' or (not rows and b and b[4] - b[2] > b[3] - b[1]) then crop = crop .. '_y' end
     area.fieldKind = crop
   end
   return crop
@@ -25841,6 +25858,22 @@ local function build(cells, i, j, options)
     end
     return p
   end
+  -- the measured share of conifers in the woods round a point (biome.lua conifers), one answer per 100 m
+  -- bin; nil where the climate's usual share stands (a given climate, an older planet, no woods near)
+  bio.shares = bio.on and not bio.given and options.realStyle ~= false and VEG.biome.conifers and {} or nil
+  function bio.conifers(x, y)
+    if not bio.shares then return nil end
+    local bx, by = floor(x / 100), floor(y / 100)
+    local k = (bx + 32768) * 65536 + by + 32768
+    local share = bio.shares[k]
+    if share == nil then
+      -- the region's own survey first (options.woods), where its country has one
+      share = type(options.woods) == 'table' and VEG.biome.regionConifers(options.woods, (bx + .5) * 100, (by + .5) * 100)
+        or VEG.biome.conifers(VEG.biome.lonlat(options.geo, (bx + .5) * 100, (by + .5) * 100)) or false
+      bio.shares[k] = share
+    end
+    return share or nil
+  end
   function bio.treeline(p) return p.fixedTreeline or tonumber(bio.config.treeLine) or p.treeline end
   -- the tile's atlas of small things on the ground by its climate and its own number (ROADS.BITS.pick)
   if ROADS.bitsNow and options.streetVariety ~= false and rawget(_G, 'E2R_STREET_VARIETY') ~= false then
@@ -26078,7 +26111,7 @@ local function build(cells, i, j, options)
   -- leaf type: {conifer, list, leader, age, under}, or nil where the flora has no rules.
   -- tags: the wood's own (leaf_type, wood). e: metres above the sea.
   function bio.standAt(x, y, e, tags, kind)
-    local zone, lon = bio.zone(x, y)
+    local zone, lon, world = bio.zone(x, y)
     if not zone then return nil end
     local leaf = tags.leaf_type or tags.wood
     local needle = 0
@@ -26097,6 +26130,8 @@ local function build(cells, i, j, options)
       -- a cold, moist hollow is the spruce's lower than a sunny brow (site.lua cool)
       local cool = bio.site and bio.site((gx + .5) * 16, (gy + .5) * 16, 'cool') or 0
       q.zone, q.lon, q.e, q.mixed, q.wet = zone, lon, e + math.max(-250, math.min(250, cool)), needle == 3, wet
+      -- (a zone written for its region knows its woods better than a grid of 2 km)
+      q.share = world and bio.conifers((gx + .5) * 16, (gy + .5) * 16) or nil
       q.needle = nil
       if needle == 1 then q.needle = true elseif needle == 2 then q.needle = false end
       stand = bio.flora.stand(q, (gx + .5) * 16, (gy + .5) * 16) or false
@@ -31044,7 +31079,8 @@ local function build(cells, i, j, options)
       elseif g == 'rainforest' then
         if not settled and e < 40 and h % 100 < 45 then return 'palmCoco', .7 + u * .4 end
         return 'tropical', (settled and .4 or .55) + u * .4
-      elseif g == 'boreal' and not settled and not needle and kind ~= 'park' then
+      elseif g == 'boreal' and not settled and not needle and kind ~= 'park'
+          and not ((kind == 'forest' or kind == 'ground') and bio.conifers(candidate.x, candidate.y)) then
         if keyHash(83, candidate.key) % 1000 / 1000 < .75 then
           return e > VEG.firFrom and 'fir' or 'pine', .7 + u * .55
         end
@@ -31116,7 +31152,8 @@ local function build(cells, i, j, options)
       for index, area in ipairs(lists.areas) do
         local crop = area.kind == 'farmland' and ringsTouch(area.rings, rect) and FIELD.of(area, 'farmland')
         local layer = crop and ((M.wheat[crop] and 'grain')
-          or (M.rowed[crop] and (hash('rows:' .. tostring(area.id or '')) % 2 == 0 and 'rows' or 'rows_maize')))
+          or (M.rowed[crop] and (FIELD.tall[FIELD.crop(area)] or (not FIELD.tagged[FIELD.crop(area)]
+            and (hash('rows:' .. tostring(area.id or '')) % 2 == 0 and 'rows' or 'rows_maize')))))
         if layer and F.layer(layer, 0, 0) then
           for _, ring in ipairs(area.rings) do
             for k = 1, #ring do
@@ -31692,14 +31729,15 @@ local function build(cells, i, j, options)
       local leaf = candidate.tags.leaf_type or candidate.tags.wood
       local needle = leaf == 'needleleaved' or leaf == 'coniferous'
       if leaf ~= 'broadleaved' and leaf ~= 'deciduous' and not needle and candidate.kind == 'forest' then
-        local mix = leaf == 'mixed' and .5 or math.max(0, math.min(.85, (elevation-coniferStart)/700))
+        local mix = leaf == 'mixed' and .5 or not tonumber(config.coniferStart) and bio.conifers(x, y)
+          or math.max(0, math.min(.85, (elevation-coniferStart)/700))
         if treeChoice == 'conifer' then mix = math.max(mix, .7)
         elseif treeChoice == 'broadleaf' and leaf ~= 'mixed' then mix = math.min(mix, .15) end
         needle = keyHash(5, candidate.key) % 1000 / 1000 < mix
       end
       -- Open hills have no leaf_type. A fixed share of pines keeps a Carpathian mix.
       if candidate.kind == 'ground' then
-        needle = keyHash(5, candidate.key) % 1000 / 1000 < openPine
+        needle = keyHash(5, candidate.key) % 1000 / 1000 < (not treeChoice and bio.conifers(x, y) or openPine)
       end
       -- Species and size by where it stands. Conifers: Scots pine in the lowlands, the fir
       -- (spruce, fir) from VEG.firFrom m up. Forests .7-1.25 of the model; town, park and
