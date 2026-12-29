@@ -232,6 +232,23 @@ class RoadSeatTests(unittest.TestCase):
         tris = self.triangles(self.build([self.cell(wide)], tune={'crown': .02})[0], ROADS + ('e2rf_road_major',))
         self.assertAlmostEqual(self.surface(tris, 250, 250), 20 + LIFT + .12, places=4)
 
+    def test_a_zebra_lies_on_a_crowned_road_as_it_is_drawn(self):
+        # the street leans to a higher one beside its first half, less from point to point, and is
+        # crowned: its rows of quads fold on their diagonals. Read as one flat quad from edge to
+        # edge, the road stood millimetres over the stripes
+        xs = [-100, 0, 100, 190, 206, 214, 230, 238, 254, 262, 278, 300, 420, 600]
+        street = {'id': 'a', 'nodes': ['1', '2'], 'width': 9, 'tags': {'highway': 'residential', 'sidewalk': 'no'},
+                  'points': [[x, 250, 20] for x in xs]}
+        beside = self.road('b', 262, 21.2, 7, x0=-100, x1=232, highway='residential', sidewalk='no')
+        zebras = [{'id': 'z%d' % x, 'kind': 'crossing', 'pos': [x, 250, 20], 'tags': {'highway': 'crossing'}} for x in xs[3:11]]
+        road = self.build([self.cell(street, beside, points=zebras)], tune={'crown': .02})[0]
+        asphalt = [t for t in self.triangles(road, ROADS) if max(p[1] for p in t) < 256]
+        stripes = [t for t in self.triangles(road, ('e2rf_mark',)) if max(p[1] for p in t) < 255 and
+                   max(p[0] for p in t) - min(p[0] for p in t) < 1 and 185 < t[0][0] < 285]
+        self.assertGreater(len(stripes), 100)
+        over = [self.surface(asphalt, *(sum(p[k] for p in t) / 3 for k in (0, 1))) - sum(p[2] for p in t) / 3 for t in stripes]
+        self.assertLess(max(over), 0)
+
     def test_the_lane_sheet_runs_on_across_a_crown(self):
         street = {'id': 's', 'width': 7, 'points': line(-100, 250, 600, 250), 'tags': {'highway': 'residential', 'sidewalk': 'no'}}
         road = self.build([self.cell(street)], tune={'crown': .02, 'lanes': 1})[0]
