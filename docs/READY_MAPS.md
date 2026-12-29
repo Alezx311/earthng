@@ -1,7 +1,7 @@
 # Ready country maps
 
 Each link below downloads a country or regional snapshot. To include data introduced
-by a newer release, build the area in [EarthNG.exe](../README.md#build-your-own-map-windows).
+by a newer release, build the area in [EarthNG.exe](GETTING_STARTED.md#build-your-own-map-windows).
 You can also build a section along your next route and install it alongside existing coverage.
 
 1. Install the EarthNG 1.2.0 planet: download **EarthNG.exe** from the
