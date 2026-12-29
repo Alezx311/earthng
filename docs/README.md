@@ -4,6 +4,7 @@ Start with the [player README](../README.md). Repository instructions are in [AG
 
 | Guide | Topic |
 | --- | --- |
+| [GETTING_STARTED.md](GETTING_STARTED.md) | The full player guide: install, the map builder, proving ground, flora, atlas, own objects, updates, console builds |
 | [READY_MAPS.md](READY_MAPS.md) | Ready-to-install country packs |
 | [MAP.md](MAP.md) | Offline map, world map and search, the night panel, the look of both maps |
 | [MISSIONS.md](MISSIONS.md) | Jobs at the wheel on real places: taxi, courier, sightseeing, food, ambulance, patrol |
@@ -18,6 +19,7 @@ Start with the [player README](../README.md). Repository instructions are in [AG
 | [NATIVE_MODS.md](NATIVE_MODS.md) | Planet and country packs |
 | [MAPBUILDER_APP.md](MAPBUILDER_APP.md) | EarthNG.exe and the pack builder UI |
 | [LINUX.md](LINUX.md) | EarthNG on Linux: the browser builder package, user folders, Proton |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Repository layout, building and testing, staging a release |
 | [MAPBUILDER_RS.md](MAPBUILDER_RS.md) | Native pack-building stages and parity checks |
 | [BEAMMP.md](BEAMMP.md) | EarthNG and BeamMP: the same world on every client (not checked yet) |
 | [STOCK_ART.md](STOCK_ART.md) | Where the generator relies on stock BeamNG art (generated report); asset registry and `check` for new outputs |

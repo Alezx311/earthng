@@ -185,7 +185,7 @@ def build(out, lang='en'):
     shared = HERE.parent / 'data/art-distributable' / fast_art.VERSION
     if not (shared / 'packs.json').is_file() and not (fast_photo.TEXTURES / 'panelka_panels/albedo.jpg').is_file():
         raise FileNotFoundError('Planet assets are missing. Extract earthng-developer-assets.zip from the release '
-                                'into the repository, or install the ready earthng_planet.zip. See README.md.')
+                                'into the repository, or install the ready earthng_planet.zip. See docs/DEVELOPMENT.md.')
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     path = out / ZIP
