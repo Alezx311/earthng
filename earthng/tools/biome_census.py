@@ -5,7 +5,8 @@
 
 The tiles round the point (--tiles x --tiles, 500 m each) are built near, with decor, at the
 panel's --quality, from the pack's own blocks (only those under the tiles are read, so a whole
-state's pack works). The planet's climate grid comes from out/climate (earthng/build_climate.py).
+state's pack works). The planet's climate grid comes from out/climate (earthng/build_climate.py),
+the share of conifers in its woods from out/woods (earthng/build_woods.py) where that is built.
 The report gives the ground's area by material, the plants and stones by set, the tile build
 times, and map.png: the ground's materials from above with the crowns, shrubs, tufts and stones
 over them. Runs go to out/biomes/<label>.
@@ -31,7 +32,7 @@ import country_format as binary  # noqa: E402
 import fast_sources  # noqa: E402
 
 LUA = ROOT / 'mod/lua/ge/extensions/e2r'
-CLIMATE = ROOT / 'out/climate'
+CLIMATE, WOODS = ROOT / 'out/climate', ROOT / 'out/woods'
 
 BUILD = '''
 local generator, cellformat, data, slots, i, j, size, cellSize, options = ...
@@ -135,7 +136,8 @@ def runtime(region, biome=True):
     load = lua.eval('function(source, name) return assert(load(source, "@" .. name))() end')
     mods = {name: load((LUA / f'{name}.lua').read_text(encoding='utf8'), f'{name}.lua') for name in ('cellformat', 'generator')}
     if biome:
-        lua.eval('require')('ge/extensions/e2r/biome').ROOT = (CLIMATE / '1').as_posix() + '/'
+        module = lua.eval('require')('ge/extensions/e2r/biome')
+        module.ROOT, module.WOODS = (CLIMATE / '1').as_posix() + '/', (WOODS / '1').as_posix() + '/'
     quality = load((LUA / 'quality.lua').read_text(encoding='utf8'), 'quality.lua')
 
     def data(ci, cj):

@@ -6,15 +6,16 @@
 -- These are artistic rules on a measured climate map, not a measured map of vegetation.
 local M = {}
 M.ROOT = '/earthng/planet/climate/'
+M.WOODS = '/earthng/planet/woods/'
 local floor, abs, max, min = math.floor, math.abs, math.max, math.min
 
-local blocks = {}
-local function block(col, row)
+local blocks, woods = {}, {}
+local function block(col, row, root, blocks)
   local key = col * 100 + row
   local b = blocks[key]
   if b ~= nil then return b end
   b = false
-  local path = M.ROOT .. col .. '_' .. row .. '.bin'
+  local path = root .. col .. '_' .. row .. '.bin'
   local ok, data = pcall(function()
     if FS and not FS:fileExists(path) then return nil end
     local f = io.open(path, 'rb')
@@ -36,22 +37,30 @@ function M.available()
   if M.present == nil then
     M.present = false
     for _, probe in ipairs({{21, 13}, {6, 12}, {30, 8}, {24, 14}}) do   -- Kyiv, California, Zanzibar, Nepal
-      if block(probe[1], probe[2]) then M.present = true; break end
+      if block(probe[1], probe[2], M.ROOT, blocks) then M.present = true; break end
     end
   end
   return M.present
 end
 
--- Köppen class 1..30 at a point (legend of the source), 0 for the sea or no data.
-function M.class(lon, lat)
+-- the byte of a grid (root: its folder, held: its blocks read so far) at a point, 0 where it has none
+local function read(root, held, lon, lat)
   lon = (lon + 180) % 360 - 180
   lat = max(-89.9999, min(89.9999, lat))
   local col, row = floor((lon + 180) / 10), floor((lat + 90) / 10)
-  local b = block(col, row)
+  local b = block(col, row, root, held)
   if not b then return 0 end
   local x = min(b.w - 1, floor((lon + 180 - col * 10) / 10 * b.w))
   local y = min(b.h - 1, floor((lat + 90 - row * 10) / 10 * b.h))
   return b.data:byte(9 + y * b.w + x)
+end
+-- Köppen class 1..30 at a point (legend of the source), 0 for the sea or no data.
+function M.class(lon, lat) return read(M.ROOT, blocks, lon, lat) end
+-- The share of conifers (0..1) in the woods round a point, measured from space (Copernicus Global Land
+-- Cover 2019, CC BY 4.0: earthng/build_woods.py), nil where there is no wood or the planet has no such grid.
+function M.conifers(lon, lat)
+  local v = read(M.WOODS, woods, lon, lat)
+  return v > 0 and (v - 1) / 20 or nil
 end
 
 local HMOD = 2147483647

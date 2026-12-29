@@ -233,6 +233,10 @@ def build(out, lang='en'):
         climate = build_climate.build()
         for src in sorted(climate.glob('*.bin')):
             z.write(src, 'earthng/planet/climate/' + src.name)
+        # how much of the woods of every place is coniferous (Copernicus Land Cover 2019, CC BY 4.0): biome.lua
+        import build_woods
+        for src in sorted(build_woods.build().glob('*.bin')):
+            z.write(src, 'earthng/planet/woods/' + src.name)
         # the picker's offline base map (Natural Earth tiles and labels; PNGs are stored as is)
         import build_basemap
         base = build_basemap.build()
