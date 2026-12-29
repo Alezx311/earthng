@@ -22,6 +22,10 @@ of the following data and assets:
   Development Board (Maa- ja Ruumiamet), under its open data licence:
   https://geoportaal.maaruum.ee/opendata-licence . State the extraction year
   when redistributing packs built with it.
+- Canadian level crossings (`--canada-crossings`): contains information licensed under the Open Government
+  Licence – Canada: Transport Canada, Grade Crossings Inventory.
+  https://open.canada.ca/en/open-government-licence-canada . Packs built with it may be
+  redistributed with this credit.
 - Estonian state roads (`--road-register`): Transpordiamet, Teeregister
   (https://teeregister.mnt.ee/), open data listed as CC BY 4.0 on
   https://andmed.eesti.ee/ . Packs built with it may be redistributed with this credit.

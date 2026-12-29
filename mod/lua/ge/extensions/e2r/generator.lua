@@ -7187,13 +7187,13 @@ end
 -- driver's side of travel along `road` in direction `dir` (+1 the point order) at arc length s.
 local SIGNS = {dir = GDC .. 'italy_traf_sign_', near = .5, mouth = 1.2, priority = 5, speedAt = 8,
   oneway = 3, noentry = 1, crossing = 2, minor = 2, top = 3, lights = 30,
-  lead = 45, pair = 30, cluster = 45, slots = 3, reach = 15, rail = 6,
+  lead = 45, pair = 30, cluster = 45, slots = 3, reach = 15, rail = 6, tracks = 25, eased = 4,
   speeds = {[30] = true, [50] = true, [60] = true, [80] = true, [90] = true, [100] = true}}
 SIGNS.models = {give_way = 'give_way', stop_sign = 'stop', priority = 'priorityroad', crossing = 'zebra',
   oneway = 'one_way', noentry = 'noentry', roundabout = 'roundabout', dead_end = 'dead_end',
   curve_l = 'warn_bend_l', curve_r = 'warn_bend_r', twist_l = 'warn_doublebend_l', twist_r = 'warn_doublebend_r',
   steep_up = 'warn_steep_up', steep_down = 'warn_steep_down', zebra_ahead = 'warn_zebra_warning',
-  ring_ahead = 'warn_roundabout_warning', rough = 'warn_uneven_road', rocks = 'warn_falling_rocks',
+  ring_ahead = 'warn_roundabout_warning', rough = 'warn_uneven_road', rocks = 'warn_falling_rocks', rail_ahead = 'warn_other_danger',
   no_overtaking = 'no_overtaking', hump = 'warn_humps', danger = 'warn_other_danger', narrow = 'warn_road_narrows'}
 -- A country's own faces (signstyle.lua): SIGNS.style is set per build from the pack and the tile.
 -- The kinds a family draws itself instead of the game's Italian model, and those it has no sign
@@ -7214,10 +7214,20 @@ end
 SIGNS.warnings = {curve_l = true, curve_r = true, twist_l = true, twist_r = true, steep_up = true, steep_down = true,
   zebra_ahead = true, ring_ahead = true, rough = true, rocks = true, hump = true, danger = true, narrow = true}
 SIGNS.american = {give_way = 'yield', noentry = 'noentry_us', oneway = 'oneway_us', no_overtaking = 'nopass',
-  crossing = 'ped_us', dead_end = 'deadend_us', priority = false, roundabout = false}
+  crossing = 'ped_us', dead_end = 'deadend_us', priority = false, roundabout = false, rail_ahead = 'rail_us'}
+-- Canada says it without words where the United States spell it out (style.symbols; Manitoba's
+-- Traffic Sign Pamphlet 2024: RA-2, RB-23, RB-21, RB-31, RA-4, MW-99)
+SIGNS.canadian = {give_way = 'yield_ca', noentry = 'noentry_ca', oneway = 'oneway_ca', no_overtaking = 'nopass_ca',
+  crossing = 'ped_ca'}
 -- what `kind` is under the current style: 'model' (the game's), a drawn face's name, or false (none)
 function SIGNS.faceOf(kind)
   local st = SIGNS.style
+  if SIGNS.symbols then
+    if SIGNS.canadian[kind] then return SIGNS.canadian[kind] end
+    -- (Quebec's are in French: ARRÊT, and a dead end's is not NO EXIT)
+    if kind == 'dead_end' then return SIGNS.symbols ~= 'fr' and 'noexit_ca' end
+    if kind == 'stop_sign' and SIGNS.symbols == 'fr' then return 'stop_fr' end
+  end
   if st.us and SIGNS.american[kind] ~= nil then return SIGNS.american[kind] end
   -- a yellow give-way triangle (Poland's A-7, Sweden's and Finland's; issue #42): drawn
   if kind == 'give_way' and st.giveWay == 'yellow' then return 'yield_yellow' end
@@ -7374,7 +7384,19 @@ function SIGNS.stretch(road, dist, add)
   end
 end
 
-function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
+-- What a level crossing has, by its tags: {tracks, arm = 'half' or 'full' (a gate), light = true}
+SIGNS.arms = {yes = 'half', half = 'half', double_half = 'half', left = 'half', right = 'half', full = 'full'}
+function SIGNS.railGear(list)
+  local gear = {tracks = #list}
+  for _, tags in ipairs(list) do
+    local arm, light = SIGNS.arms[tags['crossing:barrier'] or ''], tags['crossing:light']
+    if arm and gear.arm ~= 'full' then gear.arm = arm end
+    if light == 'yes' or arm and light ~= 'no' then gear.light = true end
+  end
+  return gear
+end
+
+function SIGNS.plan(roads, mouths, order, points, cutsOf, pause, real)
   local out, handled = {}, {}
   local function arc(road)
     if road.e2rDist then return road.e2rDist end
@@ -7391,7 +7413,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
     if length < 2 then return end
     local shape = model or SIGNS.models[kind]
     out[#out + 1] = {kind = kind, model = shape and (SIGNS.dir .. shape .. '.dae') or nil, road = road, dist = dist,
-      s = math.max(.5, math.min(length - .5, s)), dir = dir, key = key, value = value}
+      s = math.max(.5, math.min(length - .5, s)), wanted = s, dir = dir, key = key, value = value, real = real}
   end
   -- a limit: the game's model has this number, or it is drawn
   local function addLimit(road, s, dir, key, limit, mph)
@@ -7466,7 +7488,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
       if index % 256 == 0 then pause() end
     end
   end
-  local lights = {}
+  local lights, railways = {}, {}
   for _, point in ipairs(wanted) do
     local p, tags = point.pos, point.tags or NONE
     if point.kind == 'signal' or point.kind == 'crossing' and (tags.crossing == 'traffic_signals' or tags['crossing:signals'] == 'yes') then
@@ -7483,9 +7505,11 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
       end
     end
     -- a sign mapped beside the road: for the road it stands by, and the side says who it faces
-    local beside
-    if not found and (point.kind == 'traffic_sign' or point.kind == 'speed_camera') then
-      local best = SIGNS.reach ^ 2
+    local beside, along
+    -- (and a level crossing in a bend, which the road's rounding left up to SIGNS.eased beside it)
+    local crossing = real and point.kind == 'level_crossing'
+    if not found and (crossing or point.kind == 'traffic_sign' or point.kind == 'speed_camera') then
+      local best = (crossing and SIGNS.eased or SIGNS.reach) ^ 2
       for _, road in ipairs(roads) do
         local pts = road.points or NONE
         for k = 1, #pts - 1 do
@@ -7497,6 +7521,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
           if d < best then
             best = d
             found, beside = {road, t < .5 and k or k + 1, d}, ((p[1] - a[1]) * dy - (p[2] - a[2]) * dx) > 0
+            along = {k, t}
           end
         end
       end
@@ -7538,6 +7563,13 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
         if fwd then add('crossing', road, s - SIGNS.crossing, 1, point.id .. ':f') end
         if back then add('crossing', road, s + SIGNS.crossing, -1, point.id .. ':b') end
         warnAhead('zebra_ahead', road, s, point.id, fwd, back)
+      elseif point.kind == 'level_crossing' and real then
+        if not railways[road] then
+          railways[road] = {}
+          railways[#railways + 1] = road
+        end
+        if along then s = dist[along[1]] + along[2] * (dist[along[1] + 1] - dist[along[1]]) end
+        table.insert(railways[road], {s = s, tags = tags, id = point.id})
       elseif point.kind == 'level_crossing' then
         if fwd then add('rail', road, s - SIGNS.rail, 1, point.id .. ':f') end
         if back then add('rail', road, s + SIGNS.rail, -1, point.id .. ':b') end
@@ -7568,6 +7600,32 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
             handled[road][forward and 2 or 1] = true
           end
         end
+      end
+    end
+  end
+  -- A level crossing is all the tracks a road crosses within SIGNS.tracks of each other (each has its
+  -- own node): what stands there stands once each way, before the first track and not between them.
+  for _, road in ipairs(railways) do
+    local list, fwd, back = railways[road], SIGNS.ways(road.tags or NONE)
+    table.sort(list, function(a, b) return a.s < b.s end)
+    local first = 1
+    for k = 1, #list do
+      if k == #list or list[k + 1].s - list[k].s > SIGNS.tracks then
+        local a, b, tags = list[first], list[k], {}
+        for i = first, k do tags[#tags + 1] = list[i].tags end
+        local gear = SIGNS.railGear(tags)
+        -- a one-way road of two lanes or more has them on both its sides
+        local pair = SIGNS.style.cross and fwd ~= back and ROADS.lanes(road.tags or NONE, road.width or 7).n >= 2
+        for _, left in ipairs(pair and {false, true} or {false}) do
+          local count, tail = #out, left and 'l' or ''
+          if fwd then add('rail', road, a.s - SIGNS.rail, 1, a.id .. ':f' .. tail, nil, gear) end
+          if back then add('rail', road, b.s + SIGNS.rail, -1, b.id .. ':b' .. tail, nil, gear) end
+          for i = count + 1, #out do out[i].left, out[i].pair = left, pair end
+        end
+        local ahead = SIGNS.style.us and 'rail_ahead' or 'danger'
+        warnAhead(ahead, road, a.s, a.id, fwd, false)
+        warnAhead(ahead, road, b.s, b.id, false, back)
+        first = k + 1
       end
     end
   end
@@ -7711,6 +7769,7 @@ function SIGNS.plan(roads, mouths, order, points, cutsOf, pause)
     if index % 64 == 0 then pause() end
     SIGNS.stretch(road, arc(road), add)
   end
+  if SIGNS.symbols then out = SIGNS.freeCrossings(out) end
   SIGNS.phases(out)
   return out
 end
@@ -7759,13 +7818,122 @@ function SIGNS.phases(requests)
   end
 end
 
+-- A crosswalk's signs in Canada: none where a light, a stop or a yield sign holds the traffic
+-- (Saskatoon's pedestrian crossings policy: "shall not be placed for crosswalks at signalized
+-- intersections or where yield or stop signs are present"). A light within SIGNS.held.light m
+-- whatever it faces; a stop or a yield within SIGNS.held.sign m on the same line of road. Its
+-- warning ahead goes with it. A two-way street's signs are back to back (request.both).
+SIGNS.held = {light = 30, sign = 20, along = .87}
+function SIGNS.freeCrossings(requests)
+  local H, holds, held, ways = SIGNS.held, {}, {}, {}
+  for _, r in ipairs(requests) do
+    if r.kind == 'signal' or r.kind == 'stop_sign' or r.kind == 'give_way' then
+      local c, tx, ty = alongLine(r.road.points, r.dist, r.s)
+      holds[#holds + 1] = {c[1], c[2], tx, ty, r.kind == 'signal'}
+    end
+  end
+  for _, r in ipairs(requests) do
+    if r.kind == 'crossing' then
+      local id = tostring(r.key):sub(1, -3)
+      ways[id] = (ways[id] or 0) + 1
+      local c, tx, ty = alongLine(r.road.points, r.dist, r.s)
+      for _, h in ipairs(holds) do
+        local d = (h[1] - c[1]) ^ 2 + (h[2] - c[2]) ^ 2
+        if h[5] and d < H.light ^ 2 or d < H.sign ^ 2 and math.abs(h[3] * tx + h[4] * ty) > H.along then
+          held[id] = true
+          break
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, r in ipairs(requests) do
+    local id = r.kind == 'crossing' and tostring(r.key):sub(1, -3) or r.kind == 'zebra_ahead' and tostring(r.key):sub(1, -4)
+    if not (id and held[id]) then
+      if r.kind == 'crossing' then r.both = ways[id] == 2 or nil end
+      out[#out + 1] = r
+    end
+  end
+  return out
+end
+
+-- The pieces of the tile's tracks, and does (x, y) lie within `near` m of the middle of one?
+function SIGNS.trackPieces(lines, rect)
+  local out, m = {}, 30
+  for _, line in ipairs(lines or NONE) do
+    local pts = line.kind == 'rail' and line.points or NONE
+    for k = 1, #pts - 1 do
+      local a, b = pts[k], pts[k + 1]
+      if math.max(a[1], b[1]) > rect[1] - m and math.min(a[1], b[1]) < rect[3] + m
+          and math.max(a[2], b[2]) > rect[2] - m and math.min(a[2], b[2]) < rect[4] + m then
+        out[#out + 1] = {a, b}
+      end
+    end
+  end
+  return out
+end
+function SIGNS.nearTrack(pieces, x, y, near)
+  for _, piece in ipairs(pieces) do
+    local a, b = piece[1], piece[2]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local len2 = dx * dx + dy * dy
+    local t = len2 > EPS and math.max(0, math.min(1, ((x - a[1]) * dx + (y - a[2]) * dy) / len2)) or 0
+    if (a[1] + t * dx - x) ^ 2 + (a[2] + t * dy - y) ^ 2 < near * near then return true end
+  end
+  return false
+end
 -- A request's place: the street's edge on the driver's side of travel, 0.7 m into a sidewalk or 1.2 m
 -- onto the verge, then off the drawn asphalt half a metre at a time (a turning lane, a
 -- junction's corner). Not on a deck or in a tunnel, nor where another street is. A sign within
 -- a metre of one already standing moves 1.5 m back against travel. The tile holding the final
--- point (half-open) draws it. env: rect, nearAsphalt, nearestOn, walkAt, ground, put.
+-- point (half-open) draws it. env: rect, nearAsphalt, nearestOn, nearTrack, walkAt, ground, clear, put.
 function SIGNS.place(requests, env, pause)
   local placed, counts = {}, {}
+  -- What stands at a level crossing (SIGNS.railClear): off the road by what it is, clear of every rail,
+  -- so farther back where the track crosses aslant, and back past whatever is in its place. A road is
+  -- often cut in two ways at the track: past its end the search goes straight on, SIGNS.railClear.past m
+  -- at most. With no place at all (a footpath along the road) it is looked for farther out, twice `out` m
+  local function atRails(r)
+    local E, road, tags, gear = SIGNS.railClear, r.road, r.road.tags or NONE, r.value or NONE
+    local kerb = (ROADS.leftHand and -1 or 1) * (r.left and -1 or 1)
+    local side, length = -r.dir * kerb, r.dist[#r.dist]
+    local left, right = ROADS.shoulder(tags)
+    local shoulder = side == 1 and left or right
+    for try = 0, 3 * E.back + 2 do
+      local step, out = try % (E.back + 1), floor(try / (E.back + 1)) * E.out
+      local s = r.wanted - r.dir * step
+      local on = math.max(0, math.min(length, s))
+      local gone = math.abs(s - on) > E.past
+      local c, tx, ty = alongLine(road.points, r.dist, on)
+      c = {c[1] + tx * (s - on), c[2] + ty * (s - on)}
+      local sx, sy = tx * r.dir, ty * r.dir
+      local rx, ry = sy * kerb, -sx * kerb
+      local need = gear.light and E.light or E.sign
+      local off = math.max(.5, math.min(80, road.width or 7)) / 2 +
+        (env.walkAt(road, c[1], c[2], side) > 0 and need.kerb or math.max(need.kerb, need.edge - shoulder)) + out
+      local x, y = c[1] + rx * off, c[2] + ry * off
+      for _ = 1, 16 do
+        if not env.nearAsphalt(x, y, need.kerb - .4) then break end
+        x, y = x + rx * .5, y + ry * .5
+      end
+      if not gone and not env.nearAsphalt(x, y, need.kerb - .4) and not env.nearTrack(x, y, E.rail) then
+        local z, free = env.ground(x, y), true
+        if env.nearestOn(x, y, z, false, road) or env.nearestOn(x, y, z, true, road) or not env.clear(x, y) then free = false end
+        for _, q in ipairs(placed) do
+          if (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < 1 then free = false; break end
+        end
+        if free then
+          r.across = math.sqrt((x - c[1]) ^ 2 + (y - c[2]) ^ 2)      -- to the middle of the road
+          local one = ROADS.oneway(tags)
+          r.over = r.across + (one and not r.pair and (road.width or 7) / 2 or 0) > SIGNS.railGates.far and not r.pair
+            or tags.highway == 'motorway' or tags.expressway == 'yes'
+          -- what the driver sees it along: from `sight` m before it, half way over to the road's middle
+          local seen = {x - sx * E.sight - rx * r.across / 2, y - sy * E.sight - ry * r.across / 2}
+          return x, y, z, sx, sy, seen
+        end
+      end
+    end
+  end
   for index, r in ipairs(requests) do
     if index % 32 == 0 then pause() end
     local road, tags = r.road, r.road.tags or NONE
@@ -7778,7 +7946,18 @@ function SIGNS.place(requests, env, pause)
       local kerb = ROADS.leftHand and -1 or 1
       local side = -r.dir * kerb
       local s = r.s
-      for _ = 1, 3 do
+      local rails = r.kind == 'rail' and r.real
+      if rails then
+        local x, y, z, sx, sy, seen = atRails(r)
+        if x then
+          placed[#placed + 1] = {x, y, seen = seen}
+          if x >= env.rect[1] and x < env.rect[3] and y >= env.rect[2] and y < env.rect[4] then
+            env.put('sign_' .. tostring(r.key):gsub('[^%w_]', '_'), r.model, x, y, z, math.atan2(sx, sy), r.kind, r)
+            counts[r.kind] = (counts[r.kind] or 0) + 1
+          end
+        end
+      end
+      for _ = 1, rails and 0 or 3 do
         local c, tx, ty = alongLine(road.points, r.dist, s)
         local sx, sy = tx * r.dir, ty * r.dir
         local rx, ry = sy * kerb, -sx * kerb
@@ -7826,6 +8005,9 @@ ROADS.PARK = {parks = {lane = 'lane', street_side = 'side', shoulder = 'side', o
   -- carriageway's edge or a crossing, 30 m of a stop), of a drive's mouth `drive` m; a side road
   -- joins at a node in a way's middle as often as at its end (OSM runs a street through)
   mouth = 10, crossing = 10, stop = 30, drive = 5, side = 3, lane = 3, ends = 3, turns = 40,
+  -- and of a level crossing: 15 m (50 ft) from the nearest rail to a car's end, the usual rule of
+  -- North America; its point is the middle of the track, a bay's the middle of the car
+  rails = 15 + .75 + 2.2,
   -- what parked cars leave of a carriageway (19.12, the user: cars "must not block the way" of a
   -- yard): a car astride the kerb takes halfIn m of it; where the half sides would leave under
   -- `pass` m, they stand off it beside the asphalt
@@ -7897,7 +8079,9 @@ function ROADS.streetParking(roads, env)
   local P, bays = ROADS.PARK, {}
   local avoid = {}
   for _, point in ipairs(env.points) do
-    if point.pos and (point.kind == 'crossing' or point.kind == 'stop') then avoid[#avoid + 1] = point end
+    if point.pos and (point.kind == 'crossing' or point.kind == 'stop' or env.real and point.kind == 'level_crossing') then
+      avoid[#avoid + 1] = point
+    end
   end
   local rect = env.rect
   -- the nodes two roads share: a junction's mouth (a drive's, where all but one are service ways)
@@ -7985,7 +8169,7 @@ function ROADS.streetParking(roads, env)
             end
             for _, point in ipairs(avoid) do
               local q = point.pos
-              local r = point.kind == 'stop' and P.stop or P.crossing
+              local r = point.kind == 'stop' and P.stop or point.kind == 'level_crossing' and P.rails or P.crossing
               if free and (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < r * r then free = false end
             end
             for _, m in ipairs(free and mouths or NONE) do
@@ -16090,6 +16274,7 @@ function VEG.streetProps(strips, lines, buildings, segmentBins, rect, spacing, l
   end
   for _, p in ipairs(context.signs or NONE) do
     band(occupied, {p[1] - .001, p[2]}, {p[1] + .001, p[2]}, .6)
+    if p.seen then band(occupied, p, p.seen, SIGNS.railClear.pole) end
   end
   -- the doors, shops and tables of the front kit at the walls (BLD.feetPut)
   for _, p in ipairs(context.feet or NONE) do
@@ -18471,14 +18656,175 @@ end
 -- A level crossing: the Saint Andrew's cross, the one mark of it every country reads. The game has
 -- no such sign.
 SIGNS.cross = {z = 2.15, arm = .6, width = .085, angle = math.rad(35), stripes = 5}
-function SIGNS.drawRail(mesh, x, y, z, yaw)
-  local C, T = SIGNS.cross, SOLID.frame(x, y, z, -yaw)
-  SIGNS.pole(mesh, T, C.z + .35)
+-- With lights it stands over them on their mast, a bell on top. The lamps look both ways and are dark,
+-- and a gate stands open: no train comes. The sizes are of Transport Canada's Grade Crossings Standards
+-- (8, 12 and 13), and what the American MUTCD (8B, 8D) asks for is within them, but for its cross: white
+-- with RAILROAD CROSSING, Canada's with a red edge. Two tracks or more are told below it.
+SIGNS.railGates = {lamp = 2.7, apart = .38, r = .15, board = .305, hood = .28, bell = .13, below = .15, over = .45,
+  pivot = 1.25, y = .3, stripe = .406, thick = .1, least = 3, most = 11.6, short = .5, aside = .65, lean = math.rad(84),
+  lens = .05, tip = .6, spread = 1.4,
+  -- a wide road's lamps also hang over its lanes: the mast farther than `far` from their edge
+  far = 7.7, high = 5.55, lane = 3.5}
+-- Off a kerb and off the edge of a road without one (its shoulder counts), m from the middle of the post;
+-- from the middle of the nearest track (3 m from its rail); how far back a free place is looked for;
+-- no tree's trunk within `crown` m of the line along which it is seen from `sight` m before it, no
+-- lamp or street furniture within `pole` m
+SIGNS.railClear = {sign = {kerb = .9, edge = 2.1}, light = {kerb = 1.32, edge = 2.57}, rail = 3.75, back = 30, past = 15, out = 1.2,
+  sight = 15, crown = 3, pole = 1}
+SIGNS.railCross = {z = {red_edge = 2.5, white = 2.74}, arm = .61, width = {red_edge = .1, white = .114}, edge = .05, strip = .05, plate = {.345, .2}, tab = {.1, .21}}
+-- the pair of lamps round (cx, cz) of the frame, to the driver
+function SIGNS.railLamps(mesh, T, cx, cz)
+  local G, c = SIGNS.railGates, YARD.cell
+  for _, x in ipairs({cx - G.apart, cx + G.apart}) do
+    local board, lens = {}, {}
+    for k = 1, 12 do
+      local a = (k - .5) * math.pi / 6
+      board[k] = {x + math.cos(a) * G.board, -.1, cz + math.sin(a) * G.board}
+      lens[k] = {x + math.cos(a) * G.r, -.105, cz + math.sin(a) * G.r}
+    end
+    SOLID.face(mesh, 'yard', c.dark, T, board)
+    SOLID.face(mesh, 'lens_dark', 0, T, lens)
+    SOLID.box(mesh, 'yard', c.dark, T, x - G.r, -.1 - G.hood, cz + G.r, x + G.r, -.1, cz + G.r + .025)
+  end
+end
+-- side: the road's side of the mast in the frame, -1 or 1
+function SIGNS.railGate(mesh, T, length, side)
+  local G, c = SIGNS.railGates, YARD.cell
+  -- raised as far as keeps its tip over the verge
+  local lean = math.max(G.lean, math.acos(math.min(1, G.aside / length)))
+  local ux, uz = math.cos(lean) * side, math.sin(lean)
+  local function at(d) return {ux * d, G.y, G.pivot + uz * d} end
+  SOLID.box(mesh, 'yard', c.metal, T, -.2, .06, G.pivot - .35, .2, G.y - .05, G.pivot + .15)
+  SOLID.beam(mesh, 'yard', c.dark, T, at(-.75), at(0), .16)
+  local n = math.max(1, floor(length / G.stripe + .5))
+  for k = 1, n do
+    SOLID.beam(mesh, 'yard', (n - k) % 2 == 0 and c.white or c.red, T, at((k - 1) * length / n), at(k * length / n), G.thick)
+  end
+  for k = 0, 2 do
+    local d = length - G.tip - k * G.spread
+    if d > .5 then
+      local p = at(d)
+      local x, z, l = p[1] + side * uz * .1, p[3] - ux * side * .1, G.lens
+      SOLID.box(mesh, 'yard', c.dark, T, x - l, G.y - l, z - l, x + l, G.y + l, z + l)
+      SOLID.face(mesh, 'lens_dark', 0, T, {{x - l * .8, G.y - l - .005, z - l * .8}, {x + l * .8, G.y - l - .005, z - l * .8},
+        {x + l * .8, G.y - l - .005, z + l * .8}, {x - l * .8, G.y - l - .005, z + l * .8}})
+    end
+  end
+end
+-- A North American cross round height cz, and what the sheet on its back and its post shows (plain:
+-- a post without lights)
+function SIGNS.railBlades(mesh, T, cross, cz, plain)
+  local C, O = SIGNS.railCross, SIGNS.own
+  local half, d = C.width[cross], math.sqrt(.5)
+  local function blade(k, arm, w)
+    local ux, uz = d, k == 1 and -d or d
+    local nx, nz = -uz * w, ux * w
+    return {{-ux * arm - nx, cz - uz * arm - nz}, {ux * arm - nx, cz + uz * arm - nz}, {ux * arm + nx, cz + uz * arm + nz},
+      {-ux * arm + nx, cz - uz * arm + nz}}
+  end
+  for k = 1, 2 do
+    SIGNS.flatBack(mesh, T, blade(k, C.arm, half))
+    if cross == 'red_edge' then
+      SIGNS.flat(mesh, 'paint_red', T, blade(k, C.arm, half), O.rim - .001 * k)
+      SIGNS.flat(mesh, 'sign_white', T, blade(k, C.arm - C.edge, half - C.edge), O.fill - .001 * k)
+    else
+      SIGNS.flat(mesh, 'sign_white', T, blade(k, C.arm, half), O.rim - .005 * k)
+      -- the words along the blade: RAIL and ROAD on either side of the one in front
+      local uz = k == 1 and -d or d
+      local function along(px, py, pz, u, v) return T(px * d - (pz - cz) * uz, py - .005 * k, cz + px * uz + (pz - cz) * d, u, v) end
+      if k == 1 then
+        SIGNS.centred(mesh, 'glyphs_dark', along, 'RAIL', .13, -.36, cz - .065, .42)
+        SIGNS.centred(mesh, 'glyphs_dark', along, 'ROAD', .13, .36, cz - .065, .42)
+      else
+        SIGNS.centred(mesh, 'glyphs_dark', along, 'CROSSING', .13, 0, cz - .065, 1.1)
+      end
+    end
+    if plain then
+      local strip = blade(k, C.arm, C.strip)
+      SIGNS.flat(mesh, 'sign_white', T, {strip[4], strip[3], strip[2], strip[1]}, O.back + .001 + .001 * k)
+    end
+  end
+  if plain then
+    local w, y = .025, O.back + .002
+    SIGNS.flat(mesh, 'sign_white', T, {{-w, .3}, {w, .3}, {w, cz}, {-w, cz}}, y)
+    SIGNS.flat(mesh, 'sign_white', T, {{w, .3}, {-w, .3}, {-w, cz}, {w, cz}}, O.back + .007 + 2 * SIGNS.head.pole * .7)
+  end
+end
+-- How many tracks: the number over a piece of track, or the word. top: the height it hangs from
+function SIGNS.railTracks(mesh, T, cross, count, top)
+  local C, O = SIGNS.railCross, SIGNS.own
+  local w, h, tw, th = C.plate[1], C.plate[2], C.tab[1], C.tab[2]
+  local foot = top - th - h
+  for _, box in ipairs({{-w, foot, w, foot + h}, {-tw, foot + h, tw, top}}) do
+    local ring = {{box[1], box[2]}, {box[3], box[2]}, {box[3], box[4]}, {box[1], box[4]}}
+    SIGNS.flat(mesh, 'sign_white', T, ring, O.fill)
+    SIGNS.flatBack(mesh, T, ring)
+  end
+  local red = cross == 'red_edge'
+  SIGNS.centred(mesh, red and 'glyphs_red' or 'glyphs_dark', T, tostring(count), .15, 0, top - th + .02, .2)
+  if red then
+    for _, dz in ipairs({-.045, .045}) do SIGNS.stroke(mesh, 'paint_red', T, {{-w, foot + h / 2 + dz}, {w, foot + h / 2 + dz}}, .013, O.ink) end
+    for k = -2, 2 do SIGNS.stroke(mesh, 'paint_red', T, {{k * .125, foot + .03}, {k * .125, foot + h - .03}}, .032, O.ink - .001) end
+  else
+    SIGNS.centred(mesh, 'glyphs_dark', T, 'TRACKS', .13, 0, foot + .035, 2 * w - .06)
+  end
+end
+function SIGNS.drawRail(mesh, x, y, z, yaw, request)
+  local C, G, c = SIGNS.cross, SIGNS.railGates, YARD.cell
+  local T = SOLID.frame(x, y, z, -yaw)
+  local gear = request and request.value or NONE
+  local cross = request and request.real and SIGNS.style.cross
+  local B = SIGNS.railCross
+  local tall = cross and B.arm * math.sqrt(.5) + B.width[cross] * math.sqrt(.5) or C.arm * math.sin(C.angle) + C.width
+  local cz = cross and B.z[cross] or C.z
+  local side = (ROADS.leftHand and 1 or -1) * (request and request.left and -1 or 1)       -- the road's side of the mast
+  local front = T
+  if gear.light then
+    cz = G.lamp + G.board + G.below + tall
+    local hangs = cross and request.over
+    local top = hangs and G.high + .75 or cz + G.over
+    local p = hangs and .12 or .06
+    SOLID.box(mesh, 'yard', c.metal, T, -.2, -.2, 0, .2, .2, .1)
+    SOLID.box(mesh, 'yard', c.metal, T, -p, -p, 0, p, p, top)
+    SOLID.box(mesh, 'yard', c.dark, T, -G.bell, -G.bell, top, G.bell, G.bell, top + G.bell)
+    SOLID.box(mesh, 'yard', c.metal, T, -G.apart, -.03, G.lamp - .03, G.apart, .03, G.lamp + .03)
+    local back = SOLID.frame(x, y, z, math.pi - yaw)
+    SIGNS.railLamps(mesh, T, 0, G.lamp)
+    SIGNS.railLamps(mesh, back, 0, G.lamp)
+    if hangs then
+      -- over the middle of the farthest lane of this way
+      local reach = (request.across - G.lane / 2) * side
+      for _, h in ipairs({.2, .7}) do SOLID.beam(mesh, 'yard', c.metal, T, {0, 0, G.high + h}, {reach, 0, G.high + h}, .1) end
+      local bays = math.max(2, floor(math.abs(reach) / 1.5 + .5))
+      for k = 1, bays do SOLID.beam(mesh, 'yard', c.metal, T, {reach * k / bays, 0, G.high + .2}, {reach * k / bays, 0, G.high + .7}, .06) end
+      SIGNS.railLamps(mesh, T, reach, G.high)
+      SIGNS.railLamps(mesh, back, -reach, G.high)
+    end
+    front = SOLID.frame(x + math.sin(-yaw) * p, y - math.cos(-yaw) * p, z, -yaw)     -- the cross on the mast's front
+  else
+    SIGNS.pole(mesh, T, cz + (cross and .1 or .35))
+  end
+  if gear.arm then
+    -- to the middle of the road; across a one-way road with a gate on this side alone, or where the
+    -- map says so (but in North America that is a pair of halves)
+    local one = ROADS.oneway(request.road.tags or NONE)
+    local whole = one and not request.pair or not one and gear.arm == 'full' and not cross
+    local length = request.across - G.short + (whole and (request.road.width or 7) / 2 or 0)
+    SIGNS.railGate(mesh, T, math.max(G.least, math.min(G.most, length)), side)
+  end
+  if cross then
+    SIGNS.railBlades(mesh, front, cross, cz, not gear.light)
+    if (gear.tracks or 1) > 1 then
+      SIGNS.railTracks(mesh, front, cross, gear.tracks, gear.light and G.lamp - G.board - G.below or cz - tall - .01)
+    end
+    return
+  end
+  T = front
   local step = 2 * C.arm / C.stripes
   for _, a in ipairs({C.angle, math.pi - C.angle}) do
     local ux, uz, nx, nz = math.cos(a), math.sin(a), -math.sin(a) * C.width, math.cos(a) * C.width
     local function quad(from, to, y0)
-      local x0, z0, x1, z1 = ux * from, C.z + uz * from, ux * to, C.z + uz * to
+      local x0, z0, x1, z1 = ux * from, cz + uz * from, ux * to, cz + uz * to
       return {{x0 - nx, y0, z0 - nz}, {x1 - nx, y0, z1 - nz}, {x1 + nx, y0, z1 + nz}, {x0 + nx, y0, z0 + nz}}
     end
     for k = 1, C.stripes do
@@ -18566,14 +18912,33 @@ function SIGNS.PICTO.steep(mesh, T, k, cz, up)
   local pts = up and {{-.9, -.55}, {.9, -.55}, {.9, .35}} or {{-.9, -.55}, {.9, -.55}, {-.9, .35}}
   SIGNS.flat(mesh, 'sign_black', T, SIGNS.scaled(pts, k, cz), SIGNS.own.ink)
 end
-function SIGNS.PICTO.walker(mesh, T, k, cz)
+-- (left: walking to the viewer's left)
+function SIGNS.PICTO.walker(mesh, T, k, cz, left)
   local y = SIGNS.own.ink
-  SIGNS.dot(mesh, 'sign_black', T, .05 * k, cz + .72 * k, .17 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{0, .48}, {-.05, -.08}}, k, cz), .24 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{-.05, -.08}, {-.38, -.85}}, k, cz), .17 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{-.05, -.08}, {.32, -.8}}, k, cz), .17 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{0, .38}, {-.38, .02}}, k, cz), .13 * k, y)
-  SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled({{0, .38}, {.36, .12}}, k, cz), .13 * k, y)
+  local function line(pts, w)
+    SIGNS.stroke(mesh, 'sign_black', T, SIGNS.scaled(left and SIGNS.mirror(pts) or pts, k, cz), w * k, y)
+  end
+  SIGNS.dot(mesh, 'sign_black', T, (left and -.05 or .05) * k, cz + .72 * k, .17 * k, y)
+  line({{0, .48}, {-.05, -.08}}, .24)
+  line({{-.05, -.08}, {-.38, -.85}}, .17)
+  line({{-.05, -.08}, {.32, -.8}}, .17)
+  line({{0, .38}, {-.38, .02}}, .13)
+  line({{0, .38}, {.36, .12}}, .13)
+end
+-- a car from behind, w wide, its wheels on z (Canada's no passing sign has two)
+function SIGNS.PICTO.car(mesh, T, x, z, w, y)
+  local function part(pts)
+    local ring = {}
+    for k, p in ipairs(pts) do ring[k] = {x + p[1] * w, z + p[2] * w} end
+    SIGNS.flat(mesh, 'sign_black', T, ring, y)
+  end
+  part({{-.5, .12}, {.5, .12}, {.5, .4}, {-.5, .4}})
+  for _, s in ipairs({-1, 1}) do
+    part({{s * .36 - .08, 0}, {s * .36 + .08, 0}, {s * .36 + .08, .13}, {s * .36 - .08, .13}})
+  end
+  part({{-.42, .39}, {-.34, .39}, {-.24, .7}, {-.31, .7}})
+  part({{.34, .39}, {.42, .39}, {.31, .7}, {.24, .7}})
+  part({{-.31, .64}, {.31, .64}, {.28, .7}, {-.28, .7}})
 end
 function SIGNS.PICTO.ring(mesh, T, k, cz)
   for i = 0, 2 do
@@ -18614,7 +18979,7 @@ function SIGNS.picto(mesh, T, kind, k, cz)
   if kind == 'curve_l' or kind == 'curve_r' then SIGNS.PICTO.bend(mesh, T, k, cz, kind == 'curve_l')
   elseif kind == 'twist_l' or kind == 'twist_r' then SIGNS.PICTO.bend(mesh, T, k, cz, kind == 'twist_l', true)
   elseif kind == 'steep_up' or kind == 'steep_down' then SIGNS.PICTO.steep(mesh, T, k, cz, kind == 'steep_up')
-  elseif kind == 'zebra_ahead' then SIGNS.PICTO.walker(mesh, T, k, cz)
+  elseif kind == 'zebra_ahead' then SIGNS.PICTO.walker(mesh, T, k, cz, SIGNS.symbols and not ROADS.leftHand)
   elseif kind == 'ring_ahead' then SIGNS.PICTO.ring(mesh, T, k, cz)
   elseif kind == 'rough' then SIGNS.PICTO.bumps(mesh, T, k, cz, 2)
   elseif kind == 'hump' then SIGNS.PICTO.bumps(mesh, T, k, cz, 1)
@@ -18652,10 +19017,128 @@ function SIGNS.drawWarn(mesh, x, y, z, yaw, kind, shape)
   SIGNS.picto(mesh, T, kind, .17, cz - .02)
 end
 
+-- Canada's, in metres (the smaller of the sizes the pamphlet lists): a white board with a thin black
+-- line round it and a symbol; the yield triangle and the one-way arrow stand without a board
+SIGNS.own.ca = {yield = .75, red = .1, stop = .75, noentry = .6, nopass = .9, ped = {.6, .75}, arrow = {.9, .3}, line = .012, edge = .012,
+  -- the second face of a double-sided one, behind the pole
+  gap = .005}
+function SIGNS.board(mesh, T, w, h, cz)
+  local O, C = SIGNS.own, SIGNS.own.ca
+  local function ring(d) return {{-w / 2 + d, cz - h / 2 + d}, {w / 2 - d, cz - h / 2 + d}, {w / 2 - d, cz + h / 2 - d}, {-w / 2 + d, cz + h / 2 - d}} end
+  SIGNS.flatBack(mesh, T, ring(0))
+  SIGNS.flat(mesh, 'sign_white', T, ring(0), O.rim)
+  local pts, half = ring(C.edge), C.line / 2
+  for k = 1, 4 do
+    -- (each line runs through to the corner of the next)
+    local a, b = pts[k], pts[k % 4 + 1]
+    local dx, dz = b[1] > a[1] and half or b[1] < a[1] and -half or 0, b[2] > a[2] and half or b[2] < a[2] and -half or 0
+    SIGNS.stroke(mesh, 'sign_black', T, {{a[1] - dx, a[2] - dz}, {b[1] + dx, b[2] + dz}}, C.line, O.fill)
+  end
+end
+-- `draw(T, second)` on the pole at `frame`, and once more on its far side for a double-sided sign.
+-- turn: the board stands along the road, not across it
+function SIGNS.twoFaced(frame, both, turn, draw)
+  local p, C = SIGNS.head.pole * .7, SIGNS.own.ca
+  -- the pole's own middle, and how far from it a face's own zero is
+  local my, out = SIGNS.own.back + .005 + p, p + C.gap - SIGNS.own.back
+  local function T1(px, py, pz, u, v)
+    if turn then return frame(py - out, my - px, pz, u, v) end
+    return frame(px, py, pz, u, v)
+  end
+  draw(T1, false)
+  if both then
+    draw(function(px, py, pz, u, v)
+      if turn then return frame(out - py, my + px, pz, u, v) end
+      return frame(-px, 2 * my - py, pz, u, v)
+    end, true)
+  end
+end
+function SIGNS.drawCanadian(mesh, T, face, request)
+  local O, C, cz = SIGNS.own, SIGNS.own.ca, SIGNS.own.z
+  if face == 'yield_ca' then
+    local s, b = C.yield, C.red
+    local h = s * math.sqrt(3) / 2
+    local top, bottom = cz + h / 3, cz - h * 2 / 3
+    SIGNS.pole(mesh, T, top - .05)
+    local outer = {{-s / 2, top}, {0, bottom}, {s / 2, top}}
+    SIGNS.flatBack(mesh, T, outer)
+    SIGNS.flat(mesh, 'paint_red', T, outer, O.rim)
+    SIGNS.flat(mesh, 'sign_white', T, {{-s / 2 + b * 1.732, top - b}, {0, bottom + 2 * b}, {s / 2 - b * 1.732, top - b}}, O.fill)
+  elseif face == 'stop_fr' then
+    local r = C.stop / 2 / math.cos(math.pi / 8)
+    local function eight(k)
+      local ring = {}
+      for i = 1, 8 do local a = (i - .5) * math.pi / 4; ring[i] = {math.cos(a) * k, cz + math.sin(a) * k} end
+      return ring
+    end
+    SIGNS.pole(mesh, T, cz + C.stop / 2 - .05)
+    SIGNS.flatBack(mesh, T, eight(r))
+    SIGNS.flat(mesh, 'sign_white', T, eight(r), O.rim)
+    SIGNS.flat(mesh, 'paint_red', T, eight(r - .022), O.fill)
+    SIGNS.centred(mesh, 'glyphs', T, 'ARRÊT', .22, 0, cz - .11, .62)
+  elseif face == 'noentry_ca' then
+    local s = C.noentry
+    SIGNS.pole(mesh, T, cz + s / 2 - .05)
+    SIGNS.board(mesh, T, s, s, cz)
+    SIGNS.dot(mesh, 'paint_red', T, 0, cz, s * .435, O.fill, 24)
+    local w, h = s * .38, s * .05
+    SIGNS.flat(mesh, 'sign_white', T, {{-w, cz - h}, {w, cz - h}, {w, cz + h}, {-w, cz + h}}, O.ink)
+  elseif face == 'nopass_ca' then
+    local s = C.nopass
+    SIGNS.pole(mesh, T, cz + s / 2 - .05)
+    SIGNS.board(mesh, T, s, s, cz)
+    local r, r2, n = s * .41, s * .32, 24
+    for k = 1, n do
+      local a, b = (k - 1) * 2 * math.pi / n, k * 2 * math.pi / n
+      local ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+      SIGNS.flat(mesh, 'paint_red', T, {{ca * r2, cz + sa * r2}, {ca * r, cz + sa * r}, {cb * r, cz + sb * r}, {cb * r2, cz + sb * r2}}, O.fill)
+    end
+    for _, x in ipairs({-1, 1}) do SIGNS.PICTO.car(mesh, T, x * s * .16, cz - s * .08, s * .24, O.fill) end
+    -- the bar: from the ring's upper left to its lower right
+    local d = r2 * 1.03 * .7071
+    SIGNS.stroke(mesh, 'paint_red', T, {{-d, cz + d}, {d, cz - d}}, s * .06, O.ink)
+  elseif face == 'ped_ca' then
+    local w, h = C.ped[1], C.ped[2]
+    SIGNS.pole(mesh, T, cz + h / 2 - .05)
+    -- the walker steps towards the lanes: left on the driver's own side, right on the back's
+    SIGNS.twoFaced(T, request and request.both, false, function(F, second)
+      SIGNS.board(mesh, F, w, h, cz)
+      SIGNS.PICTO.walker(mesh, F, h * .38, cz + h * .03, second == (ROADS.leftHand or false))
+      SIGNS.stroke(mesh, 'sign_black', F, {{-w * .34, cz - h * .345}, {w * .34, cz - h * .345}}, h * .015, O.ink)
+    end)
+  elseif face == 'oneway_ca' then
+    -- along the one-way street, for who comes across it (Ontario Traffic Manual, Book 5: "facing
+    -- the traffic moving perpendicular to the one-way street"), the arrow with its traffic
+    local w, h = C.arrow[1], C.arrow[2]
+    SIGNS.pole(mesh, T, cz + h / 2 + .03)
+    SIGNS.twoFaced(T, true, true, function(F, second)
+      local board = {{-w / 2, cz - h / 2}, {w / 2, cz - h / 2}, {w / 2, cz + h / 2}, {-w / 2, cz + h / 2}}
+      SIGNS.flatBack(mesh, F, board)
+      SIGNS.flat(mesh, 'sign_black', F, board, O.rim)
+      local e = second and 1 or -1
+      local pts = {{-e * w * .47, cz}, {e * w * .3, cz}}
+      SIGNS.stroke(mesh, 'sign_white', F, pts, h * .34, O.fill)
+      local tip, foot, up = e * w * .47, e * w * .27, h * .42
+      SIGNS.flat(mesh, 'sign_white', F, second and {{foot, cz - up}, {tip, cz}, {foot, cz + up}} or {{foot, cz + up}, {tip, cz}, {foot, cz - up}}, O.fill)
+    end)
+  elseif face == 'noexit_ca' then
+    local d = O.diamond / math.sqrt(2)
+    SIGNS.pole(mesh, T, cz + d)
+    local outer, i = {{0, cz - d}, {d, cz}, {0, cz + d}, {-d, cz}}, d - O.border * 1.2
+    SIGNS.flatBack(mesh, T, outer)
+    SIGNS.flat(mesh, 'sign_black', T, outer, O.rim)
+    SIGNS.flat(mesh, 'sign_yellow', T, {{0, cz - i}, {i, cz}, {0, cz + i}, {-i, cz}}, O.fill)
+    SIGNS.centred(mesh, 'glyphs_dark', T, 'NO', .13, 0, cz + .02, .42)
+    SIGNS.centred(mesh, 'glyphs_dark', T, 'EXIT', .13, 0, cz - .16, .42)
+  else return false end
+  return true
+end
+
 -- The North American regulatory faces (MUTCD) the game has no model of
-function SIGNS.drawAmerican(mesh, x, y, z, yaw, face, ways)
+function SIGNS.drawAmerican(mesh, x, y, z, yaw, face, request)
   local O, T = SIGNS.own, SOLID.frame(x, y, z, -yaw)
   local cz = O.z
+  if SIGNS.drawCanadian(mesh, T, face, request) then return end
   if face == 'yield' or face == 'yield_yellow' then
     -- (yield_yellow: the Vienna Convention's give way with a yellow field, no word)
     local s = .9
@@ -18697,7 +19180,20 @@ function SIGNS.drawAmerican(mesh, x, y, z, yaw, face, ways)
     SIGNS.flat(mesh, 'sign_white', T, board, O.rim)
     SIGNS.centred(mesh, 'glyphs_dark', T, 'DO NOT', .12, 0, cz + .06, .5)
     SIGNS.centred(mesh, 'glyphs_dark', T, 'PASS', .14, 0, cz - .2, .5)
-  elseif face == 'ped_us' or face == 'deadend_us' then
+  elseif face == 'rail_us' and SIGNS.style.cross == 'white' then
+    -- W10-1: round and yellow, a black cross and R R
+    local r = .45
+    SIGNS.pole(mesh, T, cz + r)
+    local function round(k) local ring = {} for i = 1, 24 do local a = (i - .5) * math.pi / 12; ring[i] = {math.cos(a) * k, cz + math.sin(a) * k} end return ring end
+    SIGNS.flatBack(mesh, T, round(r))
+    SIGNS.flat(mesh, 'sign_black', T, round(r), O.rim)
+    SIGNS.flat(mesh, 'sign_yellow', T, round(r - .03), O.fill)
+    local d = (r - .04) * .7071
+    SIGNS.stroke(mesh, 'sign_black', T, {{-d, cz - d}, {d, cz + d}}, .08, O.ink)
+    SIGNS.stroke(mesh, 'sign_black', T, {{-d, cz + d}, {d, cz - d}}, .08, O.ink)
+    SIGNS.centred(mesh, 'glyphs_dark', T, 'R', .2, -.27, cz - .1, .2)
+    SIGNS.centred(mesh, 'glyphs_dark', T, 'R', .2, .27, cz - .1, .2)
+  elseif face == 'ped_us' or face == 'deadend_us' or face == 'rail_us' then
     local d = O.diamond / math.sqrt(2)
     SIGNS.pole(mesh, T, cz + d)
     local outer = {{0, cz - d}, {d, cz}, {0, cz + d}, {-d, cz}}
@@ -18706,6 +19202,12 @@ function SIGNS.drawAmerican(mesh, x, y, z, yaw, face, ways)
     local i = d - O.border * 1.2
     SIGNS.flat(mesh, 'sign_yellow', T, {{0, cz - i}, {i, cz}, {0, cz + i}, {-i, cz}}, O.fill)
     if face == 'ped_us' then SIGNS.PICTO.walker(mesh, T, .26, cz)
+    elseif face == 'rail_us' then
+      -- WA-18: a track across the road
+      for _, dx in ipairs({-.045, .045}) do SIGNS.stroke(mesh, 'sign_black', T, {{dx, cz - .33}, {dx, cz + .33}}, .05, O.ink) end
+      SIGNS.stroke(mesh, 'sign_black', T, {{-.3, cz - .05}, {.3, cz - .05}}, .035, O.ink)
+      SIGNS.stroke(mesh, 'sign_black', T, {{-.3, cz + .05}, {.3, cz + .05}}, .035, O.ink)
+      for i = -4, 4 do SIGNS.stroke(mesh, 'sign_black', T, {{i * .065, cz - .09}, {i * .065, cz + .09}}, .025, O.ink) end
     else
       SIGNS.centred(mesh, 'glyphs_dark', T, 'DEAD', .11, 0, cz + .01, .42)
       SIGNS.centred(mesh, 'glyphs_dark', T, 'END', .11, 0, cz - .14, .42)
@@ -25064,6 +25566,8 @@ local function build(cells, i, j, options)
     if SIGNS.styles then
       SIGNS.style, SIGNS.iso = SIGNS.styles.family(options.signCountry or options.country, look, lat, lon)
       SIGNS.lon = lon
+      SIGNS.symbols = options.realStyle ~= false and SIGNS.style.symbols
+        and (tostring(options.signCountry or options.country):lower():find('quebec', 1, true) and 'fr' or 'en') or nil
     end
   end
   BUS_STOP.now = BUS_STOP.pick(SIGNS.styles and SIGNS.iso or nil, look, SIGNS.styles and SIGNS.lon or nil)
@@ -30314,7 +30818,7 @@ local function build(cells, i, j, options)
         homes[#homes + 1] = {bounds = ringBounds(building.rings), rings = building.rings}
       end
     end
-    local bays = ROADS.streetParking(lists.roads, {rect = rect, cutsOf = cutsOf, points = lists.points,
+    local bays = ROADS.streetParking(lists.roads, {rect = rect, cutsOf = cutsOf, points = lists.points, real = options.realStyle ~= false,
       nearestOn = OFFROAD.nearestOn, walkAt = OFFROAD.walkAt, ground = ground, pause = pause, cross = tune.cross,
       builtAt = options.hyper and options.townParking ~= false and builtAt or nil,
       clear = function(x, y, yaw)
@@ -30492,7 +30996,7 @@ local function build(cells, i, j, options)
   end
   OFFROAD.signs = {}
   OFFROAD.signRequests = (options.experimentalDetail or options.hyper) and not distant and lists.signMouths and
-    SIGNS.plan(lists.roads, lists.signMouths, lists.signOrder, lists.points, cutsOf, pause) or nil
+    SIGNS.plan(lists.roads, lists.signMouths, lists.signOrder, lists.points, cutsOf, pause, options.realStyle ~= false) or nil
   if OFFROAD.signRequests and #OFFROAD.signRequests > 0 then
     local report = type(options.detailReport) == 'table' and options.detailReport or nil
     -- The small known footprint of a sign/signal must avoid buildings, water, paths and
@@ -30565,7 +31069,11 @@ local function build(cells, i, j, options)
     local counts
     counts, OFFROAD.signs = SIGNS.place(OFFROAD.signRequests,
       {rect = rect, nearAsphalt = OFFROAD.nearAsphalt, nearestOn = OFFROAD.nearestOn, walkAt = OFFROAD.walkAt,
-        ground = ground, clear = OFFROAD.signClear, put = function(name, shape, x, y, z, yaw, kind, request)
+        ground = ground, clear = OFFROAD.signClear, nearTrack = function(x, y, near)
+          OFFROAD.tracks = OFFROAD.tracks or SIGNS.trackPieces(lists.lines, rect)
+          return SIGNS.nearTrack(OFFROAD.tracks, x, y, near)
+        end,
+        put = function(name, shape, x, y, z, yaw, kind, request)
           if kind == 'signal' and options.breakaway ~= false and ROADS.BREAK and ROADS.BREAK.signalShape then
             -- (1.12) the pole and its heads are a prop a car knocks down (breakaway.lua: the same
             -- meshes, written once as a shape); what is drawn here is only the lit lenses, the
@@ -30588,7 +31096,7 @@ local function build(cells, i, j, options)
           elseif request.face == 'warn' then
             SIGNS.drawWarn(sceneDecor, x, y, z, yaw, kind, SIGNS.style.warn)
           elseif request.face then
-            SIGNS.drawAmerican(sceneDecor, x, y, z, yaw, request.face)
+            SIGNS.drawAmerican(sceneDecor, x, y, z, yaw, request.face, request)
           elseif kind == 'limit' then
             SIGNS.drawLimit(sceneDecor, x, y, z, yaw, request.value[1], request.value[2])
           elseif kind == 'town' then
@@ -30598,7 +31106,7 @@ local function build(cells, i, j, options)
           elseif kind == 'names' then
             SIGNS.drawNames(sceneDecor, x, y, z, yaw, request.value[1], request.value[2])
           elseif kind == 'rail' then
-            SIGNS.drawRail(sceneDecor, x, y, z, yaw)
+            SIGNS.drawRail(sceneDecor, x, y, z, yaw, request)
           elseif kind == 'speed_camera' then
             SIGNS.drawCamera(sceneDecor, x, y, z, yaw)
           else
@@ -30744,6 +31252,20 @@ local function build(cells, i, j, options)
     scene.streetReservations = scene.streetReservations or {}
     for _, p in ipairs(OFFROAD.manual) do
       YARD.reserve(scene.streetReservations, {p.x - .001, p.y}, {p.x + .001, p.y}, p.radius + .4)
+    end
+  end
+  -- no tree in front of what stands at a level crossing
+  for _, p in ipairs(OFFROAD.signs) do
+    if p.seen then
+      scene.railSight = scene.railSight or {}
+      YARD.reserve(scene.railSight, p, p.seen, SIGNS.railClear.crown)
+    end
+  end
+  if scene.railSight then
+    -- (a mapped tree was placed before the signs; the list itself stays, the collector adds to it)
+    for k = #scene.items, 1, -1 do
+      local item = scene.items[k]
+      if item.streetKind == 'tree' and VEG.streetBlocked(scene.railSight, item.pos[1], item.pos[2]) then table.remove(scene.items, k) end
     end
   end
   -- The scene as the renderer takes it: everything collected so far, the parked cars and the
@@ -31683,7 +32205,8 @@ local function build(cells, i, j, options)
       -- A garden's small fruit-sized trees keep 3 m.
       if not (nz >= (bush and .64 or .72) and elevation < line + (bush and shrubLine or pocket)
           and (not sea or z > sea) and not blocked(x, y, settled and (kind == 'garden' and 3 or 4) or nil,
-            bush and 1.5 or (settled and (kind == 'garden' and 3 or 4.5) or WALL))) then return false end
+            bush and 1.5 or (settled and (kind == 'garden' and 3 or 4.5) or WALL))
+          and (bush or not scene.railSight or not VEG.streetBlocked(scene.railSight, x, y))) then return false end
       -- Open land's shrubs do not read from 3 km: a far tile leaves them out. It counts them as
       -- planted all the same, so its trees are the first the near tile plants. Left out of the
       -- candidates they changed which cells were a wood's edge, the order with it, and a far
