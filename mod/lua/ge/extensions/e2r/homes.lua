@@ -611,7 +611,7 @@ end
 local function attach(c, w)
   if c.floors >= 2 then return c.base + env.floor - .25 end
   local r = c.roof
-  if r and abs(w.tx * r.frame.ax + w.ty * r.frame.ay) > .7 then return r.low - M.FASCIA - .03 end
+  if r and (r.wings or abs(w.tx * r.frame.ax + w.ty * r.frame.ay) > .7) then return r.low - M.FASCIA - .03 end
   return c.top - .12
 end
 
@@ -629,38 +629,61 @@ local function roofWall(f, edge, sign)
   local point = fp(f, direction > 0 and f.u0 or f.u1, edge)
   return {x = point[1], y = point[2], tx = f.ax * direction, ty = f.ay * direction, nx = nx, ny = ny, L = f.u1 - f.u0}
 end
-function M.roofEdge(scene, c)
-  local r, home = c.roof, c.home
-  if not r or r.broken then return end
+-- Whether a wing's roof (r.taken, BLD.wingRoof) rises out of the slope on side d between u0 and u1.
+local function winged(r, d, u0, u1)
+  for _, t in ipairs(r.taken or NONE) do
+    if t[1] == d and u0 < t[3] and u1 > t[2] then return true end
+  end
+  return false
+end
+-- r: the house's roof, or a wing's. Its eaves run from edge[0][side] to edge[1][side], and an end
+-- that runs into another roof (ends) has no edge of its own.
+local function roofPart(scene, c, r)
+  local home = c.home
   local f, fh, cell = r.frame, M.FASCIA, home.trim
   local e = r.eave
   local u0, u1, v0, v1, low = f.u0 - e, f.u1 + e, f.v0 - e, f.v1 + e, r.low
-  local hipped = r.inset > 0
+  local hipped, ends = r.inset > 0, r.ends or NONE
+  local at0, at1 = r.edge and r.edge[0] or {u0, u0}, r.edge and r.edge[1] or {u1, u1}
   -- the eaves' fascia on the two long sides, and the soffit behind each
-  flat(scene, cell, {fp(f, u0, v0, low - fh), fp(f, u1, v0, low - fh), fp(f, u1, v0, low + .02), fp(f, u0, v0, low + .02)})
-  flat(scene, cell, {fp(f, u1, v1, low - fh), fp(f, u0, v1, low - fh), fp(f, u0, v1, low + .02), fp(f, u1, v1, low + .02)})
-  flat(scene, cell, {fp(f, u0, f.v0, low - fh), fp(f, u1, f.v0, low - fh), fp(f, u1, v0, low - fh), fp(f, u0, v0, low - fh)})
-  flat(scene, cell, {fp(f, u0, v1, low - fh), fp(f, u1, v1, low - fh), fp(f, u1, f.v1, low - fh), fp(f, u0, f.v1, low - fh)})
+  local a0, a1, b0, b1 = at0[1], at1[1], at0[2], at1[2]
+  flat(scene, cell, {fp(f, a0, v0, low - fh), fp(f, a1, v0, low - fh), fp(f, a1, v0, low + .02), fp(f, a0, v0, low + .02)})
+  flat(scene, cell, {fp(f, b1, v1, low - fh), fp(f, b0, v1, low - fh), fp(f, b0, v1, low + .02), fp(f, b1, v1, low + .02)})
+  flat(scene, cell, {fp(f, a0, f.v0, low - fh), fp(f, a1, f.v0, low - fh), fp(f, a1, v0, low - fh), fp(f, a0, v0, low - fh)})
+  flat(scene, cell, {fp(f, b0, v1, low - fh), fp(f, b1, v1, low - fh), fp(f, b1, f.v1, low - fh), fp(f, b0, f.v1, low - fh)})
   if hipped then
-    flat(scene, cell, {fp(f, u1, v0, low - fh), fp(f, u1, v1, low - fh), fp(f, u1, v1, low + .02), fp(f, u1, v0, low + .02)})
-    flat(scene, cell, {fp(f, u0, v1, low - fh), fp(f, u0, v0, low - fh), fp(f, u0, v0, low + .02), fp(f, u0, v1, low + .02)})
-    flat(scene, cell, {fp(f, f.u1, v0, low - fh), fp(f, u1, v0, low - fh), fp(f, u1, v1, low - fh), fp(f, f.u1, v1, low - fh)})
-    flat(scene, cell, {fp(f, u0, v0, low - fh), fp(f, f.u0, v0, low - fh), fp(f, f.u0, v1, low - fh), fp(f, u0, v1, low - fh)})
+    if not ends[1] then
+      flat(scene, cell, {fp(f, u1, v0, low - fh), fp(f, u1, v1, low - fh), fp(f, u1, v1, low + .02), fp(f, u1, v0, low + .02)})
+      flat(scene, cell, {fp(f, f.u1, v0, low - fh), fp(f, u1, v0, low - fh), fp(f, u1, v1, low - fh), fp(f, f.u1, v1, low - fh)})
+    end
+    if not ends[0] then
+      flat(scene, cell, {fp(f, u0, v1, low - fh), fp(f, u0, v0, low - fh), fp(f, u0, v0, low + .02), fp(f, u0, v1, low + .02)})
+      flat(scene, cell, {fp(f, u0, v0, low - fh), fp(f, f.u0, v0, low - fh), fp(f, f.u0, v1, low - fh), fp(f, u0, v1, low - fh)})
+    end
   else
     -- barge boards: the rake's edge from each eave up to the ridge, at both gables
     local zr = r.top + r.rise
-    for _, u in ipairs({u0, u1}) do
-      local out = u == u0
-      for _, v in ipairs({v0, v1}) do
+    for n = 0, 1 do
+      local u, out = n == 0 and u0 or u1, n == 0
+      for side = 1, ends[n] and 0 or 2 do
+        local v = side == 1 and v0 or v1
         local a, b = fp(f, u, v, low - fh), fp(f, u, r.mid, zr - fh)
         local a1, b1 = fp(f, u, v, low + .02), fp(f, u, r.mid, zr + .02)
         -- the board faces out of the gable: its winding by the side it is on
-        if (v == v0) == out then flat(scene, cell, {b, a, a1, b1}) else flat(scene, cell, {a, b, b1, a1}) end
+        if (side == 1) == out then flat(scene, cell, {b, a, a1, b1}) else flat(scene, cell, {a, b, b1, a1}) end
       end
     end
   end
-  note(c, 'edge')
-  if home.lace and home.entry ~= 'front' then
+  return at0, at1
+end
+local function roofRun(scene, c, r)
+  local home, f, fh, e, low = c.home, r.frame, M.FASCIA, r.eave, r.low
+  local v0, v1 = f.v0 - e, f.v1 + e
+  local hipped = r.inset > 0
+  local at0, at1 = roofPart(scene, c, r)
+  local body = r == c.roof                  -- (a wing has no lace and no downpipe of its own)
+  if body then note(c, 'edge') end
+  if body and home.lace and home.entry ~= 'front' and not winged(r, c.streetV or -1, f.u0, f.u1) then
     local side = c.streetV or -1
     local w = roofWall(f, side < 0 and v0 or v1, side)
     laceRun(scene, home.lace, w, 0, w.L, .02, low - fh)
@@ -669,8 +692,8 @@ function M.roofEdge(scene, c)
   -- gutters: a zinc trough along each eave, and a downpipe at a corner of the house
   if home.gutter then
     local g = M.CELL.zinc
-    for _, side in ipairs({{v0, -1}, {v1, 1}}) do
-      local v, d = side[1], side[2]
+    for k, side in ipairs({{v0, -1}, {v1, 1}}) do
+      local v, d, u0, u1 = side[1], side[2], at0[k], at1[k]
       local a, b = v, v + d * .11
       flat(scene, g, {fp(f, u0, min(a, b), low - .1), fp(f, u1, min(a, b), low - .1), fp(f, u1, max(a, b), low - .1), fp(f, u0, max(a, b), low - .1)})
       if d < 0 then
@@ -684,20 +707,27 @@ function M.roofEdge(scene, c)
     local vv, d = ih(home.h, 213) % 2 == 0 and f.v0 or f.v1, 0
     d = vv == f.v0 and -1 or 1
     local w = {x = uu * f.ax + vv * f.bx, y = uu * f.ay + vv * f.by, tx = f.ax, ty = f.ay, nx = f.bx * d, ny = f.by * d, L = 1}
-    box(scene, g, w, -.04, .04, .02, .1, c.base + .15, low - .1, true, true)
-    note(c, 'gutter')
+    if body and not winged(r, d, uu, uu) then box(scene, g, w, -.04, .04, .02, .1, c.base + .15, low - .1, true, true) end
+    if body then note(c, 'gutter') end
   end
   -- a ridge cap of zinc over a roof of sheet, slate or tin: two strips, a hand wide
   if home.ridge and home.dressy and r.capped then
     local g, zr, wd = M.CELL.zinc, r.top + r.rise, .13
     local r0, r1 = f.u0 + (hipped and r.inset or -e), f.u1 - (hipped and r.inset or -e)
+    if r.peak then r0, r1 = max(r.peak[0][1], r.peak[0][2]), min(r.peak[1][1], r.peak[1][2]) end
     if r1 - r0 > .4 then
       local dz = wd * r.slope
       flat(scene, g, {fp(f, r0, r.mid - wd, zr - dz + .035), fp(f, r1, r.mid - wd, zr - dz + .035), fp(f, r1, r.mid, zr + .045), fp(f, r0, r.mid, zr + .045)}, true)
       flat(scene, g, {fp(f, r0, r.mid, zr + .045), fp(f, r1, r.mid, zr + .045), fp(f, r1, r.mid + wd, zr - dz + .035), fp(f, r0, r.mid + wd, zr - dz + .035)}, true)
-      note(c, 'ridge')
+      if body then note(c, 'ridge') end
     end
   end
+end
+function M.roofEdge(scene, c)
+  local r, home = c.roof, c.home
+  if not r or r.broken then return end
+  roofRun(scene, c, r)
+  for _, wing in ipairs(r.wings or NONE) do roofRun(scene, c, wing) end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -780,6 +810,9 @@ function M.endStack(scene, c)
   if not r or r.broken or r.inset > 0 or not home.stack or c.dress.chimney == false then return false end
   local f = r.frame
   local right = ih(home.h, 233) % 2 == 0
+  -- (a wing stands against that gable: the other one)
+  if r.shut and r.shut[right and 1 or 0] then right = not right end
+  if r.shut and r.shut[right and 1 or 0] then return false end
   local u, d = right and f.u1 or f.u0, right and 1 or -1
   -- the gable wall as a frame: along +v, out along the ridge's way
   local w = {x = u * f.ax + f.v0 * f.bx, y = u * f.ay + f.v0 * f.by, tx = f.bx, ty = f.by, nx = f.ax * d, ny = f.ay * d, L = r.width}
@@ -813,6 +846,7 @@ end
 -- A dormer under its own gable on the slope that looks down side `d` (-1: v0, 1: v1) at u.
 local function dormerAt(scene, c, u, d, wide, shed)
   local r, f, dress = c.roof, c.roof.frame, c.dress
+  if winged(r, d, u - wide / 2 - .2, u + wide / 2 + .2) then return false end
   local edge = d < 0 and f.v0 or f.v1
   -- a frame on the eaves' wall line under the dormer: s along the ridge, o out of the house
   local w = {x = u * f.ax + edge * f.bx, y = u * f.ay + edge * f.by, tx = d < 0 and f.ax or -f.ax, ty = d < 0 and f.ay or -f.ay,
@@ -868,6 +902,7 @@ end
 -- A roof window: a frame and its pane a hand over the slope.
 local function skylightAt(scene, c, u, d)
   local r, f = c.roof, c.roof.frame
+  if winged(r, d, u - .5, u + .5) then return false end
   local edge = d < 0 and f.v0 or f.v1
   local w = {x = u * f.ax + edge * f.bx, y = u * f.ay + edge * f.by, tx = d < 0 and f.ax or -f.ax, ty = d < 0 and f.ay or -f.ay,
     nx = f.bx * d, ny = f.by * d, L = 1}
@@ -911,6 +946,7 @@ function M.solar(scene, c)
   if not r or r.broken or not home.solar then return end
   local f = r.frame
   local d = (f.by * (c.sunY or -1)) > 0 and 1 or -1
+  if winged(r, d, f.u0, f.u1) then return end
   local edge = d < 0 and f.v0 or f.v1
   local w = {x = f.u0 * f.ax + edge * f.bx, y = f.u0 * f.ay + edge * f.by, tx = f.ax, ty = f.ay, nx = f.bx * d, ny = f.by * d, L = r.length}
   local half = r.width / 2
@@ -1050,7 +1086,7 @@ local function gablePorch(scene, c, w, s)
   local o = .22
   local rb = 0
   local r = c.roof
-  if r and c.floors < 2 and abs(w.tx * r.frame.ax + w.ty * r.frame.ay) > .7 and zr > r.top then rb = (zr - r.top) / r.slope + .05 end
+  if r and c.floors < 2 and (r.wings or abs(w.tx * r.frame.ax + w.ty * r.frame.ay) > .7) and zr > r.top then rb = (zr - r.top) / r.slope + .05 end
   local zl = ze - o * (zr - ze) / (half + .2)
   sheet(scene, kind, w, {s - half - o, deep + o, zl}, {s, deep + o, zr}, {s, -rb, zr}, {s - half - o, 0, zl})
   sheet(scene, kind, w, {s, deep + o, zr}, {s + half + o, deep + o, zl}, {s + half + o, 0, zl}, {s, -rb, zr})
@@ -1932,6 +1968,7 @@ function M.balcony(scene, c)
   local f = r.frame
   -- on the wall along the ridge that looks to the street, else the first
   local d = c.streetV or (ih(home.h, 441) % 2 == 0 and -1 or 1)
+  if winged(r, d, f.u0, f.u1) then return false end
   local edge = d < 0 and f.v0 or f.v1
   local w = roofWall(f, edge, d)
   for _, hid in ipairs(c.hidden or NONE) do
@@ -2058,7 +2095,7 @@ function M.roofThings(scene, c)
   end
   if home.ladder and gap > 2.4 and not home.solar then
     local x = f.u0 + r.inset + gap * .48
-    if clearStack(x) then
+    if clearStack(x) and not winged(r, -1, x - .4, x + .4) then
       local front, rear = f.v0 + .08, min(r.mid - .18, f.v0 + 2.6)
       local z0, z1 = roofZ(r, x, front) + .06, roofZ(r, x, rear) + .06
       cutoutOn(scene, 'ladder', fp(f, x - .32, front, z0), fp(f, x + .32, front, z0),
@@ -2068,6 +2105,7 @@ function M.roofThings(scene, c)
   end
   if gap >= 2.9 and r.width > 4.5 and (home.cooler or (home.heater and not home.solar)) then
     local d = c.sunY * f.by > 0 and 1 or -1
+    if winged(r, d, f.u0, f.u1) then return end
     local v = r.mid + d * 1.2
     local w = roofWall(f, v, d)
     local p = fp(f, f.u0 + r.inset + gap * .55, v)

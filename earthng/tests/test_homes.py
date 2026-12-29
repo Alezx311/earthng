@@ -1,6 +1,7 @@
 """A house from parts (homes.lua): every style is dealt a recipe from parts that exist, a street of
 houses gains its roof edges, ways in, chimneys and built-on rooms, what is built on stays clear of
 the neighbours and the road, and a planet without the paints draws its houses as before."""
+import math
 from pathlib import Path
 import unittest
 
@@ -221,6 +222,131 @@ class HomeTests(unittest.TestCase):
         manifest = self.build(village(60), country='japan', homeReport=report)
         if dict(report.parts).get('carport'):
             self.assertTrue(manifest.parking is not None and len(manifest.parking) > 0)
+
+    # --- a roof for a house with wings ------------------------------------------------------
+    WINGS = {'L': [(0, 0), (14, 0), (14, 8), (6, 8), (6, 13), (0, 13)],
+             'L from the gable': [(0, 0), (10, 0), (10, 3), (16, 3), (16, 8), (0, 8)],
+             'T': [(0, 0), (15, 0), (15, 8), (10, 8), (10, 12), (4, 12), (4, 8), (0, 8)],
+             'U': [(0, 0), (18, 0), (18, 11), (13, 11), (13, 7), (5, 7), (5, 11), (0, 11)],
+             'H': [(0, 0), (6, 0), (6, 4), (11, 4), (11, 0), (17, 0), (17, 12), (11, 12), (11, 9), (6, 9), (6, 12), (0, 12)],
+             'Z': [(0, 0), (9, 0), (9, 5), (15, 5), (15, 12), (5, 12), (5, 7), (0, 7)]}
+
+    def outline(self, points, turn=.35, **tags):
+        c, s = math.cos(turn), math.sin(turn)
+        return {'id': 'w', 'tags': {'building': 'house', 'height': '5', **tags}, 'height': 5,
+                'rings': [[[100 + x * c - y * s, 100 + x * s + y * c, 20] for x, y in points]]}
+
+    def roof(self, points, turn=.35, opts=None, **tags):
+        """The highest roof over a point of the outline's own frame (nil where there is none), and its faces."""
+        manifest = self.build([self.outline(points, turn, **tags)], **{'homes': False, **(opts or {})})
+        c, s = math.cos(turn), math.sin(turn)
+        faces = []
+        for _, mesh in self.h.meshes(manifest):
+            if str(mesh.material).startswith('e2rf_roof'):
+                for triangle in self.h.triangles(manifest, mesh.material):
+                    faces.append([((x - 100) * c + (y - 100) * s, -(x - 100) * s + (y - 100) * c, z) for x, y, z in triangle])
+                break
+
+        def over(x, y):
+            best = None
+            for a, b, d in faces:
+                area = (b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1])
+                if abs(area) < 1e-9:
+                    continue
+                u = ((x - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (y - a[1])) / area
+                v = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / area
+                if u >= -1e-6 and v >= -1e-6 and u + v <= 1 + 1e-6:
+                    z = a[2] + u * (b[2] - a[2]) + v * (d[2] - a[2])
+                    best = z if best is None else max(best, z)
+            return best
+        return over, faces
+
+    @staticmethod
+    def inside(points, x, y):
+        odd = False
+        for k, a in enumerate(points):
+            b = points[k - 1]
+            if (a[1] > y) != (b[1] > y) and x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]:
+                odd = not odd
+        return odd
+
+    def test_a_house_with_wings_is_all_under_a_pitched_roof_and_its_yard_is_not(self):
+        for name, points in self.WINGS.items():
+            for shape in ('gabled', 'hipped'):
+                with self.subTest(outline=name, shape=shape):
+                    over, faces = self.roof(points, **{'roof:shape': shape})
+                    yard = 0
+                    for i in range(-4, 38):
+                        for j in range(-4, 28):
+                            x, y = i / 2 + .23, j / 2 + .23
+                            z = over(x, y)
+                            if self.inside(points, x, y):
+                                self.assertIsNotNone(z, (x, y))
+                                self.assertGreater(z, 25)          # above the walls' top, all of it
+                            elif not any(self.inside(points, x + a, y + b) for a in (-.6, 0, .6) for b in (-.6, 0, .6)):
+                                self.assertIsNone(z, (x, y))       # farther out than the eaves
+                                yard += 1
+                    self.assertGreater(yard, 10)
+                    # no face lies flat
+                    for a, b, d in faces:
+                        self.assertGreater(max(p[2] for p in (a, b, d)) - min(p[2] for p in (a, b, d)), .1)
+
+    def test_a_wing_meets_the_house_in_a_valley_and_stays_under_its_ridge(self):
+        over, faces = self.roof(self.WINGS['L'], **{'roof:shape': 'gabled', 'roof:height': '3'})
+        self.assertAlmostEqual(over(10, 4), 28, places=2)       # the house's ridge, half of 8 m in
+        self.assertAlmostEqual(over(3, 11), 25 + 3 * 3 / 4, places=2)      # the wing's, 6 m wide at the same pitch
+        self.assertAlmostEqual(max(p[2] for f in faces for p in f), 28, places=2)
+        # up the valley from the inner corner both roofs are one height, and off it the higher one shows
+        for step in (.5, 1, 2):
+            self.assertAlmostEqual(over(6 - step, 8 - step), 25 + step * 3 / 4, places=2)
+        # a wing broader than the house has no higher ridge
+        broad = [(0, 0), (16, 0), (16, 6), (12, 6), (12, 10), (2, 10), (2, 6), (0, 6)]
+        _, faces = self.roof(broad, **{'roof:shape': 'gabled', 'roof:height': '3'})
+        self.assertLess(max(p[2] for f in faces for p in f), 28.01)
+
+    def test_two_roof_faces_of_a_house_never_lie_in_one_plane_over_the_same_ground(self):
+        for name, points in self.WINGS.items():
+            for shape in ('gabled', 'hipped'):
+                with self.subTest(outline=name, shape=shape):
+                    _, faces = self.roof(points, turn=0, **{'roof:shape': shape})
+                    planes = []
+                    for a, b, d in faces:
+                        area = (b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1])
+                        if abs(area) < .05:
+                            continue
+                        gx = ((b[2] - a[2]) * (d[1] - a[1]) - (d[2] - a[2]) * (b[1] - a[1])) / area
+                        gy = ((b[0] - a[0]) * (d[2] - a[2]) - (d[0] - a[0]) * (b[2] - a[2])) / area
+                        planes.append((gx, gy, a[2] - gx * a[0] - gy * a[1], (a, b, d)))
+                    for k, (gx, gy, z0, face) in enumerate(planes):
+                        for hx, hy, y0, other in planes[:k]:
+                            if abs(gx - hx) + abs(gy - hy) < 1e-4 and abs(z0 - y0) < 1e-3:
+                                x = sum(p[0] for p in face) / 3
+                                y = sum(p[1] for p in face) / 3
+                                self.assertFalse(self.inside(other, x, y), (face, other))
+
+    def test_a_round_house_and_the_old_style_keep_their_flat_roof(self):
+        tank = [(6 + 6 * math.cos(k * math.pi / 8), 6 + 6 * math.sin(k * math.pi / 8)) for k in range(16)]
+        flat = lambda faces: all(abs(p[2] - f[0][2]) < 1e-6 for f in faces for p in f)
+        self.assertTrue(flat(self.roof(tank)[1]))
+        self.assertFalse(flat(self.roof(self.WINGS['L'], **{'roof:shape': 'gabled'})[1]))
+        self.assertTrue(flat(self.roof(self.WINGS['L'], opts={'wingRoofs': False}, **{'roof:shape': 'gabled'})[1]))
+        self.assertTrue(flat(self.roof(self.WINGS['L'], opts={'realStyle': False}, **{'roof:shape': 'gabled'})[1]))
+
+    def test_houses_of_one_rectangle_are_as_they_were(self):
+        self.assertEqual(self.materials(self.build(village(60))), self.materials(self.build(village(60), wingRoofs=False)))
+
+    def test_the_parts_of_a_house_with_wings_leave_the_wings_alone(self):
+        report = self.lua.table()
+        group = []
+        for k in range(60):
+            b = self.outline(self.WINGS['T'], 0, **{'roof:shape': 'gabled'})
+            b['id'] = f'w{k}'
+            b['rings'] = [[[x - 100 + 20 + k % 15 * 30, y - 100 + 80 + k // 15 * 40, z] for x, y, z in b['rings'][0]]]
+            group.append(b)
+        self.build(group, country='us', homeReport=report)
+        parts = dict(report.parts)
+        self.assertEqual(parts.get('edge'), 60, parts)
+        self.assertTrue(parts.get('stack', 0) + parts.get('flue', 0) + parts.get('endstack', 0), parts)
 
     def test_the_build_is_the_same_twice(self):
         a = self.materials(self.build(village(30)))
