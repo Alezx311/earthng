@@ -14,7 +14,7 @@ BASE=/srv/earthng
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update -q
-apt-get install -y -q git build-essential pkg-config curl ca-certificates libexpat1 python3 ufw unattended-upgrades htop
+apt-get install -y -q git build-essential pkg-config curl ca-certificates libexpat1 python3 ufw unattended-upgrades fail2ban htop
 
 id earthng >/dev/null 2>&1 || useradd --create-home --shell /bin/bash earthng
 install -d -o earthng -g earthng -m 755 "$BASE" "$BASE/queue"
@@ -50,6 +50,16 @@ if [ -s /root/.ssh/authorized_keys ]; then
 fi
 ufw allow OpenSSH >/dev/null
 ufw --force enable >/dev/null
+
+# security updates install themselves every day (the package alone does not switch this on everywhere)
+printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+# an address that keeps failing SSH is shut out for an hour; keys only, so this just quiets the log and the load
+printf '[sshd]\nenabled = true\nmaxretry = 5\nfindtime = 10m\nbantime = 1h\n' > /etc/fail2ban/jail.d/earthng.conf
+systemctl enable -q --now fail2ban
+systemctl restart fail2ban
+# tokens on this machine (cloudflare.env, the hub moderator key) are readable by `earthng` alone
+chmod 700 /home/earthng/.earthng
+find /home/earthng/.earthng -type f -exec chmod 600 {} +
 
 install -m 644 "$HERE/earthng-queue.service" /etc/systemd/system/earthng-queue.service
 install -m 644 "$HERE/earthng-encyclopedia.service" /etc/systemd/system/earthng-encyclopedia.service
