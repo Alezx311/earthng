@@ -513,6 +513,8 @@ def source_identity(source, dem, point=None, box=None):
             if p.exists():
                 st = p.stat()
                 h.update(f'{zoom}/{a}/{b}:{st.st_size}:{st.st_mtime_ns}'.encode())
+                if zoom == 13:
+                    h.update(f'road:{fast_profile.ALPHA_FINE}:{fast_profile.BETA_FINE}'.encode())      # solved over it
     return VERSION + '-' + h.hexdigest()[:16], index
 
 
@@ -1189,7 +1191,7 @@ def _prepare(source, output, dem, emit=print, point=None, cancelled=None, box=No
             every_xy = np.concatenate([np.asarray(seg['xy']) for seg in segments])
         mosaic = fast_profile.Mosaic(terrain, every_xy)
         del every_xy
-        profiles, node_h = fast_profile.solve(segments, lambda q: mosaic.sample(q, missing=True), emit=emit)
+        profiles, node_h = fast_profile.solve(segments, lambda q: mosaic.sample(q, missing=True), emit=emit, fine=mosaic.fine)
         for seg, (ps, ph) in zip(segments, profiles):
             seg['prof'] = [np.round(ps, 2).tolist(), np.round(ph, 3).tolist()]
         del mosaic, profiles

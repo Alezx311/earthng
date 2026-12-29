@@ -22,6 +22,12 @@ of the following data and assets:
   Development Board (Maa- ja Ruumiamet), under its open data licence:
   https://geoportaal.maaruum.ee/opendata-licence . State the extraction year
   when redistributing packs built with it.
+- Canadian LiDAR (`--canada-lidar`): contains information licensed under the Open Government
+  Licence – Canada: Natural Resources Canada, High Resolution Digital Elevation Model Mosaic
+  (CanElevation). https://open.canada.ca/en/open-government-licence-canada . Packs built with
+  it may be redistributed with this credit.
+- Canadian buildings (`--canada-buildings`): contains information licensed under the Open Government
+  Licence – Canada: Natural Resources Canada, Automatically Extracted Buildings. The same terms.
 - Estonian state roads (`--road-register`): Transpordiamet, Teeregister
   (https://teeregister.mnt.ee/), open data listed as CC BY 4.0 on
   https://andmed.eesti.ee/ . Packs built with it may be redistributed with this credit.
