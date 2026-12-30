@@ -34,12 +34,15 @@ jobs:
         run: |
           F=earthng/gpu_lab/qwen_sculta/pod.json
           ACTION=$(jq -r '.action' $F); HOST=$(jq -r '.host // ""' $F); PORT=$(jq -r '.port // ""' $F)
-          case "$ACTION" in keygen|run|peek|fetch|transcript|png|glb) ;; *) echo "::error::bad action"; exit 1;; esac
-          if [ "$ACTION" != keygen ]; then
+          case "$ACTION" in keygen|run|peek|fetch|transcript|png|glb|prep|batch) ;; *) echo "::error::bad action"; exit 1;; esac
+          if [ "$ACTION" != keygen ] && [ "$ACTION" != prep ]; then
             [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::host must be a plain IP or name"; exit 1; }
             [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "::error::port must be a number"; exit 1; }
           fi
-          ssh vds "ACTION=$ACTION HOST=$HOST PORT=$PORT bash -s" < earthng/gpu_lab/qwen_sculta/vds_pod.sh
+          # this commit's copy of the lab goes to its own folder on the VDS (nothing there is overwritten)
+          LAB=/home/earthng/gpu_lab/${GITHUB_SHA}
+          git archive --format=tar HEAD earthng/gpu_lab/qwen_sculta | ssh vds "mkdir -p $LAB && tar -x -C $LAB"
+          ssh vds "ACTION=$ACTION HOST=$HOST PORT=$PORT LAB=$LAB/earthng/gpu_lab/qwen_sculta bash -s" < earthng/gpu_lab/qwen_sculta/vds_pod.sh
           if [ "$ACTION" = fetch ]; then mkdir -p back && ssh vds 'cat /tmp/earthng-pod-back.tar' | tar -x -C back && ls -laR back; fi
       - uses: actions/upload-artifact@v4
         if: always()

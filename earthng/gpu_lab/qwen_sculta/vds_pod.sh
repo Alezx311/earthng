@@ -10,6 +10,11 @@ fi
 echo "=== VDS public key for RunPod ==="
 cat "$K.pub"
 [ "$ACTION" = keygen ] && exit 0
+if [ "$ACTION" = prep ]; then
+  mkdir -p "$HOME/carng/golf"
+  python3 "$LAB/carng_prep.py" "https://dl.earthng.com/carng/golf/234ec10c6b13/car.bin" "$HOME/carng/golf/parts.json"
+  exit 0
+fi
 
 S=(ssh -i "$K" -p "$PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=20 \
    -o ServerAliveInterval=30 "root@$HOST")
