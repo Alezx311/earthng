@@ -34,8 +34,8 @@ jobs:
         run: |
           F=earthng/gpu_lab/qwen_sculta/pod.json
           ACTION=$(jq -r '.action' $F); HOST=$(jq -r '.host // ""' $F); PORT=$(jq -r '.port // ""' $F)
-          case "$ACTION" in keygen|run|peek|fetch|transcript|png|glb|prep|batch|status|pngs|body|faillogs|retry|body36|claude|carnguser|ip|addkey) ;; *) echo "::error::bad action"; exit 1;; esac
-          if [ "$ACTION" != keygen ] && [ "$ACTION" != prep ] && [ "$ACTION" != claude ] && [ "$ACTION" != carnguser ] && [ "$ACTION" != ip ] && [ "$ACTION" != addkey ]; then
+          case "$ACTION" in keygen|run|peek|fetch|transcript|png|glb|prep|batch|status|pngs|body|faillogs|retry|body36|claude|carnguser|ip|addkey|check) ;; *) echo "::error::bad action"; exit 1;; esac
+          if [ "$ACTION" != keygen ] && [ "$ACTION" != prep ] && [ "$ACTION" != claude ] && [ "$ACTION" != carnguser ] && [ "$ACTION" != ip ] && [ "$ACTION" != addkey ] && [ "$ACTION" != check ]; then
             [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::host must be a plain IP or name"; exit 1; }
             [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "::error::port must be a number"; exit 1; }
           fi

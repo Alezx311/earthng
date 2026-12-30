@@ -10,6 +10,12 @@ fi
 echo "=== VDS public key for RunPod ==="
 cat "$K.pub"
 [ "$ACTION" = keygen ] && exit 0
+if [ "$ACTION" = check ]; then
+  echo "carng user: $(id carng 2>&1)"
+  echo "--- claude processes (user, command)"; ps -eo user:12,etime,args | grep -i "[c]laude" | cut -c1-140
+  echo "--- tmux sessions of earthng"; tmux ls 2>&1
+  exit 0
+fi
 if [ "$ACTION" = addkey ]; then
   # the owner's PC key (public half only) may log in as earthng
   KEY=$(cut -d' ' -f1,2 "$LAB/owner_pc.pub")
