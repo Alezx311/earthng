@@ -10,6 +10,22 @@ fi
 echo "=== VDS public key for RunPod ==="
 cat "$K.pub"
 [ "$ACTION" = keygen ] && exit 0
+if [ "$ACTION" = carnguser ]; then
+  # separate Linux user for CarNG: own home (700), own Claude Code, own RunPod key; needs passwordless sudo
+  if ! sudo -n true 2>/dev/null; then echo "NO_SUDO: earthng cannot sudo without a password"; exit 0; fi
+  id carng >/dev/null 2>&1 || sudo -n useradd -m -s /bin/bash carng
+  sudo -n chmod 700 /home/carng "$HOME"
+  sudo -n -u carng -H bash -c '
+    set -e
+    command -v claude >/dev/null || [ -x "$HOME/.local/bin/claude" ] || curl -fsSL https://claude.ai/install.sh | bash >/dev/null
+    grep -q "local/bin" "$HOME/.bashrc" || echo "export PATH=\"\$HOME/.local/bin:\$PATH\"" >> "$HOME/.bashrc"
+    install -d -m 700 "$HOME/.ssh"; mkdir -p "$HOME/work"
+    [ -f "$HOME/.ssh/runpod_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "carng-vds-runpod" -f "$HOME/.ssh/runpod_ed25519"
+    echo "claude: $($HOME/.local/bin/claude --version 2>&1 | head -1)"
+    echo "=== carng public key for RunPod ==="; cat "$HOME/.ssh/runpod_ed25519.pub"'
+  echo "homes: $(stat -c "%n %a %U" /home/carng "$HOME")"
+  exit 0
+fi
 if [ "$ACTION" = claude ]; then
   # Claude Code for the user earthng (official installer, no root); the owner signs in and starts Remote Control himself
   if ! command -v claude >/dev/null && [ ! -x "$HOME/.local/bin/claude" ]; then
