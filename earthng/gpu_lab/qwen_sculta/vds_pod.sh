@@ -148,5 +148,10 @@ PY"
   status)
     "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null; echo "body: $(cat /workspace/carng/golf_body/current 2>/dev/null)"; cat /workspace/carng/golf_body/results.jsonl 2>/dev/null; for d in golf_retry golf_body2 golf_body3; do echo "$d: $(cat /workspace/carng/$d/current 2>/dev/null)"; cat /workspace/carng/$d/results.jsonl 2>/dev/null; tail -n 2 /workspace/carng/$d/batch.log 2>/dev/null; done'
     ;;
+  carngkey)
+    # put carng's public key (from /etc/carng-runpod.pub) on the running pod too
+    KEY=$(cat /etc/carng-runpod.pub)
+    "${S[@]}" "grep -qF '$KEY' ~/.ssh/authorized_keys || echo '$KEY' >> ~/.ssh/authorized_keys; grep -c carng-vds-runpod ~/.ssh/authorized_keys" < /dev/null
+    ;;
   *) echo "unknown action $ACTION"; exit 1;;
 esac
