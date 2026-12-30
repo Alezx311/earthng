@@ -58,6 +58,10 @@ PY"
     tar -C "$LAB" -cf - agent.py batch.sh check_part.py | "${S[@]}" 'tar -x -C /workspace'
     timeout 60 "${S[@]}" 'cd /workspace && (setsid nohup bash batch.sh /workspace/carng/golf > /workspace/carng/golf/batch.log 2>&1 < /dev/null &) ; echo batch started' < /dev/null || true
     ;;
+  pngs)
+    # every finished part's render, base64 between markers (the session cannot download artifacts)
+    "${S[@]}" 'for f in /workspace/carng/golf/parts/*/*.png; do [ -f "$f" ] || continue; echo "=== PNG $(basename "$f")"; base64 -w 0 "$f"; echo; done' < /dev/null
+    ;;
   status)
     "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null'
     ;;
