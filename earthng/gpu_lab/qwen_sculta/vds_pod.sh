@@ -60,10 +60,20 @@ PY"
     ;;
   pngs)
     # every finished part's render, base64 between markers (the session cannot download artifacts)
-    "${S[@]}" 'for f in /workspace/carng/golf/parts/*/*.png; do [ -f "$f" ] || continue; echo "=== PNG $(basename "$f")"; base64 -w 0 "$f"; echo; done' < /dev/null
+    "${S[@]}" 'for f in /workspace/carng/golf/parts/*/*.png /workspace/carng/golf_body/parts/*/*.png; do [ -f "$f" ] || continue; echo "=== PNG $(basename "$f")"; base64 -w 0 "$f"; echo; done' < /dev/null
+    ;;
+  body)
+    # the body shell task is made on the VDS from the site's model, then built on the pod in its own folder
+    B="$HOME/carng/golf_body"
+    python3 "$LAB/carng_sections.py" "https://dl.earthng.com/carng/golf/234ec10c6b13/car.bin" "$B" 18
+    "${S[@]}" 'mkdir -p /workspace/carng/golf_body' < /dev/null
+    tar -C "$B" -cf - tasks | "${S[@]}" 'tar -x -C /workspace/carng/golf_body'
+    # own copy of the scripts, so the parts queue that may still run keeps its files
+    tar -C "$LAB" -cf - agent.py batch.sh check_part.py | "${S[@]}" 'mkdir -p /workspace/body_lab && tar -x -C /workspace/body_lab'
+    timeout 60 "${S[@]}" 'cd /workspace/body_lab && (MAXCALLS=40 setsid nohup bash batch.sh /workspace/carng/golf_body > /workspace/carng/golf_body/batch.log 2>&1 < /dev/null &) ; echo body started' < /dev/null || true
     ;;
   status)
-    "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null'
+    "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null; echo "body: $(cat /workspace/carng/golf_body/current 2>/dev/null)"; cat /workspace/carng/golf_body/results.jsonl 2>/dev/null'
     ;;
   *) echo "unknown action $ACTION"; exit 1;;
 esac
