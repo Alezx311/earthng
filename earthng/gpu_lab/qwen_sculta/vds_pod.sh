@@ -72,6 +72,9 @@ PY"
     tar -C "$LAB" -cf - agent.py batch.sh check_part.py | "${S[@]}" 'mkdir -p /workspace/body_lab && tar -x -C /workspace/body_lab'
     timeout 60 "${S[@]}" 'cd /workspace/body_lab && (MAXCALLS=40 setsid nohup bash batch.sh /workspace/carng/golf_body > /workspace/carng/golf_body/batch.log 2>&1 < /dev/null &) ; echo body started' < /dev/null || true
     ;;
+  faillogs)
+    "${S[@]}" 'for f in /workspace/carng/golf/parts/prop_golf1_stalk_light/agent.log /workspace/carng/golf_body/parts/body_shell/agent.log; do echo "=== $f"; tail -n 25 "$f"; done; echo "=== llama"; grep -i -E "error|exceed|context" /workspace/logs/llama.log | tail -n 10' < /dev/null
+    ;;
   status)
     "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null; echo "body: $(cat /workspace/carng/golf_body/current 2>/dev/null)"; cat /workspace/carng/golf_body/results.jsonl 2>/dev/null'
     ;;
