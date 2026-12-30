@@ -13,8 +13,8 @@ import time
 os.environ.setdefault("QWEN_AGENT_MAX_LLM_CALL_PER_RUN", "30")
 from qwen_agent.agents import Assistant  # noqa: E402
 
-ROOT = "/workspace/carng-parts"
-LOGS = pathlib.Path("/workspace/logs")
+ROOT = os.environ.get("PARTS_ROOT", "/workspace/carng-parts")
+LOGS = pathlib.Path(os.environ.get("LOGS_DIR", "/workspace/logs"))
 task = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 
 SPEC = subprocess.run(["sculta", "spec"], capture_output=True, text=True).stdout
@@ -30,7 +30,9 @@ llm = {
     "model": "qwen4",
     "model_server": "http://127.0.0.1:8080/v1",
     "api_key": "EMPTY",
-    "generate_cfg": {"temperature": 0.6, "top_p": 0.95, "max_tokens": 8192, "use_raw_api": True},
+    "generate_cfg": {"temperature": 0.6, "top_p": 0.95, "max_tokens": 8192, "use_raw_api": True,
+                     # short thinking: most of the first run went into reasoning text
+                     "extra_body": {"chat_template_kwargs": {"reasoning_effort": "low"}}},
 }
 tools = [{"mcpServers": {"sculta": {"command": "sculta-mcp", "args": ["--root", ROOT]}}}]
 bot = Assistant(llm=llm, function_list=tools, system_message=SYSTEM)

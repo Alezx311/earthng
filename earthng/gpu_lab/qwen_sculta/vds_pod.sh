@@ -49,5 +49,17 @@ PY"
   glb)
     echo "=== GLB BEGIN"; "${S[@]}" 'base64 -w 0 /workspace/carng-parts/rim.glb'; echo; echo "=== GLB END"
     ;;
+  batch)
+    # tasks are made on the VDS from parts.json, then the pod builds them one by one in the background
+    T="$HOME/carng/golf/tasks"
+    python3 "$LAB/carng_tasks.py" "$HOME/carng/golf/parts.json" "$T"
+    "${S[@]}" 'mkdir -p /workspace/carng/golf'
+    tar -C "$HOME/carng/golf" -cf - tasks | "${S[@]}" 'tar -x -C /workspace/carng/golf'
+    tar -C "$LAB" -cf - agent.py batch.sh check_part.py | "${S[@]}" 'tar -x -C /workspace'
+    "${S[@]}" 'cd /workspace && nohup bash batch.sh /workspace/carng/golf > /workspace/carng/golf/batch.log 2>&1 < /dev/null & echo batch started'
+    ;;
+  status)
+    "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null'
+    ;;
   *) echo "unknown action $ACTION"; exit 1;;
 esac
