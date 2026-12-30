@@ -10,6 +10,19 @@ fi
 echo "=== VDS public key for RunPod ==="
 cat "$K.pub"
 [ "$ACTION" = keygen ] && exit 0
+if [ "$ACTION" = claude ]; then
+  # Claude Code for the user earthng (official installer, no root); the owner signs in and starts Remote Control himself
+  if ! command -v claude >/dev/null && [ ! -x "$HOME/.local/bin/claude" ]; then
+    curl -fsSL https://claude.ai/install.sh | bash
+  fi
+  export PATH="$HOME/.local/bin:$PATH"
+  grep -q 'local/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
+  mkdir -p "$HOME/work"
+  echo "claude: $(claude --version 2>&1 | head -1)"
+  echo "tmux: $(command -v tmux || echo missing)"; echo "git: $(git --version)"; echo "node: $(node --version 2>/dev/null || echo missing)"
+  echo "disk: $(df -h "$HOME" | tail -1)"; echo "ram: $(free -g | awk '/Mem/ {print $2" GB"}')"
+  exit 0
+fi
 if [ "$ACTION" = prep ]; then
   mkdir -p "$HOME/carng/golf"
   python3 "$LAB/carng_prep.py" "https://dl.earthng.com/carng/golf/234ec10c6b13/car.bin" "$HOME/carng/golf/parts.json"
