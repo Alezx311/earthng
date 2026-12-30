@@ -38,5 +38,8 @@ for i, m in enumerate(json.load(open('/workspace/logs/transcript.json'))):
     else: print(i, m.get('role'), c[:700])
 PY"
     ;;
+  png)
+    echo "=== PNG BEGIN"; "${S[@]}" 'base64 -w 0 /workspace/carng-parts/rim.png'; echo; echo "=== PNG END"
+    ;;
   *) echo "unknown action $ACTION"; exit 1;;
 esac
