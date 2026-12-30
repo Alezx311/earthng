@@ -41,7 +41,7 @@ for node in head["nodes"]:
     mx = [-1e9] * 3
     tris = verts = 0
     mats = collections.Counter()
-    for g in node["g"]:
+    for g in node.get("g", []):
         n = g["n"]
         p = columns(g["p"][0], g["p"][1], n)
         for k in range(3):
