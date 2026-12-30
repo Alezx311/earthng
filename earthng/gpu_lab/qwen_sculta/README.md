@@ -9,7 +9,7 @@
 2. Connect → Web Terminal, вставити:
 
    ```bash
-   cd /workspace && curl -fsSLO "https://raw.githubusercontent.com/Alezx311/earthng/gpu/qwen-sculta/earthng/gpu_lab/qwen_sculta/{setup.sh,agent.py,task_rim.md}" && bash setup.sh Q4_K_M && python agent.py task_rim.md
+   cd /workspace && curl -fsSLO "https://raw.githubusercontent.com/Alezx311/earthng/gpu/qwen-sculta/earthng/gpu_lab/qwen_sculta/{setup.sh,agent.py,task_rim.md}" && bash setup.sh Q4_K_M && /workspace/venv/bin/python agent.py task_rim.md
    ```
 3. Результат: `/workspace/carng-parts/rim.png`, `rim.glb`, звіт `/workspace/logs/report.json`,
    час і пам'ять — `/workspace/logs/timings.txt`.

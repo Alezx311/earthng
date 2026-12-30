@@ -10,7 +10,7 @@ T0=$(date +%s)
 log() { echo "$1" | tee -a "$W/logs/timings.txt"; }
 
 apt-get update -qq
-apt-get install -y -qq cmake build-essential git curl libcurl4-openssl-dev >/dev/null
+apt-get install -y -qq cmake build-essential git curl libcurl4-openssl-dev python3-venv >/dev/null
 
 # Node 20+ для Sculta (MCP-сервер, працює на CPU)
 if ! command -v node >/dev/null || [ "$(node -v | cut -c2- | cut -d. -f1)" -lt 20 ]; then
@@ -26,7 +26,10 @@ if [ ! -x "$W/llama.cpp/build/bin/llama-server" ]; then
   cmake --build "$W/llama.cpp/build" -j"$(nproc)" --target llama-server
 fi
 
-pip install -q "qwen-agent[mcp]"
+# окреме середовище: системний PyJWT із Debian не дає pip його оновити
+[ -x "$W/venv/bin/python" ] || python3 -m venv "$W/venv"
+"$W/venv/bin/pip" install -q --upgrade pip
+"$W/venv/bin/pip" install -q "qwen-agent[mcp]"
 log "setup_seconds=$(( $(date +%s) - T0 ))"
 
 # Модель: llama-server сам качає GGUF з Hugging Face (ggml-org/Qwen4-35B-A3B-GGUF)
@@ -40,4 +43,4 @@ done
 log "quant=$QUANT"
 log "model_ready_seconds=$(( $(date +%s) - T0 ))"
 nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader | tee -a "$W/logs/timings.txt"
-echo "Готово. Далі: python agent.py task_rim.md"
+echo "Готово. Далі: /workspace/venv/bin/python agent.py task_rim.md"

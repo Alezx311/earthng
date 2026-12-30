@@ -16,7 +16,7 @@ S=(ssh -i "$K" -p "$PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -
 RAW="https://raw.githubusercontent.com/Alezx311/earthng/gpu/qwen-sculta/earthng/gpu_lab/qwen_sculta"
 case "$ACTION" in
   run)
-    "${S[@]}" "mkdir -p /workspace/logs && cd /workspace && curl -fsSLO '$RAW/{setup.sh,agent.py,task_rim.md}' && rm -f /workspace/logs/exit && nohup bash -c 'bash setup.sh Q4_K_M && python agent.py task_rim.md; echo \$? > /workspace/logs/exit' > /workspace/logs/run.log 2>&1 < /dev/null & echo started on \$(hostname)"
+    "${S[@]}" "mkdir -p /workspace/logs && cd /workspace && curl -fsSLO '$RAW/{setup.sh,agent.py,task_rim.md}' && rm -f /workspace/logs/exit && nohup bash -c 'bash setup.sh Q4_K_M && /workspace/venv/bin/python agent.py task_rim.md; echo \$? > /workspace/logs/exit' > /workspace/logs/run.log 2>&1 < /dev/null & echo started on \$(hostname)"
     ;;
   peek)
     "${S[@]}" 'nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader; echo "--- timings"; cat /workspace/logs/timings.txt 2>/dev/null; echo "--- exit"; cat /workspace/logs/exit 2>/dev/null; echo "--- run.log"; tail -n 40 /workspace/logs/run.log 2>/dev/null; echo "--- llama.log"; tail -n 8 /workspace/logs/llama.log 2>/dev/null; echo "--- report"; cat /workspace/logs/report.json 2>/dev/null; ls -la /workspace/carng-parts 2>/dev/null'
