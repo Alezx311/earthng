@@ -10,6 +10,11 @@ fi
 echo "=== VDS public key for RunPod ==="
 cat "$K.pub"
 [ "$ACTION" = keygen ] && exit 0
+if [ "$ACTION" = ip ]; then
+  echo "addresses: $(hostname -I)"; echo "keys earthng accepts: $(grep -c . "$HOME/.ssh/authorized_keys" 2>/dev/null)"
+  sed -E 's/^(\S+) (\S{12})\S*(.*)$/\1 \2... \3/' "$HOME/.ssh/authorized_keys" 2>/dev/null
+  exit 0
+fi
 if [ "$ACTION" = carnguser ]; then
   # separate Linux user for CarNG: own home (700), own Claude Code, own RunPod key; needs passwordless sudo
   if ! sudo -n true 2>/dev/null; then echo "NO_SUDO: earthng cannot sudo without a password"; exit 0; fi
