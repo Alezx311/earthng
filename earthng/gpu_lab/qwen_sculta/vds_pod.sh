@@ -150,7 +150,7 @@ PY"
     ;;
   carngkey)
     # put carng's public key (from /etc/carng-runpod.pub) on the running pod too
-    KEY=$(cat /etc/carng-runpod.pub)
+    KEY=$(cat "$LAB/carng_vds.pub")
     "${S[@]}" "grep -qF '$KEY' ~/.ssh/authorized_keys || echo '$KEY' >> ~/.ssh/authorized_keys; grep -c carng-vds-runpod ~/.ssh/authorized_keys" < /dev/null
     ;;
   *) echo "unknown action $ACTION"; exit 1;;
