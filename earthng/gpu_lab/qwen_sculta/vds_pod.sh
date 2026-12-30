@@ -53,10 +53,10 @@ PY"
     # tasks are made on the VDS from parts.json, then the pod builds them one by one in the background
     T="$HOME/carng/golf/tasks"
     python3 "$LAB/carng_tasks.py" "$HOME/carng/golf/parts.json" "$T"
-    "${S[@]}" 'mkdir -p /workspace/carng/golf'
+    "${S[@]}" 'mkdir -p /workspace/carng/golf' < /dev/null
     tar -C "$HOME/carng/golf" -cf - tasks | "${S[@]}" 'tar -x -C /workspace/carng/golf'
     tar -C "$LAB" -cf - agent.py batch.sh check_part.py | "${S[@]}" 'tar -x -C /workspace'
-    "${S[@]}" 'cd /workspace && nohup bash batch.sh /workspace/carng/golf > /workspace/carng/golf/batch.log 2>&1 < /dev/null & echo batch started'
+    timeout 60 "${S[@]}" 'cd /workspace && (setsid nohup bash batch.sh /workspace/carng/golf > /workspace/carng/golf/batch.log 2>&1 < /dev/null &) ; echo batch started' < /dev/null || true
     ;;
   status)
     "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null'
