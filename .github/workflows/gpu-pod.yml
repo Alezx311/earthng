@@ -1,0 +1,49 @@
+name: GPU pod via the VDS
+# A push to gpu/** that changes earthng/gpu_lab/qwen_sculta/pod.json drives a RunPod pod from the VDS,
+# so the work goes on without the owner's PC (blackouts). The pod trusts the VDS key ~/.ssh/runpod_ed25519,
+# made on the VDS by the first run; the owner adds its public half in RunPod (Settings > SSH Public Keys).
+# pod.json: action = keygen | run | peek | fetch; host and port = "SSH over exposed TCP" of the pod.
+# Secrets: VDS_HOST, VDS_SSH_KEY (the user `earthng`, same as static-region.yml).
+on:
+  push:
+    branches: ['gpu/**']
+    paths: ['earthng/gpu_lab/qwen_sculta/pod.json', '.github/workflows/gpu-pod.yml']
+permissions:
+  contents: read
+concurrency:
+  group: gpu-pod
+  cancel-in-progress: false
+jobs:
+  pod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH to the VDS
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VDS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -T 20 -t ed25519 "$VDS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host vds\n  HostName %s\n  User earthng\n  IdentityFile ~/.ssh/id_ed25519\n  ServerAliveInterval 30\n  BatchMode yes\n' "$VDS_HOST" > ~/.ssh/config
+          ssh vds 'echo connected as $(whoami) on $(hostname)'
+      - name: Act
+        run: |
+          F=earthng/gpu_lab/qwen_sculta/pod.json
+          ACTION=$(jq -r '.action' $F); HOST=$(jq -r '.host // ""' $F); PORT=$(jq -r '.port // ""' $F)
+          case "$ACTION" in keygen|run|peek|fetch) ;; *) echo "::error::bad action"; exit 1;; esac
+          if [ "$ACTION" != keygen ]; then
+            [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::host must be a plain IP or name"; exit 1; }
+            [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "::error::port must be a number"; exit 1; }
+          fi
+          ssh vds "ACTION=$ACTION HOST=$HOST PORT=$PORT bash -s" < earthng/gpu_lab/qwen_sculta/vds_pod.sh
+          if [ "$ACTION" = fetch ]; then mkdir -p back && ssh vds 'cat /tmp/earthng-pod-back.tar' | tar -x -C back && ls -laR back; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pod-back
+          path: back
+          if-no-files-found: ignore

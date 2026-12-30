@@ -21,7 +21,7 @@ npm install -g --silent sculta-3d@0.6.0
 
 # llama.cpp з CUDA, лише сервер
 if [ ! -x "$W/llama.cpp/build/bin/llama-server" ]; then
-  git clone --depth 1 https://github.com/ggml-org/llama.cpp "$W/llama.cpp"
+  [ -d "$W/llama.cpp/.git" ] || git clone --depth 1 https://github.com/ggml-org/llama.cpp "$W/llama.cpp"
   cmake -S "$W/llama.cpp" -B "$W/llama.cpp/build" -DGGML_CUDA=ON -DCMAKE_BUILD_TYPE=Release
   cmake --build "$W/llama.cpp/build" -j"$(nproc)" --target llama-server
 fi

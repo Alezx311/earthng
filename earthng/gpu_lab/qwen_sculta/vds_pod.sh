@@ -1,0 +1,29 @@
+# Runs on the VDS as user earthng (stdin of `ssh vds bash -s`). ACTION, HOST, PORT come from pod.json.
+# The private key ~/.ssh/runpod_ed25519 is made here once and never leaves the VDS.
+set -euo pipefail
+K="$HOME/.ssh/runpod_ed25519"
+if [ ! -f "$K" ]; then
+  install -d -m 700 "$HOME/.ssh"
+  ssh-keygen -q -t ed25519 -N '' -C 'earthng-vds-runpod' -f "$K"
+  echo "made a new key on the VDS"
+fi
+echo "=== VDS public key for RunPod ==="
+cat "$K.pub"
+[ "$ACTION" = keygen ] && exit 0
+
+S=(ssh -i "$K" -p "$PORT" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=20 \
+   -o ServerAliveInterval=30 "root@$HOST")
+RAW="https://raw.githubusercontent.com/Alezx311/earthng/gpu/qwen-sculta/earthng/gpu_lab/qwen_sculta"
+case "$ACTION" in
+  run)
+    "${S[@]}" "mkdir -p /workspace/logs && cd /workspace && curl -fsSLO '$RAW/{setup.sh,agent.py,task_rim.md}' && rm -f /workspace/logs/exit && nohup bash -c 'bash setup.sh Q4_K_M && python agent.py task_rim.md; echo \$? > /workspace/logs/exit' > /workspace/logs/run.log 2>&1 < /dev/null & echo started on \$(hostname)"
+    ;;
+  peek)
+    "${S[@]}" 'nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader; echo "--- timings"; cat /workspace/logs/timings.txt 2>/dev/null; echo "--- exit"; cat /workspace/logs/exit 2>/dev/null; echo "--- run.log"; tail -n 40 /workspace/logs/run.log 2>/dev/null; echo "--- llama.log"; tail -n 8 /workspace/logs/llama.log 2>/dev/null; echo "--- report"; cat /workspace/logs/report.json 2>/dev/null; ls -la /workspace/carng-parts 2>/dev/null'
+    ;;
+  fetch)
+    "${S[@]}" 'cd /workspace && tar -cf - logs carng-parts 2>/dev/null' > /tmp/earthng-pod-back.tar
+    echo "fetched $(stat -c %s /tmp/earthng-pod-back.tar) bytes"
+    ;;
+  *) echo "unknown action $ACTION"; exit 1;;
+esac
