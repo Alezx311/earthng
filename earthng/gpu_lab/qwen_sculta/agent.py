@@ -30,7 +30,7 @@ llm = {
     "model": "qwen4",
     "model_server": "http://127.0.0.1:8080/v1",
     "api_key": "EMPTY",
-    "generate_cfg": {"temperature": 0.6, "top_p": 0.95, "max_tokens": 8192, "use_raw_api": True,
+    "generate_cfg": {"temperature": 0.6, "top_p": 0.95, "max_tokens": int(os.environ.get("MAX_TOKENS", "8192")), "use_raw_api": True,
                      # short thinking: most of the first run went into reasoning text
                      "extra_body": {"chat_template_kwargs": {"reasoning_effort": "low"}}},
 }
