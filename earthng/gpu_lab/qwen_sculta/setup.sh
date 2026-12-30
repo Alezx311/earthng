@@ -29,7 +29,8 @@ fi
 # окреме середовище: системний PyJWT із Debian не дає pip його оновити
 [ -x "$W/venv/bin/python" ] || python3 -m venv "$W/venv"
 "$W/venv/bin/pip" install -q --upgrade pip
-"$W/venv/bin/pip" install -q "qwen-agent[mcp]"
+"$W/venv/bin/pip" install -q "qwen-agent[mcp]" numpy
+"$W/venv/bin/python" -c "from qwen_agent.agents import Assistant; print('qwen-agent ok')"
 log "setup_seconds=$(( $(date +%s) - T0 ))"
 
 # Модель: llama-server сам качає GGUF з Hugging Face (ggml-org/Qwen4-35B-A3B-GGUF)
