@@ -10,7 +10,7 @@ while read -r pid; do
   echo "$pid" > "$B/current"
   R="$B/parts/$pid"; mkdir -p "$R"
   t0=$(date +%s)
-  QWEN_AGENT_MAX_LLM_CALL_PER_RUN="${MAXCALLS:-30}" PARTS_ROOT="$R" LOGS_DIR="$R" /workspace/venv/bin/python agent.py "$B/tasks/$pid.md" > "$R/agent.log" 2>&1
+  QWEN_AGENT_MAX_LLM_CALL_PER_RUN="${MAXCALLS:-30}" PARTS_ROOT="$R" LOGS_DIR="$R" MAX_TOKENS="${MAX_TOKENS:-8192}" /workspace/venv/bin/python agent.py "$B/tasks/$pid.md" > "$R/agent.log" 2>&1
   code=$?
   # an empty run (all tokens went into thinking, no tool call) gets one more try with a bigger token budget
   if ! grep -q '"tool_calls": [1-9]' "$R/report.json" 2>/dev/null; then

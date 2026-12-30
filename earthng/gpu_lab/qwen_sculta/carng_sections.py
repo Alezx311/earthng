@@ -13,6 +13,7 @@ import urllib.request
 
 url, out = sys.argv[1], pathlib.Path(sys.argv[2])
 N = int(sys.argv[3]) if len(sys.argv) > 3 else 18
+KEEP = int(sys.argv[4]) if len(sys.argv) > 4 else 18
 req = urllib.request.Request(url, headers={"User-Agent": "earthng-gpu-lab"})
 data = urllib.request.urlopen(req, timeout=120).read()
 if data[:2] == b"\x1f\x8b":
@@ -82,7 +83,7 @@ for s in range(N):
     sl = [(round(x * 1000), round(z * 1000)) for x, yy, z in pts if abs(yy - y) <= slab]
     if len(sl) < 3:
         continue
-    sections.append({"y_mm": round(y * 1000), "xz_mm": simplify(hull(sl))})
+    sections.append({"y_mm": round(y * 1000), "xz_mm": simplify(hull(sl), KEEP)})
 
 ref = {"id": "body_shell", "size_mm": [round((max(xs) - min(xs)) * 1000, 1), round(L * 1000, 1), round((max(zs) - min(zs)) * 1000, 1)],
        "min_mm": [round(min(xs) * 1000), round(ymin * 1000), round(min(zs) * 1000)], "materials": ["golf1_paint"]}
@@ -104,7 +105,7 @@ Wheel centres (x, y, z in metres): front {wheels.get('F')}, rear {wheels.get('R'
 
 Suggested way: loft through the sections (loft stacks its sections along its own Z axis, so loft over car Y and rotate the result
 so that loft Z becomes car Y; check the bbox after rotating), then cut the four wheel arches with cylinders along X of radius ~300 mm
-at the wheel centres. Keep it under 20000 faces.
+at the wheel centres. Finish with smooth(35) so the panels read as one surface. Keep it under 30000 faces.
 
 When the eval report passes (WT=ok, one solid, size within 15 mm of the original on each axis), export with the export tool:
 - body_shell.glb

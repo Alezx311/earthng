@@ -60,7 +60,7 @@ PY"
     ;;
   pngs)
     # every finished part's render, base64 between markers (the session cannot download artifacts)
-    "${S[@]}" 'for f in /workspace/carng/golf/parts/*/*.png /workspace/carng/golf_body/parts/*/*.png /workspace/carng/golf_retry/parts/*/*.png /workspace/carng/golf_body2/parts/*/*.png; do [ -f "$f" ] || continue; echo "=== PNG $(basename "$f")"; base64 -w 0 "$f"; echo; done' < /dev/null
+    "${S[@]}" 'for f in /workspace/carng/golf/parts/*/*.png /workspace/carng/golf_body/parts/*/*.png /workspace/carng/golf_retry/parts/*/*.png /workspace/carng/golf_body2/parts/*/*.png /workspace/carng/golf_body3/parts/*/*.png; do [ -f "$f" ] || continue; echo "=== PNG $(basename "$f")"; base64 -w 0 "$f"; echo; done' < /dev/null
     ;;
   body)
     # the body shell task is made on the VDS from the site's model, then built on the pod in its own folder
@@ -87,8 +87,17 @@ PY"
     tar -C "$LAB" -cf - agent.py batch.sh check_part.py | "${S[@]}" 'mkdir -p /workspace/retry_lab && tar -x -C /workspace/retry_lab'
     timeout 60 "${S[@]}" 'cd /workspace/retry_lab && (setsid nohup bash batch.sh /workspace/carng/golf_retry > /workspace/carng/golf_retry/batch.log 2>&1 < /dev/null &) ; (MAXCALLS=40 setsid nohup bash batch.sh /workspace/carng/golf_body2 > /workspace/carng/golf_body2/batch.log 2>&1 < /dev/null &) ; echo retry started' < /dev/null || true
     ;;
+  body36)
+    # second body try: twice as many sections, more points each, smoothed
+    B="$HOME/carng/golf_body3"
+    python3 "$LAB/carng_sections.py" "https://dl.earthng.com/carng/golf/234ec10c6b13/car.bin" "$B" 36 24 > /dev/null
+    "${S[@]}" 'mkdir -p /workspace/carng/golf_body3' < /dev/null
+    tar -C "$B" -cf - tasks | "${S[@]}" 'tar -x -C /workspace/carng/golf_body3'
+    tar -C "$LAB" -cf - agent.py batch.sh check_part.py | "${S[@]}" 'mkdir -p /workspace/body3_lab && tar -x -C /workspace/body3_lab'
+    timeout 60 "${S[@]}" 'cd /workspace/body3_lab && (MAXCALLS=40 MAX_TOKENS=24576 setsid nohup bash batch.sh /workspace/carng/golf_body3 > /workspace/carng/golf_body3/batch.log 2>&1 < /dev/null &) ; echo body36 started' < /dev/null || true
+    ;;
   status)
-    "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null; echo "body: $(cat /workspace/carng/golf_body/current 2>/dev/null)"; cat /workspace/carng/golf_body/results.jsonl 2>/dev/null; for d in golf_retry golf_body2; do echo "$d: $(cat /workspace/carng/$d/current 2>/dev/null)"; cat /workspace/carng/$d/results.jsonl 2>/dev/null; tail -n 2 /workspace/carng/$d/batch.log 2>/dev/null; done'
+    "${S[@]}" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; echo "current: $(cat /workspace/carng/golf/current 2>/dev/null)"; cat /workspace/carng/golf/results.jsonl 2>/dev/null; tail -n 5 /workspace/carng/golf/batch.log 2>/dev/null; echo "body: $(cat /workspace/carng/golf_body/current 2>/dev/null)"; cat /workspace/carng/golf_body/results.jsonl 2>/dev/null; for d in golf_retry golf_body2 golf_body3; do echo "$d: $(cat /workspace/carng/$d/current 2>/dev/null)"; cat /workspace/carng/$d/results.jsonl 2>/dev/null; tail -n 2 /workspace/carng/$d/batch.log 2>/dev/null; done'
     ;;
   *) echo "unknown action $ACTION"; exit 1;;
 esac
