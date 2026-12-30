@@ -10,6 +10,15 @@ fi
 echo "=== VDS public key for RunPod ==="
 cat "$K.pub"
 [ "$ACTION" = keygen ] && exit 0
+if [ "$ACTION" = addkey ]; then
+  # the owner's PC key (public half only) may log in as earthng
+  KEY=$(cut -d' ' -f1,2 "$LAB/owner_pc.pub")
+  grep -qF "$KEY" "$HOME/.ssh/authorized_keys" || cat "$LAB/owner_pc.pub" >> "$HOME/.ssh/authorized_keys"
+  echo "owner key present: $(grep -cF "$KEY" "$HOME/.ssh/authorized_keys")"
+  case " $(hostname -I) " in *" 77.216.237.32 "*) echo "77.216.237.32 is this VDS: yes";; *) echo "77.216.237.32 is this VDS: no";; esac
+  grep -h -E "^(AllowUsers|PasswordAuthentication|PermitRootLogin|PubkeyAuthentication)" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null
+  exit 0
+fi
 if [ "$ACTION" = ip ]; then
   echo "addresses: $(hostname -I)"; echo "keys earthng accepts: $(grep -c . "$HOME/.ssh/authorized_keys" 2>/dev/null)"
   sed -E 's/^(\S+) (\S{12})\S*(.*)$/\1 \2... \3/' "$HOME/.ssh/authorized_keys" 2>/dev/null
