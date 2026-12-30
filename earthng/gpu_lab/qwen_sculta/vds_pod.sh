@@ -25,5 +25,18 @@ case "$ACTION" in
     "${S[@]}" 'cd /workspace && tar -cf - logs carng-parts 2>/dev/null' > /tmp/earthng-pod-back.tar
     echo "fetched $(stat -c %s /tmp/earthng-pod-back.tar) bytes"
     ;;
+  transcript)
+    "${S[@]}" "python3 - <<'PY'
+import json
+for i, m in enumerate(json.load(open('/workspace/logs/transcript.json'))):
+    fc = m.get('function_call')
+    c = m.get('content')
+    if isinstance(c, list): c = ' '.join(x.get('text', '') for x in c if isinstance(x, dict))
+    c = (c or '').replace(chr(10), ' / ')
+    if fc: print(i, 'CALL', repr(fc.get('name')), str(fc.get('arguments'))[:900])
+    elif m.get('role') == 'function': print(i, 'RESULT', m.get('name'), c[:700])
+    else: print(i, m.get('role'), c[:700])
+PY"
+    ;;
   *) echo "unknown action $ACTION"; exit 1;;
 esac
